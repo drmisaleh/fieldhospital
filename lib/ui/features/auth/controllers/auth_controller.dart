@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../data/models/user_profile.dart';
 import '../../../../data/repositories/auth_repository.dart';
 
@@ -190,10 +190,10 @@ class AuthController extends GetxController {
     if (user.value == null) return;
     try {
       final updated = user.value!.copyWith(themeMode: themeValue);
-      await FirebaseFirestore.instance
-          .collection('users')
-          .doc(updated.uid)
-          .update({'themeMode': themeValue});
+      await Supabase.instance.client
+          .from('profiles')
+          .update({'theme_mode': themeValue})
+          .eq('id', updated.uid);
       _applyTheme(themeValue);
       user.value = updated;
     } catch (e) {

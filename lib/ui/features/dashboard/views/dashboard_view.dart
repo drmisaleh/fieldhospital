@@ -1102,7 +1102,7 @@ class _SettingsTab extends StatelessWidget {
                           ),
                           const SizedBox(height: 4),
                           const Text(
-                            'Connected to Firebase Cloud Production Services.',
+                            'Connected to Supabase Production Services.',
                             style: TextStyle(fontSize: 13, color: Colors.grey),
                           ),
                         ],
@@ -1117,7 +1117,7 @@ class _SettingsTab extends StatelessWidget {
                     SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'Firebase Cloud is active. Local Mock Engine has been decommissioned.',
+                        'Supabase is active. Firebase and the local mock engine have been decommissioned.',
                         style: TextStyle(
                           fontSize: 12,
                           color: Colors.grey,

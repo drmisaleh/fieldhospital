@@ -22,38 +22,19 @@ import '../models/fluid_record.dart';
 class ServiceProvider extends GetxController {
   final RxBool isMockMode = false.obs;
 
-  /// Phase 4 cutover flag. Off by default: the Supabase implementations
-  /// (Phases 2-3) are verified via `flutter analyze`/`flutter test` and the
-  /// schema/Edge Function are live-deployed and migration-verified, but no
-  /// UI flow has been exercised against them in a running app yet. Flip on
-  /// per-build with `--dart-define=USE_SUPABASE_BACKEND=true` to test
-  /// before trusting it as the default for real use — this is the "staged
-  /// rollout" mechanism for Phase 4 rather than a per-module split, since
-  /// the existing architecture picks one full DatabaseService/AuthService/
-  /// StorageService implementation, not a per-method router.
-  static const bool kUseSupabaseBackend = bool.fromEnvironment(
-    'USE_SUPABASE_BACKEND',
-  );
-
   late final AuthService _auth;
   late final DatabaseService _db;
   late final StorageService _storage;
 
-  bool get isFirebaseAvailable => !kUseSupabaseBackend;
+  bool get isFirebaseAvailable => false;
 
   @override
   void onInit() {
     super.onInit();
 
-    if (kUseSupabaseBackend) {
-      _auth = SupabaseAuthService();
-      _db = SupabaseDatabaseService();
-      _storage = SupabaseStorageService();
-    } else {
-      _auth = FirebaseAuthService();
-      _db = FirebaseDatabaseService();
-      _storage = FirebaseStorageService();
-    }
+    _auth = SupabaseAuthService();
+    _db = SupabaseDatabaseService();
+    _storage = SupabaseStorageService();
   }
 
   @override
