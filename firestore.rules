@@ -1,0 +1,94 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Core helper functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    function getUserData() {
+      return get(/databases/$(database)/documents/users/request.auth.uid).data;
+    }
+    
+    function getUserRole() {
+      return getUserData().role;
+    }
+    
+    function hasRole(role) {
+      return isAuthenticated() && (getUserRole() == role || getUserRole() == role.toLowerCase());
+    }
+    
+    function isAdmin() {
+      return hasRole('admin') || hasRole('Admin');
+    }
+    
+    function isDoctor() {
+      return hasRole('doctor') || hasRole('Doctor');
+    }
+    
+    function isNurse() {
+      return hasRole('nurse') || hasRole('Nurse');
+    }
+    
+    function isTech() {
+      return hasRole('xrayTech') || hasRole('labTech') || hasRole('XRayTech') || hasRole('LabTech');
+    }
+
+    // 1. Users collection
+    match /users/{userId} {
+      allow read: if isAuthenticated();
+      // Admin can manage user accounts. Self-registering users cannot grant themselves Admin role.
+      allow create: if isAdmin() || (isAuthenticated() && request.auth.uid == userId && request.resource.data.role != 'admin' && request.resource.data.role != 'Admin');
+      allow update: if isAdmin() || (isAuthenticated() && request.auth.uid == userId && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role']));
+      allow delete: if isAdmin();
+    }
+
+    // 2. Patients collection
+    match /patients/{patientId} {
+      // All authenticated medical staff can read patient directories
+      allow read: if isAuthenticated();
+      
+      // Admin, Doctor, and Nurse can create/update patient profile metadata
+      allow create, update: if isAdmin() || isDoctor() || isNurse();
+      
+      // Admins only can delete patient records
+      allow delete: if isAdmin();
+      
+      // 3. Clinical Services sub-collection (Encounters)
+      match /encounters/{encounterId} {
+        allow read: if isAuthenticated();
+        
+        // Write rules for encounters:
+        // - Admin & Doctor: Full write access
+        // - Nurse: OPD, ER, Vitals, Inpatient stay logs
+        // - Tech: Diagnostic, Lab, and Radiology requests & results
+        allow create, update: if isAdmin()
+          || isDoctor()
+          || (isNurse() && (request.resource.data.type == 'OPDVisit' || request.resource.data.type == 'ERVisit' || request.resource.data.type == 'Vitals' || request.resource.data.type == 'InpatientStay'))
+          || (isTech() && (request.resource.data.type == 'DiagnosticRequest' || request.resource.data.type == 'LabRequest' || request.resource.data.type == 'RadiologyRequest'));
+          
+        allow delete: if isAdmin();
+      }
+    }
+    
+    // 4. Lab Requests collection
+    match /lab_requests/{requestId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAdmin() || isDoctor() || isNurse() || isTech();
+      allow delete: if isAdmin();
+    }
+
+    // 5. Radiology Requests collection
+    match /radiology_requests/{requestId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAdmin() || isDoctor() || isNurse() || isTech();
+      allow delete: if isAdmin();
+    }
+
+    // 6. Audit Logs
+    match /audit_logs/{logId} {
+      allow read, write: if isAdmin();
+    }
+  }
+}

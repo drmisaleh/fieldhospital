@@ -1,0 +1,217 @@
+import '../models/patient.dart';
+import '../models/clinical_service.dart';
+import '../models/ward.dart';
+import '../models/anthropometric_measurement.dart';
+import '../models/outpatient_clinic.dart';
+import '../models/clinical_entry.dart';
+import '../models/clinical_action_models.dart';
+import '../services/database_service.dart';
+import '../models/fluid_record.dart';
+
+class PatientRepository {
+  final DatabaseService _db;
+
+  PatientRepository(this._db);
+
+  DatabaseService get db => _db;
+
+  Stream<List<Patient>> getPatientsStream() {
+    return _db.getPatientsStream();
+  }
+
+  Future<List<Patient>> getPatientsOnce() {
+    return _db.getPatientsOnce();
+  }
+
+  Future<String> addPatient(Patient patient) {
+    return _db.addPatient(patient);
+  }
+
+  Future<void> updatePatient(Patient patient) {
+    return _db.updatePatient(patient);
+  }
+
+  Stream<List<ClinicalService>> getEncounters(String patientId) {
+    return _db.getEncountersStream(patientId);
+  }
+
+  Stream<List<ClinicalService>> getAllEncounters() {
+    return _db.getAllEncountersStream();
+  }
+
+  Future<String> addEncounter(ClinicalService encounter) {
+    return _db.addEncounter(encounter);
+  }
+
+  Future<void> updateEncounter(ClinicalService encounter) {
+    return _db.updateEncounter(encounter);
+  }
+
+  Future<void> deleteEncounter(String encounterId) {
+    return _db.deleteEncounter(encounterId);
+  }
+
+  Stream<List<ClinicalEntry>> getClinicalEntriesStream(String encounterId) {
+    return _db.getClinicalEntriesStream(encounterId);
+  }
+
+  Future<String> addClinicalEntry(ClinicalEntry entry) {
+    return _db.addClinicalEntry(entry);
+  }
+
+  Future<void> updateClinicalEntry(ClinicalEntry entry) {
+    return _db.updateClinicalEntry(entry);
+  }
+
+  Future<void> deleteClinicalEntry(String entryId) {
+    return _db.deleteClinicalEntry(entryId);
+  }
+
+  // Vitals
+  Stream<List<VitalEntry>> getVitalsForEncounter(String encounterId) {
+    return _db.getVitalsForEncounterStream(encounterId);
+  }
+
+  Stream<List<VitalEntry>> getVitalsForPatient(String patientId) {
+    return _db.getVitalsForPatientStream(patientId);
+  }
+
+  Stream<List<VitalEntry>> getAllVitals() {
+    return _db.getAllVitalsStream();
+  }
+
+  Future<String> addVitalEntry(VitalEntry entry) {
+    return _db.addVitalEntry(entry);
+  }
+
+  Future<void> updateVitalEntry(VitalEntry entry) {
+    return _db.updateVitalEntry(entry);
+  }
+
+  Future<void> deleteVitalEntry(String vitalId) {
+    return _db.deleteVitalEntry(vitalId);
+  }
+
+  Stream<List<Ward>> getWardsStream() {
+    return _db.getWardsStream();
+  }
+
+  Future<String> addWard(Ward ward) {
+    return _db.addWard(ward);
+  }
+
+  Future<void> updateWard(Ward ward) {
+    return _db.updateWard(ward);
+  }
+
+  Future<void> deleteWard(String wardId) {
+    return _db.deleteWard(wardId);
+  }
+
+  Stream<List<OutpatientClinic>> getOutpatientClinicsStream() {
+    return _db.getOutpatientClinicsStream();
+  }
+
+  Future<String> addOutpatientClinic(OutpatientClinic clinic) {
+    return _db.addOutpatientClinic(clinic);
+  }
+
+  Future<void> updateOutpatientClinic(OutpatientClinic clinic) {
+    return _db.updateOutpatientClinic(clinic);
+  }
+
+  Future<void> deleteOutpatientClinic(String clinicId) {
+    return _db.deleteOutpatientClinic(clinicId);
+  }
+
+  Stream<List<AnthropometricMeasurement>> getAnthropometricsStream(String patientId) {
+    return _db.getAnthropometricsStream(patientId);
+  }
+
+  Stream<List<AnthropometricMeasurement>> getEncounterAnthropometricsStream(String encounterId) {
+    return _db.getEncounterAnthropometricsStream(encounterId);
+  }
+
+  Stream<List<AnthropometricMeasurement>> getAllAnthropometrics() {
+    return _db.getAllAnthropometricsStream();
+  }
+
+  Future<String> addAnthropometricMeasurement(AnthropometricMeasurement measurement) {
+    return _db.addAnthropometricMeasurement(measurement);
+  }
+
+  Future<void> updateAnthropometricMeasurement(AnthropometricMeasurement measurement) {
+    return _db.updateAnthropometricMeasurement(measurement);
+  }
+
+  Future<void> deleteAnthropometricMeasurement(String id) {
+    return _db.deleteAnthropometricMeasurement(id);
+  }
+
+  // Lab Requests
+  Stream<List<LabActionOrder>> getAllLabRequests() {
+    return _db.getAllLabRequestsStream();
+  }
+
+  Stream<List<LabActionOrder>> getLabRequestsForEncounter(String encounterId) {
+    return _db.getLabRequestsForEncounterStream(encounterId);
+  }
+
+  Stream<List<LabActionOrder>> getLabRequestsForPatient(String patientId) {
+    return _db.getLabRequestsForPatientStream(patientId);
+  }
+
+  Future<String> addLabRequest(LabActionOrder request) {
+    return _db.addLabRequest(request);
+  }
+
+  Future<void> updateLabRequest(LabActionOrder request) {
+    return _db.updateLabRequest(request);
+  }
+
+  Future<void> deleteLabRequest(String requestId) {
+    return _db.deleteLabRequest(requestId);
+  }
+
+  // Radiology Requests
+  Stream<List<RadiologyActionOrder>> getAllRadiologyRequests() {
+    return _db.getAllRadiologyRequestsStream();
+  }
+
+  Stream<List<RadiologyActionOrder>> getRadiologyRequestsForEncounter(String encounterId) {
+    return _db.getRadiologyRequestsForEncounterStream(encounterId);
+  }
+
+  Stream<List<RadiologyActionOrder>> getRadiologyRequestsForPatient(String patientId) {
+    return _db.getRadiologyRequestsForPatientStream(patientId);
+  }
+
+  Future<String> addRadiologyRequest(RadiologyActionOrder request) {
+    return _db.addRadiologyRequest(request);
+  }
+
+  Future<void> updateRadiologyRequest(RadiologyActionOrder request) {
+    return _db.updateRadiologyRequest(request);
+  }
+
+  Future<void> deleteRadiologyRequest(String requestId) {
+    return _db.deleteRadiologyRequest(requestId);
+  }
+
+  // Fluid Balance Records
+  Stream<List<FluidRecord>> getFluidRecordsForEncounter(String encounterId) {
+    return _db.getFluidRecordsForEncounterStream(encounterId);
+  }
+
+  Future<String> addFluidRecord(FluidRecord record) {
+    return _db.addFluidRecord(record);
+  }
+
+  Future<void> updateFluidRecord(FluidRecord record) {
+    return _db.updateFluidRecord(record);
+  }
+
+  Future<void> deleteFluidRecord(String id) {
+    return _db.deleteFluidRecord(id);
+  }
+}

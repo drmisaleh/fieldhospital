@@ -1,0 +1,1653 @@
+import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:intl/intl.dart';
+import '../../../../data/models/clinical_action_models.dart';
+
+enum UnifiedMedicationFormMode {
+  start,
+  plan,
+  adjust;
+
+  String get title {
+    switch (this) {
+      case UnifiedMedicationFormMode.start:
+        return 'Start Medication Order';
+      case UnifiedMedicationFormMode.plan:
+        return 'Add Medication to Plan';
+      case UnifiedMedicationFormMode.adjust:
+        return 'Adjust Medication Regimen';
+    }
+  }
+
+  String get subtitle {
+    switch (this) {
+      case UnifiedMedicationFormMode.start:
+        return 'Prescribe new medication and activate schedule';
+      case UnifiedMedicationFormMode.plan:
+        return 'Stage medication order within clinical plan';
+      case UnifiedMedicationFormMode.adjust:
+        return 'Modify regimen properties while preserving historical audit trail';
+    }
+  }
+}
+
+class UnifiedMedicationFormDialog extends StatefulWidget {
+  final String patientId;
+  final String encounterId;
+  final String planId;
+  final String? diagnosisId;
+  final double? patientWeightKg;
+  final bool isErEncounter;
+  final UnifiedMedicationFormMode mode;
+  final MedicationOrder? originalOrder;
+  final Function(
+    MedicationOrder order, {
+    Map<String, Map<String, String>>? changes,
+    String? adjustmentReason,
+  })
+  onSubmit;
+
+  const UnifiedMedicationFormDialog({
+    super.key,
+    required this.patientId,
+    required this.encounterId,
+    required this.planId,
+    this.diagnosisId,
+    this.patientWeightKg,
+    this.isErEncounter = false,
+    this.mode = UnifiedMedicationFormMode.start,
+    this.originalOrder,
+    required this.onSubmit,
+  });
+
+  @override
+  State<UnifiedMedicationFormDialog> createState() =>
+      _UnifiedMedicationFormDialogState();
+}
+
+class _UnifiedMedicationFormDialogState
+    extends State<UnifiedMedicationFormDialog> {
+  final _formKey = GlobalKey<FormState>();
+
+  late TextEditingController _searchController;
+  late TextEditingController _medNameController;
+  late TextEditingController _doseController;
+  late TextEditingController _unitController;
+  late TextEditingController _durationController;
+  late TextEditingController _indicationController;
+  late TextEditingController _instructionsController;
+  late TextEditingController _clinicianController;
+  late TextEditingController _adjustmentReasonController;
+
+  // PRN fields
+  late TextEditingController _minIntervalController;
+  // Structured 24h ceiling: cumulative amount (in the order's dose unit)
+  // and/or an explicit max dose count — never inferred from free text.
+  late TextEditingController _maxDoseAmountController;
+  late TextEditingController _maxDosesCountController;
+
+  // Continuous Infusion fields
+  late TextEditingController _rateController;
+  late TextEditingController _dosingUnitController;
+  late TextEditingController _carrierFluidController;
+  late TextEditingController _concentrationController;
+  late TextEditingController _titrationTargetController;
+  late TextEditingController _minRateController;
+  late TextEditingController _maxRateController;
+  late TextEditingController _adjustmentsController;
+  late TextEditingController _monitoringController;
+
+  static const List<String> _dosingUnits = [
+    'mL/hr',
+    'mcg/kg/min',
+    'mcg/min',
+    'units/hr',
+    'mg/hr',
+    'drops/min',
+  ];
+
+  static const List<String> _carrierFluids = [
+    '50 mL D5W',
+    '100 mL D5W',
+    '100 mL Normal Saline 0.9%',
+    '250 mL Normal Saline 0.9%',
+    '500 mL Normal Saline 0.9%',
+    '500 mL Ringer\'s Lactate',
+    '1000 mL Normal Saline 0.9%',
+    '1000 mL Ringer\'s Lactate',
+    'None / Neat',
+  ];
+
+  late String _selectedRoute;
+  late String _selectedFrequency;
+  late ActionPriority _selectedPriority;
+  late MedicationScheduleType _scheduleType;
+  late DateTime _startAt;
+  DateTime? _effectiveDate;
+
+  static const List<Map<String, String>> _frequencyOptions = [
+    {'code': 'QD', 'label': 'QD — Once daily (morning)'},
+    {'code': 'QHS', 'label': 'QHS — Once daily (at bedtime)'},
+    {'code': 'BID', 'label': 'BID — Twice daily (daytime)'},
+    {'code': 'Q12H', 'label': 'Q12H — Every 12 hours (strict)'},
+    {'code': 'TID', 'label': 'TID — 3 times daily (with meals)'},
+    {'code': 'Q8H', 'label': 'Q8H — Every 8 hours (strict)'},
+    {'code': 'QID', 'label': 'QID — 4 times daily (waking hours)'},
+    {'code': 'Q6H', 'label': 'Q6H — Every 6 hours (strict)'},
+    {'code': 'Q4H', 'label': 'Q4H — Every 4 hours (intensive)'},
+    {'code': 'QOD', 'label': 'QOD — Every other day (48 hours)'},
+    {'code': 'Q72H', 'label': 'Q72H — Every 3 days (72 hours)'},
+    {'code': 'QWEEKLY', 'label': 'Once Weekly (on start day)'},
+    {'code': 'BIW', 'label': 'BIW — Twice weekly (Mon, Thu)'},
+    {'code': 'TIW', 'label': 'TIW — 3 times a week (Mon, Wed, Fri)'},
+    {'code': 'CUSTOM', 'label': 'Custom Schedule / Specific Days...'},
+  ];
+
+  static List<String> get _frequencies =>
+      _frequencyOptions.map((f) => f['code']!).toList();
+
+  static String _normalizeFrequency(String? freq) {
+    if (freq == null) return 'QD';
+    if (freq == 'Q24H' || freq == 'DAILY' || freq == 'ONCE') return 'QD';
+    if (freq.contains('CUSTOM') || freq.contains('Weekly') || freq.contains('Every')) {
+      return _frequencies.contains(freq) ? freq : 'CUSTOM';
+    }
+    return _frequencies.contains(freq) ? freq : 'QD';
+  }
+
+  /// Extracts the leading numeric portion of a stored rate string (e.g.
+  /// "0.05 mcg/kg/min" -> "0.05"). Infusion rate/min-rate/max-rate are
+  /// persisted as combined "value unit" strings, but the unit is also
+  /// tracked separately via dosingUnit — so re-seeding a numeric-only
+  /// TextField with the combined string (and later re-appending dosingUnit
+  /// on submit) would compound the unit on every adjust. Always seed
+  /// numeric rate fields through this helper, never with the raw combined
+  /// string.
+  static String _numericRatePrefix(String? combined, {String fallback = ''}) {
+    if (combined == null || combined.trim().isEmpty) return fallback;
+    final match = RegExp(r'^[\d.]+').firstMatch(combined.trim());
+    return match?.group(0) ?? fallback;
+  }
+
+  // Custom Schedule State
+  String _customScheduleMode = 'weekdays'; // 'weekdays' | 'interval'
+  Set<int> _customWeekdays = {1, 3, 5}; // 1=Mon .. 7=Sun
+  late TextEditingController _customIntervalController;
+  String _customIntervalUnit = 'Hours'; // 'Hours' | 'Days'
+
+  final List<Map<String, String>> _medicationCatalog = [
+    {
+      'name': 'Ceftriaxone',
+      'dose': '2',
+      'unit': 'g',
+      'route': 'IV',
+      'freq': 'QD',
+    },
+    {
+      'name': 'Omeprazole',
+      'dose': '40',
+      'unit': 'mg',
+      'route': 'IV',
+      'freq': 'QD',
+    },
+    {
+      'name': 'Paracetamol',
+      'dose': '1',
+      'unit': 'g',
+      'route': 'IV',
+      'freq': 'PRN',
+    },
+    {
+      'name': 'Noradrenaline Infusion',
+      'dose': '4',
+      'unit': 'mg',
+      'route': 'IV',
+      'freq': 'Continuous',
+      'carrier': '50 mL D5W',
+      'rate': '0.05',
+      'dosingUnit': 'mcg/kg/min',
+      'target': 'Maintain MAP > 65 mmHg',
+      'minRate': '0.02',
+      'maxRate': '0.5',
+    },
+    {
+      'name': 'Heparin Infusion',
+      'dose': '25000',
+      'unit': 'units',
+      'route': 'IV',
+      'freq': 'Continuous',
+      'carrier': '250 mL Normal Saline 0.9%',
+      'rate': '1000',
+      'dosingUnit': 'units/hr',
+      'target': 'Target PTT 60–80 seconds',
+      'minRate': '500',
+      'maxRate': '2000',
+    },
+    {
+      'name': 'Insulin Regular Infusion',
+      'dose': '100',
+      'unit': 'units',
+      'route': 'IV',
+      'freq': 'Continuous',
+      'carrier': '100 mL Normal Saline 0.9%',
+      'rate': '5',
+      'dosingUnit': 'units/hr',
+      'target': 'Blood Glucose 140–180 mg/dL',
+      'minRate': '1',
+      'maxRate': '20',
+    },
+    {
+      'name': 'Propofol 1% Infusion',
+      'dose': '1000',
+      'unit': 'mg',
+      'route': 'IV',
+      'freq': 'Continuous',
+      'carrier': 'None / Neat',
+      'rate': '25',
+      'dosingUnit': 'mcg/kg/min',
+      'target': 'RASS Score -2 to -1',
+      'minRate': '5',
+      'maxRate': '50',
+    },
+    {
+      'name': 'Maintenance 0.9% Saline',
+      'dose': '1000',
+      'unit': 'mL',
+      'route': 'IV',
+      'freq': 'Continuous',
+      'carrier': 'None / Neat',
+      'rate': '100',
+      'dosingUnit': 'mL/hr',
+      'target': 'Hydration / Line patency',
+    },
+    {
+      'name': 'Metronidazole',
+      'dose': '500',
+      'unit': 'mg',
+      'route': 'IV',
+      'freq': 'Q8H',
+    },
+    {
+      'name': 'Morphine',
+      'dose': '5',
+      'unit': 'mg',
+      'route': 'IV',
+      'freq': 'PRN',
+    },
+  ];
+
+  final List<String> _routes = [
+    'IV',
+    'PO',
+    'IM',
+    'SC',
+    'Sublingual',
+    'Inhalation',
+    'Topical',
+    'PR',
+  ];
+  final List<String> _units = [
+    'mg',
+    'g',
+    'mcg',
+    'mL',
+    'units',
+    'tablets',
+    'puffs',
+    'drops',
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    final orig = widget.originalOrder;
+
+    _customIntervalController = TextEditingController(text: '36');
+    _dosingUnitController = TextEditingController(text: 'mL/hr');
+    _carrierFluidController = TextEditingController(text: '50 mL D5W');
+    _titrationTargetController = TextEditingController();
+    _minRateController = TextEditingController();
+    _maxRateController = TextEditingController();
+
+    if (orig != null && widget.mode == UnifiedMedicationFormMode.adjust) {
+      _searchController = TextEditingController(text: orig.medicationName);
+      _medNameController = TextEditingController(text: orig.medicationName);
+      _doseController = TextEditingController(text: orig.dose);
+      _unitController = TextEditingController(text: orig.unit);
+      _durationController = TextEditingController(
+        text: orig.duration ?? '7 days',
+      );
+      _indicationController = TextEditingController(
+        text: orig.indication ?? '',
+      );
+      _instructionsController = TextEditingController(
+        text: orig.instructions ?? '',
+      );
+      _clinicianController = TextEditingController(
+        text: orig.prescribingClinician,
+      );
+      _adjustmentReasonController = TextEditingController(
+        text: 'Clinical response adjustment',
+      );
+
+      _minIntervalController = TextEditingController(
+        text: orig.minimumIntervalMinutes?.toString() ?? '240',
+      );
+      _maxDoseAmountController = TextEditingController(
+        text: (orig.schedule.maxDoseAmountPer24h ?? orig.maxDoseAmountPer24h)?.toString() ?? '',
+      );
+      _maxDosesCountController = TextEditingController(
+        text: orig.schedule.maxDosesPer24h?.toString() ?? '',
+      );
+      _rateController = TextEditingController(
+        text: _numericRatePrefix(orig.currentInfusionRate ?? orig.infusionRate, fallback: '10'),
+      );
+      _dosingUnitController.text = orig.dosingUnit ?? orig.schedule.dosingUnit ?? 'mL/hr';
+      _carrierFluidController.text = orig.carrierFluid ?? orig.schedule.carrierFluid ?? '50 mL D5W';
+      _concentrationController = TextEditingController(
+        text: orig.concentration ?? orig.schedule.concentration ?? '100 units / 100 mL NS',
+      );
+      _titrationTargetController.text = orig.titrationTarget ?? orig.schedule.titrationTarget ?? '';
+      _minRateController.text = _numericRatePrefix(orig.minInfusionRate ?? orig.schedule.minInfusionRate);
+      _maxRateController.text = _numericRatePrefix(orig.maxInfusionRate ?? orig.schedule.maxInfusionRate);
+      _adjustmentsController = TextEditingController(
+        text: orig.adjustments ?? '',
+      );
+      _monitoringController = TextEditingController(
+        text: orig.monitoringRequirements ?? 'Check vitals q4h',
+      );
+
+      if (orig.schedule.daysOfWeek != null && orig.schedule.daysOfWeek!.isNotEmpty) {
+        _customWeekdays = orig.schedule.daysOfWeek!.toSet();
+        _customScheduleMode = 'weekdays';
+      } else if (orig.schedule.intervalHours != null) {
+        _customIntervalController.text = orig.schedule.intervalHours.toString();
+        _customScheduleMode = 'interval';
+      }
+
+      _selectedRoute = _routes.contains(orig.route)
+          ? orig.route
+          : _routes.first;
+      _selectedFrequency = orig.scheduleType == MedicationScheduleType.prn
+          ? 'PRN'
+          : (orig.scheduleType == MedicationScheduleType.continuous
+              ? 'Continuous'
+              : (orig.scheduleType == MedicationScheduleType.stat
+                  ? 'STAT'
+                  : _normalizeFrequency(orig.frequency)));
+      _selectedPriority = orig.priority;
+      _scheduleType = orig.scheduleType;
+      _startAt = orig.startAt;
+      _effectiveDate = DateTime.now();
+    } else {
+      _searchController = TextEditingController();
+      _medNameController = TextEditingController(text: 'Ceftriaxone');
+      _doseController = TextEditingController(text: '2');
+      _unitController = TextEditingController(text: 'g');
+      _durationController = TextEditingController(text: '7 days');
+      _indicationController = TextEditingController();
+      _instructionsController = TextEditingController();
+      _clinicianController = TextEditingController(text: 'Dr. Clinician');
+      _adjustmentReasonController = TextEditingController();
+
+      _minIntervalController = TextEditingController(text: '240');
+      _maxDoseAmountController = TextEditingController();
+      _maxDosesCountController = TextEditingController();
+      _rateController = TextEditingController(text: '10');
+      _concentrationController = TextEditingController(
+        text: '100 units / 100 mL NS',
+      );
+      _adjustmentsController = TextEditingController();
+      _monitoringController = TextEditingController(text: 'Check vitals q4h');
+
+      _selectedRoute = 'IV';
+      _selectedFrequency = 'QD';
+      _selectedPriority = ActionPriority.routine;
+      _scheduleType = widget.isErEncounter
+          ? MedicationScheduleType.stat
+          : MedicationScheduleType.scheduled;
+      _startAt = DateTime.now();
+    }
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    _medNameController.dispose();
+    _doseController.dispose();
+    _unitController.dispose();
+    _durationController.dispose();
+    _indicationController.dispose();
+    _instructionsController.dispose();
+    _clinicianController.dispose();
+    _adjustmentReasonController.dispose();
+    _minIntervalController.dispose();
+    _maxDoseAmountController.dispose();
+    _maxDosesCountController.dispose();
+    _rateController.dispose();
+    _dosingUnitController.dispose();
+    _carrierFluidController.dispose();
+    _concentrationController.dispose();
+    _titrationTargetController.dispose();
+    _minRateController.dispose();
+    _maxRateController.dispose();
+    _adjustmentsController.dispose();
+    _monitoringController.dispose();
+    _customIntervalController.dispose();
+    super.dispose();
+  }
+
+  void _applyCatalogItem(Map<String, String> item) {
+    setState(() {
+      _medNameController.text = item['name']!;
+      _searchController.text = item['name']!;
+      _doseController.text = item['dose']!;
+      _unitController.text = item['unit']!;
+      _selectedRoute = item['route']!;
+      // Always overwrite every continuous-infusion field to the new item's
+      // value OR clear it — never leave the previous drug's guardrails
+      // attached to a different drug (e.g. Heparin's 500-2000 units/hr
+      // limits must not survive a switch to Maintenance Saline).
+      _carrierFluidController.text = item['carrier'] ?? '';
+      _rateController.text = item['rate'] ?? '';
+      _dosingUnitController.text = item['dosingUnit'] ?? _dosingUnits.first;
+      _titrationTargetController.text = item['target'] ?? '';
+      _minRateController.text = item['minRate'] ?? '';
+      _maxRateController.text = item['maxRate'] ?? '';
+
+      if (widget.isErEncounter) {
+        _scheduleType = MedicationScheduleType.stat;
+        _selectedFrequency = 'STAT';
+      } else if (item['freq'] == 'Continuous') {
+        _scheduleType = MedicationScheduleType.continuous;
+        _selectedFrequency = 'Continuous';
+      } else if (item['freq']!.contains('PRN')) {
+        _scheduleType = MedicationScheduleType.prn;
+        _selectedFrequency = 'PRN';
+      } else if (item['freq'] == 'STAT') {
+        _scheduleType = MedicationScheduleType.stat;
+        _selectedFrequency = 'STAT';
+      } else {
+        _scheduleType = MedicationScheduleType.scheduled;
+        _selectedFrequency = _normalizeFrequency(item['freq']);
+      }
+    });
+  }
+
+  MedicationOrder _buildResultingOrder() {
+    final medName = _medNameController.text.trim();
+    final dose = _doseController.text.trim();
+    final unit = _unitController.text.trim();
+    final route = _selectedRoute;
+
+    String freq;
+    MedicationSchedule schedule;
+
+    final rateVal = _rateController.text.trim();
+    final dosingUnit = _dosingUnitController.text.trim();
+    final combinedRate = rateVal.isNotEmpty ? '$rateVal $dosingUnit' : '10 mL/hr';
+    final carrier = _carrierFluidController.text.trim();
+    final target = _titrationTargetController.text.trim();
+    final minRate = _minRateController.text.trim().isNotEmpty ? '${_minRateController.text.trim()} $dosingUnit' : null;
+    final maxRate = _maxRateController.text.trim().isNotEmpty ? '${_maxRateController.text.trim()} $dosingUnit' : null;
+
+    final maxDoseAmount = num.tryParse(_maxDoseAmountController.text.trim());
+    final maxDosesCount = int.tryParse(_maxDosesCountController.text.trim());
+    final maxDoseUnit = maxDoseAmount != null ? unit : null;
+    final maxDailyDoseDisplay = [
+      if (maxDoseAmount != null) '$maxDoseAmount $maxDoseUnit / 24h',
+      if (maxDosesCount != null) '$maxDosesCount doses / 24h',
+    ].join(', ');
+
+    if (_scheduleType == MedicationScheduleType.prn) {
+      freq = 'PRN';
+      schedule = MedicationSchedule.fromLegacyFrequency(
+        freq,
+        _scheduleType,
+        minIntervalMinutes: int.tryParse(_minIntervalController.text.trim()),
+        maxDosesPer24h: maxDosesCount,
+        maxDoseAmountPer24h: maxDoseAmount,
+        maxDoseUnit: maxDoseUnit,
+      );
+    } else if (_scheduleType == MedicationScheduleType.continuous) {
+      freq = 'Continuous';
+      schedule = MedicationSchedule.fromLegacyFrequency(
+        freq,
+        _scheduleType,
+        infusionRate: combinedRate,
+        concentration: _concentrationController.text.trim(),
+        carrierFluid: carrier.isNotEmpty ? carrier : null,
+        dosingUnit: dosingUnit.isNotEmpty ? dosingUnit : 'mL/hr',
+        titrationTarget: target.isNotEmpty ? target : null,
+        minInfusionRate: minRate,
+        maxInfusionRate: maxRate,
+      );
+    } else if (_scheduleType == MedicationScheduleType.stat) {
+      freq = 'STAT';
+      schedule = MedicationSchedule.fromLegacyFrequency(
+        freq,
+        _scheduleType,
+      );
+    } else if (_selectedFrequency == 'CUSTOM') {
+      if (_customScheduleMode == 'weekdays') {
+        final sortedDays = _customWeekdays.isEmpty ? [_startAt.weekday] : (_customWeekdays.toList()..sort());
+        const dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+        final dayStr = sortedDays.map((d) => dayNames[d - 1]).join(', ');
+        freq = 'Weekly ($dayStr)';
+        schedule = MedicationSchedule(
+          kind: ScheduleKind.weekly,
+          daysOfWeek: sortedDays,
+          clockTimes: [DateFormat('HH:mm').format(_startAt)],
+        );
+      } else {
+        final intervalVal = int.tryParse(_customIntervalController.text.trim()) ?? 36;
+        final totalHours = _customIntervalUnit == 'Days' ? (intervalVal * 24) : intervalVal;
+        freq = 'Every $intervalVal ${_customIntervalUnit.toLowerCase()}';
+        schedule = MedicationSchedule(
+          kind: ScheduleKind.fixedInterval,
+          intervalHours: totalHours,
+        );
+      }
+    } else {
+      freq = _selectedFrequency;
+      schedule = MedicationSchedule.fromLegacyFrequency(
+        freq,
+        _scheduleType,
+      );
+    }
+
+    final dur = (_scheduleType == MedicationScheduleType.prn ||
+            _scheduleType == MedicationScheduleType.stat ||
+            _scheduleType == MedicationScheduleType.continuous)
+        ? null
+        : _durationController.text.trim();
+    final indication = _indicationController.text.trim();
+    final instructions = _instructionsController.text.trim();
+    final clinician = _clinicianController.text.trim();
+
+    final isAdjusting =
+        widget.mode == UnifiedMedicationFormMode.adjust &&
+        widget.originalOrder != null;
+    final orig = widget.originalOrder;
+
+    final version = isAdjusting ? (orig!.version + 1) : 1;
+    final parentId = isAdjusting ? orig!.id : null;
+    final effective = isAdjusting ? (_effectiveDate ?? DateTime.now()) : null;
+
+    final course = MedicationCourse.fromLegacyDuration(
+      dur,
+      _scheduleType,
+      null,
+    );
+
+    return MedicationOrder(
+      id: isAdjusting ? '' : (orig?.id ?? ''),
+      patientId: widget.patientId,
+      encounterId: widget.encounterId,
+      planId: widget.planId,
+      diagnosisId: widget.diagnosisId,
+      medicationId: medName,
+      medicationName: medName,
+      dose: dose,
+      unit: unit,
+      route: route,
+      frequency: freq,
+      scheduleType: _scheduleType,
+      schedule: schedule,
+      duration: dur,
+      course: course,
+      startAt: isAdjusting ? (effective ?? DateTime.now()) : _startAt,
+      indication: indication.isNotEmpty ? indication : null,
+      priority: _selectedPriority,
+      instructions: instructions.isNotEmpty ? instructions : null,
+      prescribingClinician: clinician.isNotEmpty ? clinician : 'Physician',
+      createdAt: DateTime.now(),
+      updatedAt: DateTime.now(),
+      status: MedicationOrderStatus.active,
+      minimumIntervalMinutes: int.tryParse(_minIntervalController.text.trim()),
+      maxDailyDose: maxDailyDoseDisplay,
+      maxDoseAmountPer24h: maxDoseAmount,
+      maxDoseUnit: maxDoseUnit,
+      isStat: _scheduleType == MedicationScheduleType.stat,
+      infusionRate: combinedRate,
+      concentration: _concentrationController.text.trim(),
+      carrierFluid: carrier.isNotEmpty ? carrier : null,
+      dosingUnit: dosingUnit.isNotEmpty ? dosingUnit : 'mL/hr',
+      titrationTarget: target.isNotEmpty ? target : null,
+      minInfusionRate: minRate,
+      maxInfusionRate: maxRate,
+      adjustments: _adjustmentsController.text.trim(),
+      monitoringRequirements: _monitoringController.text.trim(),
+      parentOrderId: parentId,
+      version: version,
+      effectiveDate: effective,
+    );
+  }
+
+  Future<void> _selectFirstDoseTime() async {
+    final pickedDate = await showDatePicker(
+      context: context,
+      initialDate: _startAt,
+      firstDate: DateTime.now().subtract(const Duration(days: 1)),
+      lastDate: DateTime.now().add(const Duration(days: 365)),
+    );
+    if (pickedDate == null || !mounted) return;
+
+    final pickedTime = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(_startAt),
+    );
+    if (pickedTime == null || !mounted) return;
+
+    setState(() {
+      _startAt = DateTime(
+        pickedDate.year,
+        pickedDate.month,
+        pickedDate.day,
+        pickedTime.hour,
+        pickedTime.minute,
+      );
+    });
+  }
+
+  void _handleFormSubmission() {
+
+    if (!_formKey.currentState!.validate()) return;
+
+    final newOrder = _buildResultingOrder();
+    Map<String, Map<String, String>>? changes;
+    String? reason;
+
+    if (widget.mode == UnifiedMedicationFormMode.adjust &&
+        widget.originalOrder != null) {
+      changes = widget.originalOrder!.computeDiff(newOrder);
+      reason = _adjustmentReasonController.text.trim();
+    }
+
+    widget.onSubmit(newOrder, changes: changes, adjustmentReason: reason);
+    Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isAdjust = widget.mode == UnifiedMedicationFormMode.adjust;
+    final candidateOrder = _buildResultingOrder();
+    final diff = (isAdjust && widget.originalOrder != null)
+        ? widget.originalOrder!.computeDiff(candidateOrder)
+        : <String, Map<String, String>>{};
+
+    return Dialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: Container(
+        width: 720,
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.of(context).size.height * 0.88,
+        ),
+        padding: const EdgeInsets.all(24),
+        child: Form(
+          key: _formKey,
+          child: Column(
+            children: [
+              // Header
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: isAdjust
+                          ? Colors.amber.shade50
+                          : const Color(0xFFECFDF5),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      isAdjust ? LucideIcons.sliders : LucideIcons.pill,
+                      color: isAdjust
+                          ? Colors.amber.shade800
+                          : const Color(0xFF059669),
+                      size: 24,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          widget.mode.title,
+                          style: const TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        Text(
+                          widget.mode.subtitle,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Colors.grey.shade600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(LucideIcons.x),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              const Divider(),
+              const SizedBox(height: 8),
+
+              Expanded(
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // ADJUST mode Banner: Current vs Adjusted Diff
+                      if (isAdjust && widget.originalOrder != null) ...[
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: Colors.amber.shade50,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: Colors.amber.shade200),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Icon(
+                                    LucideIcons.history,
+                                    size: 16,
+                                    color: Colors.amber.shade900,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    'Active Regimen (v${widget.originalOrder!.version}): ${widget.originalOrder!.formattedRegimen}',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.bold,
+                                      color: Colors.amber.shade900,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              if (diff.isNotEmpty) ...[
+                                const SizedBox(height: 8),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 4,
+                                  children: diff.entries.map((e) {
+                                    return Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 4,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: Colors.white,
+                                        borderRadius: BorderRadius.circular(4),
+                                        border: Border.all(
+                                          color: Colors.amber.shade400,
+                                        ),
+                                      ),
+                                      child: RichText(
+                                        text: TextSpan(
+                                          style: const TextStyle(
+                                            fontSize: 11,
+                                            color: Colors.black87,
+                                          ),
+                                          children: [
+                                            TextSpan(
+                                              text: '${e.key}: ',
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.bold,
+                                              ),
+                                            ),
+                                            TextSpan(
+                                              text: '${e.value['from']} ',
+                                              style: const TextStyle(
+                                                decoration:
+                                                    TextDecoration.lineThrough,
+                                                color: Colors.red,
+                                              ),
+                                            ),
+                                            const TextSpan(text: '→ '),
+                                            TextSpan(
+                                              text: '${e.value['to']}',
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.bold,
+                                                color: Color(0xFF059669),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    );
+                                  }).toList(),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        TextFormField(
+                          controller: _adjustmentReasonController,
+                          validator: (v) => (v == null || v.trim().isEmpty)
+                              ? 'Adjustment reason is required'
+                              : null,
+                          decoration: const InputDecoration(
+                            labelText: 'Adjustment Reason *',
+                            hintText:
+                                'e.g. Dose increased due to persistent infection...',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                            prefixIcon: Icon(
+                              LucideIcons.messageSquare,
+                              size: 18,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                      ],
+
+                      // Presets Catalog
+                      const Text(
+                        'Select from Medication Catalog',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        height: 36,
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          itemCount: _medicationCatalog.length,
+                          separatorBuilder: (_, __) => const SizedBox(width: 8),
+                          itemBuilder: (ctx, idx) {
+                            final item = _medicationCatalog[idx];
+                            final isSelected =
+                                _medNameController.text == item['name'];
+                            return ChoiceChip(
+                              label: Text(
+                                item['name']!,
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                              selected: isSelected,
+                              selectedColor: const Color(0xFFD1FAE5),
+                              onSelected: (_) => _applyCatalogItem(item),
+                            );
+                          },
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+
+                      // Medication Name & Dose
+                      Row(
+                        children: [
+                          Expanded(
+                            flex: 3,
+                            child: TextFormField(
+                              controller: _medNameController,
+                              validator: (v) => (v == null || v.trim().isEmpty)
+                                  ? 'Medication name required'
+                                  : null,
+                              decoration: const InputDecoration(
+                                labelText: 'Medication Name *',
+                                border: OutlineInputBorder(),
+                                isDense: true,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            flex: 2,
+                            child: TextFormField(
+                              controller: _doseController,
+                              validator: (v) => (v == null || v.trim().isEmpty)
+                                  ? 'Dose required'
+                                  : null,
+                              decoration: const InputDecoration(
+                                labelText: 'Dose Amount *',
+                                border: OutlineInputBorder(),
+                                isDense: true,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            flex: 2,
+                            child: DropdownButtonFormField<String>(
+                              isExpanded: true,
+                              value: _units.contains(_unitController.text)
+                                  ? _unitController.text
+                                  : _units.first,
+                              decoration: const InputDecoration(
+                                labelText: 'Dose Unit *',
+                                border: OutlineInputBorder(),
+                                isDense: true,
+                              ),
+                              items: _units
+                                  .map(
+                                    (u) => DropdownMenuItem(
+                                      value: u,
+                                      child: Text(u),
+                                    ),
+                                  )
+                                  .toList(),
+                              onChanged: (val) {
+                                if (val != null) {
+                                  setState(() => _unitController.text = val);
+                                }
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+
+                      // Route & Schedule Type
+                      Row(
+                        children: [
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              isExpanded: true,
+                              value: _selectedRoute,
+                              decoration: const InputDecoration(
+                                labelText: 'Route *',
+                                border: OutlineInputBorder(),
+                                isDense: true,
+                              ),
+                              items: _routes
+                                  .map(
+                                    (r) => DropdownMenuItem(
+                                      value: r,
+                                      child: Text(r),
+                                    ),
+                                  )
+                                  .toList(),
+                              onChanged: (val) {
+                                if (val != null) {
+                                  setState(() => _selectedRoute = val);
+                                }
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child:
+                                DropdownButtonFormField<MedicationScheduleType>(
+                                  isExpanded: true,
+                                  value: _scheduleType,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Schedule Type *',
+                                    border: OutlineInputBorder(),
+                                    isDense: true,
+                                  ),
+                                  items: MedicationScheduleType.values.map((t) {
+                                    return DropdownMenuItem(
+                                      value: t,
+                                      child: Text(t.displayName),
+                                    );
+                                  }).toList(),
+                                  onChanged: (val) {
+                                    if (val != null) {
+                                      setState(() {
+                                        _scheduleType = val;
+                                        if (val ==
+                                            MedicationScheduleType.stat) {
+                                          _selectedFrequency = 'STAT';
+                                        } else if (val ==
+                                            MedicationScheduleType.continuous) {
+                                          _selectedFrequency = 'Continuous';
+                                        } else if (val ==
+                                            MedicationScheduleType.prn) {
+                                          _selectedFrequency = 'PRN';
+                                        } else if (val ==
+                                            MedicationScheduleType.scheduled) {
+                                          if (!_frequencies
+                                              .contains(_selectedFrequency)) {
+                                            _selectedFrequency =
+                                                _frequencies.first;
+                                          }
+                                        }
+                                      });
+                                    }
+                                  },
+                                ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+
+                      // Frequency & Duration (Scheduled Medications Only)
+                      if (_scheduleType == MedicationScheduleType.scheduled) ...[
+                        Row(
+                          children: [
+                            Expanded(
+                              child: DropdownButtonFormField<String>(
+                                isExpanded: true,
+                                value: _frequencies.contains(_selectedFrequency)
+                                    ? _selectedFrequency
+                                    : _frequencies.first,
+                                decoration: const InputDecoration(
+                                  labelText: 'Frequency *',
+                                  border: OutlineInputBorder(),
+                                  isDense: true,
+                                ),
+                                items: _frequencyOptions
+                                    .map(
+                                      (f) => DropdownMenuItem<String>(
+                                        value: f['code']!,
+                                        child: Text(
+                                          f['label']!,
+                                          style: const TextStyle(fontSize: 13),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                    )
+                                    .toList(),
+                                onChanged: (val) {
+                                  if (val != null) {
+                                    setState(() => _selectedFrequency = val);
+                                  }
+                                },
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: TextFormField(
+                                controller: _durationController,
+                                decoration: const InputDecoration(
+                                  labelText: 'Duration / Course',
+                                  hintText: 'e.g. 7 days, 10 doses',
+                                  border: OutlineInputBorder(),
+                                  isDense: true,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 16),
+
+                        // Custom Schedule Configurator Card
+                        if (_selectedFrequency == 'CUSTOM') ...[
+                          Container(
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF0FDF4),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: const Color(0xFF86EFAC)),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Wrap(
+                                  alignment: WrapAlignment.spaceBetween,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  children: [
+                                    const Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(LucideIcons.calendarDays, size: 16, color: Color(0xFF16A34A)),
+                                        SizedBox(width: 8),
+                                        Text(
+                                          'Custom Schedule Parameters',
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 13,
+                                            color: Color(0xFF166534),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    SegmentedButton<String>(
+                                      showSelectedIcon: false,
+                                      segments: const [
+                                        ButtonSegment(
+                                          value: 'weekdays',
+                                          label: Text('Days of Week', style: TextStyle(fontSize: 11)),
+                                          icon: Icon(LucideIcons.calendar, size: 12),
+                                        ),
+                                        ButtonSegment(
+                                          value: 'interval',
+                                          label: Text('Custom Interval', style: TextStyle(fontSize: 11)),
+                                          icon: Icon(LucideIcons.timer, size: 12),
+                                        ),
+                                      ],
+                                      selected: {_customScheduleMode},
+                                      onSelectionChanged: (set) {
+                                        setState(() => _customScheduleMode = set.first);
+                                      },
+                                      style: SegmentedButton.styleFrom(
+                                        visualDensity: VisualDensity.compact,
+                                        selectedBackgroundColor: const Color(0xFF059669),
+                                        selectedForegroundColor: Colors.white,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 12),
+                                if (_customScheduleMode == 'weekdays') ...[
+                                  const Text(
+                                    'Select Days of the Week for Dose Administration:',
+                                    style: TextStyle(fontSize: 11, color: Color(0xFF374151), fontWeight: FontWeight.w500),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Wrap(
+                                    spacing: 6,
+                                    runSpacing: 6,
+                                    children: [
+                                      for (int i = 1; i <= 7; i++)
+                                        FilterChip(
+                                          label: Text(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][i - 1]),
+                                          selected: _customWeekdays.contains(i),
+                                          selectedColor: const Color(0xFF059669),
+                                          checkmarkColor: Colors.white,
+                                          labelStyle: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: _customWeekdays.contains(i) ? FontWeight.bold : FontWeight.normal,
+                                            color: _customWeekdays.contains(i) ? Colors.white : Colors.black87,
+                                          ),
+                                          onSelected: (selected) {
+                                            setState(() {
+                                              if (selected) {
+                                                _customWeekdays.add(i);
+                                              } else {
+                                                if (_customWeekdays.length > 1) {
+                                                  _customWeekdays.remove(i);
+                                                }
+                                              }
+                                            });
+                                          },
+                                        ),
+                                    ],
+                                  ),
+                                ] else ...[
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        flex: 2,
+                                        child: TextFormField(
+                                          controller: _customIntervalController,
+                                          keyboardType: TextInputType.number,
+                                          decoration: const InputDecoration(
+                                            labelText: 'Every *',
+                                            hintText: '36',
+                                            border: OutlineInputBorder(),
+                                            isDense: true,
+                                            fillColor: Colors.white,
+                                            filled: true,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 12),
+                                      Expanded(
+                                        flex: 2,
+                                        child: DropdownButtonFormField<String>(
+                                          isExpanded: true,
+                                          value: _customIntervalUnit,
+                                          decoration: const InputDecoration(
+                                            labelText: 'Unit *',
+                                            border: OutlineInputBorder(),
+                                            isDense: true,
+                                            fillColor: Colors.white,
+                                            filled: true,
+                                          ),
+                                          items: const [
+                                            DropdownMenuItem(value: 'Hours', child: Text('Hours')),
+                                            DropdownMenuItem(value: 'Days', child: Text('Days')),
+                                          ],
+                                          onChanged: (val) {
+                                            if (val != null) setState(() => _customIntervalUnit = val);
+                                          },
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                        ],
+
+                        // First Dose Date & Time Anchor Picker
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF8FAFC),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: const Color(0xFFCBD5E1)),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(LucideIcons.clock, size: 18, color: Color(0xFF0F172A)),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text(
+                                      'First Dose Date & Time (Anchor for Future Doses) *',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.bold,
+                                        color: Color(0xFF64748B),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      DateFormat('EEE, dd MMM yyyy • HH:mm').format(_startAt),
+                                      style: const TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.bold,
+                                        color: Color(0xFF0F172A),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              OutlinedButton.icon(
+                                onPressed: _selectFirstDoseTime,
+                                icon: const Icon(LucideIcons.calendar, size: 14),
+                                label: const Text('Set First Dose Time', style: TextStyle(fontSize: 12)),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: const Color(0xFF2563EB),
+                                  side: const BorderSide(color: Color(0xFF93C5FD)),
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                      ],
+
+
+                      // PRN Specific Configuration
+                      if (_scheduleType == MedicationScheduleType.prn) ...[
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: Colors.amber.shade50,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: Colors.amber.shade200),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'PRN (As Needed) Controls',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 13,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: TextFormField(
+                                      controller: _minIntervalController,
+                                      keyboardType: TextInputType.number,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Min Interval (Minutes)',
+                                        hintText: '240',
+                                        border: OutlineInputBorder(),
+                                        isDense: true,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: TextFormField(
+                                      controller: _maxDoseAmountController,
+                                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                      decoration: InputDecoration(
+                                        labelText: 'Max Cumulative Amount (${_unitController.text.isNotEmpty ? _unitController.text : 'unit'} / 24h)',
+                                        hintText: 'e.g. 4',
+                                        border: const OutlineInputBorder(),
+                                        isDense: true,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: TextFormField(
+                                      controller: _maxDosesCountController,
+                                      keyboardType: TextInputType.number,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Max Doses / 24h (optional)',
+                                        hintText: 'e.g. 4',
+                                        border: OutlineInputBorder(),
+                                        isDense: true,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                _maxDoseAmountController.text.trim().isEmpty && _maxDosesCountController.text.trim().isEmpty
+                                    ? 'No 24h ceiling entered — a default safety limit of 4 doses/24h will be enforced.'
+                                    : 'Amount and dose-count ceilings (whichever are entered) are both enforced independently, against actual administration records — never inferred from free text.',
+                                style: TextStyle(fontSize: 10, color: Colors.amber.shade900),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                      ],
+
+                      // Continuous Infusion Controls
+                      if (_scheduleType ==
+                          MedicationScheduleType.continuous) ...[
+                        Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFEFF6FF),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: const Color(0xFF93C5FD)),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Row(
+                                children: [
+                                  Icon(LucideIcons.activity, size: 16, color: Color(0xFF2563EB)),
+                                  SizedBox(width: 8),
+                                  Text(
+                                    'Continuous Infusion & Titration Parameters',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 13,
+                                      color: Color(0xFF1E40AF),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 12),
+
+                              // Row 1: Rate + Clinical Dosing Unit
+                              Row(
+                                children: [
+                                  Expanded(
+                                    flex: 3,
+                                    child: TextFormField(
+                                      controller: _rateController,
+                                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                      decoration: const InputDecoration(
+                                        labelText: 'Initial Infusion Rate *',
+                                        hintText: 'e.g. 10 or 0.05',
+                                        border: OutlineInputBorder(),
+                                        isDense: true,
+                                        fillColor: Colors.white,
+                                        filled: true,
+                                      ),
+                                      validator: (v) => (_scheduleType == MedicationScheduleType.continuous && (v == null || v.trim().isEmpty))
+                                          ? 'Rate required'
+                                          : null,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    flex: 3,
+                                    child: DropdownButtonFormField<String>(
+                                      isExpanded: true,
+                                      value: _dosingUnits.contains(_dosingUnitController.text)
+                                          ? _dosingUnitController.text
+                                          : _dosingUnits.first,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Dosing Unit *',
+                                        border: OutlineInputBorder(),
+                                        isDense: true,
+                                        fillColor: Colors.white,
+                                        filled: true,
+                                      ),
+                                      items: _dosingUnits.map((u) {
+                                        return DropdownMenuItem(value: u, child: Text(u, overflow: TextOverflow.ellipsis));
+                                      }).toList(),
+                                      onChanged: (val) {
+                                        if (val != null) {
+                                          setState(() => _dosingUnitController.text = val);
+                                        }
+                                      },
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 12),
+
+                              // Row 2: Fluid Carrier / Diluent + Concentration
+                              Row(
+                                children: [
+                                  Expanded(
+                                    flex: 3,
+                                    child: DropdownButtonFormField<String>(
+                                      isExpanded: true,
+                                      value: _carrierFluids.contains(_carrierFluidController.text)
+                                          ? _carrierFluidController.text
+                                          : _carrierFluids.first,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Carrier Fluid / Diluent',
+                                        border: OutlineInputBorder(),
+                                        isDense: true,
+                                        fillColor: Colors.white,
+                                        filled: true,
+                                      ),
+                                      items: _carrierFluids.map((cf) {
+                                        return DropdownMenuItem(value: cf, child: Text(cf, overflow: TextOverflow.ellipsis));
+                                      }).toList(),
+                                      onChanged: (val) {
+                                        if (val != null) {
+                                          setState(() => _carrierFluidController.text = val);
+                                        }
+                                      },
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    flex: 3,
+                                    child: TextFormField(
+                                      controller: _concentrationController,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Concentration / Formulation',
+                                        hintText: 'e.g. 4 mg / 50 mL D5W',
+                                        border: OutlineInputBorder(),
+                                        isDense: true,
+                                        fillColor: Colors.white,
+                                        filled: true,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 12),
+
+                              // Row 3: Titration Target Goal
+                              TextFormField(
+                                controller: _titrationTargetController,
+                                decoration: const InputDecoration(
+                                  labelText: 'Titration Target / Clinical Goal',
+                                  hintText: 'e.g. Maintain MAP > 65 mmHg, Blood Glucose 140–180 mg/dL',
+                                  prefixIcon: Icon(LucideIcons.target, size: 16, color: Color(0xFF2563EB)),
+                                  border: OutlineInputBorder(),
+                                  isDense: true,
+                                  fillColor: Colors.white,
+                                  filled: true,
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+
+                              // Row 4: Safety Limits (Min & Max Rate)
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: TextFormField(
+                                      controller: _minRateController,
+                                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                      decoration: const InputDecoration(
+                                        labelText: 'Min Rate Guardrail',
+                                        hintText: 'e.g. 2',
+                                        prefixIcon: Icon(LucideIcons.shieldAlert, size: 16, color: Color(0xFFD97706)),
+                                        border: OutlineInputBorder(),
+                                        isDense: true,
+                                        fillColor: Colors.white,
+                                        filled: true,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: TextFormField(
+                                      controller: _maxRateController,
+                                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                      decoration: const InputDecoration(
+                                        labelText: 'Max Rate Guardrail',
+                                        hintText: 'e.g. 30',
+                                        prefixIcon: Icon(LucideIcons.shieldAlert, size: 16, color: Color(0xFFDC2626)),
+                                        border: OutlineInputBorder(),
+                                        isDense: true,
+                                        fillColor: Colors.white,
+                                        filled: true,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                      ],
+
+                      // Indication, Instructions, & Clinician
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextFormField(
+                              controller: _indicationController,
+                              decoration: const InputDecoration(
+                                labelText: 'Clinical Indication',
+                                hintText: 'e.g. Sepsis, Severe Pain',
+                                border: OutlineInputBorder(),
+                                isDense: true,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: TextFormField(
+                              controller: _clinicianController,
+                              validator: (v) => (v == null || v.trim().isEmpty)
+                                  ? 'Clinician required'
+                                  : null,
+                              decoration: const InputDecoration(
+                                labelText: 'Prescribing Clinician *',
+                                border: OutlineInputBorder(),
+                                isDense: true,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      TextFormField(
+                        controller: _instructionsController,
+                        maxLines: 2,
+                        decoration: const InputDecoration(
+                          labelText: 'Special Nursing Instructions',
+                          hintText:
+                              'e.g. Take with food, monitor PTT before administration...',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+
+                      // Real-time Regimen Preview Card
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF3F4F6),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: Colors.grey.shade300),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              LucideIcons.eye,
+                              color: Color(0xFF059669),
+                              size: 18,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                'Order Preview: ${candidateOrder.formattedRegimen}',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF1F2937),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
+              const SizedBox(height: 12),
+              const Divider(),
+              const SizedBox(height: 8),
+
+              // Action Buttons
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  OutlinedButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: const Text('Cancel'),
+                  ),
+                  const SizedBox(width: 12),
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: isAdjust
+                          ? Colors.amber.shade800
+                          : const Color(0xFF059669),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 12,
+                      ),
+                    ),
+                    icon: Icon(
+                      isAdjust
+                          ? LucideIcons.checkCheck
+                          : LucideIcons.plusCircle,
+                      size: 18,
+                    ),
+                    label: Text(
+                      isAdjust
+                          ? 'Confirm Regimen Adjustment'
+                          : 'Activate Medication Order',
+                    ),
+                    onPressed: _handleFormSubmission,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

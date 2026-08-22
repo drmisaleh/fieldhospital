@@ -1,0 +1,618 @@
+import 'dart:typed_data';
+import 'package:get/get.dart';
+import 'auth_service.dart';
+import 'database_service.dart';
+import 'storage_service.dart';
+import '../models/user_profile.dart';
+import '../models/patient.dart';
+import '../models/clinical_service.dart';
+import '../models/ward.dart';
+import '../models/operation_theater.dart';
+import '../models/anthropometric_measurement.dart';
+import '../models/outpatient_clinic.dart';
+import '../models/clinical_entry.dart';
+import '../models/diagnosis_model.dart' hide DiagnosisPriority;
+import '../models/clinical_plan_model.dart';
+import '../models/clinical_action_models.dart';
+import '../models/fluid_record.dart';
+
+class ServiceProvider extends GetxController {
+  final RxBool isMockMode = false.obs;
+
+  late final FirebaseAuthService _firebaseAuth;
+  late final FirebaseDatabaseService _firebaseDb;
+  late final FirebaseStorageService _firebaseStorage;
+
+  bool get isFirebaseAvailable => true;
+
+  @override
+  void onInit() {
+    super.onInit();
+
+    // Core Firebase implementations
+    _firebaseAuth = FirebaseAuthService();
+    _firebaseDb = FirebaseDatabaseService();
+    _firebaseStorage = FirebaseStorageService();
+  }
+
+  void toggleMode(bool useMock) {
+    // retired
+  }
+
+  void switchMockRole(UserRole role) {
+    // retired
+  }
+
+  AuthService get auth => _firebaseAuth;
+  DatabaseService get db => _firebaseDb;
+  StorageService get storage => _firebaseStorage;
+}
+
+// -------------------------------------------------------------
+// Delegating Proxy classes to expose to Get.find<Interface>()
+// -------------------------------------------------------------
+
+class DelegatingAuthService implements AuthService {
+  ServiceProvider get _sp => Get.find<ServiceProvider>();
+
+  @override
+  Stream<UserProfile?> get onAuthStateChanged => _sp.auth.onAuthStateChanged;
+
+  @override
+  UserProfile? get currentUser => _sp.auth.currentUser;
+
+  @override
+  Future<UserProfile> login(String email, String password) =>
+      _sp.auth.login(email, password);
+
+  @override
+  Future<UserProfile> register(
+    String email,
+    String password,
+    String name,
+    UserRole role,
+  ) => _sp.auth.register(email, password, name, role);
+
+  @override
+  Future<UserProfile> updateProfile({String? name, String? photoUrl}) =>
+      _sp.auth.updateProfile(name: name, photoUrl: photoUrl);
+
+  @override
+  Future<List<UserProfile>> getAllUsers() => _sp.auth.getAllUsers();
+
+  @override
+  Future<UserProfile> createUser(UserProfile user, String password) =>
+      _sp.auth.createUser(user, password);
+
+  @override
+  Future<UserProfile> updateUser(UserProfile user) => _sp.auth.updateUser(user);
+
+  @override
+  Future<void> toggleUserActiveStatus(String uid, bool isActive) =>
+      _sp.auth.toggleUserActiveStatus(uid, isActive);
+
+  @override
+  Future<void> deleteUser(String uid) => _sp.auth.deleteUser(uid);
+
+  @override
+  Future<void> logout() => _sp.auth.logout();
+}
+
+class DelegatingDatabaseService implements DatabaseService {
+  ServiceProvider get _sp => Get.find<ServiceProvider>();
+
+  @override
+  Stream<List<Patient>> getPatientsStream() => _sp.db.getPatientsStream();
+
+  @override
+  Future<List<Patient>> getPatientsOnce() => _sp.db.getPatientsOnce();
+
+  @override
+  Future<String> addPatient(Patient patient) => _sp.db.addPatient(patient);
+
+  @override
+  Future<void> updatePatient(Patient patient) => _sp.db.updatePatient(patient);
+
+  @override
+  Stream<List<ClinicalService>> getEncountersStream(String patientId) =>
+      _sp.db.getEncountersStream(patientId);
+
+  @override
+  Future<String> addEncounter(ClinicalService encounter) =>
+      _sp.db.addEncounter(encounter);
+
+  @override
+  Future<void> updateEncounter(ClinicalService encounter) =>
+      _sp.db.updateEncounter(encounter);
+
+  @override
+  Future<void> deleteEncounter(String encounterId) =>
+      _sp.db.deleteEncounter(encounterId);
+
+  @override
+  Stream<List<ClinicalEntry>> getClinicalEntriesStream(String encounterId) =>
+      _sp.db.getClinicalEntriesStream(encounterId);
+
+  @override
+  Future<String> addClinicalEntry(ClinicalEntry entry) =>
+      _sp.db.addClinicalEntry(entry);
+
+  @override
+  Future<void> updateClinicalEntry(ClinicalEntry entry) =>
+      _sp.db.updateClinicalEntry(entry);
+
+  @override
+  Future<void> deleteClinicalEntry(String entryId) =>
+      _sp.db.deleteClinicalEntry(entryId);
+
+  // Vitals
+  @override
+  Stream<List<VitalEntry>> getVitalsForEncounterStream(String encounterId) =>
+      _sp.db.getVitalsForEncounterStream(encounterId);
+
+  @override
+  Stream<List<VitalEntry>> getVitalsForPatientStream(String patientId) =>
+      _sp.db.getVitalsForPatientStream(patientId);
+
+  @override
+  Stream<List<VitalEntry>> getAllVitalsStream() => _sp.db.getAllVitalsStream();
+
+  @override
+  Future<String> addVitalEntry(VitalEntry entry) => _sp.db.addVitalEntry(entry);
+
+  @override
+  Future<void> updateVitalEntry(VitalEntry entry) =>
+      _sp.db.updateVitalEntry(entry);
+
+  @override
+  Future<void> deleteVitalEntry(String vitalId) =>
+      _sp.db.deleteVitalEntry(vitalId);
+
+  @override
+  Stream<List<SurgeryActionOrder>> getSurgicalQueueStream() =>
+      _sp.db.getSurgicalQueueStream();
+
+  @override
+  Stream<List<SurgeryActionOrder>> getSurgicalRecordsForEncounter(
+    String encounterId,
+  ) => _sp.db.getSurgicalRecordsForEncounter(encounterId);
+
+  @override
+  Future<String> addSurgicalRecord(SurgeryActionOrder record) =>
+      _sp.db.addSurgicalRecord(record);
+
+  @override
+  Future<void> updateSurgicalRecord(SurgeryActionOrder record) =>
+      _sp.db.updateSurgicalRecord(record);
+
+  @override
+  Future<void> updateSurgeryAnesthesia(
+    String surgeryId,
+    AnesthesiaRecord record,
+  ) => _sp.db.updateSurgeryAnesthesia(surgeryId, record);
+
+  @override
+  Future<void> updateSurgeryNursing(
+    String surgeryId,
+    NursingRecord record,
+  ) => _sp.db.updateSurgeryNursing(surgeryId, record);
+
+  @override
+  Future<void> updateSurgeryOpReport(
+    String surgeryId,
+    OperativeReport report,
+  ) => _sp.db.updateSurgeryOpReport(surgeryId, report);
+
+  @override
+  Future<void> deleteSurgicalRecord(String recordId) =>
+      _sp.db.deleteSurgicalRecord(recordId);
+
+  @override
+  Stream<List<ClinicalService>> getAllEncountersStream() =>
+      _sp.db.getAllEncountersStream();
+
+  @override
+  Stream<List<Ward>> getWardsStream() => _sp.db.getWardsStream();
+
+  @override
+  Future<String> addWard(Ward ward) => _sp.db.addWard(ward);
+
+  @override
+  Future<void> updateWard(Ward ward) => _sp.db.updateWard(ward);
+
+  @override
+  Future<void> deleteWard(String wardId) => _sp.db.deleteWard(wardId);
+
+  @override
+  Stream<List<OperationTheater>> getOTsStream() => _sp.db.getOTsStream();
+
+  @override
+  Future<String> addOT(OperationTheater ot) => _sp.db.addOT(ot);
+
+  @override
+  Future<void> updateOT(OperationTheater ot) => _sp.db.updateOT(ot);
+
+  @override
+  Future<void> deleteOT(String otId) => _sp.db.deleteOT(otId);
+
+  @override
+  Stream<List<OutpatientClinic>> getOutpatientClinicsStream() =>
+      _sp.db.getOutpatientClinicsStream();
+
+  @override
+  Future<String> addOutpatientClinic(OutpatientClinic clinic) =>
+      _sp.db.addOutpatientClinic(clinic);
+
+  @override
+  Future<void> updateOutpatientClinic(OutpatientClinic clinic) =>
+      _sp.db.updateOutpatientClinic(clinic);
+
+  @override
+  Future<void> deleteOutpatientClinic(String clinicId) =>
+      _sp.db.deleteOutpatientClinic(clinicId);
+
+  @override
+  Stream<List<AnthropometricMeasurement>> getAnthropometricsStream(
+    String patientId,
+  ) => _sp.db.getAnthropometricsStream(patientId);
+
+  @override
+  Stream<List<AnthropometricMeasurement>> getEncounterAnthropometricsStream(
+    String encounterId,
+  ) => _sp.db.getEncounterAnthropometricsStream(encounterId);
+
+  @override
+  Stream<List<AnthropometricMeasurement>> getAllAnthropometricsStream() =>
+      _sp.db.getAllAnthropometricsStream();
+
+  @override
+  Future<String> addAnthropometricMeasurement(
+    AnthropometricMeasurement measurement,
+  ) => _sp.db.addAnthropometricMeasurement(measurement);
+
+  @override
+  Future<void> updateAnthropometricMeasurement(
+    AnthropometricMeasurement measurement,
+  ) => _sp.db.updateAnthropometricMeasurement(measurement);
+
+  @override
+  Future<void> deleteAnthropometricMeasurement(String id) =>
+      _sp.db.deleteAnthropometricMeasurement(id);
+
+  // Lab Requests
+  @override
+  Stream<List<LabActionOrder>> getAllLabRequestsStream() =>
+      _sp.db.getAllLabRequestsStream();
+
+  @override
+  Stream<List<LabActionOrder>> getLabRequestsForEncounterStream(
+    String encounterId,
+  ) => _sp.db.getLabRequestsForEncounterStream(encounterId);
+
+  @override
+  Stream<List<LabActionOrder>> getLabRequestsForPatientStream(String patientId) =>
+      _sp.db.getLabRequestsForPatientStream(patientId);
+
+  @override
+  Future<String> addLabRequest(LabActionOrder request) =>
+      _sp.db.addLabRequest(request);
+
+  @override
+  Future<void> updateLabRequest(LabActionOrder request) =>
+      _sp.db.updateLabRequest(request);
+
+  @override
+  Future<void> deleteLabRequest(String requestId) =>
+      _sp.db.deleteLabRequest(requestId);
+
+  // Radiology Requests
+  @override
+  Stream<List<RadiologyActionOrder>> getAllRadiologyRequestsStream() =>
+      _sp.db.getAllRadiologyRequestsStream();
+
+  @override
+  Stream<List<RadiologyActionOrder>> getRadiologyRequestsForEncounterStream(
+    String encounterId,
+  ) => _sp.db.getRadiologyRequestsForEncounterStream(encounterId);
+
+  @override
+  Stream<List<RadiologyActionOrder>> getRadiologyRequestsForPatientStream(
+    String patientId,
+  ) => _sp.db.getRadiologyRequestsForPatientStream(patientId);
+
+  @override
+  Future<String> addRadiologyRequest(RadiologyActionOrder request) =>
+      _sp.db.addRadiologyRequest(request);
+
+  @override
+  Future<void> updateRadiologyRequest(RadiologyActionOrder request) =>
+      _sp.db.updateRadiologyRequest(request);
+
+  @override
+  Future<void> deleteRadiologyRequest(String requestId) =>
+      _sp.db.deleteRadiologyRequest(requestId);
+
+  // Diagnosis Module
+  @override
+  Stream<List<DiagnosisModel>> getDiagnosesForEncounterStream(
+    String encounterId,
+  ) => _sp.db.getDiagnosesForEncounterStream(encounterId);
+
+  @override
+  Stream<List<DiagnosisModel>> getDiagnosesForPatientStream(String patientId) =>
+      _sp.db.getDiagnosesForPatientStream(patientId);
+
+  @override
+  Stream<List<DiagnosisModel>> getChronicProblemsForPatientStream(
+    String patientId,
+  ) => _sp.db.getChronicProblemsForPatientStream(patientId);
+
+  @override
+  Future<DiagnosisModel?> getDiagnosisById(String id) =>
+      _sp.db.getDiagnosisById(id);
+
+  @override
+  Future<String> addDiagnosis(DiagnosisModel diagnosis) =>
+      _sp.db.addDiagnosis(diagnosis);
+
+  @override
+  Future<void> updateDiagnosis(DiagnosisModel diagnosis) =>
+      _sp.db.updateDiagnosis(diagnosis);
+
+  @override
+  Future<void> updateDiagnosisLifecycle(
+    String diagnosisId, {
+    DiagnosisStage? stage,
+    DiagnosisClinicalStatus? status,
+    required String userId,
+    required String userName,
+    String? userRole,
+    String? note,
+  }) => _sp.db.updateDiagnosisLifecycle(
+    diagnosisId,
+    stage: stage,
+    status: status,
+    userId: userId,
+    userName: userName,
+    userRole: userRole,
+    note: note,
+  );
+
+  @override
+  Future<void> attachChronicProblemToEncounter(
+    String diagnosisId,
+    String encounterId,
+    String userId,
+    String userName,
+  ) => _sp.db.attachChronicProblemToEncounter(
+    diagnosisId,
+    encounterId,
+    userId,
+    userName,
+  );
+
+  @override
+  Future<void> convertEncounterToChronicProblem(
+    String diagnosisId,
+    String userId,
+    String userName,
+  ) => _sp.db.convertEncounterToChronicProblem(diagnosisId, userId, userName);
+
+  @override
+  Future<void> linkActivityToDiagnosis(
+    String diagnosisId,
+    String activityType,
+    String activityId,
+  ) => _sp.db.linkActivityToDiagnosis(diagnosisId, activityType, activityId);
+
+  @override
+  Future<void> deleteDiagnosis(String id) => _sp.db.deleteDiagnosis(id);
+
+  // Clinical Plans & Actions
+  @override
+  Stream<List<ClinicalPlan>> getPlansForEncounterStream(String encounterId) =>
+      _sp.db.getPlansForEncounterStream(encounterId);
+
+  @override
+  Stream<List<ClinicalPlan>> getPlansForPatientStream(String patientId) =>
+      _sp.db.getPlansForPatientStream(patientId);
+
+  @override
+  Future<String> createClinicalPlanWithActions({
+    required ClinicalPlan plan,
+    required List<ClinicalAction> actions,
+  }) =>
+      _sp.db.createClinicalPlanWithActions(plan: plan, actions: actions);
+
+  @override
+  Future<void> updateClinicalPlan(ClinicalPlan plan) =>
+      _sp.db.updateClinicalPlan(plan);
+
+  @override
+  Future<void> deleteClinicalPlan(String planId) =>
+      _sp.db.deleteClinicalPlan(planId);
+
+  @override
+  Future<String> ensureActivePlanForEncounter({
+    required String patientId,
+    required String encounterId,
+    String? clinicianName,
+  }) =>
+      _sp.db.ensureActivePlanForEncounter(
+        patientId: patientId,
+        encounterId: encounterId,
+        clinicianName: clinicianName,
+      );
+
+  @override
+  Stream<List<ClinicalAction>> getActionsForPlanStream(String planId) =>
+      _sp.db.getActionsForPlanStream(planId);
+
+  @override
+  Stream<List<ClinicalAction>> getActionsForEncounterStream(String encounterId) =>
+      _sp.db.getActionsForEncounterStream(encounterId);
+
+  @override
+  Stream<List<ClinicalAction>> getActionsForPatientStream(String patientId) =>
+      _sp.db.getActionsForPatientStream(patientId);
+
+  @override
+  Future<void> updateActionStatus({
+    required String collectionName,
+    required String actionId,
+    required String newStatus,
+    String? notes,
+  }) =>
+      _sp.db.updateActionStatus(
+        collectionName: collectionName,
+        actionId: actionId,
+        newStatus: newStatus,
+        notes: notes,
+      );
+
+  // Medication Orders & MAR Architecture
+  @override
+  Stream<List<MedicationOrder>> getMedicationOrdersForEncounterStream(String encounterId) =>
+      _sp.db.getMedicationOrdersForEncounterStream(encounterId);
+
+  @override
+  Future<List<MedicationOrder>> getMedicationOrdersForEncounterOnce(String encounterId) =>
+      _sp.db.getMedicationOrdersForEncounterOnce(encounterId);
+
+
+  @override
+  Stream<List<MedicationOrder>> getMedicationOrdersForPatientStream(String patientId) =>
+      _sp.db.getMedicationOrdersForPatientStream(patientId);
+
+  @override
+  Future<String> createMedicationOrder(MedicationOrder order) =>
+      _sp.db.createMedicationOrder(order);
+
+  @override
+  Future<void> updateMedicationOrder(MedicationOrder order) =>
+      _sp.db.updateMedicationOrder(order);
+
+  @override
+  Future<void> updateInfusionOrderState({
+    required String orderId,
+    required List<MedicationOrderStatus> requiredCurrentStatuses,
+    required Map<String, dynamic> fields,
+  }) =>
+      _sp.db.updateInfusionOrderState(
+        orderId: orderId,
+        requiredCurrentStatuses: requiredCurrentStatuses,
+        fields: fields,
+      );
+
+  @override
+  Future<void> updateMedicationOrderStatus(
+    String orderId,
+    MedicationOrderStatus status, {
+    String? clinicianName,
+    String? reason,
+    String? planId,
+  }) =>
+      _sp.db.updateMedicationOrderStatus(orderId, status, clinicianName: clinicianName, reason: reason, planId: planId);
+
+  @override
+  Future<String> modifyMedicationOrder({
+    required String originalOrderId,
+    required MedicationOrder newOrder,
+    required DateTime effectiveDate,
+  }) =>
+      _sp.db.modifyMedicationOrder(
+        originalOrderId: originalOrderId,
+        newOrder: newOrder,
+        effectiveDate: effectiveDate,
+      );
+
+  @override
+  Future<String> modifyMedicationOrderAtomic({
+    required String originalOrderId,
+    required MedicationOrder newOrder,
+    required DateTime effectiveDate,
+    required String adjustmentReason,
+    Map<String, Map<String, String>>? changes,
+  }) =>
+      _sp.db.modifyMedicationOrderAtomic(
+        originalOrderId: originalOrderId,
+        newOrder: newOrder,
+        effectiveDate: effectiveDate,
+        adjustmentReason: adjustmentReason,
+        changes: changes,
+      );
+
+  @override
+  Stream<List<MedicationAdministrationRecord>> getMedicationAdministrationsForEncounterStream(String encounterId) =>
+      _sp.db.getMedicationAdministrationsForEncounterStream(encounterId);
+
+  @override
+  Stream<List<MedicationAdministrationRecord>> getMedicationAdministrationsForPatientStream(String patientId) =>
+      _sp.db.getMedicationAdministrationsForPatientStream(patientId);
+
+  @override
+  Future<String> recordMedicationAdministration(MedicationAdministrationRecord record) =>
+      _sp.db.recordMedicationAdministration(record);
+
+  @override
+  Stream<List<DoseOccurrence>> getDoseOccurrencesForEncounterStream(String encounterId) =>
+      _sp.db.getDoseOccurrencesForEncounterStream(encounterId);
+
+  @override
+  Future<void> saveDoseOccurrences(List<DoseOccurrence> occurrences) =>
+      _sp.db.saveDoseOccurrences(occurrences);
+
+  @override
+  Future<void> amendMedicationAdministration(
+    String adminId, {
+    required String newStatus,
+    required String reason,
+    required String clinicianName,
+  }) =>
+      _sp.db.amendMedicationAdministration(
+        adminId,
+        newStatus: newStatus,
+        reason: reason,
+        clinicianName: clinicianName,
+      );
+
+  @override
+  Future<String> logMedicationOrderAction(MedicationOrderActionLog actionLog) =>
+      _sp.db.logMedicationOrderAction(actionLog);
+
+  @override
+  Stream<List<MedicationOrderActionLog>> getMedicationOrderActionsStream(String medicationOrderId) =>
+      _sp.db.getMedicationOrderActionsStream(medicationOrderId);
+
+
+  // Fluid Balance Records
+  @override
+  Stream<List<FluidRecord>> getFluidRecordsForEncounterStream(
+    String encounterId,
+  ) => _sp.db.getFluidRecordsForEncounterStream(encounterId);
+
+  @override
+  Future<String> addFluidRecord(FluidRecord record) =>
+      _sp.db.addFluidRecord(record);
+
+  @override
+  Future<void> updateFluidRecord(FluidRecord record) =>
+      _sp.db.updateFluidRecord(record);
+
+  @override
+  Future<void> deleteFluidRecord(String id) => _sp.db.deleteFluidRecord(id);
+}
+
+class DelegatingStorageService implements StorageService {
+  ServiceProvider get _sp => Get.find<ServiceProvider>();
+
+  @override
+  Future<String> uploadData(
+    String destination,
+    Uint8List bytes,
+    String contentType,
+  ) => _sp.storage.uploadData(destination, bytes, contentType);
+
+  @override
+  Future<void> deleteFile(String url) => _sp.storage.deleteFile(url);
+}

@@ -1,0 +1,226 @@
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+import 'package:go_router/go_router.dart';
+import '../../../../app/routes/app_routes.dart';
+import '../../../../app/routes/app_router.dart';
+import '../../../../data/models/clinical_service.dart';
+import '../../../../data/models/clinical_action_models.dart';
+import '../../../../data/services/database_service.dart';
+
+class DashboardController extends GetxController {
+  final DatabaseService _db = Get.find<DatabaseService>();
+
+  final RxList<ClinicalService> allEncounters = <ClinicalService>[].obs;
+  final RxList<LabActionOrder> allLabRequests = <LabActionOrder>[].obs;
+  final RxList<RadiologyActionOrder> allRadiologyRequests = <RadiologyActionOrder>[].obs;
+  final RxInt currentTabIndex = 0.obs;
+  final RxBool isSidebarCollapsed = false.obs;
+
+  // Preserved portal state across navigation
+  DateTime erSelectedDate = DateTime.now();
+  ErTriageLevel? erSelectedTriageFilter;
+  String erSearchQuery = '';
+  double erScrollOffset = 0.0;
+
+  DateTime? otSelectedDay = DateTime.now();
+  double otScrollOffset = 0.0;
+
+  DateTime opdSelectedDate = DateTime.now();
+  String? opdSelectedClinicId;
+  String opdSearchQuery = '';
+  double opdScrollOffset = 0.0;
+
+  String? inpatientSelectedWardId;
+  String inpatientSearchQuery = '';
+  double inpatientScrollOffset = 0.0;
+
+  // Memoized reactive stats counts
+  final RxInt _activeAdmissionsCount = 0.obs;
+  final RxInt _opdVisitsTodayCount = 0.obs;
+  final RxInt _erVisitsTodayCount = 0.obs;
+  final RxInt _scheduledDaycareTodayCount = 0.obs;
+  final RxInt _daycareAdmissionsTodayCount = 0.obs;
+  final RxInt _newAdmissionsTodayCount = 0.obs;
+  final RxInt _newAdmissionsYesterdayCount = 0.obs;
+  final RxInt _dischargesTodayCount = 0.obs;
+  final RxInt _dischargesYesterdayCount = 0.obs;
+  final RxInt _opdVisitsMonthCount = 0.obs;
+  final RxInt _erVisitsMonthCount = 0.obs;
+  final RxInt _admissionsMonthCount = 0.obs;
+
+  @override
+  void onInit() {
+    super.onInit();
+    allEncounters.bindStream(_db.getAllEncountersStream());
+    allLabRequests.bindStream(_db.getAllLabRequestsStream());
+    allRadiologyRequests.bindStream(_db.getAllRadiologyRequestsStream());
+
+    ever(allEncounters, (_) => _recalculateStats());
+  }
+
+  void _recalculateStats() {
+    final todayRange = getCurrentHospitalDayRange();
+    final yesterdayRange = getYesterdayHospitalDayRange();
+    final monthRange = getCurrentHospitalMonthRange();
+
+    int activeAdm = 0;
+    int opdToday = 0;
+    int erToday = 0;
+    int daycareSchToday = 0;
+    int daycareAdmToday = 0;
+    int newAdmToday = 0;
+    int newAdmYesterday = 0;
+    int dischToday = 0;
+    int dischYesterday = 0;
+    int opdMonth = 0;
+    int erMonth = 0;
+    int admMonth = 0;
+
+    for (final e in allEncounters) {
+      if (e.type == ServiceType.admission && e.dischargeDateTime == null) {
+        activeAdm++;
+      }
+
+      if (e.type == ServiceType.opd) {
+        if (_isWithinRange(e.timestamp, todayRange)) opdToday++;
+        if (_isWithinRange(e.timestamp, monthRange)) opdMonth++;
+      } else if (e.type == ServiceType.er) {
+        if (_isWithinRange(e.timestamp, todayRange)) erToday++;
+        if (_isWithinRange(e.timestamp, monthRange)) erMonth++;
+      } else if (e.type == ServiceType.admission) {
+        if (_isWithinRange(e.timestamp, monthRange)) admMonth++;
+
+        if (e.isDaycare == true) {
+          if (e.isAdmissionScheduled == true && _isWithinRange(e.admissionDateTime, todayRange)) {
+            daycareSchToday++;
+          } else if (e.isAdmissionScheduled != true && _isWithinRange(e.timestamp, todayRange)) {
+            daycareAdmToday++;
+          }
+        } else {
+          if (_isWithinRange(e.admissionDateTime, todayRange)) newAdmToday++;
+          if (_isWithinRange(e.admissionDateTime, yesterdayRange)) newAdmYesterday++;
+        }
+
+        if (_isWithinRange(e.dischargeDateTime, todayRange)) dischToday++;
+        if (_isWithinRange(e.dischargeDateTime, yesterdayRange)) dischYesterday++;
+      }
+    }
+
+    _activeAdmissionsCount.value = activeAdm;
+    _opdVisitsTodayCount.value = opdToday;
+    _erVisitsTodayCount.value = erToday;
+    _scheduledDaycareTodayCount.value = daycareSchToday;
+    _daycareAdmissionsTodayCount.value = daycareAdmToday;
+    _newAdmissionsTodayCount.value = newAdmToday;
+    _newAdmissionsYesterdayCount.value = newAdmYesterday;
+    _dischargesTodayCount.value = dischToday;
+    _dischargesYesterdayCount.value = dischYesterday;
+    _opdVisitsMonthCount.value = opdMonth;
+    _erVisitsMonthCount.value = erMonth;
+    _admissionsMonthCount.value = admMonth;
+  }
+
+  void changeTab(int index, [BuildContext? context]) {
+    currentTabIndex.value = index;
+    String route = Routes.DASHBOARD;
+    switch (index) {
+      case 0:
+        route = Routes.DASHBOARD;
+        break;
+      case 1:
+        route = Routes.PATIENTS;
+        break;
+      case 2:
+        route = Routes.OPD_PORTAL;
+        break;
+      case 3:
+        route = Routes.ER_PORTAL;
+        break;
+      case 4:
+        route = Routes.OT_PORTAL;
+        break;
+      case 5:
+        route = Routes.INPATIENT_PORTAL;
+        break;
+      case 6:
+        route = Routes.SETTINGS;
+        break;
+      case 7:
+        route = Routes.LAB_PORTAL;
+        break;
+      case 8:
+        route = Routes.RADIOLOGY_PORTAL;
+        break;
+      case 9:
+        route = Routes.USER_MANAGEMENT;
+        break;
+    }
+
+    if (context != null) {
+      context.go(route);
+    } else {
+      AppRouter.router.go(route);
+    }
+  }
+
+  void toggleSidebar() {
+    isSidebarCollapsed.toggle();
+  }
+
+  // --- Hospital Day & Month Boundary Helpers ---
+
+  DateTimeRange getHospitalDayRange(DateTime date) {
+    // Hospital day starts at 8:00 AM on 'date' and ends at 8:00 AM the next day
+    final start = DateTime(date.year, date.month, date.day, 8, 0);
+    final end = start.add(const Duration(days: 1));
+    return DateTimeRange(start: start, end: end);
+  }
+
+  DateTimeRange getCurrentHospitalDayRange() {
+    final now = DateTime.now();
+    if (now.hour < 8) {
+      return getHospitalDayRange(now.subtract(const Duration(days: 1)));
+    } else {
+      return getHospitalDayRange(now);
+    }
+  }
+
+  DateTimeRange getYesterdayHospitalDayRange() {
+    final current = getCurrentHospitalDayRange();
+    return DateTimeRange(
+      start: current.start.subtract(const Duration(days: 1)),
+      end: current.start,
+    );
+  }
+
+  DateTimeRange getCurrentHospitalMonthRange() {
+    final now = DateTime.now();
+    DateTime startMonth = DateTime(now.year, now.month, 1, 8, 0);
+    if (now.day == 1 && now.hour < 8) {
+      startMonth = DateTime(now.year, now.month - 1, 1, 8, 0);
+    }
+    DateTime endMonth = DateTime(startMonth.year, startMonth.month + 1, 1, 8, 0);
+    return DateTimeRange(start: startMonth, end: endMonth);
+  }
+
+  bool _isWithinRange(DateTime? time, DateTimeRange range) {
+    if (time == null) return false;
+    return time.isAtSameMomentAs(range.start) || 
+           (time.isAfter(range.start) && time.isBefore(range.end));
+  }
+
+  // --- Getters for dashboard stats ---
+
+  int get activeAdmissionsCount => _activeAdmissionsCount.value;
+  int get opdVisitsTodayCount => _opdVisitsTodayCount.value;
+  int get erVisitsTodayCount => _erVisitsTodayCount.value;
+  int get scheduledDaycareTodayCount => _scheduledDaycareTodayCount.value;
+  int get daycareAdmissionsTodayCount => _daycareAdmissionsTodayCount.value;
+  int get newAdmissionsTodayCount => _newAdmissionsTodayCount.value;
+  int get newAdmissionsYesterdayCount => _newAdmissionsYesterdayCount.value;
+  int get dischargesTodayCount => _dischargesTodayCount.value;
+  int get dischargesYesterdayCount => _dischargesYesterdayCount.value;
+  int get opdVisitsMonthCount => _opdVisitsMonthCount.value;
+  int get erVisitsMonthCount => _erVisitsMonthCount.value;
+  int get admissionsMonthCount => _admissionsMonthCount.value;
+}

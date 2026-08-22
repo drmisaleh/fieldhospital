@@ -1,0 +1,401 @@
+import '../models/clinical_action_models.dart';
+import '../models/clinical_plan_model.dart';
+
+class OrderSetTemplate {
+  final String title;
+  final String description;
+  final PlanType planType;
+  final List<String> matchingDiagnoses;
+  final List<ClinicalAction> Function({
+    required String patientId,
+    required String encounterId,
+    required String planId,
+    required String clinicianName,
+  }) actionBuilder;
+
+  OrderSetTemplate({
+    required this.title,
+    required this.description,
+    required this.planType,
+    required this.matchingDiagnoses,
+    required this.actionBuilder,
+  });
+}
+
+class ClinicalPlanTemplates {
+  /// Generate concise clinical narrative text from structured actions.
+  static String generateNarrativeSummary(List<ClinicalAction> actions) {
+    if (actions.isEmpty) return 'Plan formulated with no active orders.';
+
+    final List<String> sentences = [];
+
+    // Labs
+    final labs = actions.whereType<LabActionOrder>().toList();
+    if (labs.isNotEmpty) {
+      final allTests = labs.expand((l) => l.tests).toSet().toList();
+      if (allTests.isNotEmpty) {
+        sentences.add('Laboratory tests requested: ${allTests.join(", ")}.');
+      }
+    }
+
+    // Imaging
+    final rads = actions.whereType<RadiologyActionOrder>().toList();
+    if (rads.isNotEmpty) {
+      final radList = rads.map((r) => '${r.modality} ${r.bodySite}').join(', ');
+      sentences.add('Imaging ordered: $radList.');
+    }
+
+    // Meds
+    final meds = actions.whereType<MedicationActionOrder>().toList();
+    if (meds.isNotEmpty) {
+      final medList = meds.map((m) => '${m.orderType.toUpperCase()} ${m.medication} ${m.dose} ${m.route} ${m.frequency}').join('; ');
+      sentences.add('Medication orders: $medList.');
+    }
+
+    // Procedures
+    final procs = actions.whereType<ProcedureActionOrder>().toList();
+    if (procs.isNotEmpty) {
+      final procList = procs.map((p) => p.procedureName).join(', ');
+      sentences.add('Procedures planned: $procList.');
+    }
+
+    // Bedside Interventions
+    final bedside = actions.whereType<BedsideActionOrder>().toList();
+    if (bedside.isNotEmpty) {
+      final bedList = bedside.map((b) => b.interventionName).join(', ');
+      sentences.add('Bedside interventions: $bedList.');
+    }
+
+    // Consultations
+    final consults = actions.whereType<ConsultationActionOrder>().toList();
+    if (consults.isNotEmpty) {
+      final consultList = consults.map((c) => '${c.specialty} (${c.urgency})').join(', ');
+      sentences.add('Consultations requested: $consultList.');
+    }
+
+    // Surgery
+    final surgeries = actions.whereType<SurgeryActionOrder>().toList();
+    if (surgeries.isNotEmpty) {
+      final surgList = surgeries.map((s) => '${s.procedureName} (${s.urgency})').join(', ');
+      sentences.add('Surgical requests: $surgList.');
+    }
+
+    // Nursing & Monitoring
+    final monitoring = actions.whereType<MonitoringActionOrder>().toList();
+    if (monitoring.isNotEmpty) {
+      final monList = monitoring.map((m) => '${m.parameter} ${m.frequency}').join(', ');
+      sentences.add('Monitoring: $monList.');
+    }
+
+    final nursing = actions.whereType<NursingInstructionActionOrder>().toList();
+    if (nursing.isNotEmpty) {
+      final nursList = nursing.map((n) => n.instruction).join(', ');
+      sentences.add('Nursing instructions: $nursList.');
+    }
+
+    // FollowUp, Referral & Disposition
+    final followUps = actions.whereType<FollowUpActionOrder>().toList();
+    if (followUps.isNotEmpty) {
+      final fList = followUps.map((f) => f.followUpTitle).join(', ');
+      sentences.add('Follow-up plan: $fList.');
+    }
+
+    final referrals = actions.whereType<ReferralActionOrder>().toList();
+    if (referrals.isNotEmpty) {
+      final rList = referrals.map((r) => '${r.targetFacility} (${r.targetDepartment})').join(', ');
+      sentences.add('Referral: $rList.');
+    }
+
+    final dispositions = actions.whereType<DispositionActionOrder>().toList();
+    if (dispositions.isNotEmpty) {
+      final dList = dispositions.map((d) => d.dispositionType).join(', ');
+      sentences.add('Disposition: $dList.');
+    }
+
+    return 'Plan: ${sentences.join(" ")}';
+  }
+
+  /// Diagnosis-aware order sets and templates
+  static List<OrderSetTemplate> getAvailableOrderSets() {
+    final now = DateTime.now();
+
+    return [
+      OrderSetTemplate(
+        title: 'Acute Appendicitis Bundle',
+        description: 'Comprehensive initial workup, hydration, antibiotics, and surgical consult',
+        planType: PlanType.initialManagement,
+        matchingDiagnoses: ['appendicitis', 'acute appendicitis', 'right lower quadrant pain'],
+        actionBuilder: ({required patientId, required encounterId, required planId, required clinicianName}) => [
+          LabActionOrder(
+            id: '',
+            patientId: patientId,
+            encounterId: encounterId,
+            planId: planId,
+            requestedBy: clinicianName,
+            createdAt: now,
+            updatedAt: now,
+            priority: ActionPriority.stat,
+            tests: ['CBC', 'CRP', 'RFT', 'Electrolytes', 'Coagulation Profile'],
+          ),
+          RadiologyActionOrder(
+            id: '',
+            patientId: patientId,
+            encounterId: encounterId,
+            planId: planId,
+            requestedBy: clinicianName,
+            createdAt: now,
+            updatedAt: now,
+            priority: ActionPriority.urgent,
+            modality: 'CT',
+            bodySite: 'Abdomen & Pelvis',
+            clinicalIndication: 'Rule out acute appendicitis',
+            contrast: true,
+          ),
+          MedicationActionOrder(
+            id: '',
+            patientId: patientId,
+            encounterId: encounterId,
+            planId: planId,
+            requestedBy: clinicianName,
+            createdAt: now,
+            updatedAt: now,
+            priority: ActionPriority.urgent,
+            orderType: 'start',
+            medication: 'IV Normal Saline 0.9%',
+            dose: '1000 mL',
+            route: 'IV',
+            frequency: '125 mL/hr',
+            indication: 'Rehydration',
+          ),
+          MedicationActionOrder(
+            id: '',
+            patientId: patientId,
+            encounterId: encounterId,
+            planId: planId,
+            requestedBy: clinicianName,
+            createdAt: now,
+            updatedAt: now,
+            priority: ActionPriority.urgent,
+            orderType: 'start',
+            medication: 'Ceftriaxone',
+            dose: '1g',
+            route: 'IV',
+            frequency: 'q24h',
+            indication: 'Empiric coverage',
+          ),
+          MedicationActionOrder(
+            id: '',
+            patientId: patientId,
+            encounterId: encounterId,
+            planId: planId,
+            requestedBy: clinicianName,
+            createdAt: now,
+            updatedAt: now,
+            priority: ActionPriority.urgent,
+            orderType: 'start',
+            medication: 'Metronidazole',
+            dose: '500mg',
+            route: 'IV',
+            frequency: 'q8h',
+            indication: 'Anaerobic coverage',
+          ),
+          NursingInstructionActionOrder(
+            id: '',
+            patientId: patientId,
+            encounterId: encounterId,
+            planId: planId,
+            requestedBy: clinicianName,
+            createdAt: now,
+            updatedAt: now,
+            priority: ActionPriority.stat,
+            instruction: 'NPO (Nothing by Mouth)',
+            notes: 'Preparing for potential surgical intervention',
+          ),
+          ConsultationActionOrder(
+            id: '',
+            patientId: patientId,
+            encounterId: encounterId,
+            planId: planId,
+            requestedBy: clinicianName,
+            createdAt: now,
+            updatedAt: now,
+            priority: ActionPriority.urgent,
+            specialty: 'General Surgery',
+            reason: 'Evaluation for urgent appendectomy',
+            urgency: 'urgent',
+          ),
+        ],
+      ),
+
+      OrderSetTemplate(
+        title: 'Severe Sepsis Protocol',
+        description: 'Sepsis Six resuscitation protocol',
+        planType: PlanType.initialManagement,
+        matchingDiagnoses: ['sepsis', 'severe sepsis', 'septic shock', 'bacteremia'],
+        actionBuilder: ({required patientId, required encounterId, required planId, required clinicianName}) => [
+          LabActionOrder(
+            id: '',
+            patientId: patientId,
+            encounterId: encounterId,
+            planId: planId,
+            requestedBy: clinicianName,
+            createdAt: now,
+            updatedAt: now,
+            priority: ActionPriority.stat,
+            tests: ['Blood Culture x2', 'CBC', 'CRP', 'Lactate', 'RFT', 'Electrolytes', 'ABG'],
+          ),
+          BedsideActionOrder(
+            id: '',
+            patientId: patientId,
+            encounterId: encounterId,
+            planId: planId,
+            requestedBy: clinicianName,
+            createdAt: now,
+            updatedAt: now,
+            priority: ActionPriority.stat,
+            interventionName: 'High-Flow Oxygen Therapy',
+            instructions: 'Maintain SpO2 > 94%',
+          ),
+          BedsideActionOrder(
+            id: '',
+            patientId: patientId,
+            encounterId: encounterId,
+            planId: planId,
+            requestedBy: clinicianName,
+            createdAt: now,
+            updatedAt: now,
+            priority: ActionPriority.stat,
+            interventionName: 'Foley Catheter Placement',
+            instructions: 'Strict hourly urine output monitoring',
+          ),
+          MedicationActionOrder(
+            id: '',
+            patientId: patientId,
+            encounterId: encounterId,
+            planId: planId,
+            requestedBy: clinicianName,
+            createdAt: now,
+            updatedAt: now,
+            priority: ActionPriority.stat,
+            orderType: 'start',
+            medication: 'Crystalloid IV Fluid Bolus',
+            dose: '30 mL/kg',
+            route: 'IV',
+            frequency: 'Stat Bolus',
+            indication: 'Resuscitation in hypotension/lactate > 4',
+          ),
+          MonitoringActionOrder(
+            id: '',
+            patientId: patientId,
+            encounterId: encounterId,
+            planId: planId,
+            requestedBy: clinicianName,
+            createdAt: now,
+            updatedAt: now,
+            priority: ActionPriority.stat,
+            parameter: 'Vital Signs & GCS',
+            frequency: 'Every 15 minutes',
+          ),
+          ConsultationActionOrder(
+            id: '',
+            patientId: patientId,
+            encounterId: encounterId,
+            planId: planId,
+            requestedBy: clinicianName,
+            createdAt: now,
+            updatedAt: now,
+            priority: ActionPriority.stat,
+            specialty: 'ICU / Critical Care',
+            reason: 'Sepsis resuscitation and monitoring',
+            urgency: 'stat',
+          ),
+        ],
+      ),
+
+      OrderSetTemplate(
+        title: 'Post-Operative Management Plan',
+        description: 'Standard post-op bundle for surgical recovery',
+        planType: PlanType.postOpPlan,
+        matchingDiagnoses: ['post-op', 'postoperative', 'surgical recovery', 'status post surgery'],
+        actionBuilder: ({required patientId, required encounterId, required planId, required clinicianName}) => [
+          NursingInstructionActionOrder(
+            id: '',
+            patientId: patientId,
+            encounterId: encounterId,
+            planId: planId,
+            requestedBy: clinicianName,
+            createdAt: now,
+            updatedAt: now,
+            instruction: 'Early Mobilization',
+            notes: 'Out of bed to chair today, walk 3x daily starting tomorrow',
+          ),
+          BedsideActionOrder(
+            id: '',
+            patientId: patientId,
+            encounterId: encounterId,
+            planId: planId,
+            requestedBy: clinicianName,
+            createdAt: now,
+            updatedAt: now,
+            interventionName: 'Urinary Catheter Removal',
+            instructions: 'Trial of void tomorrow morning at 06:00',
+          ),
+          LabActionOrder(
+            id: '',
+            patientId: patientId,
+            encounterId: encounterId,
+            planId: planId,
+            requestedBy: clinicianName,
+            createdAt: now,
+            updatedAt: now,
+            priority: ActionPriority.routine,
+            tests: ['CBC', 'Electrolytes'],
+          ),
+          MonitoringActionOrder(
+            id: '',
+            patientId: patientId,
+            encounterId: encounterId,
+            planId: planId,
+            requestedBy: clinicianName,
+            createdAt: now,
+            updatedAt: now,
+            parameter: 'Vital Signs',
+            frequency: 'q4h',
+          ),
+          FollowUpActionOrder(
+            id: '',
+            patientId: patientId,
+            encounterId: encounterId,
+            planId: planId,
+            requestedBy: clinicianName,
+            createdAt: now,
+            updatedAt: now,
+            followUpTitle: 'Surgical Team Ward Round Review Tomorrow',
+            reminderNotes: 'Check wound site and drain output',
+          ),
+        ],
+      ),
+    ];
+  }
+
+  /// Match suggested templates for diagnosis list
+  static List<OrderSetTemplate> getSuggestedOrderSets(List<String> activeDiagnoses) {
+    if (activeDiagnoses.isEmpty) return getAvailableOrderSets();
+    final lowerDiag = activeDiagnoses.map((d) => d.toLowerCase()).toList();
+
+    final matched = <OrderSetTemplate>[];
+    for (final template in getAvailableOrderSets()) {
+      bool isMatch = false;
+      for (final matchKey in template.matchingDiagnoses) {
+        if (lowerDiag.any((d) => d.contains(matchKey))) {
+          isMatch = true;
+          break;
+        }
+      }
+      if (isMatch) matched.add(template);
+    }
+
+    if (matched.isEmpty) return getAvailableOrderSets();
+    return matched;
+  }
+}

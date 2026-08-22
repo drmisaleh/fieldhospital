@@ -1,0 +1,146 @@
+import 'dart:convert';
+
+class OutpatientClinic {
+  final String id;
+  final String name;
+  final String code;
+  final List<int> availableDays; // 1 = Monday, 7 = Sunday (matching DateTime.weekday)
+  final String startTime; // e.g. "08:00"
+  final String endTime; // e.g. "14:00"
+  final String? attendingDoctor;
+  final String? location;
+  final bool isActive;
+  final DateTime createdAt;
+
+  OutpatientClinic({
+    required this.id,
+    required this.name,
+    required this.code,
+    required this.availableDays,
+    required this.startTime,
+    required this.endTime,
+    this.attendingDoctor,
+    this.location,
+    this.isActive = true,
+    required this.createdAt,
+  });
+
+  static const List<String> dayNames = [
+    'Monday',
+    'Tuesday',
+    'Wednesday',
+    'Thursday',
+    'Friday',
+    'Saturday',
+    'Sunday'
+  ];
+
+  static const List<String> shortDayNames = [
+    'Mon',
+    'Tue',
+    'Wed',
+    'Thu',
+    'Fri',
+    'Sat',
+    'Sun'
+  ];
+
+  String get formattedDays {
+    if (availableDays.isEmpty) return 'No days assigned';
+    final sorted = List<int>.from(availableDays)..sort();
+    return sorted.map((d) => shortDayNames[(d - 1) % 7]).join(', ');
+  }
+
+  String get formattedHours {
+    return '$startTime - $endTime';
+  }
+
+  bool operatesOn(DateTime date) {
+    if (availableDays.isEmpty) return true; // If none set, treat as available
+    return availableDays.contains(date.weekday);
+  }
+
+  /// Finds the next date starting from [fromDate] that aligns with one of [availableDays].
+  /// Preserves the hours/minutes of [fromDate] if possible.
+  DateTime getNextAvailableDate(DateTime fromDate) {
+    if (availableDays.isEmpty) return fromDate;
+    
+    DateTime candidate = fromDate;
+    for (int i = 0; i < 7; i++) {
+      if (availableDays.contains(candidate.weekday)) {
+        return candidate;
+      }
+      candidate = candidate.add(const Duration(days: 1));
+    }
+    return fromDate;
+  }
+
+  OutpatientClinic copyWith({
+    String? id,
+    String? name,
+    String? code,
+    List<int>? availableDays,
+    String? startTime,
+    String? endTime,
+    String? attendingDoctor,
+    String? location,
+    bool? isActive,
+    DateTime? createdAt,
+  }) {
+    return OutpatientClinic(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      code: code ?? this.code,
+      availableDays: availableDays ?? this.availableDays,
+      startTime: startTime ?? this.startTime,
+      endTime: endTime ?? this.endTime,
+      attendingDoctor: attendingDoctor ?? this.attendingDoctor,
+      location: location ?? this.location,
+      isActive: isActive ?? this.isActive,
+      createdAt: createdAt ?? this.createdAt,
+    );
+  }
+
+  Map<String, dynamic> toMap() {
+    return {
+      'id': id,
+      'name': name,
+      'code': code,
+      'availableDays': availableDays,
+      'startTime': startTime,
+      'endTime': endTime,
+      'attendingDoctor': attendingDoctor,
+      'location': location,
+      'isActive': isActive,
+      'createdAt': createdAt.toIso8601String(),
+    };
+  }
+
+  factory OutpatientClinic.fromMap(Map<String, dynamic> map, {String? docId}) {
+    final rawDays = map['availableDays'];
+    List<int> parsedDays = [];
+    if (rawDays is List) {
+      parsedDays = rawDays.map((e) => (e as num).toInt()).toList();
+    }
+
+    return OutpatientClinic(
+      id: docId ?? map['id'] ?? '',
+      name: map['name'] ?? '',
+      code: map['code'] ?? '',
+      availableDays: parsedDays,
+      startTime: map['startTime'] ?? '08:00',
+      endTime: map['endTime'] ?? '14:00',
+      attendingDoctor: map['attendingDoctor'],
+      location: map['location'],
+      isActive: map['isActive'] ?? true,
+      createdAt: map['createdAt'] != null
+          ? DateTime.parse(map['createdAt'])
+          : DateTime.now(),
+    );
+  }
+
+  String toJson() => json.encode(toMap());
+
+  factory OutpatientClinic.fromJson(String source) =>
+      OutpatientClinic.fromMap(json.decode(source));
+}

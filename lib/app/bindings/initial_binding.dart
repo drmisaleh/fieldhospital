@@ -1,0 +1,36 @@
+import 'package:get/get.dart';
+import '../../data/services/auth_service.dart';
+import '../../data/services/database_service.dart';
+import '../../data/services/storage_service.dart';
+import '../../data/services/service_provider.dart';
+import '../../data/repositories/auth_repository.dart';
+import '../../data/repositories/patient_repository.dart';
+import '../../data/repositories/surgery_repository.dart';
+import '../../ui/features/auth/controllers/auth_controller.dart';
+import '../../ui/features/patient/controllers/patient_controller.dart';
+import '../../ui/features/surgery/controllers/surgery_controller.dart';
+import '../../ui/features/dashboard/controllers/dashboard_controller.dart';
+
+class InitialBinding extends Bindings {
+  @override
+  void dependencies() {
+    // 1. Service Switcher Provider
+    Get.put<ServiceProvider>(ServiceProvider(), permanent: true);
+
+    // 2. Register Proxies for Services
+    Get.put<AuthService>(DelegatingAuthService(), permanent: true);
+    Get.put<DatabaseService>(DelegatingDatabaseService(), permanent: true);
+    Get.put<StorageService>(DelegatingStorageService(), permanent: true);
+
+    // 3. Register Domain Repositories
+    Get.put<AuthRepository>(AuthRepository(Get.find<AuthService>()), permanent: true);
+    Get.put<PatientRepository>(PatientRepository(Get.find<DatabaseService>()), permanent: true);
+    Get.put<SurgeryRepository>(SurgeryRepository(Get.find<DatabaseService>()), permanent: true);
+
+    // 4. Register Feature Controllers
+    Get.put<AuthController>(AuthController(Get.find<AuthRepository>()), permanent: true);
+    Get.put<PatientController>(PatientController(Get.find<PatientRepository>()), permanent: true);
+    Get.put<SurgeryController>(SurgeryController(Get.find<SurgeryRepository>()), permanent: true);
+    Get.put<DashboardController>(DashboardController(), permanent: true);
+  }
+}

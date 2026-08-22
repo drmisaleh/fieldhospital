@@ -1,0 +1,1164 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+import '../../../../data/models/clinical_plan_model.dart';
+import '../../../../data/models/medication_models.dart';
+import '../../../../data/models/staged_medication_change.dart';
+import '../../../../data/services/auth_service.dart';
+import '../../../../data/services/database_service.dart';
+import '../../../../data/services/medication_scheduler_service.dart';
+
+/// Thrown by [MedicationController.recordAdministration] when a PRN dose
+/// would exceed its configured interval/dose-count/cumulative-amount
+/// safety limit and no override was supplied. The UI-visible reason for
+/// the block is preserved in [reason] so a caller can prompt the clinician
+/// for a mandatory override reason and resubmit with allowOverride: true.
+class PrnLimitExceededException implements Exception {
+  final String reason;
+  PrnLimitExceededException(this.reason);
+  @override
+  String toString() => reason;
+}
+
+class MedicationController extends GetxController {
+  final DatabaseService _db = Get.find<DatabaseService>();
+
+  final RxList<MedicationOrder> orders = <MedicationOrder>[].obs;
+  final RxList<MedicationAdministrationRecord> administrations =
+      <MedicationAdministrationRecord>[].obs;
+  final RxList<DoseOccurrence> occurrences = <DoseOccurrence>[].obs;
+  final Rxn<MedicationChartProjection> chartProjection =
+      Rxn<MedicationChartProjection>();
+
+  final RxBool isLoading = false.obs;
+  final RxString selectedShiftFilter = 'All'.obs; // All, Morning, Afternoon, Evening, DueNow, Upcoming, PRN, STAT, Continuous, History
+
+  String? _boundEncounterId;
+  String? _boundPatientId;
+  bool _isScheduledBatch = false;
+  final Set<String> _autoCompletingOrderIds = {};
+
+  // Held explicitly so bindEncounter can tear them down before rebinding —
+  // RxList.bindStream does NOT cancel a prior subscription on a second call,
+  // and ever() workers are not auto-disposed either. Without this, switching
+  // the bound encounter (e.g. navigating between patients while this
+  // singleton controller survives) leaves the previous encounter's stream
+  // still live and racing the new one into the same RxLists, and multiplies
+  // the auto-completion workers on every rebind.
+  StreamSubscription<List<MedicationOrder>>? _ordersSub;
+  StreamSubscription<List<MedicationAdministrationRecord>>? _adminsSub;
+  StreamSubscription<List<DoseOccurrence>>? _occurrencesSub;
+  Worker? _ordersWorker;
+  Worker? _adminsWorker;
+  Worker? _occurrencesWorker;
+
+  String? _sessionPlanId;
+  String? get sessionPlanId => _sessionPlanId;
+  String? get currentEncounterId => _boundEncounterId;
+  String? get currentPatientId => _boundPatientId;
+
+  /// In-memory queue of staged medication changes awaiting confirmation into a Clinical Plan.
+  final RxList<StagedMedicationChange> stagedChanges = <StagedMedicationChange>[].obs;
+
+  /// Ensures a single active Clinical Management Plan exists for the current user and session.
+  /// Combines all start and adjust actions from the medication workspace into this plan.
+  Future<String> ensureSessionPlanId({String? clinicianName}) async {
+    if (_sessionPlanId != null && _sessionPlanId!.isNotEmpty) {
+      return _sessionPlanId!;
+    }
+
+    final patientId = _boundPatientId;
+    final encounterId = _boundEncounterId;
+    if (patientId == null || encounterId == null) {
+      return '';
+    }
+
+    final planId = await _db.ensureActivePlanForEncounter(
+      patientId: patientId,
+      encounterId: encounterId,
+      clinicianName: clinicianName,
+    );
+
+    _sessionPlanId = planId;
+    return planId;
+  }
+
+  /// Bind streams for a specific encounter with strict ID Tracking Guard.
+  void bindEncounter({required String patientId, required String encounterId}) {
+    if (_boundEncounterId == encounterId) return;
+
+    _disposeBindings();
+
+    _boundPatientId = patientId;
+    _boundEncounterId = encounterId;
+    _sessionPlanId = null;
+    stagedChanges.clear();
+    isLoading.value = true;
+
+    // Clear stale data from the previous encounter immediately — otherwise
+    // the old encounter's orders/administrations remain visible (and
+    // feed course-completion/PRN checks) until the new streams' first
+    // emission arrives.
+    orders.clear();
+    administrations.clear();
+    occurrences.clear();
+    chartProjection.value = null;
+
+    // Subscribed manually (not via RxList.bindStream) so we get a real
+    // StreamSubscription handle back to cancel on rebind/close — bindStream
+    // stores its subscription in GetX's private internal bookkeeping, tied
+    // to widget-observation lifecycle rather than this controller's.
+    _ordersSub = _db.getMedicationOrdersForEncounterStream(encounterId).listen(orders.assignAll);
+    _adminsSub = _db
+        .getMedicationAdministrationsForEncounterStream(encounterId)
+        .listen(administrations.assignAll);
+    _occurrencesSub = _db.getDoseOccurrencesForEncounterStream(encounterId).listen(occurrences.assignAll);
+
+    // Batch update chart projection when any stream changes
+    _ordersWorker = ever(orders, (_) => _scheduleProjectionUpdate());
+    _adminsWorker = ever(administrations, (_) => _scheduleProjectionUpdate());
+    _occurrencesWorker = ever(occurrences, (_) => _scheduleProjectionUpdate());
+
+    _scheduleProjectionUpdate();
+    isLoading.value = false;
+  }
+
+  void _disposeBindings() {
+    _ordersSub?.cancel();
+    _adminsSub?.cancel();
+    _occurrencesSub?.cancel();
+    _ordersWorker?.dispose();
+    _adminsWorker?.dispose();
+    _occurrencesWorker?.dispose();
+    _ordersSub = null;
+    _adminsSub = null;
+    _occurrencesSub = null;
+    _ordersWorker = null;
+    _adminsWorker = null;
+    _occurrencesWorker = null;
+  }
+
+  @override
+  void onClose() {
+    _disposeBindings();
+    super.onClose();
+  }
+
+  /// Batch multi-collection stream updates using scheduleMicrotask
+  void _scheduleProjectionUpdate() {
+    if (!_isScheduledBatch) {
+      _isScheduledBatch = true;
+      scheduleMicrotask(() {
+        _isScheduledBatch = false;
+        _recalculateChartProjectionAndCourses();
+      });
+    }
+  }
+
+  void _recalculateChartProjectionAndCourses() {
+    // Defensive guard: even with subscriptions properly cancelled on
+    // rebind, never let an order belonging to a different encounter than
+    // the currently-bound one drive auto-completion or the chart
+    // projection — a queued microtask from just before a rebind must not
+    // touch the newly-bound patient's data.
+    final activeOrdersList = orders.where((o) => o.encounterId == _boundEncounterId).toList();
+    final marList = administrations.where((m) => m.encounterId == _boundEncounterId).toList();
+    final occList = occurrences.where((o) => o.encounterId == _boundEncounterId).toList();
+
+    // Check for automatic course completions
+    for (final order in activeOrdersList) {
+      if (order.status == MedicationOrderStatus.active) {
+        final isFinished = MedicationSchedulerService.checkAndCompleteOrderCourse(
+          order,
+          occList,
+          marList,
+        );
+        if (isFinished) {
+          _autoCompleteOrder(order);
+        }
+      }
+    }
+
+    final proj = MedicationSchedulerService.projectChart(
+      orders: activeOrdersList,
+      marRecords: marList,
+      existingOccurrences: occList,
+    );
+    chartProjection.value = proj;
+  }
+
+  /// Auto-completes a finished order's course. Guarded against duplicate
+  /// concurrent writes (repeated stream emissions can re-trigger this for
+  /// the same order before the first write lands), awaited so a failure is
+  /// caught rather than silently dropped, and logged to the audit trail
+  /// like every other status transition.
+  Future<void> _autoCompleteOrder(MedicationOrder order) async {
+    if (_autoCompletingOrderIds.contains(order.id)) return;
+    _autoCompletingOrderIds.add(order.id);
+    try {
+      await _db.updateMedicationOrderStatus(
+        order.id,
+        MedicationOrderStatus.completed,
+        clinicianName: 'System Engine',
+        reason: 'Medication course reached endpoint automatically.',
+      );
+      await _db.logMedicationOrderAction(
+        MedicationOrderActionLog(
+          id: '',
+          medicationOrderId: order.id,
+          medicationName: order.medicationName,
+          actionType: MedicationOrderActionType.autoComplete,
+          performedBy: 'System Engine',
+          performedAt: DateTime.now(),
+          reason: 'Medication course reached endpoint automatically.',
+        ),
+      );
+    } catch (e) {
+      debugPrint('Failed to auto-complete medication order ${order.id}: $e');
+    } finally {
+      _autoCompletingOrderIds.remove(order.id);
+    }
+  }
+
+  /// Evaluates PRN availability for a given PRN order.
+  PrnAvailabilityResult checkPrnAvailability(MedicationOrder order) {
+    return MedicationSchedulerService.isPrnAvailable(
+      order,
+      administrations.toList(),
+    );
+  }
+
+  /// Physician Action: Prescribe a new medication order (START).
+  Future<String> prescribeMedication(MedicationOrder order) async {
+    try {
+      isLoading.value = true;
+
+      // Ensure valid planId for Action Center integration (single plan for user & session)
+      String planId = order.planId;
+      if (planId.isEmpty) {
+        planId = await ensureSessionPlanId(
+          clinicianName: order.prescribingClinician,
+        );
+      }
+
+      final orderWithPlan = order.copyWith(planId: planId);
+      final id = await _db.createMedicationOrder(orderWithPlan);
+
+      // Pre-calculate initial occurrences for the new order
+      final initialOccurrences = MedicationSchedulerService.calculateDoseOccurrences(
+        orderWithPlan.copyWith(id: id),
+      );
+      if (initialOccurrences.isNotEmpty) {
+        await _db.saveDoseOccurrences(initialOccurrences);
+      }
+
+      // Log START action
+      await _db.logMedicationOrderAction(
+        MedicationOrderActionLog(
+          id: '',
+          medicationOrderId: id,
+          medicationName: order.medicationName,
+          actionType: MedicationOrderActionType.start,
+          performedBy: order.prescribingClinician,
+          performedAt: DateTime.now(),
+          reason: 'Initial prescription activated',
+        ),
+      );
+
+      _showSnackbar(
+        'Action Plan Synchronized',
+        'START: ${order.medicationName} activated and linked to Action Center',
+        backgroundColor: const Color(0xFF059669),
+        colorText: Colors.white,
+        duration: const Duration(seconds: 3),
+      );
+
+      return id;
+    } catch (e) {
+      _showSnackbar(
+        'Prescription Failed',
+        '${order.medicationName} was NOT started: $e',
+        backgroundColor: const Color(0xFFDC2626),
+        colorText: Colors.white,
+        duration: const Duration(seconds: 6),
+      );
+      rethrow;
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
+  /// Physician Action: Hold medication order (HOLD).
+  Future<void> holdMedicationOrder({
+    required String orderId,
+    required String clinicianName,
+    String? reason,
+    String? instructions,
+  }) async {
+    final order = orders.firstWhereOrNull((o) => o.id == orderId);
+    final medName = order?.medicationName ?? 'Medication';
+
+    try {
+      await _db.updateMedicationOrderStatus(
+        orderId,
+        MedicationOrderStatus.onHold,
+        clinicianName: clinicianName,
+        reason: reason ?? 'Placed on hold by clinician',
+      );
+
+      // Log HOLD action
+      await _db.logMedicationOrderAction(
+        MedicationOrderActionLog(
+          id: '',
+          medicationOrderId: orderId,
+          medicationName: medName,
+          actionType: MedicationOrderActionType.hold,
+          performedBy: clinicianName,
+          performedAt: DateTime.now(),
+          reason: reason ?? 'Placed on hold',
+          notes: instructions,
+        ),
+      );
+
+      _showSnackbar(
+        'Action Plan Synchronized',
+        'HOLD: $medName placed ON HOLD in Action Center',
+        backgroundColor: const Color(0xFFD97706),
+        colorText: Colors.white,
+        duration: const Duration(seconds: 3),
+      );
+    } catch (e) {
+      _showSnackbar(
+        'Hold Failed',
+        '$medName was NOT placed on hold: $e',
+        backgroundColor: const Color(0xFFDC2626),
+        colorText: Colors.white,
+        duration: const Duration(seconds: 6),
+      );
+      rethrow;
+    }
+  }
+
+  /// Physician Action: Resume medication order (RESUME).
+  Future<void> resumeMedicationOrder({
+    required String orderId,
+    required String clinicianName,
+    String? notes,
+  }) async {
+    final order = orders.firstWhereOrNull((o) => o.id == orderId);
+    final medName = order?.medicationName ?? 'Medication';
+
+    try {
+      await _db.updateMedicationOrderStatus(
+        orderId,
+        MedicationOrderStatus.active,
+        clinicianName: clinicianName,
+        reason: 'Resumed by clinician',
+      );
+
+      // Log RESUME action
+      await _db.logMedicationOrderAction(
+        MedicationOrderActionLog(
+          id: '',
+          medicationOrderId: orderId,
+          medicationName: medName,
+          actionType: MedicationOrderActionType.resume,
+          performedBy: clinicianName,
+          performedAt: DateTime.now(),
+          reason: 'Order resumed',
+          notes: notes,
+        ),
+      );
+
+      _showSnackbar(
+        'Action Plan Synchronized',
+        'RESUME: $medName RESUMED in Action Center',
+        backgroundColor: const Color(0xFF059669),
+        colorText: Colors.white,
+        duration: const Duration(seconds: 3),
+      );
+    } catch (e) {
+      _showSnackbar(
+        'Resume Failed',
+        '$medName was NOT resumed: $e',
+        backgroundColor: const Color(0xFFDC2626),
+        colorText: Colors.white,
+        duration: const Duration(seconds: 6),
+      );
+      rethrow;
+    }
+  }
+
+  /// Physician Action: Stop medication order (STOP).
+  Future<void> discontinueMedicationOrder({
+    required String orderId,
+    required String clinicianName,
+    String? reason,
+  }) async {
+    final order = orders.firstWhereOrNull((o) => o.id == orderId);
+    final medName = order?.medicationName ?? 'Medication';
+
+    try {
+      await _db.updateMedicationOrderStatus(
+        orderId,
+        MedicationOrderStatus.discontinued,
+        clinicianName: clinicianName,
+        reason: reason ?? 'Discontinued by clinician',
+      );
+
+      // Cancel future scheduled occurrences
+      final now = DateTime.now();
+      final futureOccs = occurrences.where((o) =>
+          o.medicationOrderId == orderId &&
+          o.scheduledDateTime.isAfter(now) &&
+          o.status == DoseOccurrenceStatus.scheduled).toList();
+
+      if (futureOccs.isNotEmpty) {
+        final updatedOccs = futureOccs
+            .map((o) => o.copyWith(status: DoseOccurrenceStatus.cancelled))
+            .toList();
+        await _db.saveDoseOccurrences(updatedOccs);
+      }
+
+      // Log STOP action
+      await _db.logMedicationOrderAction(
+        MedicationOrderActionLog(
+          id: '',
+          medicationOrderId: orderId,
+          medicationName: medName,
+          actionType: MedicationOrderActionType.stop,
+          performedBy: clinicianName,
+          performedAt: DateTime.now(),
+          reason: reason ?? 'Discontinued',
+        ),
+      );
+
+      _showSnackbar(
+        'Action Plan Synchronized',
+        'STOP: $medName STOPPED in Action Center',
+        backgroundColor: const Color(0xFFDC2626),
+        colorText: Colors.white,
+        duration: const Duration(seconds: 3),
+      );
+    } catch (e) {
+      _showSnackbar(
+        'Stop Failed',
+        '$medName was NOT stopped: $e',
+        backgroundColor: const Color(0xFFDC2626),
+        colorText: Colors.white,
+        duration: const Duration(seconds: 6),
+      );
+      rethrow;
+    }
+  }
+
+  /// Physician Action: Modify medication regimen (ADJUST).
+  /// Preserves historical prescriptions while effective date updates future schedule.
+  ///
+  /// Discontinuing the original order, cancelling its future occurrences,
+  /// creating the new version, seeding its occurrences, and writing the
+  /// audit log entry all happen in one Firestore batch (see
+  /// [DatabaseService.modifyMedicationOrderAtomic]) — a mid-sequence
+  /// failure can never leave the patient with no active order for the drug.
+  Future<String> modifyRegimen({
+    required String originalOrderId,
+    required MedicationOrder newOrder,
+    required DateTime effectiveDate,
+    Map<String, Map<String, String>>? changes,
+    String? adjustmentReason,
+  }) async {
+    try {
+      final origOrder = orders.firstWhereOrNull((o) => o.id == originalOrderId);
+      final medName = origOrder?.medicationName ?? newOrder.medicationName;
+      final computedChanges = changes ?? (origOrder != null ? origOrder.computeDiff(newOrder) : null);
+      final reason = adjustmentReason ?? 'Modified to version ${newOrder.version}: ${newOrder.formattedRegimen}';
+
+      // Ensure valid planId for Action Center integration (single plan for user & session)
+      String planId = newOrder.planId;
+      if (planId.isEmpty) {
+        planId = await ensureSessionPlanId(
+          clinicianName: newOrder.prescribingClinician,
+        );
+      }
+      final orderWithPlan = newOrder.copyWith(planId: planId);
+
+      final newId = await _db.modifyMedicationOrderAtomic(
+        originalOrderId: originalOrderId,
+        newOrder: orderWithPlan,
+        effectiveDate: effectiveDate,
+        adjustmentReason: reason,
+        changes: computedChanges,
+      );
+
+      _showSnackbar(
+        'Action Plan Synchronized',
+        'ADJUST: $medName regimen MODIFIED (v${newOrder.version}) in Action Center',
+        backgroundColor: const Color(0xFF2563EB),
+        colorText: Colors.white,
+        duration: const Duration(seconds: 3),
+      );
+
+      return newId;
+    } catch (e) {
+      _showSnackbar(
+        'Regimen Adjustment Failed',
+        'The change was NOT saved: $e',
+        backgroundColor: const Color(0xFFDC2626),
+        colorText: Colors.white,
+        duration: const Duration(seconds: 6),
+      );
+      rethrow;
+    }
+  }
+
+
+  /// Nursing Action: Record administration event in MAR and update corresponding DoseOccurrence.
+  ///
+  /// For PRN orders, re-checks [MedicationSchedulerService.isPrnAvailable]
+  /// against live administration history at commit time — not just the
+  /// value the UI button was gated on at build time, which can be stale by
+  /// the time the nurse submits. If the dose would exceed the configured
+  /// interval/dose-count/cumulative-amount limit, this throws
+  /// [PrnLimitExceededException] unless [overridePrnLimit] is true, in which
+  /// case a non-empty [overrideReason] is required and is both appended to
+  /// the MAR record's notes and written to the audit trail.
+  Future<String> recordAdministration({
+    required String medicationOrderId,
+    String? doseOccurrenceId,
+    required String patientId,
+    required String encounterId,
+    DateTime? scheduledTime,
+    DateTime? administeredTime,
+    required String administeredBy,
+    String? witness,
+    required String doseGiven,
+    String? administeredDoseUnit,
+    required String routeUsed,
+    required AdministrationStatus status,
+    String? reasonNotGiven,
+    String? notes,
+    bool overridePrnLimit = false,
+    String? overrideReason,
+  }) async {
+    final targetOrder = orders.firstWhereOrNull((o) => o.id == medicationOrderId);
+    final actualTime = administeredTime ?? DateTime.now();
+
+    String? effectiveNotes = notes;
+    if (targetOrder != null &&
+        targetOrder.scheduleType == MedicationScheduleType.prn &&
+        status.countsAsAdministered) {
+      final avail = MedicationSchedulerService.isPrnAvailable(targetOrder, administrations.toList());
+      if (!avail.isAvailable) {
+        if (!overridePrnLimit) {
+          throw PrnLimitExceededException(avail.reason ?? 'PRN safety limit exceeded.');
+        }
+        if (overrideReason == null || overrideReason.trim().isEmpty) {
+          throw ArgumentError('overrideReason is required when overridePrnLimit is true.');
+        }
+        effectiveNotes = [
+          'PRN LIMIT OVERRIDDEN (${avail.reason ?? 'limit exceeded'}): ${overrideReason.trim()}',
+          if (notes != null && notes.isNotEmpty) notes,
+        ].join(' • ');
+        await _db.logMedicationOrderAction(
+          MedicationOrderActionLog(
+            id: '',
+            medicationOrderId: medicationOrderId,
+            medicationName: targetOrder.medicationName,
+            actionType: MedicationOrderActionType.prnOverride,
+            performedBy: administeredBy,
+            performedAt: DateTime.now(),
+            reason: overrideReason.trim(),
+            notes: avail.reason,
+          ),
+        );
+      }
+    }
+
+    final record = MedicationAdministrationRecord(
+      id: '',
+      medicationOrderId: medicationOrderId,
+      doseOccurrenceId: doseOccurrenceId,
+      medicationName: targetOrder?.medicationName,
+      patientId: patientId,
+      encounterId: encounterId,
+      scheduledTime: scheduledTime,
+      administeredTime: actualTime,
+      administeredBy: administeredBy,
+      witness: witness,
+      doseGiven: doseGiven,
+      administeredDoseUnit: administeredDoseUnit ?? targetOrder?.unit,
+      routeUsed: routeUsed,
+      status: status,
+      reasonNotGiven: reasonNotGiven,
+      notes: effectiveNotes,
+      createdAt: DateTime.now(),
+    );
+
+    final adminId = await _db.recordMedicationAdministration(record);
+
+    // Update DoseOccurrence if occurrence ID is known
+    if (doseOccurrenceId != null && doseOccurrenceId.isNotEmpty) {
+      final occ = occurrences.firstWhereOrNull((o) => o.id == doseOccurrenceId);
+      if (occ != null) {
+        DoseOccurrenceStatus occStatus = DoseOccurrenceStatus.administered;
+        if (status == AdministrationStatus.held) {
+          occStatus = DoseOccurrenceStatus.held;
+        } else if (status == AdministrationStatus.refused) {
+          occStatus = DoseOccurrenceStatus.refused;
+        } else if (status == AdministrationStatus.missed || status == AdministrationStatus.notAvailable) {
+          occStatus = DoseOccurrenceStatus.notGiven;
+        }
+
+        final updatedOcc = occ.copyWith(
+          status: occStatus,
+          administrationEventId: adminId,
+        );
+        await _db.saveDoseOccurrences([updatedOcc]);
+      }
+    }
+
+    _scheduleProjectionUpdate();
+    return adminId;
+  }
+
+  /// Nursing Action: Amend finalized administration record with audited trail.
+  Future<void> amendAdministration({
+    required String adminId,
+    required String newStatus,
+    required String reason,
+    required String clinicianName,
+  }) async {
+    await _db.amendMedicationAdministration(
+      adminId,
+      newStatus: newStatus,
+      reason: reason,
+      clinicianName: clinicianName,
+    );
+  }
+
+  /// Bedside Nursing Action: Record continuous infusion lifecycle event (Start, Titrate, Bag Change, Pause, Resume, Stop).
+  /// Bedside Nursing Action: Record continuous infusion lifecycle event.
+  ///
+  /// Enforces the infusion as a real state machine rather than letting any
+  /// action silently reactivate or misrepresent the order's status:
+  /// - titrate/changeBag are rejected unless the order is currently active
+  ///   (they must never reactivate an order a physician placed on hold or
+  ///   discontinued).
+  /// - resume is rejected unless the order is currently on hold.
+  /// - pause moves the order to onHold (not left dangling as "active" while
+  ///   physically not running) and preserves the rate it was running at in
+  ///   [MedicationOrder.pausedAtRate] — [MedicationOrder.currentInfusionRate]
+  ///   is cleared, since it means "currently running at this rate".
+  /// - stop clears currentInfusionRate entirely rather than leaving a stale
+  ///   rate that would still render as "live".
+  /// Every action type writes a [MedicationOrderActionLog] entry, not just
+  /// stop — a titration from 5 to 20 units/hr must be audit-visible, not
+  /// only present as MAR free text.
+  Future<String> recordContinuousInfusionAction({
+    required String medicationOrderId,
+    required String patientId,
+    required String encounterId,
+    required String actionType, // 'start', 'titrate', 'changeBag', 'pause', 'resume', 'stop'
+    required String rate,
+    required String administeredBy,
+    String? witness,
+    String? lineSite,
+    String? pumpChannel,
+    String? rationale,
+    String? vitalTrigger,
+    double? bagVolumeMl,
+    String? fluidLot,
+    DateTime? actionTime,
+    String? notes,
+  }) async {
+    final targetOrder = orders.firstWhereOrNull((o) => o.id == medicationOrderId);
+    if (targetOrder == null) {
+      throw StateError('Medication order $medicationOrderId not found — cannot record infusion action.');
+    }
+    final eventTime = actionTime ?? DateTime.now();
+
+    if ((actionType == 'titrate' || actionType == 'changeBag') &&
+        targetOrder.status != MedicationOrderStatus.active) {
+      throw StateError(
+        'Cannot $actionType — this infusion order is currently ${targetOrder.status.displayName}, '
+        'not active. Resume the order first if it is on hold.',
+      );
+    }
+    if (actionType == 'resume' && targetOrder.status != MedicationOrderStatus.onHold) {
+      throw StateError('Cannot resume — this infusion order is not currently on hold.');
+    }
+
+    AdministrationStatus adminStatus = AdministrationStatus.given;
+    if (actionType == 'pause') {
+      adminStatus = AdministrationStatus.held;
+    } else if (actionType == 'stop') {
+      adminStatus = AdministrationStatus.given;
+    }
+
+    final fullNotes = [
+      if (rationale != null && rationale.isNotEmpty) 'Rationale: $rationale',
+      if (vitalTrigger != null && vitalTrigger.isNotEmpty) 'Trigger: $vitalTrigger',
+      if (lineSite != null && lineSite.isNotEmpty) 'Line: $lineSite',
+      if (pumpChannel != null && pumpChannel.isNotEmpty) 'Device: $pumpChannel',
+      if (bagVolumeMl != null) 'Bag Vol: ${bagVolumeMl.toInt()}mL',
+      if (fluidLot != null && fluidLot.isNotEmpty) 'Lot: $fluidLot',
+      if (notes != null && notes.isNotEmpty) notes,
+    ].join(' • ');
+
+    final record = MedicationAdministrationRecord(
+      id: '',
+      medicationOrderId: medicationOrderId,
+      medicationName: targetOrder.medicationName,
+      patientId: patientId,
+      encounterId: encounterId,
+      scheduledTime: eventTime,
+      administeredTime: eventTime,
+      administeredBy: administeredBy,
+      witness: witness,
+      doseGiven: 'Infusion @ $rate ($actionType)',
+      administeredDoseUnit: targetOrder.dosingUnit ?? targetOrder.unit,
+      routeUsed: targetOrder.route,
+      status: adminStatus,
+      reasonNotGiven: actionType == 'pause' ? (rationale ?? 'Infusion paused') : null,
+      notes: fullNotes,
+      createdAt: DateTime.now(),
+    );
+
+    final adminId = await _db.recordMedicationAdministration(record);
+
+    // Update live state of the MedicationOrder in Firestore & local state.
+    String statusStr = targetOrder.currentInfusionStatus ?? 'running';
+    MedicationOrderStatus orderStatus = targetOrder.status;
+    // _unset sentinel default on copyWith's currentInfusionRate means "keep
+    // existing" — pass an explicit value (including null) per branch below.
+    Object? nextCurrentInfusionRate = rate;
+    String? nextPausedAtRate = targetOrder.pausedAtRate;
+
+    MedicationOrderActionType logType;
+    String logReason;
+
+    switch (actionType) {
+      case 'start':
+      case 'titrate':
+      case 'resume':
+      case 'changeBag':
+        statusStr = 'running';
+        orderStatus = MedicationOrderStatus.active;
+        nextPausedAtRate = null;
+        logType = actionType == 'start'
+            ? MedicationOrderActionType.start
+            : (actionType == 'resume' ? MedicationOrderActionType.resume : MedicationOrderActionType.adjust);
+        logReason = switch (actionType) {
+          'start' => 'Continuous infusion started @ $rate',
+          'resume' => 'Continuous infusion resumed @ $rate',
+          'changeBag' => 'Infusion bag changed, running @ $rate',
+          _ => 'Infusion rate titrated to $rate',
+        };
+        break;
+      case 'pause':
+        statusStr = 'paused';
+        orderStatus = MedicationOrderStatus.onHold;
+        nextCurrentInfusionRate = null; // not running — must not read as a live rate
+        nextPausedAtRate = rate;
+        logType = MedicationOrderActionType.hold;
+        logReason = rationale ?? 'Continuous infusion paused';
+        break;
+      case 'stop':
+        statusStr = 'stopped';
+        orderStatus = MedicationOrderStatus.discontinued;
+        nextCurrentInfusionRate = null;
+        nextPausedAtRate = null;
+        logType = MedicationOrderActionType.stop;
+        logReason = (rationale != null && rationale.isNotEmpty) ? rationale : 'Continuous infusion stopped / weaned';
+        break;
+      default:
+        logType = MedicationOrderActionType.adjust;
+        logReason = 'Infusion event: $actionType @ $rate';
+    }
+
+    // Re-checked immediately before writing (not just against the possibly-
+    // stale in-memory `targetOrder` above) — a narrow field-level update
+    // instead of a whole-document overwrite, so this can't clobber
+    // unrelated fields or silently apply over a status another clinician
+    // changed in the meantime.
+    final requiredStatuses = switch (actionType) {
+      'titrate' || 'changeBag' => [MedicationOrderStatus.active],
+      'resume' => [MedicationOrderStatus.onHold],
+      _ => <MedicationOrderStatus>[],
+    };
+
+    await _db.updateInfusionOrderState(
+      orderId: medicationOrderId,
+      requiredCurrentStatuses: requiredStatuses,
+      fields: {
+        'currentInfusionRate': nextCurrentInfusionRate,
+        'currentInfusionStatus': statusStr,
+        'pausedAtRate': nextPausedAtRate,
+        'status': orderStatus.name,
+        'stopAt': (actionType == 'stop' ? eventTime : targetOrder.stopAt)?.toIso8601String(),
+        'discontinuedAt': (actionType == 'stop' ? eventTime : targetOrder.discontinuedAt)?.toIso8601String(),
+        'discontinuedBy': actionType == 'stop' ? administeredBy : targetOrder.discontinuedBy,
+        'discontinueReason': actionType == 'stop' ? logReason : targetOrder.discontinueReason,
+        'updatedAt': DateTime.now().toIso8601String(),
+      },
+    );
+
+    await _db.logMedicationOrderAction(
+      MedicationOrderActionLog(
+        id: '',
+        medicationOrderId: medicationOrderId,
+        medicationName: targetOrder.medicationName,
+        actionType: logType,
+        performedBy: administeredBy,
+        performedAt: eventTime,
+        reason: logReason,
+      ),
+    );
+
+    _scheduleProjectionUpdate();
+
+    _showSnackbar(
+      'Infusion Event Documented',
+      '${actionType.toUpperCase()}: ${targetOrder.medicationName} @ $rate recorded',
+      backgroundColor: const Color(0xFF059669),
+      colorText: Colors.white,
+      duration: const Duration(seconds: 3),
+    );
+
+    return adminId;
+  }
+
+  /// Stage a new prescription (START).
+  void stageStart(MedicationOrder order) {
+    final change = StagedMedicationChange(
+      id: 'staged_start_${DateTime.now().millisecondsSinceEpoch}_${stagedChanges.length}',
+      changeType: StagedMedicationChangeType.start,
+      newOrder: order,
+      clinicianName: order.prescribingClinician,
+    );
+    stagedChanges.add(change);
+    _showSnackbar(
+      'Action Staged',
+      'START: ${order.medicationName} added to staged changes tray',
+      backgroundColor: const Color(0xFF059669),
+    );
+  }
+
+  /// Stage a regimen adjustment (ADJUST).
+  void stageAdjust({
+    required MedicationOrder originalOrder,
+    required MedicationOrder newOrder,
+    Map<String, Map<String, String>>? changes,
+    String? adjustmentReason,
+    DateTime? effectiveDate,
+  }) {
+    final computedChanges = changes ?? originalOrder.computeDiff(newOrder);
+    final reason = adjustmentReason ?? 'Modified to version ${newOrder.version}: ${newOrder.formattedRegimen}';
+    final change = StagedMedicationChange(
+      id: 'staged_adjust_${DateTime.now().millisecondsSinceEpoch}_${stagedChanges.length}',
+      changeType: StagedMedicationChangeType.adjust,
+      originalOrder: originalOrder,
+      newOrder: newOrder,
+      changes: computedChanges,
+      reason: reason,
+      effectiveDate: effectiveDate ?? DateTime.now(),
+      clinicianName: newOrder.prescribingClinician,
+    );
+    stagedChanges.add(change);
+    _showSnackbar(
+      'Action Staged',
+      'ADJUST: ${newOrder.medicationName} added to staged changes tray',
+      backgroundColor: const Color(0xFF2563EB),
+    );
+  }
+
+  /// Stage placing an order on hold (HOLD).
+  void stageHold({
+    required MedicationOrder order,
+    required String clinicianName,
+    String? reason,
+    String? instructions,
+  }) {
+    final change = StagedMedicationChange(
+      id: 'staged_hold_${DateTime.now().millisecondsSinceEpoch}_${stagedChanges.length}',
+      changeType: StagedMedicationChangeType.hold,
+      originalOrder: order,
+      reason: reason ?? 'Placed on hold',
+      instructions: instructions,
+      clinicianName: clinicianName,
+    );
+    stagedChanges.add(change);
+    _showSnackbar(
+      'Action Staged',
+      'HOLD: ${order.medicationName} added to staged changes tray',
+      backgroundColor: const Color(0xFFD97706),
+    );
+  }
+
+  /// Stage resuming a held order (RESUME).
+  void stageResume({
+    required MedicationOrder order,
+    required String clinicianName,
+    String? notes,
+  }) {
+    final change = StagedMedicationChange(
+      id: 'staged_resume_${DateTime.now().millisecondsSinceEpoch}_${stagedChanges.length}',
+      changeType: StagedMedicationChangeType.resume,
+      originalOrder: order,
+      instructions: notes,
+      clinicianName: clinicianName,
+    );
+    stagedChanges.add(change);
+    _showSnackbar(
+      'Action Staged',
+      'RESUME: ${order.medicationName} added to staged changes tray',
+      backgroundColor: const Color(0xFF10B981),
+    );
+  }
+
+  /// Stage stopping / discontinuing an order (STOP).
+  void stageStop({
+    required MedicationOrder order,
+    required String clinicianName,
+    String? reason,
+  }) {
+    final change = StagedMedicationChange(
+      id: 'staged_stop_${DateTime.now().millisecondsSinceEpoch}_${stagedChanges.length}',
+      changeType: StagedMedicationChangeType.stop,
+      originalOrder: order,
+      reason: reason ?? 'Discontinued',
+      clinicianName: clinicianName,
+    );
+    stagedChanges.add(change);
+    _showSnackbar(
+      'Action Staged',
+      'STOP: ${order.medicationName} added to staged changes tray',
+      backgroundColor: const Color(0xFFDC2626),
+    );
+  }
+
+  /// Remove an individual item from staged changes.
+  void removeStagedChange(String stagedId) {
+    stagedChanges.removeWhere((c) => c.id == stagedId);
+  }
+
+  /// Clear all staged changes.
+  void clearStagedChanges() {
+    stagedChanges.clear();
+  }
+
+  /// Commits all staged medication changes into a single new Clinical Management Plan.
+  Future<String> commitStagedMedicationPlan({
+    String? planTitle,
+    String? summary,
+    PlanType planType = PlanType.initialManagement,
+  }) async {
+    if (stagedChanges.isEmpty) {
+      throw StateError('No staged medication changes to commit.');
+    }
+
+    try {
+      isLoading.value = true;
+      final patientId = _boundPatientId ?? '';
+      final encounterId = _boundEncounterId ?? '';
+
+      final user = Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
+      final clinicianName = stagedChanges.first.clinicianName.isNotEmpty
+          ? stagedChanges.first.clinicianName
+          : (user?.name ?? 'Dr. Clinician');
+
+      // Create a fresh Clinical Plan milestone for this batch of changes
+      final now = DateTime.now();
+      final newPlan = ClinicalPlan(
+        id: '',
+        patientId: patientId,
+        encounterId: encounterId,
+        title: planTitle != null && planTitle.trim().isNotEmpty
+            ? planTitle.trim()
+            : 'Medication Management Plan',
+        planType: planType,
+        summary: summary != null && summary.trim().isNotEmpty
+            ? summary.trim()
+            : 'Medication plan with ${stagedChanges.length} prescribed & modified action(s)',
+        createdBy: clinicianName,
+        createdById: user?.uid,
+        authorRole: user?.role.displayName ?? 'Medical Doctor',
+        createdAt: now,
+        updatedAt: now,
+        status: PlanStatus.active,
+      );
+
+      final planId = await _db.createClinicalPlanWithActions(
+        plan: newPlan,
+        actions: [],
+      );
+      _sessionPlanId = planId;
+
+      // Execute each staged change linked to this planId
+      final changesToApply = List<StagedMedicationChange>.from(stagedChanges);
+      for (final change in changesToApply) {
+        switch (change.changeType) {
+          case StagedMedicationChangeType.start:
+            if (change.newOrder != null) {
+              final orderWithPlan = change.newOrder!.copyWith(planId: planId);
+              final id = await _db.createMedicationOrder(orderWithPlan);
+              final initialOccurrences = MedicationSchedulerService.calculateDoseOccurrences(
+                orderWithPlan.copyWith(id: id),
+              );
+              if (initialOccurrences.isNotEmpty) {
+                await _db.saveDoseOccurrences(initialOccurrences);
+              }
+              await _db.logMedicationOrderAction(
+                MedicationOrderActionLog(
+                  id: '',
+                  medicationOrderId: id,
+                  medicationName: orderWithPlan.medicationName,
+                  actionType: MedicationOrderActionType.start,
+                  performedBy: change.clinicianName,
+                  performedAt: now,
+                  reason: orderWithPlan.indication ?? 'Prescription started via clinical plan',
+                ),
+              );
+            }
+            break;
+
+          case StagedMedicationChangeType.adjust:
+            if (change.originalOrder != null && change.newOrder != null) {
+              final orderWithPlan = change.newOrder!.copyWith(planId: planId);
+              await _db.modifyMedicationOrderAtomic(
+                originalOrderId: change.originalOrder!.id,
+                newOrder: orderWithPlan,
+                effectiveDate: change.effectiveDate,
+                adjustmentReason: change.reason ?? 'Regimen adjusted via clinical plan',
+                changes: change.changes,
+              );
+            }
+            break;
+
+          case StagedMedicationChangeType.hold:
+            if (change.originalOrder != null) {
+              await _db.updateMedicationOrderStatus(
+                change.originalOrder!.id,
+                MedicationOrderStatus.onHold,
+                clinicianName: change.clinicianName,
+                reason: change.reason ?? 'Placed on hold via clinical plan',
+                planId: planId,
+              );
+              await _db.logMedicationOrderAction(
+                MedicationOrderActionLog(
+                  id: '',
+                  medicationOrderId: change.originalOrder!.id,
+                  medicationName: change.originalOrder!.medicationName,
+                  actionType: MedicationOrderActionType.hold,
+                  performedBy: change.clinicianName,
+                  performedAt: now,
+                  reason: change.reason ?? 'Placed on hold',
+                  notes: change.instructions,
+                ),
+              );
+            }
+            break;
+
+          case StagedMedicationChangeType.resume:
+            if (change.originalOrder != null) {
+              await _db.updateMedicationOrderStatus(
+                change.originalOrder!.id,
+                MedicationOrderStatus.active,
+                clinicianName: change.clinicianName,
+                reason: 'Resumed via clinical plan',
+                planId: planId,
+              );
+              await _db.logMedicationOrderAction(
+                MedicationOrderActionLog(
+                  id: '',
+                  medicationOrderId: change.originalOrder!.id,
+                  medicationName: change.originalOrder!.medicationName,
+                  actionType: MedicationOrderActionType.resume,
+                  performedBy: change.clinicianName,
+                  performedAt: now,
+                  reason: 'Order resumed',
+                  notes: change.instructions,
+                ),
+              );
+            }
+            break;
+
+          case StagedMedicationChangeType.stop:
+            if (change.originalOrder != null) {
+              await _db.updateMedicationOrderStatus(
+                change.originalOrder!.id,
+                MedicationOrderStatus.discontinued,
+                clinicianName: change.clinicianName,
+                reason: change.reason ?? 'Discontinued via clinical plan',
+                planId: planId,
+              );
+              // Cancel future occurrences
+              final futureOccs = occurrences.where((o) =>
+                  o.medicationOrderId == change.originalOrder!.id &&
+                  o.scheduledDateTime.isAfter(now) &&
+                  o.status == DoseOccurrenceStatus.scheduled).toList();
+              if (futureOccs.isNotEmpty) {
+                await _db.saveDoseOccurrences(
+                  futureOccs.map((o) => o.copyWith(status: DoseOccurrenceStatus.cancelled)).toList(),
+                );
+              }
+              await _db.logMedicationOrderAction(
+                MedicationOrderActionLog(
+                  id: '',
+                  medicationOrderId: change.originalOrder!.id,
+                  medicationName: change.originalOrder!.medicationName,
+                  actionType: MedicationOrderActionType.stop,
+                  performedBy: change.clinicianName,
+                  performedAt: now,
+                  reason: change.reason ?? 'Discontinued',
+                ),
+              );
+            }
+            break;
+        }
+      }
+
+      final count = stagedChanges.length;
+      stagedChanges.clear();
+
+      _showSnackbar(
+        'Medication Plan Activated',
+        'Successfully confirmed and applied $count staged medication change(s)',
+        backgroundColor: const Color(0xFF10B981),
+        duration: const Duration(seconds: 4),
+      );
+
+      return planId;
+    } catch (e) {
+      _showSnackbar(
+        'Failed to Confirm Plan',
+        'Could not commit staged medication plan: $e',
+        backgroundColor: const Color(0xFFDC2626),
+        duration: const Duration(seconds: 6),
+      );
+      rethrow;
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
+  void _showSnackbar(
+    String title,
+    String message, {
+    Color? backgroundColor,
+    Color? colorText,
+    Duration? duration,
+  }) {
+    if (Get.context != null && !Get.testMode) {
+      Get.snackbar(
+        title,
+        message,
+        snackPosition: SnackPosition.BOTTOM,
+        backgroundColor: backgroundColor,
+        colorText: colorText ?? Colors.white,
+        duration: duration ?? const Duration(seconds: 3),
+      );
+    }
+  }
+}
+

@@ -1,0 +1,479 @@
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+
+import '../../dashboard/controllers/dashboard_controller.dart';
+import '../../../../data/models/patient.dart';
+import '../../../../data/models/clinical_service.dart';
+import '../../../../data/models/clinical_action_models.dart';
+import '../../patient/controllers/patient_controller.dart';
+import '../../../widgets/attachment_section.dart';
+
+class RadiologyFormView extends StatefulWidget {
+  final Map<String, dynamic>? extra;
+  final String? requestId;
+  const RadiologyFormView({super.key, this.extra, this.requestId});
+
+  @override
+  State<RadiologyFormView> createState() => _RadiologyFormViewState();
+}
+
+class _RadiologyFormViewState extends State<RadiologyFormView> {
+  late final Patient patient;
+  late final ClinicalService encounter;
+  late final RadiologyActionOrder? existingRequest;
+  late final bool isRequestingMode;
+
+  final List<String> availableImagingOptions = const [
+    'Chest X-Ray',
+    'Abdominal Ultrasound',
+    'CT Brain',
+    'CT Abdomen/Pelvis',
+    'MRI Brain',
+    'Echocardiogram',
+    'Trauma Series X-Ray',
+    'Extremity X-Ray',
+  ];
+
+  final selectedTests = <String>[].obs;
+  final customTestCtrl = TextEditingController();
+  final findingsCtrl = TextEditingController();
+  final techNotesCtrl = TextEditingController();
+
+  List<String> attachments = [];
+  bool isInitialized = false;
+  bool _isSaving = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!isInitialized) {
+      // Priority: constructor extra → GoRouter extra → Navigator RouteSettings → Get.arguments
+      GoRouterState? routerState;
+      try {
+        routerState = GoRouterState.of(context);
+      } catch (_) {}
+      final routerExtra = routerState?.extra as Map<String, dynamic>?;
+      final navArgs = ModalRoute.of(context)?.settings.arguments as Map<String, dynamic>?;
+      final Map<String, dynamic> args =
+          widget.extra ?? routerExtra ?? navArgs ?? (Get.arguments as Map<String, dynamic>? ?? {});
+
+      final reqIdFromPath = widget.requestId ?? routerState?.pathParameters['requestId'];
+
+      Patient? resolvedPatient = args['patient'] as Patient?;
+      ClinicalService? resolvedEncounter = args['encounter'] as ClinicalService?;
+      RadiologyActionOrder? resolvedExistingRequest = args['existingRequest'] as RadiologyActionOrder?;
+      bool resolvedRequestingMode = args['isRequestingMode'] as bool? ?? (resolvedExistingRequest == null);
+
+      // Hydration from address bar path parameter if direct URL refresh or link
+      if ((resolvedPatient == null || resolvedEncounter == null) && reqIdFromPath != null && reqIdFromPath != 'new') {
+        final dashCtrl = Get.find<DashboardController>();
+        final patientCtrl = Get.find<PatientController>();
+
+        final foundReq = dashCtrl.allRadiologyRequests.firstWhereOrNull((r) => r.id == reqIdFromPath);
+        if (foundReq != null) {
+          resolvedExistingRequest = foundReq;
+          resolvedEncounter = dashCtrl.allEncounters.firstWhereOrNull((e) => e.id == foundReq.encounterId);
+          resolvedPatient = patientCtrl.patients.firstWhereOrNull((p) => p.id == foundReq.patientId);
+          resolvedRequestingMode = false;
+        }
+      }
+
+      patient = resolvedPatient ??
+          Patient(
+            id: 'unknown',
+            name: 'Unknown Patient',
+            gender: Gender.other,
+            dateOfBirth: DateTime.now(),
+            nationalId: '',
+            phoneNumbers: const [],
+            createdAt: DateTime.now(),
+            updatedAt: DateTime.now(),
+          );
+
+      encounter = resolvedEncounter ??
+          ClinicalService(
+            id: 'unknown',
+            patientId: patient.id,
+            type: ServiceType.opd,
+            timestamp: DateTime.now(),
+            createdBy: 'unknown',
+          );
+
+      existingRequest = resolvedExistingRequest;
+      isRequestingMode = resolvedRequestingMode;
+
+      if (existingRequest != null) {
+        selectedTests.assignAll(existingRequest!.tests);
+        findingsCtrl.text = existingRequest!.result ?? '';
+        techNotesCtrl.text = existingRequest!.technicianNotes ?? '';
+        attachments = List<String>.from(existingRequest!.attachments);
+      }
+
+      isInitialized = true;
+    }
+  }
+
+  @override
+  void dispose() {
+    customTestCtrl.dispose();
+    findingsCtrl.dispose();
+    techNotesCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submitForm() async {
+    if (_isSaving) return;
+
+    final patientCtrl = Get.find<PatientController>();
+
+    if (isRequestingMode) {
+      final customText = customTestCtrl.text.trim();
+      final finalRequests = List<String>.from(selectedTests);
+      if (customText.isNotEmpty) {
+        finalRequests.add(customText);
+      }
+      if (finalRequests.isEmpty && attachments.isEmpty) {
+        Get.snackbar('Input Required', 'Please select at least one imaging request or attach a document.');
+        return;
+      }
+
+      setState(() => _isSaving = true);
+      try {
+        final firstTest = finalRequests.isNotEmpty ? finalRequests.first : 'Imaging';
+        final newRequest = RadiologyActionOrder(
+          id: 'rad_${DateTime.now().millisecondsSinceEpoch}',
+          patientId: encounter.patientId,
+          encounterId: encounter.id,
+          planId: '',
+          requestedBy: 'Clinician',
+          createdAt: DateTime.now(),
+          updatedAt: DateTime.now(),
+          modality: firstTest.contains('CT') ? 'CT' : (firstTest.contains('MRI') ? 'MRI' : (firstTest.contains('Ultrasound') ? 'Ultrasound' : 'X-ray')),
+          bodySite: firstTest,
+          clinicalIndication: customTestCtrl.text.trim().isNotEmpty ? customTestCtrl.text.trim() : null,
+          tests: finalRequests,
+          attachments: attachments,
+        );
+
+        GoRouterState? routerState;
+        try {
+          routerState = GoRouterState.of(context);
+        } catch (_) {}
+        final routerExtra = routerState?.extra as Map<String, dynamic>?;
+        final navArgs = ModalRoute.of(context)?.settings.arguments as Map<String, dynamic>?;
+        final Map<String, dynamic> args = widget.extra ?? routerExtra ?? navArgs ?? (Get.arguments as Map<String, dynamic>? ?? {});
+
+        if (args['returnStagedAction'] == true) {
+          if (mounted) Navigator.of(context).pop(newRequest);
+          return;
+        }
+
+        await patientCtrl.addRadiologyRequest(newRequest);
+
+        if (mounted) {
+          Navigator.of(context).pop();
+        }
+      } finally {
+        if (mounted) {
+          setState(() => _isSaving = false);
+        }
+      }
+    } else {
+      // Submitting / Updating Radiology Findings
+      final findings = findingsCtrl.text.trim();
+      final notes = techNotesCtrl.text.trim();
+
+      if (findings.isEmpty && attachments.isEmpty) {
+        Get.snackbar('Input Required', 'Please enter imaging findings or attach scan images/reports.');
+        return;
+      }
+
+      setState(() => _isSaving = true);
+      try {
+        final updatedReq = RadiologyActionOrder(
+          id: existingRequest!.id,
+          patientId: encounter.patientId,
+          encounterId: encounter.id,
+          planId: existingRequest!.planId,
+          diagnosisId: existingRequest!.diagnosisId,
+          requestedBy: existingRequest!.requestedBy,
+          createdAt: existingRequest!.createdAt,
+          updatedAt: DateTime.now(),
+          priority: existingRequest!.priority,
+          status: 'completed',
+          modality: existingRequest!.modality,
+          bodySite: existingRequest!.bodySite,
+          clinicalIndication: existingRequest!.clinicalIndication,
+          contrast: existingRequest!.contrast,
+          reportSummary: findings.isNotEmpty ? findings : null,
+          technicianNotes: notes.isNotEmpty ? notes : null,
+          completedAt: DateTime.now(),
+          tests: existingRequest!.tests,
+          attachments: attachments,
+        );
+
+        await patientCtrl.updateRadiologyRequest(updatedReq);
+
+        if (mounted) {
+          Navigator.of(context).pop();
+        }
+      } finally {
+        if (mounted) {
+          setState(() => _isSaving = false);
+        }
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(isRequestingMode ? 'Request Radiology Imaging' : 'Radiology Order & Findings'),
+        centerTitle: false,
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 16.0),
+            child: ElevatedButton.icon(
+              onPressed: _isSaving ? null : _submitForm,
+              icon: _isSaving
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                    )
+                  : const Icon(LucideIcons.check, size: 16),
+              label: Text(isRequestingMode ? 'Submit Order' : 'Save Findings'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF3B82F6),
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              ),
+            ),
+          ),
+        ],
+      ),
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 850),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Header Patient Summary Card
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF3B82F6).withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: const Color(0xFF3B82F6).withValues(alpha: 0.25),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        const CircleAvatar(
+                          backgroundColor: Color(0xFF3B82F6),
+                          foregroundColor: Colors.white,
+                          radius: 20,
+                          child: Icon(LucideIcons.scanLine, size: 20),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                patient.name,
+                                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'ICRC ID: ${encounter.icrcId ?? "N/A"}  •  ${encounter.type.name.toUpperCase()}',
+                                style: const TextStyle(fontSize: 12, color: Colors.grey),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (existingRequest != null)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: existingRequest!.isCompleted ? const Color(0xFF10B981) : Colors.orange,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              existingRequest!.isCompleted ? 'COMPLETED' : 'PENDING',
+                              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.white),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+
+                  if (isRequestingMode) ...[
+                    // Requesting Mode Card
+                    Card(
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        side: BorderSide(
+                          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                        ),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Select Imaging Modalities to Order',
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFF3B82F6),
+                              ),
+                            ),
+                            const Divider(height: 24),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: availableImagingOptions.map((test) {
+                                return Obx(() {
+                                  final isChecked = selectedTests.contains(test);
+                                  return FilterChip(
+                                    label: Text(test, style: const TextStyle(fontSize: 12)),
+                                    selected: isChecked,
+                                    selectedColor: const Color(0xFF3B82F6).withValues(alpha: 0.2),
+                                    checkmarkColor: const Color(0xFF3B82F6),
+                                    onSelected: (val) {
+                                      if (val) {
+                                        selectedTests.add(test);
+                                      } else {
+                                        selectedTests.remove(test);
+                                      }
+                                    },
+                                  );
+                                });
+                              }).toList(),
+                            ),
+                            const SizedBox(height: 16),
+                            TextField(
+                              controller: customTestCtrl,
+                              decoration: const InputDecoration(
+                                labelText: 'Other Imaging Modality / Clinical Notes',
+                                hintText: 'e.g. Ultrasound Left Lower Limb',
+                                border: OutlineInputBorder(),
+                              ),
+                              maxLines: 2,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ] else ...[
+                    // Findings & Results Submission Card
+                    Card(
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        side: BorderSide(
+                          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                        ),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Radiology Findings & Impression',
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFF3B82F6),
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Requested: ${DateFormat('yyyy-MM-dd HH:mm').format(existingRequest!.timestamp)}',
+                              style: const TextStyle(fontSize: 12, color: Colors.grey),
+                            ),
+                            const SizedBox(height: 10),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: existingRequest!.tests.map((t) => Chip(
+                                label: Text(t, style: const TextStyle(fontSize: 11)),
+                                backgroundColor: isDark ? const Color(0xFF334155) : Colors.grey.shade100,
+                              )).toList(),
+                            ),
+                            const Divider(height: 24),
+                            TextField(
+                              controller: findingsCtrl,
+                              maxLines: 5,
+                              decoration: const InputDecoration(
+                                labelText: 'Clinical Findings & Diagnostic Impression',
+                                hintText: 'Enter detailed radiology examination findings...',
+                                border: OutlineInputBorder(),
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                            TextField(
+                              controller: techNotesCtrl,
+                              maxLines: 2,
+                              decoration: const InputDecoration(
+                                labelText: 'Technician Notes (Optional)',
+                                hintText: 'e.g. motion artifact, contrast volume...',
+                                border: OutlineInputBorder(),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 20),
+
+                  // Radiology Attachments & X-Ray Scans Card
+                  Card(
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      side: BorderSide(
+                        color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                      ),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: AttachmentSection(
+                        attachments: attachments,
+                        title: 'X-Ray Images, Scan Photos & PDF Reports',
+                        onAttachmentsChanged: (urls) {
+                          setState(() {
+                            attachments = urls;
+                          });
+                        },
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 32),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

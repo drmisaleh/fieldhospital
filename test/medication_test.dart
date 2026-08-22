@@ -1,0 +1,378 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart';
+import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
+import 'package:icrc_fieldhospital/data/models/medication_models.dart';
+import 'package:icrc_fieldhospital/data/models/staged_medication_change.dart';
+import 'package:icrc_fieldhospital/data/services/database_service.dart';
+import 'package:icrc_fieldhospital/data/services/medication_scheduler_service.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/controllers/medication_controller.dart';
+
+void main() {
+  group('Medication Scheduler & Projection Tests', () {
+    test('generateDailyTimeSlots generates initial slot for newly prescribed order starting today', () {
+      final now = DateTime.now();
+      final order = MedicationOrder(
+        id: 'ord_1',
+        patientId: 'p1',
+        encounterId: 'e1',
+        planId: 'plan1',
+        medicationId: 'Ceftriaxone',
+        medicationName: 'Ceftriaxone',
+        dose: '2',
+        unit: 'g',
+        route: 'IV',
+        frequency: 'QD',
+        scheduleType: MedicationScheduleType.scheduled,
+        startAt: now,
+        prescribingClinician: 'Dr. Test',
+        createdAt: now,
+        updatedAt: now,
+      );
+
+      final today = DateTime(now.year, now.month, now.day);
+      final slots = MedicationSchedulerService.generateDailyTimeSlots(order, today);
+
+      expect(slots, isNotEmpty);
+      expect(slots.first, equals(now));
+    });
+
+    test('projectChart classifies PRN, STAT, and Continuous orders correctly', () {
+      final now = DateTime.now();
+      final scheduledOrder = MedicationOrder(
+        id: 'ord_1',
+        patientId: 'p1',
+        encounterId: 'e1',
+        planId: 'plan1',
+        medicationId: 'Amoxicillin',
+        medicationName: 'Amoxicillin',
+        dose: '500',
+        unit: 'mg',
+        route: 'PO',
+        frequency: 'Q12H',
+        scheduleType: MedicationScheduleType.scheduled,
+        startAt: now,
+        prescribingClinician: 'Dr. Test',
+        createdAt: now,
+        updatedAt: now,
+      );
+
+      final prnOrder = MedicationOrder(
+        id: 'ord_2',
+        patientId: 'p1',
+        encounterId: 'e1',
+        planId: 'plan1',
+        medicationId: 'Paracetamol',
+        medicationName: 'Paracetamol',
+        dose: '1',
+        unit: 'g',
+        route: 'IV',
+        frequency: 'Q6H PRN',
+        scheduleType: MedicationScheduleType.prn,
+        minimumIntervalMinutes: 240,
+        startAt: now,
+        prescribingClinician: 'Dr. Test',
+        createdAt: now,
+        updatedAt: now,
+      );
+
+      final statOrder = MedicationOrder(
+        id: 'ord_3',
+        patientId: 'p1',
+        encounterId: 'e1',
+        planId: 'plan1',
+        medicationId: 'Adrenaline',
+        medicationName: 'Adrenaline',
+        dose: '1',
+        unit: 'mg',
+        route: 'IV',
+        frequency: 'STAT',
+        scheduleType: MedicationScheduleType.stat,
+        isStat: true,
+        startAt: now,
+        prescribingClinician: 'Dr. Test',
+        createdAt: now,
+        updatedAt: now,
+      );
+
+      final continuousOrder = MedicationOrder(
+        id: 'ord_4',
+        patientId: 'p1',
+        encounterId: 'e1',
+        planId: 'plan1',
+        medicationId: 'Heparin',
+        medicationName: 'Heparin',
+        dose: '1000',
+        unit: 'units/hr',
+        route: 'IV',
+        frequency: 'Continuous',
+        scheduleType: MedicationScheduleType.continuous,
+        infusionRate: '10 mL/hr',
+        startAt: now,
+        prescribingClinician: 'Dr. Test',
+        createdAt: now,
+        updatedAt: now,
+      );
+
+      final projection = MedicationSchedulerService.projectChart(
+        orders: [scheduledOrder, prnOrder, statOrder, continuousOrder],
+        marRecords: [],
+        referenceTime: now,
+      );
+
+      expect(projection.activeOrders.length, equals(4));
+      expect(projection.prnOrders.length, equals(1));
+      expect(projection.prnOrders.first.id, equals('ord_2'));
+      expect(projection.statOrders.length, equals(1));
+      expect(projection.statOrders.first.id, equals('ord_3'));
+      expect(projection.continuousOrders.length, equals(1));
+      expect(projection.continuousOrders.first.id, equals('ord_4'));
+    });
+
+    test('ER Encounter enforces STAT scheduleType and priority for emergency orders', () {
+      final now = DateTime.now();
+      final isErEncounter = true;
+
+      final finalSchedule = isErEncounter ? MedicationScheduleType.stat : MedicationScheduleType.scheduled;
+      final finalFreq = isErEncounter ? 'STAT' : 'QD';
+      final finalPriority = isErEncounter ? ActionPriority.stat : ActionPriority.routine;
+
+      final erOrder = MedicationOrder(
+        id: 'er_stat_1',
+        patientId: 'p1',
+        encounterId: 'e_er_1',
+        planId: 'plan_er',
+        medicationId: 'Morphine',
+        medicationName: 'Morphine',
+        dose: '5',
+        unit: 'mg',
+        route: 'IV',
+        frequency: finalFreq,
+        scheduleType: finalSchedule,
+        priority: finalPriority,
+        isStat: isErEncounter || finalSchedule == MedicationScheduleType.stat,
+        startAt: now,
+        prescribingClinician: 'Dr. ER',
+        createdAt: now,
+        updatedAt: now,
+      );
+
+      expect(erOrder.scheduleType, equals(MedicationScheduleType.stat));
+      expect(erOrder.frequency, equals('STAT'));
+      expect(erOrder.isStat, isTrue);
+      expect(erOrder.priority, equals(ActionPriority.stat));
+    });
+
+    test('MedicationActionOrder correctly infers adjust for adjusted orders with parentOrderId or version > 1', () {
+      final now = DateTime.now();
+      final adjustedOrder = MedicationOrder(
+        id: 'ord_adj_1',
+        patientId: 'p1',
+        encounterId: 'e1',
+        planId: 'session_plan_1',
+        parentOrderId: 'ord_orig_1',
+        version: 2,
+        medicationId: 'Paracetamol',
+        medicationName: 'Paracetamol',
+        dose: '1000',
+        unit: 'mg',
+        route: 'Oral',
+        frequency: 'Q6H',
+        scheduleType: MedicationScheduleType.scheduled,
+        startAt: now,
+        prescribingClinician: 'Dr. Clinician',
+        createdAt: now,
+        updatedAt: now,
+      );
+
+      final action = MedicationActionOrder.fromMap(adjustedOrder.toMap(), docId: adjustedOrder.id);
+      expect(action.orderType, equals('adjust'));
+      expect(action.title, startsWith('ADJUST:'));
+      expect(action.planId, equals('session_plan_1'));
+    });
+
+    test('Medication workspace combines START and ADJUST actions into a single session ClinicalPlan', () async {
+      Get.reset();
+      Get.testMode = true;
+      final db = MockDatabaseService();
+      Get.put<DatabaseService>(db);
+
+      final medCtrl = Get.put<MedicationController>(MedicationController());
+      medCtrl.bindEncounter(patientId: 'pat_1', encounterId: 'enc_1');
+
+      final now = DateTime.now();
+
+      // 1. Prescribe initial order (START)
+      final order1 = MedicationOrder(
+        id: '',
+        patientId: 'pat_1',
+        encounterId: 'enc_1',
+        planId: '',
+        medicationId: 'Ceftriaxone',
+        medicationName: 'Ceftriaxone',
+        dose: '2',
+        unit: 'g',
+        route: 'IV',
+        frequency: 'QD',
+        scheduleType: MedicationScheduleType.scheduled,
+        startAt: now,
+        prescribingClinician: 'Dr. House',
+        createdAt: now,
+        updatedAt: now,
+      );
+      final id1 = await medCtrl.prescribeMedication(order1);
+
+      // Session plan should now be established
+      expect(medCtrl.sessionPlanId, isNotEmpty);
+      final sessionPlanId = medCtrl.sessionPlanId!;
+
+      // 2. Adjust regimen of order1 (ADJUST)
+      final createdOrder1 = (await db.getMedicationOrdersForEncounterOnce('enc_1')).firstWhere((o) => o.id == id1);
+      final adjustedOrder = createdOrder1.copyWith(
+        dose: '1',
+        version: 2,
+      );
+      final id2 = await medCtrl.modifyRegimen(
+        originalOrderId: id1,
+        newOrder: adjustedOrder,
+        effectiveDate: now,
+        adjustmentReason: 'Dose reduction',
+      );
+
+      // 3. Prescribe second order (START)
+      final order2 = MedicationOrder(
+        id: '',
+        patientId: 'pat_1',
+        encounterId: 'enc_1',
+        planId: '',
+        medicationId: 'Paracetamol',
+        medicationName: 'Paracetamol',
+        dose: '1000',
+        unit: 'mg',
+        route: 'Oral',
+        frequency: 'Q6H PRN',
+        scheduleType: MedicationScheduleType.prn,
+        startAt: now,
+        prescribingClinician: 'Dr. House',
+        createdAt: now,
+        updatedAt: now,
+      );
+      final id3 = await medCtrl.prescribeMedication(order2);
+
+      // Verify all orders are linked to the exact same session plan ID
+      final orders = await db.getMedicationOrdersForEncounterOnce('enc_1');
+      final newOrdersInPlan = orders.where((o) => o.planId == sessionPlanId).toList();
+      expect(newOrdersInPlan.length, equals(3)); // order1, order1-adjusted, order2
+
+      // Verify only ONE plan was created for the encounter
+      final plans = await db.getPlansForEncounterStream('enc_1').first;
+      expect(plans.length, equals(1));
+      expect(plans.first.id, equals(sessionPlanId));
+
+      // Verify actions stream for that plan yields all 3 actions grouped together
+      final actions = await db.getActionsForPlanStream(sessionPlanId).first;
+      expect(actions.length, equals(3));
+      expect(actions.any((a) => a.id == id1 && a is MedicationActionOrder && a.orderType == 'start'), isTrue);
+      expect(actions.any((a) => a.id == id2 && a is MedicationActionOrder && a.orderType == 'adjust'), isTrue);
+      expect(actions.any((a) => a.id == id3 && a is MedicationActionOrder && a.orderType == 'start'), isTrue);
+    });
+
+    test('Staged medication workflow allows staging multiple changes, removing items, and confirming into a unified ClinicalPlan', () async {
+      Get.reset();
+      Get.testMode = true;
+      final db = MockDatabaseService();
+      Get.put<DatabaseService>(db);
+
+      final medCtrl = Get.put<MedicationController>(MedicationController());
+      medCtrl.bindEncounter(patientId: 'pat_stage', encounterId: 'enc_stage');
+
+      final now = DateTime.now();
+
+      // Seed an existing active order in the DB
+      final existingOrder = MedicationOrder(
+        id: 'ord_exist_1',
+        patientId: 'pat_stage',
+        encounterId: 'enc_stage',
+        planId: 'plan_seed',
+        medicationId: 'Metformin',
+        medicationName: 'Metformin',
+        dose: '500',
+        unit: 'mg',
+        route: 'Oral',
+        frequency: 'BID',
+        scheduleType: MedicationScheduleType.scheduled,
+        status: MedicationOrderStatus.active,
+        startAt: now,
+        prescribingClinician: 'Dr. Physician',
+        createdAt: now,
+        updatedAt: now,
+      );
+      await db.createMedicationOrder(existingOrder);
+
+      // 1. Stage a START action
+      final newOrder = MedicationOrder(
+        id: '',
+        patientId: 'pat_stage',
+        encounterId: 'enc_stage',
+        planId: '',
+        medicationId: 'Amoxicillin',
+        medicationName: 'Amoxicillin',
+        dose: '500',
+        unit: 'mg',
+        route: 'Oral',
+        frequency: 'TID',
+        scheduleType: MedicationScheduleType.scheduled,
+        startAt: now,
+        prescribingClinician: 'Dr. Physician',
+        createdAt: now,
+        updatedAt: now,
+      );
+      medCtrl.stageStart(newOrder);
+
+      // 2. Stage an ADJUST action on existing order
+      final adjustedOrder = existingOrder.copyWith(
+        dose: '1000',
+        version: 2,
+      );
+      medCtrl.stageAdjust(
+        originalOrder: existingOrder,
+        newOrder: adjustedOrder,
+        adjustmentReason: 'Dose titration for glycemic control',
+      );
+
+      // 3. Stage a STOP action
+      medCtrl.stageStop(
+        order: existingOrder,
+        clinicianName: 'Dr. Physician',
+        reason: 'Switching therapy',
+      );
+
+      expect(medCtrl.stagedChanges.length, equals(3));
+
+      // 4. Test removing the STOP action from staging
+      final stopItem = medCtrl.stagedChanges.firstWhere((c) => c.changeType == StagedMedicationChangeType.stop);
+      medCtrl.removeStagedChange(stopItem.id);
+      expect(medCtrl.stagedChanges.length, equals(2));
+
+      // 5. Confirm & commit the staged changes into a unified ClinicalPlan
+      final planId = await medCtrl.commitStagedMedicationPlan(
+        planTitle: 'Morning Ward Round Medication Plan',
+        summary: 'Started Amoxicillin and titrated Metformin.',
+      );
+
+      // Staged changes should now be cleared
+      expect(medCtrl.stagedChanges.isEmpty, isTrue);
+      expect(planId, isNotEmpty);
+
+      // Verify the plan in DB
+      final plans = await db.getPlansForEncounterStream('enc_stage').first;
+      expect(plans.length, equals(1));
+      expect(plans.first.id, equals(planId));
+
+      // Verify that all committed actions are linked to the unified plan
+      final actions = await db.getActionsForPlanStream(planId).first;
+      expect(actions.length, equals(2));
+      expect(actions.any((a) => a is MedicationActionOrder && a.orderType == 'start' && a.medication == 'Amoxicillin'), isTrue);
+      expect(actions.any((a) => a is MedicationActionOrder && a.orderType == 'adjust' && a.medication == 'Metformin'), isTrue);
+    });
+  });
+}

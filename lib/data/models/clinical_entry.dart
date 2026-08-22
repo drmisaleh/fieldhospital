@@ -1,0 +1,926 @@
+import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'diagnosis_model.dart';
+
+export 'diagnosis_model.dart' show DiagnosisPriority;
+
+enum ClinicalEntryType {
+  initialAssessment,
+  fullHxEx,
+  diagnosis,
+  consultation,
+  planOrders,
+  clinicalProgress,
+  nurseProgress,
+  genericNote;
+
+  String get displayName {
+    switch (this) {
+      case ClinicalEntryType.initialAssessment:
+        return 'Initial Assessment';
+      case ClinicalEntryType.fullHxEx:
+        return 'Full Hx & Ex';
+      case ClinicalEntryType.diagnosis:
+        return 'Diagnosis';
+      case ClinicalEntryType.consultation:
+        return 'Consultation';
+      case ClinicalEntryType.planOrders:
+        return 'Plan / Orders';
+      case ClinicalEntryType.clinicalProgress:
+        return 'Clinical Progress Note';
+      case ClinicalEntryType.nurseProgress:
+        return 'Nurse Progress Note';
+      case ClinicalEntryType.genericNote:
+        return 'Generic Note';
+    }
+  }
+
+  IconData get icon {
+    switch (this) {
+      case ClinicalEntryType.initialAssessment:
+        return LucideIcons.stethoscope;
+      case ClinicalEntryType.fullHxEx:
+        return LucideIcons.clipboardCheck;
+      case ClinicalEntryType.diagnosis:
+        return LucideIcons.activity;
+      case ClinicalEntryType.consultation:
+        return LucideIcons.userCheck;
+      case ClinicalEntryType.planOrders:
+        return LucideIcons.clipboardList;
+      case ClinicalEntryType.clinicalProgress:
+        return LucideIcons.trendingUp;
+      case ClinicalEntryType.nurseProgress:
+        return LucideIcons.heartPulse;
+      case ClinicalEntryType.genericNote:
+        return LucideIcons.fileText;
+    }
+  }
+
+  Color get color {
+    switch (this) {
+      case ClinicalEntryType.initialAssessment:
+        return const Color(0xFF6366F1); // Indigo
+      case ClinicalEntryType.fullHxEx:
+        return const Color(0xFF2563EB); // Royal Blue
+      case ClinicalEntryType.diagnosis:
+        return const Color(0xFF8B5CF6); // Purple
+      case ClinicalEntryType.consultation:
+        return const Color(0xFF0284C7); // Sky Blue
+      case ClinicalEntryType.planOrders:
+        return const Color(0xFF0D9488); // Teal
+      case ClinicalEntryType.clinicalProgress:
+        return const Color(0xFF3B82F6); // Blue
+      case ClinicalEntryType.nurseProgress:
+        return const Color(0xFFEC4899); // Pink / Rose
+      case ClinicalEntryType.genericNote:
+        return const Color(0xFFF59E0B); // Amber
+    }
+  }
+
+  static ClinicalEntryType fromString(String str) {
+    final lower = str.toLowerCase();
+    if (lower == 'fullhxex' || lower == 'full_hx_ex' || lower == 'full hx & ex') {
+      return ClinicalEntryType.fullHxEx;
+    }
+    if (lower == 'clinicalprogress' || lower == 'clinical_progress' || lower == 'clinical progress' || lower == 'clinical progress note') {
+      return ClinicalEntryType.clinicalProgress;
+    }
+    if (lower == 'nurseprogress' || lower == 'nurse_progress' || lower == 'nurse progress' || lower == 'nurse progress note') {
+      return ClinicalEntryType.nurseProgress;
+    }
+    if (lower == 'genericnote' || lower == 'generic_note' || lower == 'generic note' || lower == 'general note' || lower == 'note') {
+      return ClinicalEntryType.genericNote;
+    }
+    return ClinicalEntryType.values.firstWhere(
+      (e) => e.name.toLowerCase() == lower,
+      orElse: () => ClinicalEntryType.initialAssessment,
+    );
+  }
+}
+
+enum DiagnosisStatus {
+  working,
+  confirmed,
+  ruledOut;
+
+  String get displayName {
+    switch (this) {
+      case DiagnosisStatus.working:
+        return 'Working Diagnosis';
+      case DiagnosisStatus.confirmed:
+        return 'Confirmed Diagnosis';
+      case DiagnosisStatus.ruledOut:
+        return 'Ruled Out';
+    }
+  }
+
+  Color get color {
+    switch (this) {
+      case DiagnosisStatus.working:
+        return const Color(0xFFF59E0B); // Amber
+      case DiagnosisStatus.confirmed:
+        return const Color(0xFF10B981); // Emerald Green
+      case DiagnosisStatus.ruledOut:
+        return const Color(0xFF64748B); // Slate Grey
+    }
+  }
+
+  static DiagnosisStatus fromString(String str) {
+    return DiagnosisStatus.values.firstWhere(
+      (e) => e.name.toLowerCase() == str.toLowerCase(),
+      orElse: () => DiagnosisStatus.working,
+    );
+  }
+}
+
+enum ConsultationStatus {
+  requested,
+  completed,
+  closed;
+
+  String get displayName {
+    switch (this) {
+      case ConsultationStatus.requested:
+        return 'Requested';
+      case ConsultationStatus.completed:
+        return 'Completed';
+      case ConsultationStatus.closed:
+        return 'Closed';
+    }
+  }
+
+  Color get color {
+    switch (this) {
+      case ConsultationStatus.requested:
+        return const Color(0xFFF59E0B);
+      case ConsultationStatus.completed:
+        return const Color(0xFF10B981);
+      case ConsultationStatus.closed:
+        return const Color(0xFF64748B);
+    }
+  }
+
+  static ConsultationStatus fromString(String str) {
+    return ConsultationStatus.values.firstWhere(
+      (e) => e.name.toLowerCase() == str.toLowerCase(),
+      orElse: () => ConsultationStatus.requested,
+    );
+  }
+}
+
+// --- SUB-DATA MODELS ---
+
+class PhysicalExamData {
+  final String generalAppearance;
+  final String? vitalsReference;
+  final Map<String, String> systemExam; // e.g. {'Cardiovascular': 'Normal S1 S2', ...}
+
+  PhysicalExamData({
+    required this.generalAppearance,
+    this.vitalsReference,
+    this.systemExam = const {},
+  });
+
+  Map<String, dynamic> toMap() {
+    final map = <String, dynamic>{
+      'generalAppearance': generalAppearance,
+      'vitalsReference': vitalsReference,
+      'systemExam': systemExam,
+    };
+    map.removeWhere((key, value) => value == null);
+    return map;
+  }
+
+  factory PhysicalExamData.fromMap(Map<String, dynamic> map) {
+    return PhysicalExamData(
+      generalAppearance: map['generalAppearance'] ?? '',
+      vitalsReference: map['vitalsReference'],
+      systemExam: Map<String, String>.from(map['systemExam'] ?? {}),
+    );
+  }
+}
+
+class InitialAssessmentData {
+  final String chiefComplaint;
+  final String hpi;
+  final String pastMedicalHistory;
+  final String? allergies;
+  final String? currentMedications;
+  final PhysicalExamData physicalExam;
+  final String? initialImpression;
+  final String? differentialDiagnosis;
+
+  InitialAssessmentData({
+    required this.chiefComplaint,
+    required this.hpi,
+    required this.pastMedicalHistory,
+    this.allergies,
+    this.currentMedications,
+    required this.physicalExam,
+    this.initialImpression,
+    this.differentialDiagnosis,
+  });
+
+  Map<String, dynamic> toMap() {
+    final map = <String, dynamic>{
+      'chiefComplaint': chiefComplaint,
+      'hpi': hpi,
+      'pastMedicalHistory': pastMedicalHistory,
+      'allergies': allergies,
+      'currentMedications': currentMedications,
+      'physicalExam': physicalExam.toMap(),
+      'initialImpression': initialImpression,
+      'differentialDiagnosis': differentialDiagnosis,
+    };
+    map.removeWhere((key, value) => value == null);
+    return map;
+  }
+
+  factory InitialAssessmentData.fromMap(Map<String, dynamic> map) {
+    return InitialAssessmentData(
+      chiefComplaint: map['chiefComplaint'] ?? '',
+      hpi: map['hpi'] ?? '',
+      pastMedicalHistory: map['pastMedicalHistory'] ?? '',
+      allergies: map['allergies'],
+      currentMedications: map['currentMedications'],
+      physicalExam: map['physicalExam'] != null
+          ? PhysicalExamData.fromMap(Map<String, dynamic>.from(map['physicalExam']))
+          : PhysicalExamData(generalAppearance: ''),
+      initialImpression: map['initialImpression'],
+      differentialDiagnosis: map['differentialDiagnosis'],
+    );
+  }
+}
+
+class FullHxExData {
+  final String chiefComplaint;
+  final String hpi; // free-text fallback / generated narrative
+  final String pastMedicalHistory;
+  final String? familySocialHistory;
+  final String? allergies;
+  final String? currentMedications;
+
+  // --- ROS structured data (existing) ---
+  final String? rosNarrative;
+  final Map<String, dynamic>? rosStructuredData;
+
+  // --- Structured HPI (new) ---
+  final Map<String, dynamic>? hpiStructuredData;
+
+  // --- Physical Exam structured data (new) ---
+  final Map<String, dynamic>? physicalExamStructuredData;
+  final String? physicalExamNarrative;
+  final PhysicalExamData physicalExam; // backward-compat text map
+
+  // --- Clinical Impression (new) ---
+  final String? clinicalImpression;
+  final String? differentialDiagnosis;
+  final String? assessmentAndPlan;
+
+  // Top-level diagnosis entry IDs created during the Hx & Ex impression step
+  final List<String> linkedDiagnosisIds;
+
+  FullHxExData({
+    required this.chiefComplaint,
+    required this.hpi,
+    required this.pastMedicalHistory,
+    this.familySocialHistory,
+    this.allergies,
+    this.currentMedications,
+    this.rosNarrative,
+    this.rosStructuredData,
+    this.hpiStructuredData,
+    this.physicalExamStructuredData,
+    this.physicalExamNarrative,
+    required this.physicalExam,
+    this.clinicalImpression,
+    this.differentialDiagnosis,
+    this.assessmentAndPlan,
+    this.linkedDiagnosisIds = const [],
+  });
+
+  FullHxExData copyWith({
+    String? chiefComplaint,
+    String? hpi,
+    String? pastMedicalHistory,
+    String? familySocialHistory,
+    String? allergies,
+    String? currentMedications,
+    String? rosNarrative,
+    Map<String, dynamic>? rosStructuredData,
+    Map<String, dynamic>? hpiStructuredData,
+    Map<String, dynamic>? physicalExamStructuredData,
+    String? physicalExamNarrative,
+    PhysicalExamData? physicalExam,
+    String? clinicalImpression,
+    String? differentialDiagnosis,
+    String? assessmentAndPlan,
+    List<String>? linkedDiagnosisIds,
+  }) {
+    return FullHxExData(
+      chiefComplaint: chiefComplaint ?? this.chiefComplaint,
+      hpi: hpi ?? this.hpi,
+      pastMedicalHistory: pastMedicalHistory ?? this.pastMedicalHistory,
+      familySocialHistory: familySocialHistory ?? this.familySocialHistory,
+      allergies: allergies ?? this.allergies,
+      currentMedications: currentMedications ?? this.currentMedications,
+      rosNarrative: rosNarrative ?? this.rosNarrative,
+      rosStructuredData: rosStructuredData ?? this.rosStructuredData,
+      hpiStructuredData: hpiStructuredData ?? this.hpiStructuredData,
+      physicalExamStructuredData:
+          physicalExamStructuredData ?? this.physicalExamStructuredData,
+      physicalExamNarrative:
+          physicalExamNarrative ?? this.physicalExamNarrative,
+      physicalExam: physicalExam ?? this.physicalExam,
+      clinicalImpression: clinicalImpression ?? this.clinicalImpression,
+      differentialDiagnosis:
+          differentialDiagnosis ?? this.differentialDiagnosis,
+      assessmentAndPlan: assessmentAndPlan ?? this.assessmentAndPlan,
+      linkedDiagnosisIds: linkedDiagnosisIds ?? this.linkedDiagnosisIds,
+    );
+  }
+
+  Map<String, dynamic> toMap() {
+    final map = <String, dynamic>{
+      'chiefComplaint': chiefComplaint,
+      'hpi': hpi,
+      'pastMedicalHistory': pastMedicalHistory,
+      'familySocialHistory': familySocialHistory,
+      'allergies': allergies,
+      'currentMedications': currentMedications,
+      'rosNarrative': rosNarrative,
+      'rosStructuredData': rosStructuredData,
+      'hpiStructuredData': hpiStructuredData,
+      'physicalExamStructuredData': physicalExamStructuredData,
+      'physicalExamNarrative': physicalExamNarrative,
+      'physicalExam': physicalExam.toMap(),
+      'clinicalImpression': clinicalImpression,
+      'differentialDiagnosis': differentialDiagnosis,
+      'assessmentAndPlan': assessmentAndPlan,
+      'linkedDiagnosisIds': linkedDiagnosisIds,
+    };
+    map.removeWhere((key, value) => value == null);
+    return map;
+  }
+
+  factory FullHxExData.fromMap(Map<String, dynamic> map) {
+    return FullHxExData(
+      chiefComplaint: map['chiefComplaint'] ?? '',
+      hpi: map['hpi'] ?? '',
+      pastMedicalHistory: map['pastMedicalHistory'] ?? '',
+      familySocialHistory: map['familySocialHistory'],
+      allergies: map['allergies'],
+      currentMedications: map['currentMedications'],
+      rosNarrative: map['rosNarrative'],
+      rosStructuredData: map['rosStructuredData'] != null
+          ? Map<String, dynamic>.from(map['rosStructuredData'])
+          : null,
+      hpiStructuredData: map['hpiStructuredData'] != null
+          ? Map<String, dynamic>.from(map['hpiStructuredData'])
+          : null,
+      physicalExamStructuredData: map['physicalExamStructuredData'] != null
+          ? Map<String, dynamic>.from(map['physicalExamStructuredData'])
+          : null,
+      physicalExamNarrative: map['physicalExamNarrative'],
+      physicalExam: map['physicalExam'] != null
+          ? PhysicalExamData.fromMap(Map<String, dynamic>.from(map['physicalExam']))
+          : PhysicalExamData(generalAppearance: ''),
+      clinicalImpression: map['clinicalImpression'],
+      differentialDiagnosis: map['differentialDiagnosis'],
+      assessmentAndPlan: map['assessmentAndPlan'],
+      linkedDiagnosisIds:
+          List<String>.from(map['linkedDiagnosisIds'] ?? []),
+    );
+  }
+}
+
+class DiagnosisData {
+  final String diagnosisName;
+  final String? icd10Code;
+  final DiagnosisStatus status;
+  final DiagnosisPriority priority;
+  final String? notes;
+
+  DiagnosisData({
+    required this.diagnosisName,
+    this.icd10Code,
+    required this.status,
+    required this.priority,
+    this.notes,
+  });
+
+  Map<String, dynamic> toMap() {
+    final map = <String, dynamic>{
+      'diagnosisName': diagnosisName,
+      'icd10Code': icd10Code,
+      'status': status.name,
+      'priority': priority.name,
+      'notes': notes,
+    };
+    map.removeWhere((key, value) => value == null);
+    return map;
+  }
+
+  factory DiagnosisData.fromMap(Map<String, dynamic> map) {
+    return DiagnosisData(
+      diagnosisName: map['diagnosisName'] ?? '',
+      icd10Code: map['icd10Code'],
+      status: DiagnosisStatus.fromString(map['status'] ?? 'working'),
+      priority: DiagnosisPriority.fromString(map['priority'] ?? 'primary'),
+      notes: map['notes'],
+    );
+  }
+}
+
+class ConsultationData {
+  final String specialty;
+  final String consultantName;
+  final String? consultantId;
+  final String reasonForConsultation;
+  final String? assessment;
+  final String? recommendations;
+  final bool followUpRequired;
+  final String? followUpDetails;
+  final ConsultationStatus status;
+
+  ConsultationData({
+    required this.specialty,
+    required this.consultantName,
+    this.consultantId,
+    required this.reasonForConsultation,
+    this.assessment,
+    this.recommendations,
+    this.followUpRequired = false,
+    this.followUpDetails,
+    required this.status,
+  });
+
+  Map<String, dynamic> toMap() {
+    final map = <String, dynamic>{
+      'specialty': specialty,
+      'consultantName': consultantName,
+      'consultantId': consultantId,
+      'reasonForConsultation': reasonForConsultation,
+      'assessment': assessment,
+      'recommendations': recommendations,
+      'followUpRequired': followUpRequired,
+      'followUpDetails': followUpDetails,
+      'status': status.name,
+    };
+    map.removeWhere((key, value) => value == null);
+    return map;
+  }
+
+  factory ConsultationData.fromMap(Map<String, dynamic> map) {
+    return ConsultationData(
+      specialty: map['specialty'] ?? '',
+      consultantName: map['consultantName'] ?? '',
+      consultantId: map['consultantId'],
+      reasonForConsultation: map['reasonForConsultation'] ?? '',
+      assessment: map['assessment'],
+      recommendations: map['recommendations'],
+      followUpRequired: map['followUpRequired'] ?? false,
+      followUpDetails: map['followUpDetails'],
+      status: ConsultationStatus.fromString(map['status'] ?? 'requested'),
+    );
+  }
+}
+
+class MedicationOrderItem {
+  final String drug;
+  final String dose;
+  final String route;
+  final String frequency;
+  final String duration;
+
+  MedicationOrderItem({
+    required this.drug,
+    required this.dose,
+    required this.route,
+    required this.frequency,
+    required this.duration,
+  });
+
+  Map<String, dynamic> toMap() {
+    return {
+      'drug': drug,
+      'dose': dose,
+      'route': route,
+      'frequency': frequency,
+      'duration': duration,
+    };
+  }
+
+  factory MedicationOrderItem.fromMap(Map<String, dynamic> map) {
+    return MedicationOrderItem(
+      drug: map['drug'] ?? '',
+      dose: map['dose'] ?? '',
+      route: map['route'] ?? '',
+      frequency: map['frequency'] ?? '',
+      duration: map['duration'] ?? '',
+    );
+  }
+}
+
+class InvestigationOrdersData {
+  final List<String> labOrders;
+  final List<String> imagingOrders;
+  final List<String> otherInvestigations;
+
+  InvestigationOrdersData({
+    this.labOrders = const [],
+    this.imagingOrders = const [],
+    this.otherInvestigations = const [],
+  });
+
+  Map<String, dynamic> toMap() {
+    return {
+      'labOrders': labOrders,
+      'imagingOrders': imagingOrders,
+      'otherInvestigations': otherInvestigations,
+    };
+  }
+
+  factory InvestigationOrdersData.fromMap(Map<String, dynamic> map) {
+    return InvestigationOrdersData(
+      labOrders: List<String>.from(map['labOrders'] ?? []),
+      imagingOrders: List<String>.from(map['imagingOrders'] ?? []),
+      otherInvestigations: List<String>.from(map['otherInvestigations'] ?? []),
+    );
+  }
+}
+
+class ProcedureOrdersData {
+  final List<String> bedsideProcedures;
+  final List<String> surgicalProcedures;
+
+  ProcedureOrdersData({
+    this.bedsideProcedures = const [],
+    this.surgicalProcedures = const [],
+  });
+
+  Map<String, dynamic> toMap() {
+    return {
+      'bedsideProcedures': bedsideProcedures,
+      'surgicalProcedures': surgicalProcedures,
+    };
+  }
+
+  factory ProcedureOrdersData.fromMap(Map<String, dynamic> map) {
+    return ProcedureOrdersData(
+      bedsideProcedures: List<String>.from(map['bedsideProcedures'] ?? []),
+      surgicalProcedures: List<String>.from(map['surgicalProcedures'] ?? []),
+    );
+  }
+}
+
+class PlanOrdersData {
+  final List<MedicationOrderItem> medications;
+  final InvestigationOrdersData investigations;
+  final ProcedureOrdersData procedures;
+  final String? nursingInstructions;
+  final String? followUpPlan;
+  final String? admissionDispositionPlan;
+
+  PlanOrdersData({
+    this.medications = const [],
+    required this.investigations,
+    required this.procedures,
+    this.nursingInstructions,
+    this.followUpPlan,
+    this.admissionDispositionPlan,
+  });
+
+  Map<String, dynamic> toMap() {
+    final map = <String, dynamic>{
+      'medications': medications.map((m) => m.toMap()).toList(),
+      'investigations': investigations.toMap(),
+      'procedures': procedures.toMap(),
+      'nursingInstructions': nursingInstructions,
+      'followUpPlan': followUpPlan,
+      'admissionDispositionPlan': admissionDispositionPlan,
+    };
+    map.removeWhere((key, value) => value == null);
+    return map;
+  }
+
+  factory PlanOrdersData.fromMap(Map<String, dynamic> map) {
+    return PlanOrdersData(
+      medications: (map['medications'] as List? ?? [])
+          .map((m) => MedicationOrderItem.fromMap(Map<String, dynamic>.from(m)))
+          .toList(),
+      investigations: map['investigations'] != null
+          ? InvestigationOrdersData.fromMap(Map<String, dynamic>.from(map['investigations']))
+          : InvestigationOrdersData(),
+      procedures: map['procedures'] != null
+          ? ProcedureOrdersData.fromMap(Map<String, dynamic>.from(map['procedures']))
+          : ProcedureOrdersData(),
+      nursingInstructions: map['nursingInstructions'],
+      followUpPlan: map['followUpPlan'],
+      admissionDispositionPlan: map['admissionDispositionPlan'],
+    );
+  }
+}
+
+class ClinicalProgressNoteData {
+  final String subjective;
+  final String objective;
+  final String assessment;
+  final String plan;
+  final String? patientCondition; // e.g. Improving, Stable, Guarded, Critical, Deteriorating
+
+  ClinicalProgressNoteData({
+    required this.subjective,
+    required this.objective,
+    required this.assessment,
+    required this.plan,
+    this.patientCondition,
+  });
+
+  Map<String, dynamic> toMap() {
+    final map = <String, dynamic>{
+      'subjective': subjective,
+      'objective': objective,
+      'assessment': assessment,
+      'plan': plan,
+      'patientCondition': patientCondition,
+    };
+    map.removeWhere((key, value) => value == null);
+    return map;
+  }
+
+  factory ClinicalProgressNoteData.fromMap(Map<String, dynamic> map) {
+    return ClinicalProgressNoteData(
+      subjective: map['subjective'] ?? '',
+      objective: map['objective'] ?? '',
+      assessment: map['assessment'] ?? '',
+      plan: map['plan'] ?? '',
+      patientCondition: map['patientCondition'],
+    );
+  }
+}
+
+class NurseProgressNoteData {
+  final String shift; // e.g. Morning Shift, Evening Shift, Night Shift
+  final String nursingAssessment;
+  final String interventions;
+  final String? vitalSignsSummary;
+  final String nursingPlanHandover;
+  final String? patientCondition; // e.g. Stable, Satisfactory, Unstable, Critical
+
+  NurseProgressNoteData({
+    required this.shift,
+    required this.nursingAssessment,
+    required this.interventions,
+    this.vitalSignsSummary,
+    required this.nursingPlanHandover,
+    this.patientCondition,
+  });
+
+  Map<String, dynamic> toMap() {
+    final map = <String, dynamic>{
+      'shift': shift,
+      'nursingAssessment': nursingAssessment,
+      'interventions': interventions,
+      'vitalSignsSummary': vitalSignsSummary,
+      'nursingPlanHandover': nursingPlanHandover,
+      'patientCondition': patientCondition,
+    };
+    map.removeWhere((key, value) => value == null);
+    return map;
+  }
+
+  factory NurseProgressNoteData.fromMap(Map<String, dynamic> map) {
+    return NurseProgressNoteData(
+      shift: map['shift'] ?? 'Morning Shift',
+      nursingAssessment: map['nursingAssessment'] ?? '',
+      interventions: map['interventions'] ?? '',
+      vitalSignsSummary: map['vitalSignsSummary'],
+      nursingPlanHandover: map['nursingPlanHandover'] ?? '',
+      patientCondition: map['patientCondition'],
+    );
+  }
+}
+
+class GenericNoteData {
+  final String title;
+  final String content;
+  final List<String> attachments;
+  final String? category;
+
+  GenericNoteData({
+    required this.title,
+    required this.content,
+    this.attachments = const [],
+    this.category,
+  });
+
+  Map<String, dynamic> toMap() {
+    final map = <String, dynamic>{
+      'title': title,
+      'content': content,
+      'attachments': attachments,
+      'category': category,
+    };
+    map.removeWhere((key, value) => value == null);
+    return map;
+  }
+
+  factory GenericNoteData.fromMap(Map<String, dynamic> map) {
+    return GenericNoteData(
+      title: map['title'] ?? 'Clinical Note',
+      content: map['content'] ?? '',
+      attachments: List<String>.from(map['attachments'] ?? []),
+      category: map['category'],
+    );
+  }
+}
+
+// --- MAIN CLINICAL ENTRY MODEL ---
+
+class ClinicalEntry {
+  final String id;
+  final String encounterId;
+  final String patientId;
+  final ClinicalEntryType type;
+
+  // Author details
+  final String authorId;
+  final String authorName;
+  final String authorRole;
+  final String? authorDepartment;
+
+  // Timestamps & Audit Versioning
+  final DateTime createdAt;
+  final DateTime? updatedAt;
+  final int version;
+  final String? previousVersionId;
+  final List<ClinicalEntry> editHistory;
+
+  // Specific Payloads (one is present depending on type)
+  final InitialAssessmentData? initialAssessment;
+  final FullHxExData? fullHxEx;
+  final DiagnosisData? diagnosis;
+  final ConsultationData? consultation;
+  final PlanOrdersData? planOrders;
+  final ClinicalProgressNoteData? clinicalProgress;
+  final NurseProgressNoteData? nurseProgress;
+  final GenericNoteData? genericNote;
+
+  String get entryTitle {
+    if (type == ClinicalEntryType.genericNote &&
+        genericNote != null &&
+        genericNote!.title.trim().isNotEmpty) {
+      return genericNote!.title;
+    }
+    return type.displayName;
+  }
+
+  ClinicalEntry({
+    required this.id,
+    required this.encounterId,
+    required this.patientId,
+    required this.type,
+    required this.authorId,
+    required this.authorName,
+    required this.authorRole,
+    this.authorDepartment,
+    required this.createdAt,
+    this.updatedAt,
+    this.version = 1,
+    this.previousVersionId,
+    this.editHistory = const [],
+    this.initialAssessment,
+    this.fullHxEx,
+    this.diagnosis,
+    this.consultation,
+    this.planOrders,
+    this.clinicalProgress,
+    this.nurseProgress,
+    this.genericNote,
+  });
+
+  ClinicalEntry copyWith({
+    String? id,
+    String? encounterId,
+    String? patientId,
+    ClinicalEntryType? type,
+    String? authorId,
+    String? authorName,
+    String? authorRole,
+    String? authorDepartment,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+    int? version,
+    String? previousVersionId,
+    List<ClinicalEntry>? editHistory,
+    InitialAssessmentData? initialAssessment,
+    FullHxExData? fullHxEx,
+    DiagnosisData? diagnosis,
+    ConsultationData? consultation,
+    PlanOrdersData? planOrders,
+    ClinicalProgressNoteData? clinicalProgress,
+    NurseProgressNoteData? nurseProgress,
+    GenericNoteData? genericNote,
+  }) {
+    return ClinicalEntry(
+      id: id ?? this.id,
+      encounterId: encounterId ?? this.encounterId,
+      patientId: patientId ?? this.patientId,
+      type: type ?? this.type,
+      authorId: authorId ?? this.authorId,
+      authorName: authorName ?? this.authorName,
+      authorRole: authorRole ?? this.authorRole,
+      authorDepartment: authorDepartment ?? this.authorDepartment,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      version: version ?? this.version,
+      previousVersionId: previousVersionId ?? this.previousVersionId,
+      editHistory: editHistory ?? this.editHistory,
+      initialAssessment: initialAssessment ?? this.initialAssessment,
+      fullHxEx: fullHxEx ?? this.fullHxEx,
+      diagnosis: diagnosis ?? this.diagnosis,
+      consultation: consultation ?? this.consultation,
+      planOrders: planOrders ?? this.planOrders,
+      clinicalProgress: clinicalProgress ?? this.clinicalProgress,
+      nurseProgress: nurseProgress ?? this.nurseProgress,
+      genericNote: genericNote ?? this.genericNote,
+    );
+  }
+
+  Map<String, dynamic> toMap() {
+    final map = <String, dynamic>{
+      'id': id,
+      'encounterId': encounterId,
+      'patientId': patientId,
+      'type': type.name,
+      'authorId': authorId,
+      'authorName': authorName,
+      'authorRole': authorRole,
+      'authorDepartment': authorDepartment,
+      'createdAt': createdAt.toIso8601String(),
+      'updatedAt': updatedAt?.toIso8601String(),
+      'version': version,
+      'previousVersionId': previousVersionId,
+      'editHistory': editHistory.map((e) => e.toMap()).toList(),
+      'initialAssessment': initialAssessment?.toMap(),
+      'fullHxEx': fullHxEx?.toMap(),
+      'diagnosis': diagnosis?.toMap(),
+      'consultation': consultation?.toMap(),
+      'planOrders': planOrders?.toMap(),
+      'clinicalProgress': clinicalProgress?.toMap(),
+      'nurseProgress': nurseProgress?.toMap(),
+      'genericNote': genericNote?.toMap(),
+    };
+    map.removeWhere((key, value) => value == null);
+    return map;
+  }
+
+  factory ClinicalEntry.fromMap(Map<String, dynamic> map, {String? docId}) {
+    return ClinicalEntry(
+      id: docId ?? map['id'] ?? '',
+      encounterId: map['encounterId'] ?? '',
+      patientId: map['patientId'] ?? '',
+      type: ClinicalEntryType.fromString(map['type'] ?? 'initialAssessment'),
+      authorId: map['authorId'] ?? '',
+      authorName: map['authorName'] ?? 'Unknown Provider',
+      authorRole: map['authorRole'] ?? 'Doctor',
+      authorDepartment: map['authorDepartment'],
+      createdAt: map['createdAt'] != null
+          ? DateTime.tryParse(map['createdAt'].toString()) ?? DateTime.now()
+          : DateTime.now(),
+      updatedAt: map['updatedAt'] != null
+          ? DateTime.tryParse(map['updatedAt'].toString())
+          : null,
+      version: map['version'] ?? 1,
+      previousVersionId: map['previousVersionId'],
+      editHistory: (map['editHistory'] as List? ?? [])
+          .map((e) => ClinicalEntry.fromMap(Map<String, dynamic>.from(e)))
+          .toList(),
+      initialAssessment: map['initialAssessment'] != null
+          ? InitialAssessmentData.fromMap(Map<String, dynamic>.from(map['initialAssessment']))
+          : null,
+      fullHxEx: map['fullHxEx'] != null
+          ? FullHxExData.fromMap(Map<String, dynamic>.from(map['fullHxEx']))
+          : null,
+      diagnosis: map['diagnosis'] != null
+          ? DiagnosisData.fromMap(Map<String, dynamic>.from(map['diagnosis']))
+          : null,
+      consultation: map['consultation'] != null
+          ? ConsultationData.fromMap(Map<String, dynamic>.from(map['consultation']))
+          : null,
+      planOrders: map['planOrders'] != null
+          ? PlanOrdersData.fromMap(Map<String, dynamic>.from(map['planOrders']))
+          : null,
+      clinicalProgress: map['clinicalProgress'] != null
+          ? ClinicalProgressNoteData.fromMap(Map<String, dynamic>.from(map['clinicalProgress']))
+          : null,
+      nurseProgress: map['nurseProgress'] != null
+          ? NurseProgressNoteData.fromMap(Map<String, dynamic>.from(map['nurseProgress']))
+          : null,
+      genericNote: map['genericNote'] != null
+          ? GenericNoteData.fromMap(Map<String, dynamic>.from(map['genericNote']))
+          : null,
+    );
+  }
+}

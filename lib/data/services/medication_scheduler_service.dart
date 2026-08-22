@@ -1,0 +1,626 @@
+import '../models/medication_models.dart';
+
+/// Result object for PRN medication availability calculations.
+class PrnAvailabilityResult {
+  final bool isAvailable;
+  /// Doses remaining under the dose-count ceiling, or -1 if this order has
+  /// no dose-count ceiling (it may still be governed by [remainingAmount24h]).
+  final int remainingDoses24h;
+  /// Cumulative amount remaining under the amount ceiling, in [amountUnit],
+  /// or null if this order has no amount ceiling.
+  final num? remainingAmount24h;
+  final String? amountUnit;
+  final DateTime? nextAvailableTime;
+  final String? reason;
+
+  PrnAvailabilityResult({
+    required this.isAvailable,
+    required this.remainingDoses24h,
+    this.remainingAmount24h,
+    this.amountUnit,
+    this.nextAvailableTime,
+    this.reason,
+  });
+}
+
+/// Clinical engine for generating structured Medication Dose Occurrences, evaluating PRN rules,
+/// handling auto-completion of courses, and projecting dynamic eMAR matrices.
+class MedicationSchedulerService {
+  /// Generate a deterministic identity key for a dose occurrence.
+  static String generateOccurrenceId(String orderId, DateTime scheduledDateTime) {
+    return '${orderId}_${scheduledDateTime.toUtc().millisecondsSinceEpoch}';
+  }
+
+  /// Calculate structured Dose Occurrences for a medication order within a specified window or full course.
+  static List<DoseOccurrence> calculateDoseOccurrences(
+    MedicationOrder order, {
+    DateTime? startWindow,
+    DateTime? endWindow,
+  }) {
+    if (order.status == MedicationOrderStatus.cancelled ||
+        order.status == MedicationOrderStatus.draft) {
+      return [];
+    }
+
+    final start = startWindow ?? order.startAt;
+    // Default search horizon of 14 days if no endWindow provided
+    final horizonEnd = endWindow ?? order.startAt.add(const Duration(days: 14));
+
+    // Determine Course End Boundary
+    DateTime? courseEnd;
+    int? maxDoses;
+
+    switch (order.course.kind) {
+      case CourseKind.singleDose:
+        maxDoses = 1;
+        break;
+      case CourseKind.doseCount:
+        maxDoses = order.course.maxDoseCount ?? 1;
+        break;
+      case CourseKind.duration:
+        final days = order.course.durationDays ?? 0;
+        final hours = order.course.durationHours ?? 0;
+        courseEnd = order.startAt.add(Duration(days: days, hours: hours));
+        break;
+      case CourseKind.endDate:
+        courseEnd = order.course.endDateTime ?? order.stopAt;
+        break;
+      case CourseKind.untilDiscontinued:
+        courseEnd = order.stopAt;
+        break;
+    }
+
+    if (order.stopAt != null && (courseEnd == null || order.stopAt!.isBefore(courseEnd))) {
+      courseEnd = order.stopAt;
+    }
+
+    // Single Dose / STAT Orders
+    if (order.isStat ||
+        order.scheduleType == MedicationScheduleType.stat ||
+        order.schedule.kind == ScheduleKind.oneTime ||
+        order.course.kind == CourseKind.singleDose) {
+      final scheduledTime = order.startAt;
+      if (scheduledTime.isAfter(horizonEnd)) return [];
+
+      final status = _determineOccurrenceInitialStatus(order, scheduledTime);
+      return [
+        DoseOccurrence(
+          id: generateOccurrenceId(order.id, scheduledTime),
+          medicationOrderId: order.id,
+          patientId: order.patientId,
+          encounterId: order.encounterId,
+          scheduledDateTime: scheduledTime,
+          status: status,
+          dose: order.dose,
+          doseUnit: order.unit,
+          route: order.route,
+          createdAt: order.createdAt,
+        )
+      ];
+    }
+
+    // Continuous & PRN orders do not pre-generate discrete fixed schedule occurrences
+    if (order.scheduleType == MedicationScheduleType.continuous ||
+        order.schedule.kind == ScheduleKind.continuous ||
+        order.scheduleType == MedicationScheduleType.prn ||
+        order.schedule.kind == ScheduleKind.prn) {
+      return [];
+    }
+
+    // Generate Timestamps based on ScheduleKind
+    final List<DateTime> scheduledTimes = [];
+    final kind = order.schedule.kind;
+
+    if (kind == ScheduleKind.fixedInterval) {
+      final intervalHours = order.schedule.intervalHours ?? 24;
+      DateTime current = order.startAt;
+      while (scheduledTimes.length < (maxDoses ?? 1000)) {
+        if (courseEnd != null && !current.isBefore(courseEnd)) break;
+        if (!current.isBefore(horizonEnd)) break;
+
+        if (!current.isBefore(start.subtract(const Duration(minutes: 5)))) {
+          scheduledTimes.add(current);
+        }
+        current = current.add(Duration(hours: intervalHours));
+      }
+    } else if (kind == ScheduleKind.fixedTimes || kind == ScheduleKind.daily) {
+      final clockTimes = order.schedule.clockTimes ?? ['08:00'];
+      final parsedTimes = clockTimes.map((t) {
+        final parts = t.split(':');
+        final h = int.tryParse(parts.first) ?? 8;
+        final m = parts.length > 1 ? (int.tryParse(parts[1]) ?? 0) : 0;
+        return {'h': h, 'm': m};
+      }).toList();
+
+      parsedTimes.sort((a, b) => (a['h']! * 60 + a['m']!).compareTo(b['h']! * 60 + b['m']!));
+
+      DateTime cursorDay = DateTime(start.year, start.month, start.day);
+      final maxDay = courseEnd ?? horizonEnd;
+
+      while (!cursorDay.isAfter(maxDay)) {
+        for (final time in parsedTimes) {
+          final slotTime = DateTime(cursorDay.year, cursorDay.month, cursorDay.day, time['h']!, time['m']!);
+          if (slotTime.isBefore(order.startAt.subtract(const Duration(minutes: 5)))) continue;
+          if (courseEnd != null && !slotTime.isBefore(courseEnd)) break;
+          if (!slotTime.isBefore(horizonEnd)) break;
+
+          scheduledTimes.add(slotTime);
+          if (maxDoses != null && scheduledTimes.length >= maxDoses) break;
+        }
+        if (maxDoses != null && scheduledTimes.length >= maxDoses) break;
+        cursorDay = cursorDay.add(const Duration(days: 1));
+      }
+    } else if (kind == ScheduleKind.weekly) {
+      final daysOfWeek = order.schedule.daysOfWeek ?? [1]; // 1 = Mon ... 7 = Sun
+      final clockTimes = order.schedule.clockTimes ?? ['08:00'];
+
+      DateTime cursorDay = DateTime(start.year, start.month, start.day);
+      final maxDay = courseEnd ?? horizonEnd;
+
+      while (!cursorDay.isAfter(maxDay)) {
+        if (daysOfWeek.contains(cursorDay.weekday)) {
+          for (final t in clockTimes) {
+            final parts = t.split(':');
+            final h = int.tryParse(parts.first) ?? 8;
+            final m = parts.length > 1 ? (int.tryParse(parts[1]) ?? 0) : 0;
+            final slotTime = DateTime(cursorDay.year, cursorDay.month, cursorDay.day, h, m);
+
+            if (slotTime.isBefore(order.startAt.subtract(const Duration(minutes: 5)))) continue;
+            if (courseEnd != null && slotTime.isAfter(courseEnd)) break;
+            if (slotTime.isAfter(horizonEnd)) break;
+
+            scheduledTimes.add(slotTime);
+            if (maxDoses != null && scheduledTimes.length >= maxDoses) break;
+          }
+        }
+        if (maxDoses != null && scheduledTimes.length >= maxDoses) break;
+        cursorDay = cursorDay.add(const Duration(days: 1));
+      }
+    }
+
+    // Convert Timestamps to DoseOccurrences
+    return scheduledTimes.map((slotTime) {
+      final initialStatus = _determineOccurrenceInitialStatus(order, slotTime);
+      return DoseOccurrence(
+        id: generateOccurrenceId(order.id, slotTime),
+        medicationOrderId: order.id,
+        patientId: order.patientId,
+        encounterId: order.encounterId,
+        scheduledDateTime: slotTime,
+        status: initialStatus,
+        dose: order.dose,
+        doseUnit: order.unit,
+        route: order.route,
+        createdAt: order.createdAt,
+      );
+    }).toList();
+  }
+
+  static DoseOccurrenceStatus _determineOccurrenceInitialStatus(MedicationOrder order, DateTime slotTime) {
+    if (order.status == MedicationOrderStatus.cancelled) {
+      return DoseOccurrenceStatus.cancelled;
+    }
+    if (order.status == MedicationOrderStatus.discontinued) {
+      if (order.discontinuedAt != null && !slotTime.isBefore(order.discontinuedAt!)) {
+        return DoseOccurrenceStatus.cancelled;
+      }
+    }
+    if (order.status == MedicationOrderStatus.onHold) {
+      return DoseOccurrenceStatus.held;
+    }
+    return DoseOccurrenceStatus.scheduled;
+  }
+
+  /// Legacy helper method for daily time slots.
+  static List<DateTime> generateDailyTimeSlots(MedicationOrder order, DateTime targetDate) {
+    final dayStart = DateTime(targetDate.year, targetDate.month, targetDate.day);
+    final dayEnd = dayStart.add(const Duration(hours: 23, minutes: 59, seconds: 59));
+
+    final occurrences = calculateDoseOccurrences(
+      order,
+      startWindow: dayStart,
+      endWindow: dayEnd,
+    );
+
+    return occurrences.map((o) => o.scheduledDateTime).toList();
+  }
+
+  // Mass-unit conversion table for reconciling PRN amount ceilings against
+  // administered-dose units. Only unambiguous, well-known mass units are
+  // convertible — every other unit (mL, units, tablets, puffs, drops, ...)
+  // must match the ceiling's unit exactly, or the check fails closed.
+  static const Map<String, double> _massUnitToMg = {
+    'mcg': 0.001,
+    'mg': 1.0,
+    'g': 1000.0,
+  };
+
+  /// Converts [amount] from [fromUnit] to [toUnit]. Returns null if the
+  /// units differ and aren't both known mass units — callers must treat
+  /// null as "cannot verify" and fail closed rather than guessing.
+  static num? _convertAmount(num amount, String fromUnit, String toUnit) {
+    final from = fromUnit.trim().toLowerCase();
+    final to = toUnit.trim().toLowerCase();
+    if (from == to) return amount;
+    final fromFactor = _massUnitToMg[from];
+    final toFactor = _massUnitToMg[to];
+    if (fromFactor == null || toFactor == null) return null;
+    return (amount * fromFactor) / toFactor;
+  }
+
+  /// Parses the numeric amount + unit of an administered dose from a MAR
+  /// record. Prefers the structured [MedicationAdministrationRecord.administeredDoseUnit]
+  /// field; falls back to splitting a legacy combined "500 mg" [doseGiven]
+  /// string when no structured unit was recorded. Returns null if the
+  /// amount/unit can't be determined with confidence — callers MUST treat a
+  /// null result as "unverifiable" and fail closed, never silently skip it.
+  static ({num amount, String unit})? _parseAdministeredAmount(MedicationAdministrationRecord r) {
+    final doseText = r.doseGiven?.trim();
+    if (doseText == null || doseText.isEmpty) return null;
+
+    final structuredUnit = r.administeredDoseUnit?.trim();
+    if (structuredUnit != null && structuredUnit.isNotEmpty) {
+      final numMatch = RegExp(r'^([\d.]+)').firstMatch(doseText);
+      if (numMatch == null) return null;
+      final amount = num.tryParse(numMatch.group(1)!);
+      if (amount == null) return null;
+      return (amount: amount, unit: structuredUnit);
+    }
+
+    // Legacy record with no structured unit: doseGiven may be a combined
+    // "500 mg" string. Require both a number AND a trailing unit token —
+    // a bare number with no unit is unverifiable, not "assume order unit".
+    final match = RegExp(r'^([\d.]+)\s*(\S+)$').firstMatch(doseText);
+    if (match == null) return null;
+    final amount = num.tryParse(match.group(1)!);
+    if (amount == null) return null;
+    return (amount: amount, unit: match.group(2)!);
+  }
+
+  /// Evaluates PRN medication availability based on minimum interval,
+  /// dose-count ceiling, and cumulative-amount ceiling rules. Fails closed:
+  /// if the last 24h of administration history can't be verified against a
+  /// configured amount ceiling, the dose is blocked rather than allowed.
+  static PrnAvailabilityResult isPrnAvailable(
+    MedicationOrder order,
+    List<MedicationAdministrationRecord> marRecords, {
+    DateTime? referenceTime,
+  }) {
+    final now = referenceTime ?? DateTime.now();
+    final minIntervalMinutes = order.schedule.minIntervalMinutes ?? order.minimumIntervalMinutes ?? 240;
+    final maxDoseAmountPer24h = order.schedule.maxDoseAmountPer24h ?? order.maxDoseAmountPer24h;
+    final maxDoseUnit = order.schedule.maxDoseUnit ?? order.maxDoseUnit;
+    final explicitMaxDosesPer24h = order.schedule.maxDosesPer24h;
+    // Only fall back to the legacy default of 4 doses/24h when this order has
+    // NO configured PRN safety limit at all. An order with an explicit amount
+    // ceiling and no dose-count ceiling is governed by the amount alone.
+    final hasAnyStructuredCap = explicitMaxDosesPer24h != null || maxDoseAmountPer24h != null;
+    final maxDosesPer24h = explicitMaxDosesPer24h ?? (hasAnyStructuredCap ? null : 4);
+
+    // Every administration event that means the drug entered the patient —
+    // a dose charted "Delayed" still counts, it was late, not skipped.
+    final orderAdmins = marRecords
+        .where((r) => r.medicationOrderId == order.id && r.status.countsAsAdministered)
+        .toList();
+
+    orderAdmins.sort((a, b) {
+      final tA = a.administeredTime ?? a.createdAt;
+      final tB = b.administeredTime ?? b.createdAt;
+      return tB.compareTo(tA);
+    });
+
+    final window24hStart = now.subtract(const Duration(hours: 24));
+    final adminsInWindow = orderAdmins.where((r) {
+      final t = r.administeredTime ?? r.createdAt;
+      return t.isAfter(window24hStart);
+    }).toList();
+
+    // --- Cumulative amount ceiling (checked first: unverifiable history
+    // must block regardless of what the dose-count/interval checks say) ---
+    if (maxDoseAmountPer24h != null && maxDoseUnit != null) {
+      num cumulativeAmount = 0;
+      for (final r in adminsInWindow) {
+        final parsed = _parseAdministeredAmount(r);
+        if (parsed == null) {
+          return PrnAvailabilityResult(
+            isAvailable: false,
+            remainingDoses24h: -1,
+            reason: 'Cannot verify 24h cumulative dose — an administration record in the last '
+                '24h has an unrecorded amount/unit. Blocked until administration history is verifiable.',
+          );
+        }
+        final converted = _convertAmount(parsed.amount, parsed.unit, maxDoseUnit);
+        if (converted == null) {
+          return PrnAvailabilityResult(
+            isAvailable: false,
+            remainingDoses24h: -1,
+            reason: 'Cannot verify 24h cumulative dose — an administration record is in an '
+                'incompatible unit (${parsed.unit} vs $maxDoseUnit). Blocked until reconciled.',
+          );
+        }
+        cumulativeAmount += converted;
+      }
+      final remainingAmount = maxDoseAmountPer24h - cumulativeAmount;
+      if (remainingAmount <= 0) {
+        return PrnAvailabilityResult(
+          isAvailable: false,
+          remainingDoses24h: -1,
+          remainingAmount24h: 0,
+          amountUnit: maxDoseUnit,
+          reason: 'Max 24-hour cumulative dose reached ($cumulativeAmount of $maxDoseAmountPer24h $maxDoseUnit given).',
+        );
+      }
+    }
+
+    // --- Dose-count ceiling ---
+    int remainingDoses = -1;
+    if (maxDosesPer24h != null) {
+      final dosesInPast24h = adminsInWindow.length;
+      remainingDoses = maxDosesPer24h - dosesInPast24h;
+      if (remainingDoses <= 0) {
+        return PrnAvailabilityResult(
+          isAvailable: false,
+          remainingDoses24h: 0,
+          reason: 'Max 24-hour dose limit ($maxDosesPer24h doses) reached.',
+        );
+      }
+    }
+
+    // --- Minimum interval cooldown ---
+    if (orderAdmins.isNotEmpty) {
+      final lastAdmin = orderAdmins.first;
+      final lastTime = lastAdmin.administeredTime ?? lastAdmin.createdAt;
+      final nextAvailable = lastTime.add(Duration(minutes: minIntervalMinutes));
+
+      if (now.isBefore(nextAvailable)) {
+        final remainingMins = nextAvailable.difference(now).inMinutes;
+        return PrnAvailabilityResult(
+          isAvailable: false,
+          remainingDoses24h: remainingDoses,
+          nextAvailableTime: nextAvailable,
+          reason: 'Minimum interval cooldown active ($remainingMins min remaining).',
+        );
+      }
+    }
+
+    return PrnAvailabilityResult(
+      isAvailable: true,
+      remainingDoses24h: remainingDoses,
+    );
+  }
+
+  /// Determines if a medication course is finished and should be auto-completed.
+  static bool checkAndCompleteOrderCourse(
+    MedicationOrder order,
+    List<DoseOccurrence> occurrences,
+    List<MedicationAdministrationRecord> marRecords, {
+    DateTime? referenceTime,
+  }) {
+    if (order.status != MedicationOrderStatus.active) return false;
+
+    final now = referenceTime ?? DateTime.now();
+
+    // Single Dose Course
+    if (order.course.kind == CourseKind.singleDose || order.isStat) {
+      // Only complete once the dose was actually administered. Do NOT auto-complete
+      // on elapsed time alone — an unadministered STAT/single-dose order must stay
+      // visible as outstanding rather than silently disappearing as "completed".
+      final isGiven = marRecords.any((r) => r.medicationOrderId == order.id && r.status.countsAsAdministered);
+      if (isGiven) return true;
+    }
+
+    // Dose Count Course
+    if (order.course.kind == CourseKind.doseCount) {
+      final maxDoses = order.course.maxDoseCount ?? 1;
+      final orderOccurrences = occurrences.where((o) => o.medicationOrderId == order.id).toList()
+        ..sort((a, b) => a.scheduledDateTime.compareTo(b.scheduledDateTime));
+
+      if (orderOccurrences.length >= maxDoses) {
+        final lastOccurrence = orderOccurrences.last;
+        final hasAdminForLast = marRecords.any((r) =>
+            r.medicationOrderId == order.id &&
+            (r.doseOccurrenceId == lastOccurrence.id ||
+                (r.scheduledTime != null && r.scheduledTime!.difference(lastOccurrence.scheduledDateTime).abs().inMinutes < 60)));
+
+        if (hasAdminForLast || now.isAfter(lastOccurrence.scheduledDateTime.add(const Duration(hours: 4)))) {
+          return true;
+        }
+      }
+    }
+
+    // Duration or End Date Course
+    if (order.course.kind == CourseKind.duration || order.course.kind == CourseKind.endDate) {
+      DateTime? end;
+      if (order.course.kind == CourseKind.duration) {
+        final days = order.course.durationDays ?? 0;
+        final hours = order.course.durationHours ?? 0;
+        end = order.startAt.add(Duration(days: days, hours: hours));
+      } else {
+        end = order.course.endDateTime ?? order.stopAt;
+      }
+
+      if (end != null && !now.isBefore(end)) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  /// Classify time into shift name.
+  static String getShiftName(DateTime time) {
+    final hour = time.hour;
+    if (hour >= 6 && hour < 12) {
+      return 'Morning';
+    } else if (hour >= 12 && hour < 18) {
+      return 'Afternoon';
+    } else {
+      return 'Evening / Night';
+    }
+  }
+
+  /// Projects the dynamic eMAR workspace from orders, occurrences, and administration records.
+  static MedicationChartProjection projectChart({
+    required List<MedicationOrder> orders,
+    required List<MedicationAdministrationRecord> marRecords,
+    List<DoseOccurrence>? existingOccurrences,
+    DateTime? referenceTime,
+  }) {
+    final now = referenceTime ?? DateTime.now();
+    final todayStart = DateTime(now.year, now.month, now.day);
+    final todayEnd = todayStart.add(const Duration(hours: 23, minutes: 59, seconds: 59));
+
+    final List<MedicationOrder> activeOrders = [];
+    final List<MedicationOrder> prnOrders = [];
+    final List<MedicationOrder> statOrders = [];
+    final List<MedicationOrder> continuousOrders = [];
+
+    final List<DoseOccurrence> allOccurrences = [];
+    final List<MedicationChartSlot> morningSlots = [];
+    final List<MedicationChartSlot> afternoonSlots = [];
+    final List<MedicationChartSlot> eveningSlots = [];
+    final List<MedicationChartSlot> dueNowSlots = [];
+    final List<MedicationChartSlot> upcomingSlots = [];
+
+    final existingMap = <String, DoseOccurrence>{};
+    if (existingOccurrences != null) {
+      for (final occ in existingOccurrences) {
+        existingMap[occ.id] = occ;
+      }
+    }
+
+    for (final order in orders) {
+      if (order.status == MedicationOrderStatus.cancelled ||
+          order.status == MedicationOrderStatus.draft ||
+          order.status == MedicationOrderStatus.completed ||
+          order.status == MedicationOrderStatus.discontinued) {
+        continue;
+      }
+
+      if (order.status == MedicationOrderStatus.active ||
+          order.status == MedicationOrderStatus.onHold) {
+        activeOrders.add(order);
+      }
+
+      if (order.scheduleType == MedicationScheduleType.prn || order.schedule.kind == ScheduleKind.prn) {
+        prnOrders.add(order);
+        continue;
+      }
+
+      if (order.scheduleType == MedicationScheduleType.continuous || order.schedule.kind == ScheduleKind.continuous) {
+        if (order.currentInfusionStatus != 'stopped') {
+          continuousOrders.add(order);
+        }
+        continue;
+      }
+
+      if (order.isStat || order.scheduleType == MedicationScheduleType.stat || order.schedule.kind == ScheduleKind.oneTime) {
+        statOrders.add(order);
+      }
+
+      // Calculate occurrences for today's projection
+      final dayOccurrences = calculateDoseOccurrences(
+        order,
+        startWindow: todayStart,
+        endWindow: todayEnd,
+      );
+
+      for (final rawOcc in dayOccurrences) {
+        final occ = existingMap[rawOcc.id] ?? rawOcc;
+        allOccurrences.add(occ);
+
+        final shift = getShiftName(occ.scheduledDateTime);
+
+        // Find matching MAR record
+        MedicationAdministrationRecord? matchingMar;
+        for (final mar in marRecords) {
+          if (mar.medicationOrderId == order.id) {
+            if (mar.doseOccurrenceId == occ.id) {
+              matchingMar = mar;
+              break;
+            } else if (mar.scheduledTime != null &&
+                mar.scheduledTime!.difference(occ.scheduledDateTime).abs().inMinutes < 60) {
+              matchingMar = mar;
+              break;
+            }
+          }
+        }
+
+        // Determine status
+        AdministrationStatus displayStatus;
+        if (matchingMar != null) {
+          displayStatus = matchingMar.status;
+        } else if (order.isOnHold || occ.status == DoseOccurrenceStatus.held) {
+          displayStatus = AdministrationStatus.held;
+        } else if (occ.status == DoseOccurrenceStatus.refused) {
+          displayStatus = AdministrationStatus.refused;
+        } else if (now.isAfter(occ.scheduledDateTime.add(const Duration(hours: 2)))) {
+          displayStatus = AdministrationStatus.missed;
+        } else {
+          displayStatus = AdministrationStatus.scheduled;
+        }
+
+        final isOverdue = matchingMar == null &&
+            !order.isOnHold &&
+            now.isAfter(occ.scheduledDateTime.add(const Duration(minutes: 30)));
+
+        final isDueNow = matchingMar == null &&
+            !order.isOnHold &&
+            now.difference(occ.scheduledDateTime).abs().inHours <= 2;
+
+        final isUpcoming = matchingMar == null &&
+            !order.isOnHold &&
+            occ.scheduledDateTime.isAfter(now) &&
+            occ.scheduledDateTime.isBefore(now.add(const Duration(hours: 6)));
+
+        final slot = MedicationChartSlot(
+          order: order,
+          occurrence: occ,
+          scheduledTime: occ.scheduledDateTime,
+          shiftName: shift,
+          administrationRecord: matchingMar,
+          displayStatus: displayStatus,
+          isDueNow: isDueNow,
+          isOverdue: isOverdue,
+        );
+
+        if (shift == 'Morning') {
+          morningSlots.add(slot);
+        } else if (shift == 'Afternoon') {
+          afternoonSlots.add(slot);
+        } else {
+          eveningSlots.add(slot);
+        }
+
+        if (isDueNow || isOverdue) {
+          dueNowSlots.add(slot);
+        }
+        if (isUpcoming) {
+          upcomingSlots.add(slot);
+        }
+      }
+    }
+
+    morningSlots.sort((a, b) => a.scheduledTime.compareTo(b.scheduledTime));
+    afternoonSlots.sort((a, b) => a.scheduledTime.compareTo(b.scheduledTime));
+    eveningSlots.sort((a, b) => a.scheduledTime.compareTo(b.scheduledTime));
+    dueNowSlots.sort((a, b) => a.scheduledTime.compareTo(b.scheduledTime));
+    upcomingSlots.sort((a, b) => a.scheduledTime.compareTo(b.scheduledTime));
+    marRecords.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+
+    return MedicationChartProjection(
+      activeOrders: activeOrders,
+      allOccurrences: allOccurrences,
+      morningSlots: morningSlots,
+      afternoonSlots: afternoonSlots,
+      eveningSlots: eveningSlots,
+      dueNowSlots: dueNowSlots,
+      upcomingSlots: upcomingSlots,
+      prnOrders: prnOrders,
+      statOrders: statOrders,
+      continuousOrders: continuousOrders,
+      marHistory: marRecords,
+    );
+  }
+}
+

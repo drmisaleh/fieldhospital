@@ -1,0 +1,117 @@
+import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'medication_models.dart';
+
+enum StagedMedicationChangeType {
+  start,
+  adjust,
+  hold,
+  resume,
+  stop;
+
+  String get displayName {
+    switch (this) {
+      case StagedMedicationChangeType.start:
+        return 'START';
+      case StagedMedicationChangeType.adjust:
+        return 'ADJUST';
+      case StagedMedicationChangeType.hold:
+        return 'HOLD';
+      case StagedMedicationChangeType.resume:
+        return 'RESUME';
+      case StagedMedicationChangeType.stop:
+        return 'STOP';
+    }
+  }
+
+  Color get color {
+    switch (this) {
+      case StagedMedicationChangeType.start:
+        return const Color(0xFF059669); // Emerald Green
+      case StagedMedicationChangeType.adjust:
+        return const Color(0xFF2563EB); // Royal Blue
+      case StagedMedicationChangeType.hold:
+        return const Color(0xFFD97706); // Amber
+      case StagedMedicationChangeType.resume:
+        return const Color(0xFF10B981); // Teal
+      case StagedMedicationChangeType.stop:
+        return const Color(0xFFDC2626); // Red
+    }
+  }
+
+  IconData get icon {
+    switch (this) {
+      case StagedMedicationChangeType.start:
+        return LucideIcons.plusCircle;
+      case StagedMedicationChangeType.adjust:
+        return LucideIcons.sliders;
+      case StagedMedicationChangeType.hold:
+        return LucideIcons.pause;
+      case StagedMedicationChangeType.resume:
+        return LucideIcons.play;
+      case StagedMedicationChangeType.stop:
+        return LucideIcons.circleStop;
+    }
+  }
+}
+
+class StagedMedicationChange {
+  final String id;
+  final StagedMedicationChangeType changeType;
+  final MedicationOrder? newOrder;
+  final MedicationOrder? originalOrder;
+  final String? reason;
+  final String? instructions;
+  final Map<String, Map<String, String>>? changes;
+  final DateTime effectiveDate;
+  final String clinicianName;
+
+  StagedMedicationChange({
+    required this.id,
+    required this.changeType,
+    this.newOrder,
+    this.originalOrder,
+    this.reason,
+    this.instructions,
+    this.changes,
+    DateTime? effectiveDate,
+    required this.clinicianName,
+  }) : effectiveDate = effectiveDate ?? DateTime.now();
+
+  String get medicationName {
+    return newOrder?.medicationName ?? originalOrder?.medicationName ?? 'Medication';
+  }
+
+  String get summaryDescription {
+    switch (changeType) {
+      case StagedMedicationChangeType.start:
+        return newOrder != null
+            ? '${newOrder!.dose} ${newOrder!.unit} ${newOrder!.route} ${newOrder!.frequency}'
+            : 'New order';
+      case StagedMedicationChangeType.adjust:
+        if (newOrder != null && originalOrder != null) {
+          final diffParts = <String>[];
+          if (originalOrder!.dose != newOrder!.dose || originalOrder!.unit != newOrder!.unit) {
+            diffParts.add('Dose: ${originalOrder!.dose} ${originalOrder!.unit} → ${newOrder!.dose} ${newOrder!.unit}');
+          }
+          if (originalOrder!.route != newOrder!.route) {
+            diffParts.add('Route: ${originalOrder!.route} → ${newOrder!.route}');
+          }
+          if (originalOrder!.frequency != newOrder!.frequency) {
+            diffParts.add('Freq: ${originalOrder!.frequency} → ${newOrder!.frequency}');
+          }
+          if (diffParts.isNotEmpty) {
+            return diffParts.join(' • ');
+          }
+          return 'Regimen: ${newOrder!.formattedRegimen}';
+        }
+        return newOrder?.formattedRegimen ?? 'Modified regimen';
+      case StagedMedicationChangeType.hold:
+        return 'Place order on temporary hold${reason != null && reason!.isNotEmpty ? ": $reason" : ""}';
+      case StagedMedicationChangeType.resume:
+        return 'Resume medication administration schedule${instructions != null && instructions!.isNotEmpty ? ": $instructions" : ""}';
+      case StagedMedicationChangeType.stop:
+        return 'Discontinue medication course${reason != null && reason!.isNotEmpty ? ": $reason" : ""}';
+    }
+  }
+}
