@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 import '../models/user_profile.dart';
 
@@ -7,7 +6,12 @@ abstract class AuthService {
   Stream<UserProfile?> get onAuthStateChanged;
   UserProfile? get currentUser;
   Future<UserProfile> login(String email, String password);
-  Future<UserProfile> register(String email, String password, String name, UserRole role);
+  Future<UserProfile> register(
+    String email,
+    String password,
+    String name,
+    UserRole role,
+  );
   Future<UserProfile> updateProfile({String? name, String? photoUrl});
   Future<List<UserProfile>> getAllUsers();
   Future<UserProfile> createUser(UserProfile user, String password);
@@ -23,12 +27,48 @@ class MockAuthService implements AuthService {
 
   // Prepopulated staff roles for testing
   static final List<UserProfile> mockStaff = [
-    UserProfile(uid: 'admin1', name: 'Dr. Sarah Carter (Admin)', email: 'admin@icrc-hospital.org', role: UserRole.admin, isActive: true),
-    UserProfile(uid: 'doctor1', name: 'Dr. James Smith', email: 'doctor@icrc-hospital.org', role: UserRole.doctor, isActive: true),
-    UserProfile(uid: 'doctor2', name: 'Dr. Emily Watson', email: 'surgeon@icrc-hospital.org', role: UserRole.doctor, isActive: true),
-    UserProfile(uid: 'nurse1', name: 'Nurse Clara Barton', email: 'nurse@icrc-hospital.org', role: UserRole.nurse, isActive: true),
-    UserProfile(uid: 'tech1', name: 'Alex Rivera (X-Ray)', email: 'xray@icrc-hospital.org', role: UserRole.xrayTech, isActive: true),
-    UserProfile(uid: 'tech2', name: 'Dana Vance (Lab)', email: 'lab@icrc-hospital.org', role: UserRole.labTech, isActive: false),
+    UserProfile(
+      uid: 'admin1',
+      name: 'Dr. Sarah Carter (Admin)',
+      email: 'admin@icrc-hospital.org',
+      role: UserRole.admin,
+      isActive: true,
+    ),
+    UserProfile(
+      uid: 'doctor1',
+      name: 'Dr. James Smith',
+      email: 'doctor@icrc-hospital.org',
+      role: UserRole.doctor,
+      isActive: true,
+    ),
+    UserProfile(
+      uid: 'doctor2',
+      name: 'Dr. Emily Watson',
+      email: 'surgeon@icrc-hospital.org',
+      role: UserRole.doctor,
+      isActive: true,
+    ),
+    UserProfile(
+      uid: 'nurse1',
+      name: 'Nurse Clara Barton',
+      email: 'nurse@icrc-hospital.org',
+      role: UserRole.nurse,
+      isActive: true,
+    ),
+    UserProfile(
+      uid: 'tech1',
+      name: 'Alex Rivera (X-Ray)',
+      email: 'xray@icrc-hospital.org',
+      role: UserRole.xrayTech,
+      isActive: true,
+    ),
+    UserProfile(
+      uid: 'tech2',
+      name: 'Dana Vance (Lab)',
+      email: 'lab@icrc-hospital.org',
+      role: UserRole.labTech,
+      isActive: false,
+    ),
   ];
 
   MockAuthService() {
@@ -46,10 +86,12 @@ class MockAuthService implements AuthService {
   @override
   Future<UserProfile> login(String email, String password) async {
     await Future.delayed(const Duration(milliseconds: 600)); // Simulate delay
-    
+
     final found = mockStaff.firstWhere(
       (u) => u.email.toLowerCase() == email.toLowerCase().trim(),
-      orElse: () => throw Exception('User not found. Use a valid mock email (doctor@icrc-hospital.org, nurse@icrc-hospital.org, etc.)'),
+      orElse: () => throw Exception(
+        'User not found. Use a valid mock email (doctor@icrc-hospital.org, nurse@icrc-hospital.org, etc.)',
+      ),
     );
 
     _currentUser.value = found;
@@ -58,9 +100,14 @@ class MockAuthService implements AuthService {
   }
 
   @override
-  Future<UserProfile> register(String email, String password, String name, UserRole role) async {
+  Future<UserProfile> register(
+    String email,
+    String password,
+    String name,
+    UserRole role,
+  ) async {
     await Future.delayed(const Duration(milliseconds: 800));
-    
+
     final newUser = UserProfile(
       uid: 'user_${DateTime.now().millisecondsSinceEpoch}',
       name: name,
@@ -69,7 +116,7 @@ class MockAuthService implements AuthService {
       isActive: true,
       createdAt: DateTime.now(),
     );
-    
+
     mockStaff.add(newUser);
     _currentUser.value = newUser;
     _authController.add(newUser);
@@ -157,7 +204,9 @@ class MockAuthService implements AuthService {
   }
 
   void switchRole(UserRole role) {
-    final staffWithRole = mockStaff.firstWhere((element) => element.role == role);
+    final staffWithRole = mockStaff.firstWhere(
+      (element) => element.role == role,
+    );
     _currentUser.value = staffWithRole;
     _authController.add(staffWithRole);
   }

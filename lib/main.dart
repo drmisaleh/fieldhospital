@@ -13,7 +13,10 @@ void main() async {
   usePathUrlStrategy();
 
   try {
-    await Supabase.initialize(url: supabaseUrl, anonKey: supabaseAnonKey);
+    await Supabase.initialize(
+      url: supabaseUrl,
+      publishableKey: supabaseAnonKey,
+    );
   } catch (e) {
     debugPrint("Supabase configuration not detected or initialized: $e");
   }

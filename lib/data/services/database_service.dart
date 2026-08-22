@@ -1,5 +1,4 @@
 import 'dart:async';
-import '../../app/utils/isolate_helper.dart';
 import 'package:get/get.dart';
 import 'auth_service.dart';
 import '../models/patient.dart';
@@ -14,7 +13,6 @@ import '../models/clinical_plan_model.dart';
 import '../models/clinical_action_models.dart';
 import '../models/fluid_record.dart';
 import 'medication_scheduler_service.dart';
-
 
 abstract class DatabaseService {
   Stream<List<Patient>> getPatientsStream();
@@ -46,7 +44,10 @@ abstract class DatabaseService {
   );
   Future<String> addSurgicalRecord(SurgeryActionOrder record);
   Future<void> updateSurgicalRecord(SurgeryActionOrder record);
-  Future<void> updateSurgeryAnesthesia(String surgeryId, AnesthesiaRecord record);
+  Future<void> updateSurgeryAnesthesia(
+    String surgeryId,
+    AnesthesiaRecord record,
+  );
   Future<void> updateSurgeryNursing(String surgeryId, NursingRecord record);
   Future<void> updateSurgeryOpReport(String surgeryId, OperativeReport report);
   Future<void> deleteSurgicalRecord(String recordId);
@@ -84,7 +85,9 @@ abstract class DatabaseService {
 
   // Lab Requests
   Stream<List<LabActionOrder>> getAllLabRequestsStream();
-  Stream<List<LabActionOrder>> getLabRequestsForEncounterStream(String encounterId);
+  Stream<List<LabActionOrder>> getLabRequestsForEncounterStream(
+    String encounterId,
+  );
   Stream<List<LabActionOrder>> getLabRequestsForPatientStream(String patientId);
   Future<String> addLabRequest(LabActionOrder request);
   Future<void> updateLabRequest(LabActionOrder request);
@@ -165,12 +168,19 @@ abstract class DatabaseService {
   });
 
   // Medication Orders & MAR Architecture
-  Stream<List<MedicationOrder>> getMedicationOrdersForEncounterStream(String encounterId);
-  Future<List<MedicationOrder>> getMedicationOrdersForEncounterOnce(String encounterId);
-  Stream<List<MedicationOrder>> getMedicationOrdersForPatientStream(String patientId);
+  Stream<List<MedicationOrder>> getMedicationOrdersForEncounterStream(
+    String encounterId,
+  );
+  Future<List<MedicationOrder>> getMedicationOrdersForEncounterOnce(
+    String encounterId,
+  );
+  Stream<List<MedicationOrder>> getMedicationOrdersForPatientStream(
+    String patientId,
+  );
 
   Future<String> createMedicationOrder(MedicationOrder order);
   Future<void> updateMedicationOrder(MedicationOrder order);
+
   /// Applies a narrow, field-level infusion-state transition, guarded by
   /// re-reading the order's current status immediately before writing —
   /// throws [StateError] if it isn't one of [requiredCurrentStatuses] (pass
@@ -201,6 +211,7 @@ abstract class DatabaseService {
     required MedicationOrder newOrder,
     required DateTime effectiveDate,
   });
+
   /// Atomically discontinues [originalOrderId], cancels its future scheduled
   /// occurrences, creates the new regimen version, seeds its occurrences,
   /// and writes the ADJUST audit log entry — all in a single Firestore
@@ -214,10 +225,16 @@ abstract class DatabaseService {
     required String adjustmentReason,
     Map<String, Map<String, String>>? changes,
   });
-  Stream<List<MedicationAdministrationRecord>> getMedicationAdministrationsForEncounterStream(String encounterId);
-  Stream<List<MedicationAdministrationRecord>> getMedicationAdministrationsForPatientStream(String patientId);
-  Future<String> recordMedicationAdministration(MedicationAdministrationRecord record);
-  Stream<List<DoseOccurrence>> getDoseOccurrencesForEncounterStream(String encounterId);
+  Stream<List<MedicationAdministrationRecord>>
+  getMedicationAdministrationsForEncounterStream(String encounterId);
+  Stream<List<MedicationAdministrationRecord>>
+  getMedicationAdministrationsForPatientStream(String patientId);
+  Future<String> recordMedicationAdministration(
+    MedicationAdministrationRecord record,
+  );
+  Stream<List<DoseOccurrence>> getDoseOccurrencesForEncounterStream(
+    String encounterId,
+  );
   Future<void> saveDoseOccurrences(List<DoseOccurrence> occurrences);
   Future<void> amendMedicationAdministration(
     String adminId, {
@@ -226,11 +243,14 @@ abstract class DatabaseService {
     required String clinicianName,
   });
   Future<String> logMedicationOrderAction(MedicationOrderActionLog actionLog);
-  Stream<List<MedicationOrderActionLog>> getMedicationOrderActionsStream(String medicationOrderId);
-
+  Stream<List<MedicationOrderActionLog>> getMedicationOrderActionsStream(
+    String medicationOrderId,
+  );
 
   // Fluid Balance Records
-  Stream<List<FluidRecord>> getFluidRecordsForEncounterStream(String encounterId);
+  Stream<List<FluidRecord>> getFluidRecordsForEncounterStream(
+    String encounterId,
+  );
   Future<String> addFluidRecord(FluidRecord record);
   Future<void> updateFluidRecord(FluidRecord record);
   Future<void> deleteFluidRecord(String id);
@@ -241,12 +261,14 @@ class MockDatabaseService implements DatabaseService {
   final RxList<ClinicalService> _encounters = <ClinicalService>[].obs;
   final RxList<ClinicalEntry> _clinicalEntries = <ClinicalEntry>[].obs;
   final RxList<VitalEntry> _vitals = <VitalEntry>[].obs;
-  final RxList<SurgeryActionOrder> _surgicalRecords = <SurgeryActionOrder>[].obs;
+  final RxList<SurgeryActionOrder> _surgicalRecords =
+      <SurgeryActionOrder>[].obs;
   final RxList<Ward> _wards = <Ward>[].obs;
   final RxList<OperationTheater> _operationTheaters = <OperationTheater>[].obs;
   final RxList<OutpatientClinic> _outpatientClinics = <OutpatientClinic>[].obs;
   final RxList<LabActionOrder> _labRequests = <LabActionOrder>[].obs;
-  final RxList<RadiologyActionOrder> _radiologyRequests = <RadiologyActionOrder>[].obs;
+  final RxList<RadiologyActionOrder> _radiologyRequests =
+      <RadiologyActionOrder>[].obs;
   final RxList<AnthropometricMeasurement> _anthropometrics =
       <AnthropometricMeasurement>[].obs;
   final RxList<DiagnosisModel> _diagnoses = <DiagnosisModel>[].obs;
@@ -257,7 +279,6 @@ class MockDatabaseService implements DatabaseService {
   final RxList<MedicationOrderActionLog> _medicationOrderActions =
       <MedicationOrderActionLog>[].obs;
   final RxList<FluidRecord> _fluidRecords = <FluidRecord>[].obs;
-
 
   MockDatabaseService() {
     _initializeMockData();
@@ -875,7 +896,8 @@ class MockDatabaseService implements DatabaseService {
         bodySite: 'Chest X-Ray',
         tests: ['Chest X-Ray'],
         status: 'completed',
-        reportSummary: 'Clear lung fields. No acute cardiopulmonary abnormality.',
+        reportSummary:
+            'Clear lung fields. No acute cardiopulmonary abnormality.',
         completedAt: now.subtract(const Duration(days: 10, hours: 3)),
       ),
       RadiologyActionOrder(
@@ -1803,8 +1825,9 @@ class MockDatabaseService implements DatabaseService {
 
     void emitLatest() {
       if (controller.isClosed) return;
-      final list = _clinicalPlans.where((p) => p.encounterId == encounterId).toList()
-        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      final list =
+          _clinicalPlans.where((p) => p.encounterId == encounterId).toList()
+            ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
       controller.add(list);
     }
 
@@ -1828,8 +1851,9 @@ class MockDatabaseService implements DatabaseService {
 
     void emitLatest() {
       if (controller.isClosed) return;
-      final list = _clinicalPlans.where((p) => p.patientId == patientId).toList()
-        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      final list =
+          _clinicalPlans.where((p) => p.patientId == patientId).toList()
+            ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
       controller.add(list);
     }
 
@@ -1852,13 +1876,19 @@ class MockDatabaseService implements DatabaseService {
     required List<ClinicalAction> actions,
   }) async {
     await Future.delayed(const Duration(milliseconds: 300));
-    final planId = plan.id.isEmpty ? 'plan_${DateTime.now().millisecondsSinceEpoch}' : plan.id;
+    final planId = plan.id.isEmpty
+        ? 'plan_${DateTime.now().millisecondsSinceEpoch}'
+        : plan.id;
     final now = DateTime.now();
-    final user = Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
+    final user = Get.isRegistered<AuthService>()
+        ? Get.find<AuthService>().currentUser
+        : null;
 
     final createdPlan = plan.copyWith(
       id: planId,
-      createdBy: plan.createdBy.isNotEmpty && plan.createdBy != 'Clinician' ? plan.createdBy : (user?.name ?? 'Clinician'),
+      createdBy: plan.createdBy.isNotEmpty && plan.createdBy != 'Clinician'
+          ? plan.createdBy
+          : (user?.name ?? 'Clinician'),
       createdById: plan.createdById ?? user?.uid,
       authorRole: plan.authorRole ?? user?.role.displayName,
       createdAt: now,
@@ -1869,15 +1899,23 @@ class MockDatabaseService implements DatabaseService {
     for (int i = 0; i < actions.length; i++) {
       final act = actions[i];
       if (act is MedicationActionOrder) {
-        await _processMockMedicationAction(act, planId, user?.name ?? 'Clinician');
+        await _processMockMedicationAction(
+          act,
+          planId,
+          user?.name ?? 'Clinician',
+        );
         continue;
       }
 
-      final actId = act.id.isEmpty ? 'act_${now.millisecondsSinceEpoch}_$i' : act.id;
+      final actId = act.id.isEmpty
+          ? 'act_${now.millisecondsSinceEpoch}_$i'
+          : act.id;
       final map = act.toMap();
       map['id'] = actId;
       map['planId'] = planId;
-      map['requestedBy'] = act.requestedBy.isNotEmpty ? act.requestedBy : (user?.name ?? 'Clinician');
+      map['requestedBy'] = act.requestedBy.isNotEmpty
+          ? act.requestedBy
+          : (user?.name ?? 'Clinician');
       map['requestedById'] = act.requestedById ?? user?.uid;
       map['createdAt'] = now.toIso8601String();
       map['updatedAt'] = now.toIso8601String();
@@ -1885,11 +1923,14 @@ class MockDatabaseService implements DatabaseService {
       _clinicalActions.add(parsedAction);
     }
 
-
     return planId;
   }
 
-  Future<void> _processMockMedicationAction(MedicationActionOrder action, String planId, String clinicianName) async {
+  Future<void> _processMockMedicationAction(
+    MedicationActionOrder action,
+    String planId,
+    String clinicianName,
+  ) async {
     final orderType = action.orderType.toLowerCase();
     final targetOrderId = action.toMedicationOrder().id.isNotEmpty
         ? action.toMedicationOrder().id
@@ -1897,11 +1938,18 @@ class MockDatabaseService implements DatabaseService {
 
     if (orderType == 'start') {
       final order = action.toMedicationOrder().copyWith(planId: planId);
-      final newId = order.id.isEmpty ? 'med_${DateTime.now().millisecondsSinceEpoch}' : order.id;
-      final savedOrder = order.copyWith(id: newId, status: MedicationOrderStatus.active);
+      final newId = order.id.isEmpty
+          ? 'med_${DateTime.now().millisecondsSinceEpoch}'
+          : order.id;
+      final savedOrder = order.copyWith(
+        id: newId,
+        status: MedicationOrderStatus.active,
+      );
       _medicationOrders.add(savedOrder);
 
-      final occs = MedicationSchedulerService.calculateDoseOccurrences(savedOrder);
+      final occs = MedicationSchedulerService.calculateDoseOccurrences(
+        savedOrder,
+      );
       if (occs.isNotEmpty) {
         _doseOccurrences.addAll(occs);
       }
@@ -1933,16 +1981,25 @@ class MockDatabaseService implements DatabaseService {
           if (_doseOccurrences[j].medicationOrderId == parentId &&
               _doseOccurrences[j].scheduledDateTime.isAfter(now) &&
               _doseOccurrences[j].status == DoseOccurrenceStatus.scheduled) {
-            _doseOccurrences[j] = _doseOccurrences[j].copyWith(status: DoseOccurrenceStatus.cancelled);
+            _doseOccurrences[j] = _doseOccurrences[j].copyWith(
+              status: DoseOccurrenceStatus.cancelled,
+            );
           }
         }
       }
 
-      final newId = newOrder.id.isEmpty ? 'med_${DateTime.now().millisecondsSinceEpoch}' : newOrder.id;
-      final savedOrder = newOrder.copyWith(id: newId, status: MedicationOrderStatus.active);
+      final newId = newOrder.id.isEmpty
+          ? 'med_${DateTime.now().millisecondsSinceEpoch}'
+          : newOrder.id;
+      final savedOrder = newOrder.copyWith(
+        id: newId,
+        status: MedicationOrderStatus.active,
+      );
       _medicationOrders.add(savedOrder);
 
-      final occs = MedicationSchedulerService.calculateDoseOccurrences(savedOrder);
+      final occs = MedicationSchedulerService.calculateDoseOccurrences(
+        savedOrder,
+      );
       if (occs.isNotEmpty) {
         _doseOccurrences.addAll(occs);
       }
@@ -2004,7 +2061,8 @@ class MockDatabaseService implements DatabaseService {
           _medicationOrders[idx] = _medicationOrders[idx].copyWith(
             status: MedicationOrderStatus.discontinued,
             discontinuedAt: DateTime.now(),
-            discontinueReason: action.indication ?? 'Discontinued via clinical plan',
+            discontinueReason:
+                action.indication ?? 'Discontinued via clinical plan',
           );
         }
         final now = DateTime.now();
@@ -2012,7 +2070,9 @@ class MockDatabaseService implements DatabaseService {
           if (_doseOccurrences[j].medicationOrderId == targetOrderId &&
               _doseOccurrences[j].scheduledDateTime.isAfter(now) &&
               _doseOccurrences[j].status == DoseOccurrenceStatus.scheduled) {
-            _doseOccurrences[j] = _doseOccurrences[j].copyWith(status: DoseOccurrenceStatus.cancelled);
+            _doseOccurrences[j] = _doseOccurrences[j].copyWith(
+              status: DoseOccurrenceStatus.cancelled,
+            );
           }
         }
         await logMedicationOrderAction(
@@ -2030,9 +2090,7 @@ class MockDatabaseService implements DatabaseService {
     }
   }
 
-
   @override
-
   Future<void> updateClinicalPlan(ClinicalPlan plan) async {
     await Future.delayed(const Duration(milliseconds: 200));
     final idx = _clinicalPlans.indexWhere((p) => p.id == plan.id);
@@ -2054,18 +2112,24 @@ class MockDatabaseService implements DatabaseService {
     required String encounterId,
     String? clinicianName,
   }) async {
-    final user = Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
+    final user = Get.isRegistered<AuthService>()
+        ? Get.find<AuthService>().currentUser
+        : null;
     final currentUserId = user?.uid;
     final currentUserName = user?.name ?? clinicianName ?? 'Dr. Clinician';
 
-    final activePlans = _clinicalPlans.where(
-      (p) => p.encounterId == encounterId && p.status == PlanStatus.active,
-    ).toList();
+    final activePlans = _clinicalPlans
+        .where(
+          (p) => p.encounterId == encounterId && p.status == PlanStatus.active,
+        )
+        .toList();
 
     // Prefer an active plan authored by the current user for this encounter
-    final userPlan = activePlans.firstWhereOrNull((p) =>
-        (currentUserId != null && p.createdById == currentUserId) ||
-        p.createdBy == currentUserName);
+    final userPlan = activePlans.firstWhereOrNull(
+      (p) =>
+          (currentUserId != null && p.createdById == currentUserId) ||
+          p.createdBy == currentUserName,
+    );
 
     if (userPlan != null) {
       return userPlan.id;
@@ -2105,7 +2169,9 @@ class MockDatabaseService implements DatabaseService {
 
     void emitLatest() {
       if (controller.isClosed) return;
-      final planActions = _clinicalActions.where((a) => a.planId == planId).toList();
+      final planActions = _clinicalActions
+          .where((a) => a.planId == planId)
+          .toList();
       final medOrders = _medicationOrders.where((m) => m.planId == planId);
       final combined = <ClinicalAction>[...planActions];
       for (final m in medOrders) {
@@ -2133,15 +2199,21 @@ class MockDatabaseService implements DatabaseService {
   }
 
   @override
-  Stream<List<ClinicalAction>> getActionsForEncounterStream(String encounterId) {
+  Stream<List<ClinicalAction>> getActionsForEncounterStream(
+    String encounterId,
+  ) {
     late StreamController<List<ClinicalAction>> controller;
     StreamSubscription? sub1;
     StreamSubscription? sub2;
 
     void emitLatest() {
       if (controller.isClosed) return;
-      final encActions = _clinicalActions.where((a) => a.encounterId == encounterId).toList();
-      final medOrders = _medicationOrders.where((m) => m.encounterId == encounterId);
+      final encActions = _clinicalActions
+          .where((a) => a.encounterId == encounterId)
+          .toList();
+      final medOrders = _medicationOrders.where(
+        (m) => m.encounterId == encounterId,
+      );
       final combined = <ClinicalAction>[...encActions];
       for (final m in medOrders) {
         if (!combined.any((a) => a.id == m.id)) {
@@ -2175,8 +2247,12 @@ class MockDatabaseService implements DatabaseService {
 
     void emitLatest() {
       if (controller.isClosed) return;
-      final patActions = _clinicalActions.where((a) => a.patientId == patientId).toList();
-      final medOrders = _medicationOrders.where((m) => m.patientId == patientId);
+      final patActions = _clinicalActions
+          .where((a) => a.patientId == patientId)
+          .toList();
+      final medOrders = _medicationOrders.where(
+        (m) => m.patientId == patientId,
+      );
       final combined = <ClinicalAction>[...patActions];
       for (final m in medOrders) {
         if (!combined.any((a) => a.id == m.id)) {
@@ -2202,7 +2278,6 @@ class MockDatabaseService implements DatabaseService {
     return controller.stream;
   }
 
-
   @override
   Future<void> updateActionStatus({
     required String collectionName,
@@ -2217,7 +2292,9 @@ class MockDatabaseService implements DatabaseService {
       final map = item.toMap();
       map['status'] = newStatus;
       map['updatedAt'] = DateTime.now().toIso8601String();
-      if (newStatus == 'completed' || newStatus == 'reviewed' || newStatus == 'performed') {
+      if (newStatus == 'completed' ||
+          newStatus == 'reviewed' ||
+          newStatus == 'performed') {
         map['completedAt'] = DateTime.now().toIso8601String();
       }
       if (notes != null && notes.isNotEmpty) {
@@ -2230,27 +2307,36 @@ class MockDatabaseService implements DatabaseService {
 
   // Medication Orders & MAR Mock Implementations
   @override
-  Stream<List<MedicationOrder>> getMedicationOrdersForEncounterStream(String encounterId) {
-    return _medicationOrders
-        .stream
-        .map((list) => list.where((m) => m.encounterId == encounterId).toList()
-          ..sort((a, b) => b.createdAt.compareTo(a.createdAt)));
+  Stream<List<MedicationOrder>> getMedicationOrdersForEncounterStream(
+    String encounterId,
+  ) {
+    return _medicationOrders.stream.map(
+      (list) =>
+          list.where((m) => m.encounterId == encounterId).toList()
+            ..sort((a, b) => b.createdAt.compareTo(a.createdAt)),
+    );
   }
 
   @override
-  Future<List<MedicationOrder>> getMedicationOrdersForEncounterOnce(String encounterId) async {
-    final list = _medicationOrders.where((m) => m.encounterId == encounterId).toList();
+  Future<List<MedicationOrder>> getMedicationOrdersForEncounterOnce(
+    String encounterId,
+  ) async {
+    final list = _medicationOrders
+        .where((m) => m.encounterId == encounterId)
+        .toList();
     list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
     return list;
   }
 
-
   @override
-  Stream<List<MedicationOrder>> getMedicationOrdersForPatientStream(String patientId) {
-    return _medicationOrders
-        .stream
-        .map((list) => list.where((m) => m.patientId == patientId).toList()
-          ..sort((a, b) => b.createdAt.compareTo(a.createdAt)));
+  Stream<List<MedicationOrder>> getMedicationOrdersForPatientStream(
+    String patientId,
+  ) {
+    return _medicationOrders.stream.map(
+      (list) =>
+          list.where((m) => m.patientId == patientId).toList()
+            ..sort((a, b) => b.createdAt.compareTo(a.createdAt)),
+    );
   }
 
   @override
@@ -2265,14 +2351,18 @@ class MockDatabaseService implements DatabaseService {
       );
     }
 
-    final id = order.id.isEmpty ? 'med_${DateTime.now().millisecondsSinceEpoch}' : order.id;
+    final id = order.id.isEmpty
+        ? 'med_${DateTime.now().millisecondsSinceEpoch}'
+        : order.id;
     final created = order.copyWith(id: id, planId: planId);
     _medicationOrders.add(created);
 
     // Also bridge to _clinicalActions so Clinical Plan & Action Center displays it automatically
     final actIdx = _clinicalActions.indexWhere((a) => a.id == created.id);
     if (actIdx != -1) {
-      _clinicalActions[actIdx] = MedicationActionOrder.fromMedicationOrder(created);
+      _clinicalActions[actIdx] = MedicationActionOrder.fromMedicationOrder(
+        created,
+      );
     } else {
       _clinicalActions.add(MedicationActionOrder.fromMedicationOrder(created));
     }
@@ -2287,7 +2377,9 @@ class MockDatabaseService implements DatabaseService {
       _medicationOrders[idx] = order;
       final actIdx = _clinicalActions.indexWhere((a) => a.id == order.id);
       if (actIdx != -1) {
-        _clinicalActions[actIdx] = MedicationActionOrder.fromMedicationOrder(order);
+        _clinicalActions[actIdx] = MedicationActionOrder.fromMedicationOrder(
+          order,
+        );
       }
     }
   }
@@ -2304,7 +2396,8 @@ class MockDatabaseService implements DatabaseService {
       throw StateError('Medication order $orderId no longer exists.');
     }
     final existing = _medicationOrders[idx];
-    if (requiredCurrentStatuses.isNotEmpty && !requiredCurrentStatuses.contains(existing.status)) {
+    if (requiredCurrentStatuses.isNotEmpty &&
+        !requiredCurrentStatuses.contains(existing.status)) {
       throw StateError(
         'Medication order status changed to ${existing.status.displayName} before this '
         'action could be applied — action not applied. Refresh and try again.',
@@ -2315,7 +2408,9 @@ class MockDatabaseService implements DatabaseService {
     _medicationOrders[idx] = updated;
     final actIdx = _clinicalActions.indexWhere((a) => a.id == orderId);
     if (actIdx != -1) {
-      _clinicalActions[actIdx] = MedicationActionOrder.fromMedicationOrder(updated);
+      _clinicalActions[actIdx] = MedicationActionOrder.fromMedicationOrder(
+        updated,
+      );
     }
   }
 
@@ -2332,15 +2427,24 @@ class MockDatabaseService implements DatabaseService {
     if (idx != -1) {
       final current = _medicationOrders[idx];
       final now = DateTime.now();
-      final isEnded = status == MedicationOrderStatus.discontinued || status == MedicationOrderStatus.completed;
+      final isEnded =
+          status == MedicationOrderStatus.discontinued ||
+          status == MedicationOrderStatus.completed;
       final updated = current.copyWith(
         status: status,
         planId: (planId != null && planId.isNotEmpty) ? planId : current.planId,
         stopAt: isEnded ? now : current.stopAt,
         discontinuedAt: isEnded ? now : current.discontinuedAt,
-        discontinuedBy: (isEnded && clinicianName != null && clinicianName.isNotEmpty) ? clinicianName : current.discontinuedBy,
-        discontinueReason: (isEnded && reason != null && reason.isNotEmpty) ? reason : current.discontinueReason,
-        currentInfusionStatus: isEnded ? 'stopped' : current.currentInfusionStatus,
+        discontinuedBy:
+            (isEnded && clinicianName != null && clinicianName.isNotEmpty)
+            ? clinicianName
+            : current.discontinuedBy,
+        discontinueReason: (isEnded && reason != null && reason.isNotEmpty)
+            ? reason
+            : current.discontinueReason,
+        currentInfusionStatus: isEnded
+            ? 'stopped'
+            : current.currentInfusionStatus,
         updatedAt: now,
       );
       _medicationOrders[idx] = updated;
@@ -2348,7 +2452,9 @@ class MockDatabaseService implements DatabaseService {
       // Update clinical action status
       final actIdx = _clinicalActions.indexWhere((a) => a.id == orderId);
       if (actIdx != -1) {
-        _clinicalActions[actIdx] = MedicationActionOrder.fromMedicationOrder(updated);
+        _clinicalActions[actIdx] = MedicationActionOrder.fromMedicationOrder(
+          updated,
+        );
       }
     }
   }
@@ -2390,7 +2496,9 @@ class MockDatabaseService implements DatabaseService {
   }) async {
     await Future.delayed(const Duration(milliseconds: 200));
 
-    final origOrder = _medicationOrders.firstWhereOrNull((o) => o.id == originalOrderId);
+    final origOrder = _medicationOrders.firstWhereOrNull(
+      (o) => o.id == originalOrderId,
+    );
     final origMedName = origOrder?.medicationName ?? newOrder.medicationName;
     String planId = newOrder.planId;
     if (planId.isEmpty) {
@@ -2409,12 +2517,20 @@ class MockDatabaseService implements DatabaseService {
     );
 
     final now = DateTime.now();
-    final futureOccs = _doseOccurrences.where((o) =>
-        o.medicationOrderId == originalOrderId &&
-        o.scheduledDateTime.isAfter(now) &&
-        o.status == DoseOccurrenceStatus.scheduled).toList();
+    final futureOccs = _doseOccurrences
+        .where(
+          (o) =>
+              o.medicationOrderId == originalOrderId &&
+              o.scheduledDateTime.isAfter(now) &&
+              o.status == DoseOccurrenceStatus.scheduled,
+        )
+        .toList();
     if (futureOccs.isNotEmpty) {
-      await saveDoseOccurrences(futureOccs.map((o) => o.copyWith(status: DoseOccurrenceStatus.cancelled)).toList());
+      await saveDoseOccurrences(
+        futureOccs
+            .map((o) => o.copyWith(status: DoseOccurrenceStatus.cancelled))
+            .toList(),
+      );
     }
 
     final newId = await createMedicationOrder(
@@ -2428,9 +2544,12 @@ class MockDatabaseService implements DatabaseService {
       ),
     );
 
-    final createdOrder = _medicationOrders.firstWhereOrNull((o) => o.id == newId);
+    final createdOrder = _medicationOrders.firstWhereOrNull(
+      (o) => o.id == newId,
+    );
     if (createdOrder != null) {
-      final newOccurrences = MedicationSchedulerService.calculateDoseOccurrences(createdOrder);
+      final newOccurrences =
+          MedicationSchedulerService.calculateDoseOccurrences(createdOrder);
       if (newOccurrences.isNotEmpty) {
         await saveDoseOccurrences(newOccurrences);
       }
@@ -2453,25 +2572,33 @@ class MockDatabaseService implements DatabaseService {
   }
 
   @override
-  Stream<List<MedicationAdministrationRecord>> getMedicationAdministrationsForEncounterStream(String encounterId) {
-    return _medicationAdministrations
-        .stream
-        .map((list) => list.where((m) => m.encounterId == encounterId).toList()
-          ..sort((a, b) => b.createdAt.compareTo(a.createdAt)));
+  Stream<List<MedicationAdministrationRecord>>
+  getMedicationAdministrationsForEncounterStream(String encounterId) {
+    return _medicationAdministrations.stream.map(
+      (list) =>
+          list.where((m) => m.encounterId == encounterId).toList()
+            ..sort((a, b) => b.createdAt.compareTo(a.createdAt)),
+    );
   }
 
   @override
-  Stream<List<MedicationAdministrationRecord>> getMedicationAdministrationsForPatientStream(String patientId) {
-    return _medicationAdministrations
-        .stream
-        .map((list) => list.where((m) => m.patientId == patientId).toList()
-          ..sort((a, b) => b.createdAt.compareTo(a.createdAt)));
+  Stream<List<MedicationAdministrationRecord>>
+  getMedicationAdministrationsForPatientStream(String patientId) {
+    return _medicationAdministrations.stream.map(
+      (list) =>
+          list.where((m) => m.patientId == patientId).toList()
+            ..sort((a, b) => b.createdAt.compareTo(a.createdAt)),
+    );
   }
 
   @override
-  Future<String> recordMedicationAdministration(MedicationAdministrationRecord record) async {
+  Future<String> recordMedicationAdministration(
+    MedicationAdministrationRecord record,
+  ) async {
     await Future.delayed(const Duration(milliseconds: 150));
-    final id = record.id.isEmpty ? 'mar_${DateTime.now().millisecondsSinceEpoch}' : record.id;
+    final id = record.id.isEmpty
+        ? 'mar_${DateTime.now().millisecondsSinceEpoch}'
+        : record.id;
     final created = MedicationAdministrationRecord(
       id: id,
       medicationOrderId: record.medicationOrderId,
@@ -2524,8 +2651,12 @@ class MockDatabaseService implements DatabaseService {
   }
 
   @override
-  Future<String> logMedicationOrderAction(MedicationOrderActionLog actionLog) async {
-    final id = actionLog.id.isEmpty ? 'act_${DateTime.now().millisecondsSinceEpoch}' : actionLog.id;
+  Future<String> logMedicationOrderAction(
+    MedicationOrderActionLog actionLog,
+  ) async {
+    final id = actionLog.id.isEmpty
+        ? 'act_${DateTime.now().millisecondsSinceEpoch}'
+        : actionLog.id;
     final log = MedicationOrderActionLog(
       id: id,
       medicationOrderId: actionLog.medicationOrderId,
@@ -2542,19 +2673,23 @@ class MockDatabaseService implements DatabaseService {
   }
 
   @override
-  Stream<List<MedicationOrderActionLog>> getMedicationOrderActionsStream(String medicationOrderId) {
-    return _medicationOrderActions
-        .stream
-        .map((list) => list.where((a) => a.medicationOrderId == medicationOrderId).toList()
-          ..sort((a, b) => b.performedAt.compareTo(a.performedAt)));
+  Stream<List<MedicationOrderActionLog>> getMedicationOrderActionsStream(
+    String medicationOrderId,
+  ) {
+    return _medicationOrderActions.stream.map(
+      (list) =>
+          list.where((a) => a.medicationOrderId == medicationOrderId).toList()
+            ..sort((a, b) => b.performedAt.compareTo(a.performedAt)),
+    );
   }
 
-
   @override
-  Stream<List<DoseOccurrence>> getDoseOccurrencesForEncounterStream(String encounterId) {
-    return _doseOccurrences
-        .stream
-        .map((list) => list.where((o) => o.encounterId == encounterId).toList());
+  Stream<List<DoseOccurrence>> getDoseOccurrencesForEncounterStream(
+    String encounterId,
+  ) {
+    return _doseOccurrences.stream.map(
+      (list) => list.where((o) => o.encounterId == encounterId).toList(),
+    );
   }
 
   @override
@@ -2574,10 +2709,11 @@ class MockDatabaseService implements DatabaseService {
   Stream<List<FluidRecord>> getFluidRecordsForEncounterStream(
     String encounterId,
   ) {
-    return _fluidRecords
-        .stream
-        .map((list) => list.where((r) => r.encounterId == encounterId).toList()
-          ..sort((a, b) => b.timestamp.compareTo(a.timestamp)));
+    return _fluidRecords.stream.map(
+      (list) =>
+          list.where((r) => r.encounterId == encounterId).toList()
+            ..sort((a, b) => b.timestamp.compareTo(a.timestamp)),
+    );
   }
 
   @override
