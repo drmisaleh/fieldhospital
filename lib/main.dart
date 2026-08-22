@@ -3,15 +3,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter_web_plugins/url_strategy.dart';
 import 'package:get/get.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'app/bindings/initial_binding.dart';
 import 'app/routes/app_router.dart';
 import 'app/theme/app_theme.dart';
+import 'data/services/service_provider.dart';
 import 'firebase_options.dart';
+import 'supabase_options.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   usePathUrlStrategy();
-  
+
   // Dynamic fail-safe Firebase initialization
   try {
     await Firebase.initializeApp(
@@ -20,6 +23,18 @@ void main() async {
   } catch (e) {
     debugPrint("Firebase configuration not detected or initialized: $e");
     debugPrint("ICRC Field Hospital Patient Management System will proceed utilizing the local mock data engine.");
+  }
+
+  // Phase 4: initialize Supabase whenever ServiceProvider.kUseSupabaseBackend
+  // is on (build with --dart-define=USE_SUPABASE_BACKEND=true). Off by
+  // default — Firebase stays the active backend until the Supabase path has
+  // been exercised in a real browser session, not just unit-tested.
+  if (ServiceProvider.kUseSupabaseBackend) {
+    try {
+      await Supabase.initialize(url: supabaseUrl, anonKey: supabaseAnonKey);
+    } catch (e) {
+      debugPrint("Supabase configuration not detected or initialized: $e");
+    }
   }
 
   // Initialize global bindings

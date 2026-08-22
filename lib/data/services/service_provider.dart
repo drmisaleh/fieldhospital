@@ -3,6 +3,9 @@ import 'package:get/get.dart';
 import 'auth_service.dart';
 import 'database_service.dart';
 import 'storage_service.dart';
+import 'supabase_auth_service.dart';
+import 'supabase_database_service.dart';
+import 'supabase_storage_service.dart';
 import '../models/user_profile.dart';
 import '../models/patient.dart';
 import '../models/clinical_service.dart';
@@ -19,20 +22,46 @@ import '../models/fluid_record.dart';
 class ServiceProvider extends GetxController {
   final RxBool isMockMode = false.obs;
 
-  late final FirebaseAuthService _firebaseAuth;
-  late final FirebaseDatabaseService _firebaseDb;
-  late final FirebaseStorageService _firebaseStorage;
+  /// Phase 4 cutover flag. Off by default: the Supabase implementations
+  /// (Phases 2-3) are verified via `flutter analyze`/`flutter test` and the
+  /// schema/Edge Function are live-deployed and migration-verified, but no
+  /// UI flow has been exercised against them in a running app yet. Flip on
+  /// per-build with `--dart-define=USE_SUPABASE_BACKEND=true` to test
+  /// before trusting it as the default for real use — this is the "staged
+  /// rollout" mechanism for Phase 4 rather than a per-module split, since
+  /// the existing architecture picks one full DatabaseService/AuthService/
+  /// StorageService implementation, not a per-method router.
+  static const bool kUseSupabaseBackend = bool.fromEnvironment(
+    'USE_SUPABASE_BACKEND',
+  );
 
-  bool get isFirebaseAvailable => true;
+  late final AuthService _auth;
+  late final DatabaseService _db;
+  late final StorageService _storage;
+
+  bool get isFirebaseAvailable => !kUseSupabaseBackend;
 
   @override
   void onInit() {
     super.onInit();
 
-    // Core Firebase implementations
-    _firebaseAuth = FirebaseAuthService();
-    _firebaseDb = FirebaseDatabaseService();
-    _firebaseStorage = FirebaseStorageService();
+    if (kUseSupabaseBackend) {
+      _auth = SupabaseAuthService();
+      _db = SupabaseDatabaseService();
+      _storage = SupabaseStorageService();
+    } else {
+      _auth = FirebaseAuthService();
+      _db = FirebaseDatabaseService();
+      _storage = FirebaseStorageService();
+    }
+  }
+
+  @override
+  void onClose() {
+    if (_auth case final SupabaseAuthService s) {
+      s.dispose();
+    }
+    super.onClose();
   }
 
   void toggleMode(bool useMock) {
@@ -43,9 +72,9 @@ class ServiceProvider extends GetxController {
     // retired
   }
 
-  AuthService get auth => _firebaseAuth;
-  DatabaseService get db => _firebaseDb;
-  StorageService get storage => _firebaseStorage;
+  AuthService get auth => _auth;
+  DatabaseService get db => _db;
+  StorageService get storage => _storage;
 }
 
 // -------------------------------------------------------------
