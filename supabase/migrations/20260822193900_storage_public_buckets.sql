@@ -1,0 +1,12 @@
+-- Phase 3: flip both storage buckets to public.
+--
+-- Phase 1 created them private (public = false). SupabaseStorageService
+-- (Phase 3) stores the returned getPublicUrl() result permanently in
+-- Postgres columns/JSONB with no refresh mechanism anywhere in the app —
+-- see the doc comment on lib/data/services/supabase_storage_service.dart
+-- for the full reasoning. A private bucket's getPublicUrl() 404s; only
+-- createSignedUrl() (which expires) works, and nothing in this codebase
+-- ever re-fetches a stored URL to refresh it. Public + unguessable
+-- timestamped paths trades some access control for not silently breaking
+-- old hospital records months later.
+update storage.buckets set public = true where id in ('attachments', 'profiles');
