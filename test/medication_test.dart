@@ -21,10 +21,8 @@ void main() {
         dose: '2',
         unit: 'g',
         route: 'IV',
-        frequency: 'QD',
-        scheduleType: MedicationScheduleType.scheduled,
+        schedule: const MedicationSchedule(kind: ScheduleKind.fixedInterval, intervalHours: 24),
         startAt: now,
-        prescribingClinician: 'Dr. Test',
         createdAt: now,
         updatedAt: now,
       );
@@ -48,10 +46,8 @@ void main() {
         dose: '500',
         unit: 'mg',
         route: 'PO',
-        frequency: 'Q12H',
-        scheduleType: MedicationScheduleType.scheduled,
+        schedule: const MedicationSchedule(kind: ScheduleKind.fixedInterval, intervalHours: 12),
         startAt: now,
-        prescribingClinician: 'Dr. Test',
         createdAt: now,
         updatedAt: now,
       );
@@ -66,11 +62,8 @@ void main() {
         dose: '1',
         unit: 'g',
         route: 'IV',
-        frequency: 'Q6H PRN',
-        scheduleType: MedicationScheduleType.prn,
-        minimumIntervalMinutes: 240,
+        schedule: const MedicationSchedule(kind: ScheduleKind.prn, minIntervalMinutes: 240),
         startAt: now,
-        prescribingClinician: 'Dr. Test',
         createdAt: now,
         updatedAt: now,
       );
@@ -85,11 +78,8 @@ void main() {
         dose: '1',
         unit: 'mg',
         route: 'IV',
-        frequency: 'STAT',
-        scheduleType: MedicationScheduleType.stat,
-        isStat: true,
+        schedule: const MedicationSchedule(kind: ScheduleKind.oneTime),
         startAt: now,
-        prescribingClinician: 'Dr. Test',
         createdAt: now,
         updatedAt: now,
       );
@@ -104,11 +94,8 @@ void main() {
         dose: '1000',
         unit: 'units/hr',
         route: 'IV',
-        frequency: 'Continuous',
-        scheduleType: MedicationScheduleType.continuous,
-        infusionRate: '10 mL/hr',
+        schedule: const MedicationSchedule(kind: ScheduleKind.continuous, infusionRate: '10 mL/hr'),
         startAt: now,
-        prescribingClinician: 'Dr. Test',
         createdAt: now,
         updatedAt: now,
       );
@@ -146,12 +133,9 @@ void main() {
         dose: '5',
         unit: 'mg',
         route: 'IV',
-        frequency: finalFreq,
-        scheduleType: finalSchedule,
+        schedule: isErEncounter ? const MedicationSchedule(kind: ScheduleKind.oneTime) : const MedicationSchedule(kind: ScheduleKind.fixedInterval, intervalHours: 24),
         priority: finalPriority,
-        isStat: isErEncounter || finalSchedule == MedicationScheduleType.stat,
         startAt: now,
-        prescribingClinician: 'Dr. ER',
         createdAt: now,
         updatedAt: now,
       );
@@ -176,10 +160,8 @@ void main() {
         dose: '1000',
         unit: 'mg',
         route: 'Oral',
-        frequency: 'Q6H',
-        scheduleType: MedicationScheduleType.scheduled,
+        schedule: const MedicationSchedule(kind: ScheduleKind.fixedInterval, intervalHours: 6),
         startAt: now,
-        prescribingClinician: 'Dr. Clinician',
         createdAt: now,
         updatedAt: now,
       );
@@ -212,10 +194,8 @@ void main() {
         dose: '2',
         unit: 'g',
         route: 'IV',
-        frequency: 'QD',
-        scheduleType: MedicationScheduleType.scheduled,
+        schedule: const MedicationSchedule(kind: ScheduleKind.fixedInterval, intervalHours: 24),
         startAt: now,
-        prescribingClinician: 'Dr. House',
         createdAt: now,
         updatedAt: now,
       );
@@ -249,10 +229,8 @@ void main() {
         dose: '1000',
         unit: 'mg',
         route: 'Oral',
-        frequency: 'Q6H PRN',
-        scheduleType: MedicationScheduleType.prn,
+        schedule: const MedicationSchedule(kind: ScheduleKind.prn, minIntervalMinutes: 360),
         startAt: now,
-        prescribingClinician: 'Dr. House',
         createdAt: now,
         updatedAt: now,
       );
@@ -298,11 +276,9 @@ void main() {
         dose: '500',
         unit: 'mg',
         route: 'Oral',
-        frequency: 'BID',
-        scheduleType: MedicationScheduleType.scheduled,
+        schedule: const MedicationSchedule(kind: ScheduleKind.fixedInterval, intervalHours: 12),
         status: MedicationOrderStatus.active,
         startAt: now,
-        prescribingClinician: 'Dr. Physician',
         createdAt: now,
         updatedAt: now,
       );
@@ -319,10 +295,8 @@ void main() {
         dose: '500',
         unit: 'mg',
         route: 'Oral',
-        frequency: 'TID',
-        scheduleType: MedicationScheduleType.scheduled,
+        schedule: const MedicationSchedule(kind: ScheduleKind.daily, timesPerDay: 3, clockTimes: ['08:00', '14:00', '20:00']),
         startAt: now,
-        prescribingClinician: 'Dr. Physician',
         createdAt: now,
         updatedAt: now,
       );
@@ -373,6 +347,116 @@ void main() {
       expect(actions.length, equals(2));
       expect(actions.any((a) => a is MedicationActionOrder && a.orderType == 'start' && a.medication == 'Amoxicillin'), isTrue);
       expect(actions.any((a) => a is MedicationActionOrder && a.orderType == 'adjust' && a.medication == 'Metformin'), isTrue);
+    });
+
+    test('stageAdjust preserves edited first dose startAt and reflects change in computeDiff', () {
+      final now = DateTime(2026, 8, 24, 8, 0);
+      final newFirstDoseTime = DateTime(2026, 8, 24, 14, 30);
+
+      final original = MedicationOrder(
+        id: 'ord_adj_1',
+        patientId: 'p1',
+        encounterId: 'e1',
+        planId: 'plan1',
+        medicationId: 'Ceftriaxone',
+        medicationName: 'Ceftriaxone',
+        dose: '1',
+        unit: 'g',
+        route: 'IV',
+        schedule: const MedicationSchedule(kind: ScheduleKind.fixedInterval, intervalHours: 12),
+        startAt: now,
+        createdAt: now,
+        updatedAt: now,
+      );
+
+      final adjusted = original.copyWith(
+        startAt: newFirstDoseTime,
+        version: 2,
+      );
+
+      final diff = original.computeDiff(adjusted);
+      expect(diff.containsKey('First Dose / Start Time'), isTrue);
+      expect(diff['First Dose / Start Time']!['from'], contains('08:00'));
+      expect(diff['First Dose / Start Time']!['to'], contains('14:30'));
+
+      final medCtrl = MedicationController();
+      medCtrl.orders.assignAll([original]);
+
+      medCtrl.stageAdjust(
+        originalOrder: original,
+        newOrder: adjusted,
+      );
+
+      expect(medCtrl.stagedChanges.length, equals(1));
+      final staged = medCtrl.stagedChanges.first;
+      expect(staged.newOrder!.startAt, equals(newFirstDoseTime));
+      expect(staged.effectiveDate, equals(newFirstDoseTime));
+    });
+
+    test('commitStagedMedicationPlan generates clinical narrative summary automatically similar to Action Center', () async {
+      await Get.delete<DatabaseService>(force: true);
+      final db = MockDatabaseService();
+      Get.put<DatabaseService>(db);
+
+      final medCtrl = MedicationController();
+      medCtrl.bindEncounter(patientId: 'p_narrative', encounterId: 'e_narrative');
+
+      final now = DateTime(2026, 8, 24, 9, 0);
+      final newOrder = MedicationOrder(
+        id: 'ord_start',
+        patientId: 'p_narrative',
+        encounterId: 'e_narrative',
+        planId: '',
+        medicationId: 'Ceftriaxone',
+        medicationName: 'Ceftriaxone',
+        dose: '2',
+        unit: 'g',
+        route: 'IV',
+        schedule: const MedicationSchedule(kind: ScheduleKind.fixedInterval, intervalHours: 24),
+        startAt: now,
+        createdAt: now,
+        updatedAt: now,
+      );
+      medCtrl.stageStart(newOrder);
+
+      final existingOrder = MedicationOrder(
+        id: 'ord_adj',
+        patientId: 'p_narrative',
+        encounterId: 'e_narrative',
+        planId: '',
+        medicationId: 'Metformin',
+        medicationName: 'Metformin',
+        dose: '500',
+        unit: 'mg',
+        route: 'PO',
+        schedule: const MedicationSchedule(kind: ScheduleKind.fixedInterval, intervalHours: 12),
+        startAt: now,
+        createdAt: now,
+        updatedAt: now,
+      );
+      medCtrl.orders.assignAll([existingOrder]);
+
+      final adjustedOrder = existingOrder.copyWith(
+        dose: '1000',
+        version: 2,
+      );
+      medCtrl.stageAdjust(
+        originalOrder: existingOrder,
+        newOrder: adjustedOrder,
+      );
+
+      final planId = await medCtrl.commitStagedMedicationPlan(
+        planTitle: 'Morning Medication Round',
+        // Omitting summary so it defaults to generated clinical narrative
+      );
+
+      expect(planId, isNotEmpty);
+      final plans = await db.getPlansForEncounterStream('e_narrative').first;
+      expect(plans.length, equals(1));
+      final plan = plans.first;
+      expect(plan.summary, contains('Plan: Medication orders:'));
+      expect(plan.summary, contains('START Ceftriaxone 2 g IV Q24H'));
+      expect(plan.summary, contains('ADJUST Metformin to 1000 mg PO BID'));
     });
   });
 }

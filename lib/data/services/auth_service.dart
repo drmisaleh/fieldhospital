@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:get/get.dart';
+import '../models/master_data_audit_event.dart';
 import '../models/user_profile.dart';
 
 abstract class AuthService {
@@ -155,7 +156,22 @@ class MockAuthService implements AuthService {
   Future<UserProfile> createUser(UserProfile user, String password) async {
     await Future.delayed(const Duration(milliseconds: 300));
     final uid = 'user_${DateTime.now().millisecondsSinceEpoch}';
-    final newUser = user.copyWith(uid: uid, createdAt: DateTime.now());
+    final newUser = user.copyWith(
+      uid: uid,
+      createdAt: DateTime.now(),
+      history: user.history.isNotEmpty
+          ? user.history
+          : [
+              MasterDataAuditEvent(
+                eventId: 'audit_${DateTime.now().millisecondsSinceEpoch}',
+                timestamp: DateTime.now(),
+                userId: _currentUser.value?.uid ?? 'system',
+                userName: _currentUser.value?.name ?? 'System Admin',
+                action: 'create',
+                reason: 'Staff user created',
+              ),
+            ],
+    );
     mockStaff.add(newUser);
     return newUser;
   }
@@ -181,7 +197,19 @@ class MockAuthService implements AuthService {
     await Future.delayed(const Duration(milliseconds: 200));
     final idx = mockStaff.indexWhere((u) => u.uid == uid);
     if (idx != -1) {
-      final updated = mockStaff[idx].copyWith(isActive: isActive);
+      final current = mockStaff[idx];
+      final audit = MasterDataAuditEvent(
+        eventId: 'audit_${DateTime.now().millisecondsSinceEpoch}',
+        timestamp: DateTime.now(),
+        userId: _currentUser.value?.uid ?? 'system',
+        userName: _currentUser.value?.name ?? 'System Admin',
+        action: isActive ? 'reactivate' : 'archive',
+        reason: isActive ? 'Staff account reactivated' : 'Staff account disabled',
+      );
+      final updated = current.copyWith(
+        isActive: isActive,
+        history: [...current.history, audit],
+      );
       mockStaff[idx] = updated;
       if (_currentUser.value?.uid == uid) {
         _currentUser.value = updated;

@@ -233,6 +233,8 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
         waistCircumference: waist,
         hipCircumference: hip,
         recordedBy: recordedByCtrl.text.trim().isNotEmpty ? recordedByCtrl.text.trim() : 'Clinician',
+        recordedById: existingAnthropometric?.recordedById ??
+            (Get.isRegistered<AuthController>() ? Get.find<AuthController>().user.value?.uid : null),
         notes: notesCtrl.text.trim().isNotEmpty ? notesCtrl.text.trim() : null,
       );
 
@@ -1064,7 +1066,7 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
                   subtitle: Padding(
                     padding: const EdgeInsets.only(top: 4.0),
                     child: Text(
-                      'Weight: ${item.weight?.toStringAsFixed(1) ?? '--'} kg • Height: ${item.height?.toStringAsFixed(1) ?? '--'} cm • BMI: ${item.bmi?.toStringAsFixed(1) ?? '--'}${item.muac != null ? ' • MUAC: ${item.muac!.toStringAsFixed(1)} cm' : ''}\nRecorded by ${item.recordedBy ?? 'Staff'}',
+                      'Weight: ${item.weight?.toStringAsFixed(1) ?? '--'} kg • Height: ${item.height?.toStringAsFixed(1) ?? '--'} cm • BMI: ${item.bmi?.toStringAsFixed(1) ?? '--'}${item.muac != null ? ' • MUAC: ${item.muac!.toStringAsFixed(1)} cm' : ''}\nRecorded by ${Get.find<AuthController>().getUserName(item.recordedById ?? item.recordedBy, fallback: 'Staff')}',
                       style: TextStyle(fontSize: 12, color: isDark ? Colors.grey[400] : const Color(0xFF475569)),
                     ),
                   ),

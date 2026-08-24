@@ -609,6 +609,7 @@ class _FluidBalanceWidgetState extends State<FluidBalanceWidget> {
                     volume: vol,
                     notes: notesCtrl.text.trim().isEmpty ? null : notesCtrl.text.trim(),
                     recordedBy: authCtrl.user.value?.name,
+                    recordedById: authCtrl.user.value?.uid,
                     createdAt: DateTime.now(),
                   );
                   widget.patientCtrl.addFluidRecord(record);

@@ -5,6 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../../data/models/clinical_service.dart';
 import '../../../../../data/models/patient.dart';
 import '../../../../../data/models/anthropometric_measurement.dart';
+import '../../../auth/controllers/auth_controller.dart';
 import '../../controllers/patient_controller.dart';
 import '../../../../widgets/anthropometric_trend_chart.dart';
 
@@ -211,10 +212,10 @@ class _AnthropometricChartWidgetState extends State<AnthropometricChartWidget> {
               );
             },
           ),
-          if (m.recordedBy != null) ...[
+          if (m.recordedBy != null || m.recordedById != null) ...[
             const SizedBox(height: 8),
             Text(
-              'Recorded by ${m.recordedBy}',
+              'Recorded by ${Get.find<AuthController>().getUserName(m.recordedById ?? m.recordedBy)}',
               style: TextStyle(
                 fontSize: 10,
                 color: isDark ? Colors.white38 : Colors.grey,
@@ -296,9 +297,9 @@ class _AnthropometricChartWidgetState extends State<AnthropometricChartWidget> {
                         ),
                       ),
                     ),
-                    if (m.recordedBy != null)
+                    if (m.recordedBy != null || m.recordedById != null)
                       Text(
-                        m.recordedBy!,
+                        Get.find<AuthController>().getUserName(m.recordedById ?? m.recordedBy),
                         style: TextStyle(
                           fontSize: 10,
                           color: isDark ? Colors.white38 : Colors.grey,

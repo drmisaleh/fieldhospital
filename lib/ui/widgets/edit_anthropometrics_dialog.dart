@@ -416,6 +416,7 @@ void showEditAnthropometricsDialog(
                             skinfoldThickness: skinfold,
                             notes: notes.isNotEmpty ? notes : null,
                             recordedBy: existing?.recordedBy ?? (authCtrl.user.value?.name ?? 'Clinician'),
+                            recordedById: existing?.recordedById ?? authCtrl.user.value?.uid,
                           );
 
                           if (existing != null) {

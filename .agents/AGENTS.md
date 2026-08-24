@@ -15,3 +15,14 @@
 ## 3. Stream Combining & Event Batching
 - **Batch multi-collection stream updates (`scheduleMicrotask`).**
   - When merging or combining multiple Firestore collection snapshot streams (such as clinical action categories), batch near-simultaneous snapshot updates to prevent rapid sequential repaints.
+
+## 4. Supabase Database Migration Policy
+- **Treat Supabase PostgreSQL database schema as a first-class citizen.**
+- Whenever modifying, adding, removing, renaming, or restructuring any application model, repository, data structure, or feature affecting persisted data, evaluate whether a database schema migration is required.
+- **Rules:**
+  1. **Never silently change database schema**: Every schema change must be a version-controlled migration in `supabase/migrations/`.
+  2. **Keep models and schema synchronized**: Inspect corresponding tables, columns, constraints, RLS, triggers, types, nullability, defaults, and foreign keys when updating Dart models.
+  3. **Inspect before implementing**: Check existing migrations and schema definitions first.
+  4. **Data preservation & backfills**: Prefer adding structure, backfilling, updating code, and deprecating later over dropping data. Never drop tables or columns as shortcuts. Warn before destructive changes.
+  5. **Pre-Implementation Check**: Report the DATABASE IMPACT matrix (Affected model/table, Schema change required, Migration, Data migration, RLS impact, Index impact, Breaking change) before implementing changes.
+  6. **Atomic Change Requirement**: Dart model ↔ Serialization ↔ Repository ↔ Supabase API ↔ PostgreSQL Schema ↔ RLS/Indexes must all be delivered and verified consistently together.

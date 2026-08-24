@@ -21,6 +21,7 @@ import 'radiology_portal_view.dart';
 import '../../admin/views/user_management_view.dart';
 import '../../../widgets/attachment_section.dart';
 import '../widgets/schedule_visit_dialog.dart';
+import '../widgets/master_data_audit_dialog.dart';
 
 class DashboardView extends StatelessWidget {
   final Widget body;
@@ -1334,26 +1335,127 @@ class _SettingsTab extends StatelessWidget {
                         child: Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  ward.name,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 15,
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Text(
+                                        ward.name,
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 15,
+                                          color: ward.isActive
+                                              ? null
+                                              : Colors.grey,
+                                          decoration: ward.isActive
+                                              ? null
+                                              : TextDecoration.lineThrough,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                          vertical: 2,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: ward.isActive
+                                              ? Colors.green.withOpacity(0.12)
+                                              : Colors.grey.withOpacity(0.2),
+                                          borderRadius: BorderRadius.circular(
+                                            10,
+                                          ),
+                                          border: Border.all(
+                                            color: ward.isActive
+                                                ? Colors.green
+                                                : Colors.grey,
+                                            width: 0.8,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          ward.isActive ? 'Active' : 'Archived',
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.bold,
+                                            color: ward.isActive
+                                                ? Colors.green.shade800
+                                                : Colors.grey.shade800,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  'Code: ${ward.code} • Bed Capacity: ${ward.capacity}',
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    color: Colors.grey,
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    'Code: ${ward.code} • Bed Capacity: ${ward.capacity}',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      color: Colors.grey,
+                                    ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
+                            if (isAdmin)
+                              Row(
+                                children: [
+                                  IconButton(
+                                    tooltip: 'Audit History',
+                                    icon: const Icon(
+                                      LucideIcons.history,
+                                      size: 16,
+                                      color: Colors.indigo,
+                                    ),
+                                    onPressed: () => MasterDataAuditDialog.show(
+                                      context,
+                                      title: ward.name,
+                                      code: ward.code,
+                                      isActive: ward.isActive,
+                                      history: ward.history,
+                                    ),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Edit Ward',
+                                    icon: const Icon(
+                                      LucideIcons.edit2,
+                                      size: 16,
+                                      color: Colors.blue,
+                                    ),
+                                    onPressed: () => _showWardDialog(
+                                      context,
+                                      patientCtrl,
+                                      existingWard: ward,
+                                    ),
+                                  ),
+                                  if (ward.isActive)
+                                    IconButton(
+                                      tooltip: 'Archive Ward',
+                                      icon: const Icon(
+                                        LucideIcons.archive,
+                                        size: 16,
+                                        color: Colors.orange,
+                                      ),
+                                      onPressed: () => _showDeleteConfirm(
+                                        context,
+                                        patientCtrl,
+                                        ward,
+                                      ),
+                                    )
+                                  else
+                                    IconButton(
+                                      tooltip: 'Reactivate Ward',
+                                      icon: const Icon(
+                                        LucideIcons.archiveRestore,
+                                        size: 16,
+                                        color: Colors.teal,
+                                      ),
+                                      onPressed: () =>
+                                          patientCtrl.reactivateWard(ward),
+                                    ),
+                                ],
+                              ),
                           ],
                         ),
                       ),
@@ -1505,13 +1607,28 @@ class _SettingsTab extends StatelessWidget {
     PatientController patientCtrl,
     Ward ward,
   ) {
+    final reasonCtrl = TextEditingController();
     showDialog(
       context: context,
       builder: (context) {
         return AlertDialog(
-          title: const Text('Delete Ward'),
-          content: Text(
-            'Are you sure you want to delete the ward "${ward.name}"? This action cannot be undone.',
+          title: const Text('Archive Hospital Ward'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Are you sure you want to archive "${ward.name}"? Past patient records and encounters will preserve this ward in their history, but it will no longer appear for new admissions.',
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: reasonCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Reason for Archiving (Optional)',
+                  hintText: 'e.g. Ward closed for renovation, Reassigned',
+                ),
+              ),
+            ],
           ),
           actions: [
             TextButton(
@@ -1519,15 +1636,20 @@ class _SettingsTab extends StatelessWidget {
               child: const Text('Cancel'),
             ),
             ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.orange.shade800,
+              ),
               onPressed: () async {
-                await patientCtrl.deleteWard(ward.id);
+                final reason = reasonCtrl.text.trim().isNotEmpty
+                    ? reasonCtrl.text.trim()
+                    : 'Archived via administrative action';
+                await patientCtrl.archiveWard(ward, reason: reason);
                 if (context.mounted) {
                   Navigator.pop(context);
                 }
               },
               child: const Text(
-                'Delete',
+                'Archive Ward',
                 style: TextStyle(color: Colors.white),
               ),
             ),
@@ -1639,26 +1761,127 @@ class _SettingsTab extends StatelessWidget {
                         child: Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  ot.name,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 15,
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Text(
+                                        ot.name,
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 15,
+                                          color: ot.isActive
+                                              ? null
+                                              : Colors.grey,
+                                          decoration: ot.isActive
+                                              ? null
+                                              : TextDecoration.lineThrough,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                          vertical: 2,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: ot.isActive
+                                              ? Colors.green.withOpacity(0.12)
+                                              : Colors.grey.withOpacity(0.2),
+                                          borderRadius: BorderRadius.circular(
+                                            10,
+                                          ),
+                                          border: Border.all(
+                                            color: ot.isActive
+                                                ? Colors.green
+                                                : Colors.grey,
+                                            width: 0.8,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          ot.isActive ? 'Active' : 'Archived',
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.bold,
+                                            color: ot.isActive
+                                                ? Colors.green.shade800
+                                                : Colors.grey.shade800,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  'Code: ${ot.code}',
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    color: Colors.grey,
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    'Code: ${ot.code}',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      color: Colors.grey,
+                                    ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
+                            if (isAdmin)
+                              Row(
+                                children: [
+                                  IconButton(
+                                    tooltip: 'Audit History',
+                                    icon: const Icon(
+                                      LucideIcons.history,
+                                      size: 16,
+                                      color: Colors.indigo,
+                                    ),
+                                    onPressed: () => MasterDataAuditDialog.show(
+                                      context,
+                                      title: ot.name,
+                                      code: ot.code,
+                                      isActive: ot.isActive,
+                                      history: ot.history,
+                                    ),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Edit OT',
+                                    icon: const Icon(
+                                      LucideIcons.edit2,
+                                      size: 16,
+                                      color: Colors.blue,
+                                    ),
+                                    onPressed: () => _showOTDialog(
+                                      context,
+                                      surgeryCtrl,
+                                      existingOT: ot,
+                                    ),
+                                  ),
+                                  if (ot.isActive)
+                                    IconButton(
+                                      tooltip: 'Archive OT',
+                                      icon: const Icon(
+                                        LucideIcons.archive,
+                                        size: 16,
+                                        color: Colors.orange,
+                                      ),
+                                      onPressed: () => _showDeleteOTConfirm(
+                                        context,
+                                        surgeryCtrl,
+                                        ot,
+                                      ),
+                                    )
+                                  else
+                                    IconButton(
+                                      tooltip: 'Reactivate OT',
+                                      icon: const Icon(
+                                        LucideIcons.archiveRestore,
+                                        size: 16,
+                                        color: Colors.teal,
+                                      ),
+                                      onPressed: () =>
+                                          surgeryCtrl.reactivateOT(ot),
+                                    ),
+                                ],
+                              ),
                           ],
                         ),
                       ),
@@ -1788,13 +2011,29 @@ class _SettingsTab extends StatelessWidget {
     SurgeryController surgeryCtrl,
     OperationTheater ot,
   ) {
+    final reasonCtrl = TextEditingController();
     showDialog(
       context: context,
       builder: (context) {
         return AlertDialog(
-          title: const Text('Delete Operation Theater'),
-          content: Text(
-            'Are you sure you want to delete the operation theater "${ot.name}"? This action cannot be undone.',
+          title: const Text('Archive Operation Theater'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Are you sure you want to archive "${ot.name}"? Past surgery records will preserve this theater in their audit history, but it will no longer appear for new bookings.',
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: reasonCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Reason for Archiving (Optional)',
+                  hintText:
+                      'e.g. Maintenance, Sterilization overhaul, Decommissioned',
+                ),
+              ),
+            ],
           ),
           actions: [
             TextButton(
@@ -1802,15 +2041,20 @@ class _SettingsTab extends StatelessWidget {
               child: const Text('Cancel'),
             ),
             ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.orange.shade800,
+              ),
               onPressed: () async {
-                await surgeryCtrl.deleteOT(ot.id);
+                final reason = reasonCtrl.text.trim().isNotEmpty
+                    ? reasonCtrl.text.trim()
+                    : 'Archived via administrative action';
+                await surgeryCtrl.archiveOT(ot, reason: reason);
                 if (context.mounted) {
                   Navigator.pop(context);
                 }
               },
               child: const Text(
-                'Delete',
+                'Archive OT',
                 style: TextStyle(color: Colors.white),
               ),
             ),
@@ -2071,6 +2315,22 @@ class _SettingsTab extends StatelessWidget {
                             Row(
                               children: [
                                 IconButton(
+                                  tooltip: 'Audit History',
+                                  icon: const Icon(
+                                    LucideIcons.history,
+                                    size: 16,
+                                    color: Colors.indigo,
+                                  ),
+                                  onPressed: () => MasterDataAuditDialog.show(
+                                    context,
+                                    title: clinic.name,
+                                    code: clinic.code,
+                                    isActive: clinic.isActive,
+                                    history: clinic.history,
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: 'Edit Clinic',
                                   icon: const Icon(
                                     LucideIcons.edit2,
                                     size: 16,
@@ -2082,18 +2342,31 @@ class _SettingsTab extends StatelessWidget {
                                     existingClinic: clinic,
                                   ),
                                 ),
-                                IconButton(
-                                  icon: const Icon(
-                                    LucideIcons.trash2,
-                                    size: 16,
-                                    color: Colors.red,
+                                if (clinic.isActive)
+                                  IconButton(
+                                    tooltip: 'Archive Clinic',
+                                    icon: const Icon(
+                                      LucideIcons.archive,
+                                      size: 16,
+                                      color: Colors.orange,
+                                    ),
+                                    onPressed: () => _showDeleteClinicConfirm(
+                                      context,
+                                      patientCtrl,
+                                      clinic,
+                                    ),
+                                  )
+                                else
+                                  IconButton(
+                                    tooltip: 'Reactivate Clinic',
+                                    icon: const Icon(
+                                      LucideIcons.archiveRestore,
+                                      size: 16,
+                                      color: Colors.teal,
+                                    ),
+                                    onPressed: () => patientCtrl
+                                        .reactivateOutpatientClinic(clinic),
                                   ),
-                                  onPressed: () => _showDeleteClinicConfirm(
-                                    context,
-                                    patientCtrl,
-                                    clinic,
-                                  ),
-                                ),
                               ],
                             ),
                           ],
@@ -2405,13 +2678,28 @@ class _SettingsTab extends StatelessWidget {
     PatientController patientCtrl,
     OutpatientClinic clinic,
   ) {
+    final reasonCtrl = TextEditingController();
     showDialog(
       context: context,
       builder: (context) {
         return AlertDialog(
-          title: const Text('Delete Outpatient Clinic'),
-          content: Text(
-            'Are you sure you want to delete "${clinic.name}"? This action cannot be undone.',
+          title: const Text('Archive Outpatient Clinic'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Are you sure you want to archive "${clinic.name}"? Past patient records and appointments will preserve this clinic in their history, but it will no longer appear for new bookings.',
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: reasonCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Reason for Archiving (Optional)',
+                  hintText: 'e.g. Schedule discontinued, Specialist reassigned',
+                ),
+              ),
+            ],
           ),
           actions: [
             TextButton(
@@ -2419,15 +2707,23 @@ class _SettingsTab extends StatelessWidget {
               child: const Text('Cancel'),
             ),
             ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.orange.shade800,
+              ),
               onPressed: () async {
-                await patientCtrl.deleteOutpatientClinic(clinic.id);
+                final reason = reasonCtrl.text.trim().isNotEmpty
+                    ? reasonCtrl.text.trim()
+                    : 'Archived via administrative action';
+                await patientCtrl.archiveOutpatientClinic(
+                  clinic,
+                  reason: reason,
+                );
                 if (context.mounted) {
                   Navigator.pop(context);
                 }
               },
               child: const Text(
-                'Delete',
+                'Archive Clinic',
                 style: TextStyle(color: Colors.white),
               ),
             ),

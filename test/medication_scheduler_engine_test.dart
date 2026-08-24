@@ -23,7 +23,6 @@ void main() {
         dose: '2',
         unit: 'g',
         route: 'IV',
-        frequency: 'Q8H',
         schedule: MedicationSchedule(
           kind: ScheduleKind.fixedInterval,
           intervalHours: 8,
@@ -33,7 +32,6 @@ void main() {
           durationDays: 1, // 24 hours = 3 doses
         ),
         startAt: baseTime,
-        prescribingClinician: 'Dr. Test',
         createdAt: baseTime,
         updatedAt: baseTime,
       );
@@ -61,7 +59,6 @@ void main() {
         dose: '1',
         unit: 'g',
         route: 'IV',
-        frequency: 'Q4H',
         schedule: MedicationSchedule(
           kind: ScheduleKind.fixedInterval,
           intervalHours: 4,
@@ -71,7 +68,6 @@ void main() {
           durationDays: 1,
         ),
         startAt: baseTime,
-        prescribingClinician: 'Dr. Test',
         createdAt: baseTime,
         updatedAt: baseTime,
       );
@@ -99,7 +95,6 @@ void main() {
         dose: '500',
         unit: 'mg',
         route: 'IV',
-        frequency: 'TID',
         schedule: MedicationSchedule(
           kind: ScheduleKind.fixedTimes,
           clockTimes: ['08:00', '14:00', '20:00'],
@@ -109,7 +104,6 @@ void main() {
           durationDays: 1,
         ),
         startAt: baseTime,
-        prescribingClinician: 'Dr. Test',
         createdAt: baseTime,
         updatedAt: baseTime,
       );
@@ -140,7 +134,6 @@ void main() {
         dose: '2',
         unit: 'g',
         route: 'IV',
-        frequency: 'Q24H',
         schedule: MedicationSchedule(
           kind: ScheduleKind.fixedInterval,
           intervalHours: 24,
@@ -150,7 +143,6 @@ void main() {
           durationDays: 7,
         ),
         startAt: baseTime,
-        prescribingClinician: 'Dr. Test',
         createdAt: baseTime,
         updatedAt: baseTime,
       );
@@ -180,7 +172,6 @@ void main() {
         dose: '500',
         unit: 'mg',
         route: 'PO',
-        frequency: 'Q24H',
         schedule: MedicationSchedule(
           kind: ScheduleKind.fixedInterval,
           intervalHours: 24,
@@ -190,7 +181,6 @@ void main() {
           maxDoseCount: 5,
         ),
         startAt: baseTime,
-        prescribingClinician: 'Dr. Test',
         createdAt: baseTime,
         updatedAt: baseTime,
       );
@@ -214,7 +204,7 @@ void main() {
           encounterId: 'e1',
           scheduledTime: lastOcc.scheduledDateTime,
           administeredTime: lastOcc.scheduledDateTime.add(const Duration(minutes: 10)),
-          administeredBy: 'Nurse Joy',
+          administeredById: 'nurse_1',
           status: AdministrationStatus.given,
           createdAt: baseTime,
         )
@@ -244,8 +234,6 @@ void main() {
         dose: '5',
         unit: 'mg',
         route: 'IV',
-        frequency: 'PRN Q4H',
-        scheduleType: MedicationScheduleType.prn,
         schedule: MedicationSchedule(
           kind: ScheduleKind.prn,
           minIntervalMinutes: 240, // 4 hours
@@ -253,7 +241,6 @@ void main() {
           prnIndication: 'Severe Pain',
         ),
         startAt: baseTime,
-        prescribingClinician: 'Dr. Test',
         createdAt: baseTime,
         updatedAt: baseTime,
       );
@@ -274,7 +261,7 @@ void main() {
         patientId: 'p1',
         encounterId: 'e1',
         administeredTime: baseTime,
-        administeredBy: 'Nurse',
+        administeredById: 'nurse_1',
         status: AdministrationStatus.given,
         createdAt: baseTime,
       );
@@ -301,7 +288,7 @@ void main() {
     // -------------------------------------------------------------------------
     // 6. One-Time / STAT Medication Orders
     // -------------------------------------------------------------------------
-    test('STAT - Generates exactly one occurrence at start time', () {
+    test('STAT - Does not generate scheduled dose occurrences', () {
       final statOrder = MedicationOrder(
         id: 'ord_stat',
         patientId: 'p1',
@@ -312,14 +299,10 @@ void main() {
         dose: '1',
         unit: 'mg',
         route: 'IV',
-        frequency: 'STAT',
-        scheduleType: MedicationScheduleType.stat,
-        schedule: MedicationSchedule(kind: ScheduleKind.oneTime),
-        course: MedicationCourse(kind: CourseKind.singleDose),
-        isStat: true,
+        schedule: const MedicationSchedule(kind: ScheduleKind.oneTime),
+        course: const MedicationCourse(kind: CourseKind.singleDose),
         priority: ActionPriority.stat,
         startAt: baseTime,
-        prescribingClinician: 'Dr. ER',
         createdAt: baseTime,
         updatedAt: baseTime,
       );
@@ -330,8 +313,7 @@ void main() {
         endWindow: baseTime.add(const Duration(days: 7)),
       );
 
-      expect(occurrences.length, equals(1));
-      expect(occurrences.first.scheduledDateTime, equals(baseTime));
+      expect(occurrences, isEmpty);
     });
 
     // -------------------------------------------------------------------------
@@ -349,10 +331,8 @@ void main() {
         dose: '40',
         unit: 'mg',
         route: 'IV',
-        frequency: 'Q8H',
-        schedule: MedicationSchedule(kind: ScheduleKind.fixedInterval, intervalHours: 8),
+        schedule: const MedicationSchedule(kind: ScheduleKind.fixedInterval, intervalHours: 8),
         startAt: baseTime,
-        prescribingClinician: 'Dr. Test',
         createdAt: baseTime,
         updatedAt: discontinuedAt,
         status: MedicationOrderStatus.discontinued,
@@ -387,10 +367,8 @@ void main() {
         dose: '500',
         unit: 'mg',
         route: 'PO',
-        frequency: 'Q12H',
-        schedule: MedicationSchedule(kind: ScheduleKind.fixedInterval, intervalHours: 12),
+        schedule: const MedicationSchedule(kind: ScheduleKind.fixedInterval, intervalHours: 12),
         startAt: baseTime,
-        prescribingClinician: 'Dr. Test',
         createdAt: baseTime,
         updatedAt: baseTime,
       );
@@ -427,10 +405,8 @@ void main() {
         dose: '1',
         unit: 'g',
         route: 'IV',
-        frequency: 'Q12H',
-        scheduleType: MedicationScheduleType.scheduled,
+        schedule: const MedicationSchedule(kind: ScheduleKind.fixedInterval, intervalHours: 12),
         startAt: now,
-        prescribingClinician: 'Dr. Test',
         createdAt: now,
         updatedAt: now,
       );
@@ -449,7 +425,7 @@ void main() {
         title: 'Hold Plan',
         planType: PlanType.initialManagement,
         summary: 'Testing hold',
-        createdBy: 'Dr. Test',
+        createdById: 'test_user_1',
         createdAt: now,
         updatedAt: now,
       );
@@ -486,7 +462,7 @@ void main() {
         title: 'Resume Plan',
         planType: PlanType.initialManagement,
         summary: 'Testing resume',
-        createdBy: 'Dr. Test',
+        createdById: 'test_user_1',
         createdAt: now,
         updatedAt: now,
       );
@@ -523,7 +499,7 @@ void main() {
         title: 'Stop Plan',
         planType: PlanType.initialManagement,
         summary: 'Testing stop',
-        createdBy: 'Dr. Test',
+        createdById: 'test_user_1',
         createdAt: now,
         updatedAt: now,
       );

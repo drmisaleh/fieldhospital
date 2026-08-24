@@ -2682,6 +2682,7 @@ class PatientDetailView extends StatelessWidget {
     bool isDark,
   ) {
     final patientCtrl = Get.find<PatientController>();
+    final authCtrl = Get.find<AuthController>();
     final List<EncounterSubEvent> subEvents = [];
 
     // Operations
@@ -2757,8 +2758,11 @@ class PatientDetailView extends StatelessWidget {
         .toList();
     for (final v in encVitals) {
       final List<String> parts = [];
-      if (v.takenBy != null && v.takenBy!.isNotEmpty) {
-        parts.add('By: ${v.takenBy}');
+      final vitalTakenBy = (v.createdBy != null || v.takenBy != null)
+          ? authCtrl.getUserName(v.createdBy ?? v.takenBy)
+          : null;
+      if (vitalTakenBy != null && vitalTakenBy.isNotEmpty) {
+        parts.add('By: $vitalTakenBy');
       }
       if (v.bloodPressure != null) parts.add('BP: ${v.bloodPressure}');
       if (v.heartRate != null) parts.add('HR: ${v.heartRate} bpm');
@@ -2791,8 +2795,8 @@ class PatientDetailView extends StatelessWidget {
         subEvents.add(
           EncounterSubEvent(
             timestamp: v.timestamp,
-            title: v.takenBy != null
-                ? 'Vitals Logged (by ${v.takenBy})'
+            title: vitalTakenBy != null
+                ? 'Vitals Logged (by $vitalTakenBy)'
                 : 'Vitals Logged',
             details: parts.join(' • '),
             icon: LucideIcons.heart,
@@ -3615,9 +3619,9 @@ class PatientDetailView extends StatelessWidget {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    if (a.recordedBy != null)
+                                    if (a.recordedBy != null || a.recordedById != null)
                                       Text(
-                                        a.recordedBy!,
+                                        Get.find<AuthController>().getUserName(a.recordedById ?? a.recordedBy),
                                         style: const TextStyle(
                                           fontSize: 11,
                                           fontWeight: FontWeight.bold,

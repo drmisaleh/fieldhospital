@@ -5,6 +5,7 @@ import '../../../../data/models/user_profile.dart';
 import '../../../../data/repositories/auth_repository.dart';
 import '../../../widgets/attachment_section.dart';
 import '../../auth/controllers/auth_controller.dart';
+import '../../dashboard/widgets/master_data_audit_dialog.dart';
 import '../controllers/user_management_controller.dart';
 
 class UserManagementTab extends StatelessWidget {
@@ -452,6 +453,14 @@ class UserManagementTab extends StatelessWidget {
                                             onSelected: (val) {
                                               if (val == 'edit') {
                                                 _showAddEditUserDialog(context, controller, existingUser: userItem);
+                                              } else if (val == 'history') {
+                                                MasterDataAuditDialog.show(
+                                                  context,
+                                                  title: userItem.name,
+                                                  code: userItem.email,
+                                                  isActive: userItem.isActive,
+                                                  history: userItem.history,
+                                                );
                                               } else if (val == 'toggle') {
                                                 controller.toggleUserStatus(userItem.uid, userItem.isActive);
                                               } else if (val == 'delete') {
@@ -466,6 +475,16 @@ class UserManagementTab extends StatelessWidget {
                                                     Icon(LucideIcons.pencil, size: 16),
                                                     SizedBox(width: 8),
                                                     Text('Edit Profile'),
+                                                  ],
+                                                ),
+                                              ),
+                                              const PopupMenuItem(
+                                                value: 'history',
+                                                child: Row(
+                                                  children: [
+                                                    Icon(LucideIcons.history, size: 16, color: Color(0xFF0D9488)),
+                                                    SizedBox(width: 8),
+                                                    Text('Audit History'),
                                                   ],
                                                 ),
                                               ),
@@ -595,6 +614,7 @@ class UserManagementTab extends StatelessWidget {
     final nameCtrl = TextEditingController(text: existingUser?.name ?? '');
     final emailCtrl = TextEditingController(text: existingUser?.email ?? '');
     final passwordCtrl = TextEditingController();
+    final reasonCtrl = TextEditingController();
     UserRole selectedRole = existingUser?.role ?? UserRole.doctor;
     bool isActive = existingUser?.isActive ?? true;
 
@@ -679,6 +699,17 @@ class UserManagementTab extends StatelessWidget {
                       }
                     },
                   ),
+                  if (isEditing) ...[
+                    const SizedBox(height: 14),
+                    TextFormField(
+                      controller: reasonCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Reason for Changes (Optional)',
+                        hintText: 'e.g. Role promotion, name correction',
+                        prefixIcon: Icon(LucideIcons.fileText, size: 18),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 16),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -714,7 +745,10 @@ class UserManagementTab extends StatelessWidget {
                               role: selectedRole,
                               isActive: isActive,
                             );
-                            await controller.updateUser(updated);
+                            await controller.updateUser(
+                              updated,
+                              reason: reasonCtrl.text.trim(),
+                            );
                           } else {
                             await controller.createUser(
                               name: nameCtrl.text.trim(),

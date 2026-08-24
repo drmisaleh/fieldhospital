@@ -1855,7 +1855,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Created By: ${plan.createdBy}${plan.authorRole != null ? " (${plan.authorRole})" : ""}',
+                    'Created By: ${Get.find<AuthController>().getUserName(plan.createdById)}${Get.find<AuthController>().userById(plan.createdById)?.role.displayName != null ? " (${Get.find<AuthController>().userById(plan.createdById)?.role.displayName})" : ""}',
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
@@ -7171,6 +7171,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
     List<MedicationAdministrationRecord>? administrations,
   ]) {
     final List<EncounterEventItem> events = [];
+    final authCtrl = Get.find<AuthController>();
 
     // 1. Encounter Started
     final startVal = encounter.admissionDateTime ?? encounter.timestamp;
@@ -7207,7 +7208,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
               entry.initialAssessment?.chiefComplaint ??
               entry.fullHxEx?.hpi ??
               entry.type.displayName,
-          authorName: entry.authorName,
+          authorName: authCtrl.getUserName(entry.authorId),
         ),
       );
     }
@@ -7232,7 +7233,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
           subtitle: subText.endsWith('|')
               ? subText.substring(0, subText.length - 1).trim()
               : subText,
-          authorName: v.takenBy ?? v.createdBy,
+          authorName: authCtrl.getUserName(v.createdBy ?? v.takenBy),
         ),
       );
     }
@@ -7251,7 +7252,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
           title: 'Diagnosis: ${d.diagnosisName}',
           subtitle:
               'Status: ${d.status.displayName} | Priority: ${d.priority.displayName}${d.icd10Code != null ? " (${d.icd10Code})" : ""}',
-          authorName: entry.authorName,
+          authorName: authCtrl.getUserName(entry.authorId),
         ),
       );
     }
@@ -7345,7 +7346,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
           plan: plan,
           title: 'Clinical Plan: ${plan.title}',
           subtitle: plan.summary,
-          authorName: plan.createdBy,
+          authorName: authCtrl.getUserName(plan.createdById),
         ),
       );
     }
@@ -7382,7 +7383,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
           action: act,
           title: act.title,
           subtitle: act.description,
-          authorName: act.requestedBy,
+          authorName: authCtrl.getUserName(act.requestedById ?? act.requestedBy),
           statusText: act.status,
         ),
       );
@@ -7398,7 +7399,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
           title: 'Encounter Discharged',
           subtitle:
               'Disposition: ${encounter.dischargeType?.displayName ?? "Completed"}',
-          authorName: encounter.createdBy,
+          authorName: authCtrl.getUserName(encounter.createdBy),
         ),
       );
     }
@@ -7416,7 +7417,11 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
           title: '${mar.medicationName ?? "Medication"} Administered',
           subtitle:
               'Dose: ${mar.doseGiven ?? ""} ${mar.administeredDoseUnit ?? ""} (${mar.routeUsed ?? "IV"}) | Status: ${mar.status.displayName}',
-          authorName: mar.administeredBy,
+          authorName: mar.administeredById != null
+              ? (Get.isRegistered<AuthController>()
+                  ? Get.find<AuthController>().getUserName(mar.administeredById, fallback: "Nurse")
+                  : "Nurse")
+              : "Nurse",
           statusText: mar.status.displayName,
         ),
       );
@@ -7884,6 +7889,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
     PatientController patientCtrl,
   ) {
     final List<EncounterDiagnosisDisplayItem> items = [];
+    final authCtrl = Get.find<AuthController>();
 
     final Set<String> seenEntryIds = {};
     final List<ClinicalEntry> entries = [];
@@ -7907,7 +7913,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
             notes: d.notes,
             addedAt: entry.createdAt,
             authorId: entry.authorId,
-            authorName: entry.authorName,
+            authorName: authCtrl.getUserName(entry.authorId),
             authorRole: entry.authorRole,
             sourceEntryId: entry.id,
             sourceEntryType: entry.type,

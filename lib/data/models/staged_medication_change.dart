@@ -65,6 +65,7 @@ class StagedMedicationChange {
   final Map<String, Map<String, String>>? changes;
   final DateTime effectiveDate;
   final String clinicianName;
+  final String? clinicianId;
 
   StagedMedicationChange({
     required this.id,
@@ -76,6 +77,7 @@ class StagedMedicationChange {
     this.changes,
     DateTime? effectiveDate,
     required this.clinicianName,
+    this.clinicianId,
   }) : effectiveDate = effectiveDate ?? DateTime.now();
 
   String get medicationName {

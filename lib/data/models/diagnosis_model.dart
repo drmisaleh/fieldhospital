@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../app/utils/app_datetime_utils.dart';
 
 enum DiagnosisStage {
   working,
@@ -267,7 +268,7 @@ class DiagnosisAuditEvent {
   Map<String, dynamic> toMap() {
     return {
       'eventId': eventId,
-      'timestamp': timestamp.toIso8601String(),
+      'timestamp': AppDateTimeUtils.toUtcIsoRequired(timestamp),
       'userId': userId,
       'userName': userName,
       'userRole': userRole,
@@ -283,7 +284,7 @@ class DiagnosisAuditEvent {
   factory DiagnosisAuditEvent.fromMap(Map<String, dynamic> map) {
     return DiagnosisAuditEvent(
       eventId: map['eventId'] ?? '',
-      timestamp: DateTime.tryParse(map['timestamp'] ?? '') ?? DateTime.now(),
+      timestamp: AppDateTimeUtils.parseToLocalRequired(map['timestamp']),
       userId: map['userId'] ?? '',
       userName: map['userName'] ?? 'Unknown Staff',
       userRole: map['userRole'],
@@ -415,8 +416,8 @@ class DiagnosisModel {
       'stage': stage.name,
       'status': status.name,
       'priority': priority.name,
-      'onsetDate': onsetDate?.toIso8601String(),
-      'resolutionDate': resolutionDate?.toIso8601String(),
+      'onsetDate': AppDateTimeUtils.toUtcIso(onsetDate),
+      'resolutionDate': AppDateTimeUtils.toUtcIso(resolutionDate),
       'isPrimary': isPrimary,
       'associatedSymptoms': associatedSymptoms,
       'associatedFindings': associatedFindings,
@@ -428,11 +429,11 @@ class DiagnosisModel {
       'diagnosedById': diagnosedById,
       'diagnosedByName': diagnosedByName,
       'diagnosedByRole': diagnosedByRole,
-      'createdAt': createdAt.toIso8601String(),
-      'updatedAt': updatedAt.toIso8601String(),
+      'createdAt': AppDateTimeUtils.toUtcIsoRequired(createdAt),
+      'updatedAt': AppDateTimeUtils.toUtcIsoRequired(updatedAt),
       'resolvedById': resolvedById,
       'resolvedByName': resolvedByName,
-      'resolvedAt': resolvedAt?.toIso8601String(),
+      'resolvedAt': AppDateTimeUtils.toUtcIso(resolvedAt),
       'history': history.map((e) => e.toMap()).toList(),
       'linkedLabRequestIds': linkedLabRequestIds,
       'linkedRadiologyRequestIds': linkedRadiologyRequestIds,
@@ -463,8 +464,8 @@ class DiagnosisModel {
       stage: DiagnosisStage.fromString(map['stage'] ?? 'working'),
       status: DiagnosisClinicalStatus.fromString(map['status'] ?? 'active'),
       priority: DiagnosisPriority.fromString(map['priority'] ?? 'primary'),
-      onsetDate: map['onsetDate'] != null ? DateTime.tryParse(map['onsetDate']) : null,
-      resolutionDate: map['resolutionDate'] != null ? DateTime.tryParse(map['resolutionDate']) : null,
+      onsetDate: AppDateTimeUtils.parseToLocal(map['onsetDate']),
+      resolutionDate: AppDateTimeUtils.parseToLocal(map['resolutionDate']),
       isPrimary: map['isPrimary'] ?? (map['priority'] == 'primary'),
       associatedSymptoms: List<String>.from(map['associatedSymptoms'] ?? []),
       associatedFindings: List<String>.from(map['associatedFindings'] ?? []),
@@ -476,11 +477,11 @@ class DiagnosisModel {
       diagnosedById: map['diagnosedById'] ?? map['authorId'] ?? '',
       diagnosedByName: map['diagnosedByName'] ?? map['authorName'] ?? 'Clinician',
       diagnosedByRole: map['diagnosedByRole'] ?? map['authorRole'],
-      createdAt: DateTime.tryParse(map['createdAt'] ?? '') ?? DateTime.now(),
-      updatedAt: DateTime.tryParse(map['updatedAt'] ?? '') ?? DateTime.now(),
+      createdAt: AppDateTimeUtils.parseToLocalRequired(map['createdAt']),
+      updatedAt: AppDateTimeUtils.parseToLocalRequired(map['updatedAt']),
       resolvedById: map['resolvedById'],
       resolvedByName: map['resolvedByName'],
-      resolvedAt: map['resolvedAt'] != null ? DateTime.tryParse(map['resolvedAt']) : null,
+      resolvedAt: AppDateTimeUtils.parseToLocal(map['resolvedAt']),
       history: (map['history'] as List<dynamic>?)
               ?.map((x) => DiagnosisAuditEvent.fromMap(Map<String, dynamic>.from(x)))
               .toList() ??

@@ -203,7 +203,7 @@ class _EncounterFormViewState extends State<EncounterFormView> {
 
       // Prefill if editing/checking in
       if (existingEncounter != null) {
-        selectedDateTime = existingEncounter!.timestamp;
+        selectedDateTime = existingEncounter!.timestamp.toLocal();
         final existingWard = patientCtrl.wards.firstWhereOrNull(
           (w) => w.id == existingEncounter!.wardNumber || w.name == existingEncounter!.wardNumber,
         );
@@ -255,7 +255,12 @@ class _EncounterFormViewState extends State<EncounterFormView> {
     return const Color(0xFF3B82F6);
   }
 
-  bool get _isFutureDate => selectedDateTime.isAfter(DateTime.now());
+  bool get _isFutureDate {
+    if (type == ServiceType.er) return false;
+    if (existingEncounter != null && existingEncounter!.isAdmissionScheduled != true) return false;
+    final now = DateTime.now();
+    return !DateUtils.isSameDay(selectedDateTime, now) && selectedDateTime.isAfter(now);
+  }
 
   Future<void> _saveEncounter() async {
     if (!_formKey.currentState!.validate()) return;
@@ -314,7 +319,11 @@ class _EncounterFormViewState extends State<EncounterFormView> {
       accompaniedByVal = 'Other: ${accompaniedByDetailsCtrl.text.trim()}';
     }
 
-    if (_isFutureDate) {
+    final isCheckingIn = existingEncounter != null && existingEncounter!.isAdmissionScheduled == true;
+    final isScheduledMode = (type != ServiceType.er) &&
+        (_isFutureDate || (isAdmissionScheduled && !isCheckingIn));
+
+    if (isScheduledMode) {
         // Scheduled Future Encounter Mode
         if (existingEncounter != null) {
           final updated = existingEncounter!.copyWith(
@@ -363,7 +372,7 @@ class _EncounterFormViewState extends State<EncounterFormView> {
             type: activeType,
             isDaycare: isDaycare,
             wardNumber: wardCtrl.text.isNotEmpty ? wardCtrl.text.trim() : null,
-            bedNumber: wardCtrl.text.isNotEmpty ? bedCtrl.text.trim() : null,
+            bedNumber: bedCtrl.text.isNotEmpty ? bedCtrl.text.trim() : null,
             timestamp: selectedDateTime,
             admissionDateTime: isAdmission ? selectedDateTime : null,
             isAdmissionScheduled: false,
@@ -429,6 +438,7 @@ class _EncounterFormViewState extends State<EncounterFormView> {
                 height: double.tryParse(heightCtrl.text.trim()),
                 muac: double.tryParse(muacCtrl.text.trim()),
                 recordedBy: activeUser?.name,
+                recordedById: activeUser?.uid,
               ),
             );
           }
@@ -524,7 +534,8 @@ class _EncounterFormViewState extends State<EncounterFormView> {
     final isDark = theme.brightness == Brightness.dark;
 
     final isCheckingIn = existingEncounter != null && existingEncounter!.isAdmissionScheduled == true;
-    final isScheduledMode = _isFutureDate || (isAdmissionScheduled && !isCheckingIn);
+    final isScheduledMode = (type != ServiceType.er) &&
+        (_isFutureDate || (isAdmissionScheduled && !isCheckingIn));
 
     final titleLabel = existingEncounter != null
         ? (isCheckingIn
@@ -596,7 +607,7 @@ class _EncounterFormViewState extends State<EncounterFormView> {
 
                           // CARD 3: FULL CLINICAL FORM CONTENT
                           if (type == ServiceType.admission) ...[
-                            _buildAdmissionClinicalCard(context, accentColor),
+                            _buildAdmissionClinicalCard(context, isCheckIn: isCheckingIn, accentColor: accentColor),
                           ] else ...[
                             _buildClinicalDetailsCard(context, isCheckIn: isCheckingIn, accentColor: accentColor),
                           ],
@@ -1177,6 +1188,13 @@ class _EncounterFormViewState extends State<EncounterFormView> {
   // --- CARD 3: CLINICAL DETAILS CARD (OPD / ER) ---
   Widget _buildClinicalDetailsCard(BuildContext context, {bool isCheckIn = false, required Color accentColor}) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    // Editing an already-logged encounter only updates administrative fields
+    // (ward/bed/date/triage/etc. handled elsewhere in this form) — diagnosis,
+    // treatment plan, allergies, vitals & attachments are captured once via
+    // clinical entries and aren't re-editable from this screen. Check-in
+    // (first-time capture for a previously scheduled encounter) still needs
+    // them.
+    final isEditingLoggedEncounter = existingEncounter != null && !isCheckIn;
 
     return Container(
       padding: const EdgeInsets.all(20),
@@ -1598,90 +1616,94 @@ class _EncounterFormViewState extends State<EncounterFormView> {
             const SizedBox(height: 14),
           ],
 
-          TextFormField(
-            controller: allergiesCtrl,
-            decoration: InputDecoration(
-              labelText: 'Known Allergies',
-              hintText: 'e.g. Penicillin, Latex, NSAIDs, Peanuts (or NKDA)',
-              border: const OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(10))),
-              prefixIcon: const Icon(LucideIcons.shieldAlert, size: 18),
-              helperText: allergiesCtrl.text.trim().isEmpty
-                  ? 'Currently Unknown. Entering allergies updates patient record.'
-                  : 'Patient Allergies: ${allergiesCtrl.text.trim()}',
-              helperStyle: TextStyle(
-                color: allergiesCtrl.text.trim().isEmpty ? Colors.grey : const Color(0xFFEF4444),
-                fontWeight: allergiesCtrl.text.trim().isEmpty ? FontWeight.normal : FontWeight.bold,
+          if (!isEditingLoggedEncounter) ...[
+            TextFormField(
+              controller: allergiesCtrl,
+              decoration: InputDecoration(
+                labelText: 'Known Allergies',
+                hintText: 'e.g. Penicillin, Latex, NSAIDs, Peanuts (or NKDA)',
+                border: const OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(10))),
+                prefixIcon: const Icon(LucideIcons.shieldAlert, size: 18),
+                helperText: allergiesCtrl.text.trim().isEmpty
+                    ? 'Currently Unknown. Entering allergies updates patient record.'
+                    : 'Patient Allergies: ${allergiesCtrl.text.trim()}',
+                helperStyle: TextStyle(
+                  color: allergiesCtrl.text.trim().isEmpty ? Colors.grey : const Color(0xFFEF4444),
+                  fontWeight: allergiesCtrl.text.trim().isEmpty ? FontWeight.normal : FontWeight.bold,
+                ),
               ),
+              onChanged: (_) => setState(() {}),
             ),
-            onChanged: (_) => setState(() {}),
-          ),
-          const SizedBox(height: 14),
+            const SizedBox(height: 14),
 
-          TextFormField(
-            controller: diagCtrl,
-            decoration: const InputDecoration(
-              labelText: 'General / Working Diagnosis',
-              hintText: 'e.g. Hypertensive urgencies / Migraine',
-              border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(10))),
-              prefixIcon: Icon(LucideIcons.activity, size: 18),
+            TextFormField(
+              controller: diagCtrl,
+              decoration: const InputDecoration(
+                labelText: 'General / Working Diagnosis',
+                hintText: 'e.g. Hypertensive urgencies / Migraine',
+                border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(10))),
+                prefixIcon: Icon(LucideIcons.activity, size: 18),
+              ),
+              maxLines: 2,
+              validator: (val) => val == null || val.trim().isEmpty ? 'Required' : null,
             ),
-            maxLines: 2,
-            validator: (val) => val == null || val.trim().isEmpty ? 'Required' : null,
-          ),
-          const SizedBox(height: 14),
+            const SizedBox(height: 14),
 
-          TextFormField(
-            controller: planCtrl,
-            decoration: const InputDecoration(
-              labelText: 'Treatment Plan / Clinical Orders',
-              hintText: 'e.g. Administer Amlodipine 5mg, order CBC & Lipid Profile',
-              border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(10))),
-              prefixIcon: Icon(LucideIcons.clipboardList, size: 18),
+            TextFormField(
+              controller: planCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Treatment Plan / Clinical Orders',
+                hintText: 'e.g. Administer Amlodipine 5mg, order CBC & Lipid Profile',
+                border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(10))),
+                prefixIcon: Icon(LucideIcons.clipboardList, size: 18),
+              ),
+              maxLines: 2,
             ),
-            maxLines: 2,
-          ),
-          const SizedBox(height: 20),
+            const SizedBox(height: 20),
 
-          // VITALS SECTION
-          _buildCardHeader(
-            context,
-            title: 'Admitting Vital Signs (Optional)',
-            icon: LucideIcons.heartPulse,
-            color: const Color(0xFFEF4444),
-          ),
-          const SizedBox(height: 12),
-          _buildVitalsFieldsGrid(),
-          const SizedBox(height: 20),
+            // VITALS SECTION
+            _buildCardHeader(
+              context,
+              title: 'Admitting Vital Signs (Optional)',
+              icon: LucideIcons.heartPulse,
+              color: const Color(0xFFEF4444),
+            ),
+            const SizedBox(height: 12),
+            _buildVitalsFieldsGrid(),
+            const SizedBox(height: 20),
 
-          // ANTHROPOMETRICS SECTION
-          _buildCardHeader(
-            context,
-            title: 'Admitting Anthropometric Data (Optional)',
-            icon: LucideIcons.scale,
-            color: const Color(0xFF10B981),
-          ),
-          const SizedBox(height: 12),
-          _buildAnthropometricsFieldsGrid(),
-          const SizedBox(height: 20),
+            // ANTHROPOMETRICS SECTION
+            _buildCardHeader(
+              context,
+              title: 'Admitting Anthropometric Data (Optional)',
+              icon: LucideIcons.scale,
+              color: const Color(0xFF10B981),
+            ),
+            const SizedBox(height: 12),
+            _buildAnthropometricsFieldsGrid(),
+            const SizedBox(height: 20),
 
-          // ATTACHMENTS SECTION
-          AttachmentSection(
-            attachments: attachments,
-            title: 'Encounter Attachments & Documents',
-            onAttachmentsChanged: (urls) {
-              setState(() {
-                attachments = urls;
-              });
-            },
-          ),
+            // ATTACHMENTS SECTION
+            AttachmentSection(
+              attachments: attachments,
+              title: 'Encounter Attachments & Documents',
+              onAttachmentsChanged: (urls) {
+                setState(() {
+                  attachments = urls;
+                });
+              },
+            ),
+          ],
         ],
       ),
     );
   }
 
   // --- CARD 3: ADMISSION CLINICAL DETAILS ---
-  Widget _buildAdmissionClinicalCard(BuildContext context, Color accentColor) {
+  Widget _buildAdmissionClinicalCard(BuildContext context, {bool isCheckIn = false, required Color accentColor}) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    // See _buildClinicalDetailsCard's isEditingLoggedEncounter comment.
+    final isEditingLoggedEncounter = existingEncounter != null && !isCheckIn;
 
     return Container(
       padding: const EdgeInsets.all(20),
@@ -1723,63 +1745,65 @@ class _EncounterFormViewState extends State<EncounterFormView> {
           ),
           const SizedBox(height: 14),
 
-          TextFormField(
-            controller: diagCtrl,
-            decoration: const InputDecoration(
-              labelText: 'Admitting Diagnosis',
-              hintText: 'e.g. Acute Appendicitis',
-              border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(10))),
-              prefixIcon: Icon(LucideIcons.activity, size: 18),
+          if (!isEditingLoggedEncounter) ...[
+            TextFormField(
+              controller: diagCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Admitting Diagnosis',
+                hintText: 'e.g. Acute Appendicitis',
+                border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(10))),
+                prefixIcon: Icon(LucideIcons.activity, size: 18),
+              ),
+              maxLines: 2,
+              validator: (val) => val == null || val.trim().isEmpty ? 'Required' : null,
             ),
-            maxLines: 2,
-            validator: (val) => val == null || val.trim().isEmpty ? 'Required' : null,
-          ),
-          const SizedBox(height: 14),
+            const SizedBox(height: 14),
 
-          TextFormField(
-            controller: planCtrl,
-            decoration: const InputDecoration(
-              labelText: 'Initial Management Plan & Instructions',
-              hintText: 'e.g. NPO, IV Fluids, prepare for Appendectomy',
-              border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(10))),
-              prefixIcon: Icon(LucideIcons.clipboardList, size: 18),
+            TextFormField(
+              controller: planCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Initial Management Plan & Instructions',
+                hintText: 'e.g. NPO, IV Fluids, prepare for Appendectomy',
+                border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(10))),
+                prefixIcon: Icon(LucideIcons.clipboardList, size: 18),
+              ),
+              maxLines: 2,
             ),
-            maxLines: 2,
-          ),
-          const SizedBox(height: 20),
+            const SizedBox(height: 20),
 
-          // VITALS SECTION
-          _buildCardHeader(
-            context,
-            title: 'Admitting Vital Signs (Optional)',
-            icon: LucideIcons.heartPulse,
-            color: const Color(0xFFEF4444),
-          ),
-          const SizedBox(height: 12),
-          _buildVitalsFieldsGrid(),
-          const SizedBox(height: 20),
+            // VITALS SECTION
+            _buildCardHeader(
+              context,
+              title: 'Admitting Vital Signs (Optional)',
+              icon: LucideIcons.heartPulse,
+              color: const Color(0xFFEF4444),
+            ),
+            const SizedBox(height: 12),
+            _buildVitalsFieldsGrid(),
+            const SizedBox(height: 20),
 
-          // ANTHROPOMETRICS SECTION
-          _buildCardHeader(
-            context,
-            title: 'Admitting Anthropometric Data (Optional)',
-            icon: LucideIcons.scale,
-            color: const Color(0xFF10B981),
-          ),
-          const SizedBox(height: 12),
-          _buildAnthropometricsFieldsGrid(),
-          const SizedBox(height: 20),
+            // ANTHROPOMETRICS SECTION
+            _buildCardHeader(
+              context,
+              title: 'Admitting Anthropometric Data (Optional)',
+              icon: LucideIcons.scale,
+              color: const Color(0xFF10B981),
+            ),
+            const SizedBox(height: 12),
+            _buildAnthropometricsFieldsGrid(),
+            const SizedBox(height: 20),
 
-          // ATTACHMENTS SECTION
-          AttachmentSection(
-            attachments: attachments,
-            title: 'Admission Attachments & Documents',
-            onAttachmentsChanged: (urls) {
-              setState(() {
-                attachments = urls;
-              });
-            },
-          ),
+            // ATTACHMENTS SECTION
+            AttachmentSection(
+              attachments: attachments,
+              title: 'Admission Attachments & Documents',
+              onAttachmentsChanged: (urls) {
+                setState(() {
+                  attachments = urls;
+                });
+              },
+            ),
+          ],
         ],
       ),
     );

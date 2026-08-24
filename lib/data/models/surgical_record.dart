@@ -1,3 +1,5 @@
+import '../../app/utils/app_datetime_utils.dart';
+
 enum SurgeryStatus {
   pending,
   scheduled,
@@ -184,7 +186,7 @@ class SurgicalRecord {
       'patientId': patientId,
       'encounterId': encounterId,
       'status': status.name,
-      'scheduledDateTime': scheduledDateTime.toIso8601String(),
+      'scheduledDateTime': AppDateTimeUtils.toUtcIsoRequired(scheduledDateTime),
       'operatingRoom': operatingRoom,
       'priority': priority,
       'surgeonName': surgeonName,
@@ -205,10 +207,10 @@ class SurgicalRecord {
       'postOpPlan': postOpPlan,
       'cancelReason': cancelReason,
       'postponementReason': postponementReason,
-      'postponedToDate': postponedToDate?.toIso8601String(),
+      'postponedToDate': AppDateTimeUtils.toUtcIso(postponedToDate),
       'rescheduledSurgeryId': rescheduledSurgeryId,
       'postponedFromId': postponedFromId,
-      'timestamp': timestamp.toIso8601String(),
+      'timestamp': AppDateTimeUtils.toUtcIsoRequired(timestamp),
       'providerName': providerName,
       'attachments': attachments,
     };
@@ -221,9 +223,7 @@ class SurgicalRecord {
       patientId: map['patientId'] ?? '',
       encounterId: map['encounterId'] ?? '',
       status: SurgeryStatus.fromString(map['status'] ?? 'pending'),
-      scheduledDateTime: map['scheduledDateTime'] != null 
-          ? DateTime.parse(map['scheduledDateTime']) 
-          : DateTime.now(),
+      scheduledDateTime: AppDateTimeUtils.parseToLocalRequired(map['scheduledDateTime']),
       operatingRoom: map['operatingRoom'] ?? '',
       priority: map['priority'] != null ? (map['priority'] as num).toInt() : 1,
       surgeonName: map['surgeonName'] ?? '',
@@ -244,12 +244,10 @@ class SurgicalRecord {
       postOpPlan: map['postOpPlan'],
       cancelReason: map['cancelReason'],
       postponementReason: map['postponementReason'],
-      postponedToDate: map['postponedToDate'] != null ? DateTime.parse(map['postponedToDate']) : null,
+      postponedToDate: AppDateTimeUtils.parseToLocal(map['postponedToDate']),
       rescheduledSurgeryId: map['rescheduledSurgeryId'],
       postponedFromId: map['postponedFromId'],
-      timestamp: map['timestamp'] != null 
-          ? DateTime.parse(map['timestamp']) 
-          : DateTime.now(),
+      timestamp: AppDateTimeUtils.parseToLocalRequired(map['timestamp']),
       providerName: map['providerName'] ?? '',
       attachments: List<String>.from(map['attachments'] ?? []),
     );

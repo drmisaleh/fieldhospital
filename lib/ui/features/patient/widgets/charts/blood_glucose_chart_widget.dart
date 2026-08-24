@@ -5,6 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../../data/models/clinical_service.dart';
 import '../../../../../data/models/patient.dart';
 import '../../../../../data/models/clinical_value_interpretation.dart';
+import '../../../auth/controllers/auth_controller.dart';
 import '../../controllers/patient_controller.dart';
 import '../../../../widgets/vitals_trend_chart.dart';
 
@@ -335,7 +336,7 @@ class _BloodGlucoseChartWidgetState extends State<BloodGlucoseChartWidget> {
                     if (v.takenBy != null || v.createdBy != null) ...[
                       const SizedBox(width: 12),
                       Text(
-                        v.takenBy ?? v.createdBy ?? '',
+                        Get.find<AuthController>().getUserName(v.createdBy ?? v.takenBy, fallback: ''),
                         style: TextStyle(
                           fontSize: 10,
                           color: isDark ? Colors.white38 : Colors.grey,

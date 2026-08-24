@@ -27,7 +27,7 @@ class ModifyMedicationOrderDialog extends StatelessWidget {
       onSubmit: (newOrder, {changes, adjustmentReason}) {
         onModified(
           newOrder: newOrder,
-          effectiveDate: newOrder.effectiveDate ?? DateTime.now(),
+          effectiveDate: newOrder.startAt,
         );
       },
     );

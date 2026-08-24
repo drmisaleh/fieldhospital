@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../data/models/medication_models.dart';
+import '../../auth/controllers/auth_controller.dart';
 
 class AdministerMedicationDialog extends StatefulWidget {
   final MedicationOrder order;
@@ -9,7 +11,9 @@ class AdministerMedicationDialog extends StatefulWidget {
     required AdministrationStatus status,
     required String doseGiven,
     required String routeUsed,
-    required String administeredBy,
+    String? administeredBy,
+    String? administeredById,
+    String? witnessId,
     DateTime? actualTime,
     String? reasonNotGiven,
     String? notes,
@@ -32,9 +36,10 @@ class _AdministerMedicationDialogState
   final _formKey = GlobalKey<FormState>();
   late TextEditingController _doseGivenController;
   late TextEditingController _routeUsedController;
-  final _nurseNameController = TextEditingController(text: 'Nurse Practitioner');
   final _reasonNotGivenController = TextEditingController();
   final _notesController = TextEditingController();
+  String? _administeredById;
+  String? _selectedWitnessId;
 
   AdministrationStatus _selectedStatus = AdministrationStatus.given;
   DateTime _actualTime = DateTime.now();
@@ -42,19 +47,16 @@ class _AdministerMedicationDialogState
   @override
   void initState() {
     super.initState();
-    // Amount only — the unit is captured separately via administeredDoseUnit
-    // and persisted alongside this record, so it must not be duplicated here
-    // (this field also feeds PRN cumulative-dose parsing, which expects a
-    // clean number here when a structured unit is present).
     _doseGivenController = TextEditingController(text: widget.order.dose);
     _routeUsedController = TextEditingController(text: widget.order.route);
+    final currentUser = Get.isRegistered<AuthController>() ? Get.find<AuthController>().user.value : null;
+    _administeredById = currentUser?.uid;
   }
 
   @override
   void dispose() {
     _doseGivenController.dispose();
     _routeUsedController.dispose();
-    _nurseNameController.dispose();
     _reasonNotGivenController.dispose();
     _notesController.dispose();
     super.dispose();
@@ -191,7 +193,7 @@ class _AdministerMedicationDialogState
 
                 const SizedBox(height: 16),
 
-                // Actual Administration Time & Clinician Name
+                // Actual Administration Time & Witness Dropdown
                 Row(
                   children: [
                     Expanded(
@@ -225,14 +227,39 @@ class _AdministerMedicationDialogState
                     ),
                     const SizedBox(width: 12),
                     Expanded(
-                      child: TextFormField(
-                        controller: _nurseNameController,
-                        decoration: const InputDecoration(
-                          labelText: 'Administering Clinician / Nurse *',
-                          border: OutlineInputBorder(),
-                          prefixIcon: Icon(LucideIcons.userCheck, size: 18),
-                        ),
-                        validator: (v) => (v == null || v.isEmpty) ? 'Required' : null,
+                      child: Builder(
+                        builder: (context) {
+                          final authCtrl = Get.isRegistered<AuthController>() ? Get.find<AuthController>() : null;
+                          final users = authCtrl != null ? authCtrl.userCache.values.toList() : [];
+                          users.sort((a, b) => a.name.compareTo(b.name));
+
+                          return DropdownButtonFormField<String?>(
+                            value: _selectedWitnessId,
+                            decoration: const InputDecoration(
+                              labelText: 'Witness / Co-Signer',
+                              border: OutlineInputBorder(),
+                              prefixIcon: Icon(LucideIcons.shieldCheck, size: 18, color: Color(0xFF059669)),
+                              isDense: true,
+                            ),
+                            items: [
+                              const DropdownMenuItem<String?>(
+                                value: null,
+                                child: Text('None / Optional'),
+                              ),
+                              ...users.map(
+                                (u) => DropdownMenuItem<String?>(
+                                  value: u.uid,
+                                  child: Text('${u.name} (${u.role.displayName})'),
+                                ),
+                              ),
+                            ],
+                            onChanged: (val) {
+                              setState(() {
+                                _selectedWitnessId = val;
+                              });
+                            },
+                          );
+                        },
                       ),
                     ),
                   ],
@@ -339,11 +366,14 @@ class _AdministerMedicationDialogState
                       label: const Text('Finalize MAR Event'),
                       onPressed: () {
                         if (_formKey.currentState!.validate()) {
+                          final authCtrl = Get.isRegistered<AuthController>() ? Get.find<AuthController>() : null;
+                          final effectiveAdministeredById = _administeredById ?? authCtrl?.user.value?.uid;
                           widget.onDocumented(
                             status: _selectedStatus,
                             doseGiven: _doseGivenController.text.trim(),
                             routeUsed: _routeUsedController.text.trim(),
-                            administeredBy: _nurseNameController.text.trim(),
+                            administeredById: effectiveAdministeredById,
+                            witnessId: _selectedWitnessId,
                             actualTime: _actualTime,
                             reasonNotGiven: _reasonNotGivenController.text.trim(),
                             notes: _notesController.text.trim(),

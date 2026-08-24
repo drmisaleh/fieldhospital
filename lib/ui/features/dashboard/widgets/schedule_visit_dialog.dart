@@ -426,6 +426,7 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
           height: htVal,
           muac: muacVal,
           recordedBy: currentUser?.name ?? 'Provider',
+          recordedById: currentUserId,
         );
         await patientCtrl.addAnthropometricMeasurement(measurement);
       }
@@ -1869,6 +1870,7 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
           temperature: temp,
           weight: weight,
           takenBy: authCtrl.user.value?.name,
+          createdBy: authCtrl.user.value?.uid,
         );
         await patientCtrl.addVitalEntry(vital);
       }

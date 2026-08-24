@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import '../../auth/controllers/auth_controller.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:intl/intl.dart';
 import '../../../../data/models/medication_models.dart';
@@ -10,6 +11,7 @@ import 'unified_medication_form_dialog.dart';
 import 'medication_action_dialogs.dart';
 import 'infusion_action_dialog.dart';
 import 'staged_medication_plan_dialog.dart';
+import 'medication_plan_history_badge.dart';
 
 class MedicationChartWidget extends StatefulWidget {
   final String patientId;
@@ -166,10 +168,11 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
       builder: (ctx) => HoldMedicationDialog(
         activeOrders: activeOrders,
         initialSelectedOrderId: initialOrder?.id,
-        onHoldConfirmed: (order, clinicianName, reason, instructions) async {
+        onHoldConfirmed: (order, clinicianName, clinicianId, reason, instructions) async {
           _medController.stageHold(
             order: order,
             clinicianName: clinicianName,
+            clinicianId: clinicianId,
             reason: reason,
             instructions: instructions,
           );
@@ -187,10 +190,11 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
       builder: (ctx) => ResumeMedicationDialog(
         heldOrders: heldOrders,
         initialSelectedOrderId: initialOrder?.id,
-        onResumeConfirmed: (order, clinicianName, notes) async {
+        onResumeConfirmed: (order, clinicianName, clinicianId, notes) async {
           _medController.stageResume(
             order: order,
             clinicianName: clinicianName,
+            clinicianId: clinicianId,
             notes: notes,
           );
         },
@@ -211,10 +215,11 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
       builder: (ctx) => StopMedicationDialog(
         activeOrders: activeOrHeldOrders,
         initialSelectedOrderId: initialOrder?.id,
-        onStopConfirmed: (order, clinicianName, reason) async {
+        onStopConfirmed: (order, clinicianName, clinicianId, reason) async {
           _medController.stageStop(
             order: order,
             clinicianName: clinicianName,
+            clinicianId: clinicianId,
             reason: reason,
           );
         },
@@ -243,7 +248,9 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
               required status,
               required doseGiven,
               required routeUsed,
-              required administeredBy,
+              String? administeredBy,
+              administeredById,
+              witnessId,
               actualTime,
               reasonNotGiven,
               notes,
@@ -253,7 +260,8 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
               status: status,
               doseGiven: doseGiven,
               routeUsed: routeUsed,
-              administeredBy: administeredBy,
+              administeredById: administeredById,
+              witnessId: witnessId,
               actualTime: actualTime,
               reasonNotGiven: reasonNotGiven,
               notes: notes,
@@ -274,7 +282,8 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
     required AdministrationStatus status,
     required String doseGiven,
     required String routeUsed,
-    required String administeredBy,
+    String? administeredById,
+    String? witnessId,
     DateTime? actualTime,
     String? reasonNotGiven,
     String? notes,
@@ -289,7 +298,8 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
         encounterId: widget.encounterId,
         scheduledTime: slot?.scheduledTime,
         administeredTime: actualTime,
-        administeredBy: administeredBy,
+        administeredById: administeredById,
+        witnessId: witnessId,
         doseGiven: doseGiven,
         administeredDoseUnit: order.unit,
         routeUsed: routeUsed,
@@ -325,7 +335,8 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
         status: status,
         doseGiven: doseGiven,
         routeUsed: routeUsed,
-        administeredBy: administeredBy,
+        administeredById: administeredById,
+        witnessId: witnessId,
         actualTime: actualTime,
         reasonNotGiven: reasonNotGiven,
         notes: notes,
@@ -389,6 +400,41 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
           ),
         ],
       ),
+    );
+  }
+
+  DoseOccurrence _findOrCreateOccurrence(
+    MedicationOrder order,
+    DateTime scheduledDateTime, {
+    DoseOccurrenceStatus status = DoseOccurrenceStatus.scheduled,
+  }) {
+    final generatedId = MedicationSchedulerService.generateOccurrenceId(
+      order.id,
+      scheduledDateTime,
+    );
+
+    final existing = _medController.occurrences.firstWhereOrNull(
+      (o) =>
+          o.id == generatedId ||
+          (o.medicationOrderId == order.id &&
+              o.scheduledDateTime.difference(scheduledDateTime).abs().inMinutes < 5),
+    );
+
+    if (existing != null) {
+      return existing;
+    }
+
+    return DoseOccurrence(
+      id: generatedId,
+      medicationOrderId: order.id,
+      patientId: order.patientId,
+      encounterId: order.encounterId,
+      scheduledDateTime: scheduledDateTime,
+      dose: order.dose,
+      doseUnit: order.unit,
+      route: order.route,
+      createdAt: order.createdAt,
+      status: status,
     );
   }
 
@@ -1066,14 +1112,21 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Text(
-                            order.medicationName,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 12,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                          Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  order.medicationName,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 12,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              MedicationPlanHistoryBadge(orderId: order.id),
+                            ],
                           ),
                           const SizedBox(height: 2),
                           Text(
@@ -1399,7 +1452,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
             ? DateFormat('HH:mm').format(mar.administeredTime!)
             : timeLabel;
         return Tooltip(
-          message: 'Given at $adminTimeStr by ${mar.administeredBy}',
+          message: 'Given at $adminTimeStr by ${Get.find<AuthController>().getUserName(mar.administeredById, fallback: "Nurse")}',
           child: InkWell(
             onTap: () => _openAdministerDialog(
               order,
@@ -1487,19 +1540,17 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
       }
     }
 
-    final isPast = slotTime.isBefore(now.subtract(const Duration(minutes: 30)));
-    final isDueNow =
-        slotTime.isAfter(now.subtract(const Duration(minutes: 30))) &&
-        slotTime.isBefore(now.add(const Duration(minutes: 30)));
+    final isPast = now.isAfter(slotTime.add(const Duration(minutes: 30)));
+    final isDueNow = now.difference(slotTime).abs().inMinutes <= 30;
 
-    final Color bgColor;
-    final Color borderColor;
-    final Color textColor;
-    final IconData icon;
+    Color bgColor;
+    Color borderColor;
+    Color textColor;
+    IconData icon;
 
     if (isPast) {
       bgColor = const Color(0xFFFEF2F2);
-      borderColor = const Color(0xFFEF4444);
+      borderColor = const Color(0xFFF87171);
       textColor = const Color(0xFF991B1B);
       icon = LucideIcons.alertTriangle;
     } else if (isDueNow) {
@@ -1516,16 +1567,9 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
 
     final slotObj = MedicationChartSlot(
       order: order,
-      occurrence: DoseOccurrence(
-        id: MedicationSchedulerService.generateOccurrenceId(order.id, slotTime),
-        medicationOrderId: order.id,
-        patientId: order.patientId,
-        encounterId: order.encounterId,
-        scheduledDateTime: slotTime,
-        dose: order.dose,
-        doseUnit: order.unit,
-        route: order.route,
-        createdAt: order.createdAt,
+      occurrence: _findOrCreateOccurrence(
+        order,
+        slotTime,
         status: isPast
             ? DoseOccurrenceStatus.omitted
             : DoseOccurrenceStatus.scheduled,
@@ -1599,12 +1643,19 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
               margin: const EdgeInsets.only(bottom: 8),
               child: ListTile(
                 leading: const Icon(LucideIcons.zap, color: Color(0xFFDC2626)),
-                title: Text(
-                  order.medicationName,
-                  style: const TextStyle(fontWeight: FontWeight.bold),
+                title: Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        order.medicationName,
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                    MedicationPlanHistoryBadge(orderId: order.id),
+                  ],
                 ),
                 subtitle: Text(
-                  '${order.dose} ${order.unit} ${order.route} STAT • Requested by ${order.prescribingClinician}',
+                  '${order.dose} ${order.unit} ${order.route} STAT',
                 ),
                 trailing: ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
@@ -1719,14 +1770,21 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                             crossAxisAlignment: CrossAxisAlignment.start,
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              Text(
-                                order.medicationName,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 12,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+                              Row(
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      order.medicationName,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 12,
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  MedicationPlanHistoryBadge(orderId: order.id),
+                                ],
                               ),
                               const SizedBox(height: 2),
                               Text(
@@ -1770,7 +1828,8 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                                           await _medController
                                               .resumeMedicationOrder(
                                                 orderId: order.id,
-                                                clinicianName: 'Dr. Clinician',
+                                                clinicianName: Get.find<AuthController>().user.value?.name ?? 'Dr. Clinician',
+                                                clinicianId: Get.find<AuthController>().user.value?.uid,
                                               );
                                         },
                                         child: const Text(
@@ -1788,7 +1847,8 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                                           await _medController
                                               .holdMedicationOrder(
                                                 orderId: order.id,
-                                                clinicianName: 'Dr. Clinician',
+                                                clinicianName: Get.find<AuthController>().user.value?.name ?? 'Dr. Clinician',
+                                                clinicianId: Get.find<AuthController>().user.value?.uid,
                                                 reason:
                                                     'Placed on hold by physician',
                                               );
@@ -1808,7 +1868,8 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                                         await _medController
                                             .discontinueMedicationOrder(
                                               orderId: order.id,
-                                              clinicianName: 'Dr. Clinician',
+                                              clinicianName: Get.find<AuthController>().user.value?.name ?? 'Dr. Clinician',
+                                              clinicianId: Get.find<AuthController>().user.value?.uid,
                                               reason:
                                                   'Discontinued by physician',
                                             );
@@ -2012,20 +2073,9 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
 
                                 final slotObj = MedicationChartSlot(
                                   order: order,
-                                  occurrence: DoseOccurrence(
-                                    id: MedicationSchedulerService.generateOccurrenceId(
-                                      order.id,
-                                      slotTime,
-                                    ),
-                                    medicationOrderId: order.id,
-                                    patientId: order.patientId,
-                                    encounterId: order.encounterId,
-                                    scheduledDateTime: slotTime,
-                                    dose: order.dose,
-                                    doseUnit: order.unit,
-                                    route: order.route,
-                                    createdAt: order.createdAt,
-                                    status: DoseOccurrenceStatus.scheduled,
+                                  occurrence: _findOrCreateOccurrence(
+                                    order,
+                                    slotTime,
                                   ),
                                   scheduledTime: slotTime,
                                   shiftName:
@@ -2123,8 +2173,10 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
             ({
               required mode,
               required rate,
-              required administeredBy,
+              administeredBy,
+              administeredById,
               witness,
+              witnessId,
               lineSite,
               pumpChannel,
               rationale,
@@ -2141,8 +2193,8 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                   encounterId: widget.encounterId,
                   actionType: mode.name,
                   rate: rate,
-                  administeredBy: administeredBy,
-                  witness: witness,
+                  administeredById: administeredById,
+                  witnessId: witnessId,
                   lineSite: lineSite,
                   pumpChannel: pumpChannel,
                   rationale: rationale,
@@ -2326,13 +2378,20 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                order.medicationName,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 15,
-                                  color: Color(0xFF111827),
-                                ),
+                              Row(
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      order.medicationName,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 15,
+                                        color: Color(0xFF111827),
+                                      ),
+                                    ),
+                                  ),
+                                  MedicationPlanHistoryBadge(orderId: order.id),
+                                ],
                               ),
                               Text(
                                 '${order.dose} ${order.unit} in $carrierStr • ${order.route}',
@@ -2518,8 +2577,8 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                                 const SizedBox(width: 6),
                                 Expanded(
                                   child: Text(
-                                    'Last Event: ${lastMar.doseGiven ?? "Documented"} at ${DateFormat('HH:mm').format(lastMar.administeredTime!)} by ${lastMar.administeredBy ?? "Nurse"}'
-                                    '${lastMar.witness != null ? " (Witness: ${lastMar.witness})" : ""}'
+                                    'Last Event: ${lastMar.doseGiven ?? "Documented"} at ${DateFormat('HH:mm').format(lastMar.administeredTime!)} by ${Get.find<AuthController>().getUserName(lastMar.administeredById, fallback: "Nurse")}'
+                                    '${lastMar.witnessId != null ? " (Witness: ${Get.find<AuthController>().getUserName(lastMar.witnessId)})" : ""}'
                                     '${lastMar.notes != null ? " • ${lastMar.notes}" : ""}',
                                     style: const TextStyle(
                                       fontSize: 11,
@@ -3226,12 +3285,10 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                           ),
                           Expanded(
                             child: _buildInfoItem(
-                              icon: LucideIcons.userCheck,
+                              icon: LucideIcons.calendar,
                               iconColor: const Color(0xFF0EA5E9),
-                              label: 'Prescribing Clinician',
-                              value: order.prescribingClinician.isNotEmpty
-                                  ? order.prescribingClinician
-                                  : 'Physician',
+                              label: 'Start Date',
+                              value: DateFormat('MMM dd, yyyy HH:mm').format(order.startAt),
                             ),
                           ),
                         ],
@@ -3491,7 +3548,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
               style: const TextStyle(fontWeight: FontWeight.bold),
             ),
             subtitle: Text(
-              'Administered by ${mar.administeredBy ?? 'Nurse'} at $adminTimeStr\nDose: ${mar.doseGiven ?? 'N/A'} via ${mar.routeUsed ?? 'N/A'}${mar.notes != null && mar.notes!.isNotEmpty ? ' • Note: ${mar.notes}' : ''}',
+              'Administered by ${Get.find<AuthController>().getUserName(mar.administeredById, fallback: "Nurse")} at $adminTimeStr\nDose: ${mar.doseGiven ?? 'N/A'} via ${mar.routeUsed ?? 'N/A'}${mar.notes != null && mar.notes!.isNotEmpty ? ' • Note: ${mar.notes}' : ''}',
               style: const TextStyle(fontSize: 12),
             ),
           ),
@@ -3772,7 +3829,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                   'Status: ${mar.status.displayName} • Dose: ${mar.doseGiven ?? "1 dose"} ${mar.routeUsed ?? ""}',
                 ),
                 Text(
-                  'Administered: ${mar.administeredTime != null ? DateFormat('MMM d, HH:mm').format(mar.administeredTime!) : "N/A"} by ${mar.administeredBy ?? "Nurse"}',
+                  'Administered: ${mar.administeredTime != null ? DateFormat('MMM d, HH:mm').format(mar.administeredTime!) : "N/A"} by ${Get.find<AuthController>().getUserName(mar.administeredById, fallback: "Nurse")}',
                   style: const TextStyle(fontSize: 12, color: Colors.grey),
                 ),
                 if (mar.reasonNotGiven != null &&
@@ -3972,12 +4029,17 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                 ),
                 _buildDetailRow(
                   'Administered By',
-                  slot.administrationRecord!.administeredBy ?? 'Clinician',
+                  Get.find<AuthController>().getUserName(
+                    slot.administrationRecord!.administeredById,
+                    fallback: 'Clinician',
+                  ),
                 ),
-                if (slot.administrationRecord!.witness != null)
+                if (slot.administrationRecord!.witnessId != null)
                   _buildDetailRow(
                     'Witness',
-                    slot.administrationRecord!.witness!,
+                    Get.find<AuthController>().getUserName(
+                      slot.administrationRecord!.witnessId,
+                    ),
                   ),
                 if (slot.administrationRecord!.reasonNotGiven != null &&
                     slot.administrationRecord!.reasonNotGiven!.isNotEmpty)

@@ -142,6 +142,9 @@ class _ClinicalPlanDialogState extends State<ClinicalPlanDialog> {
   bool _surgeryConsentObtained = false;
   bool _surgeryIsTimeTBD = false;
   String? _editingSurgeryId;
+  String? _leadSurgeonId;
+  String? _assistantSurgeonId;
+  String? _anesthesiaDoctorId;
 
   void _editStagedSurgery(SurgeryActionOrder surg) {
     setState(() {
@@ -149,8 +152,11 @@ class _ClinicalPlanDialogState extends State<ClinicalPlanDialog> {
       _editingSurgeryId = surg.id;
       _surgeryProcedureController.text = surg.procedureName;
       _surgerySurgeonController.text = surg.operatingSurgeon ?? '';
+      _leadSurgeonId = surg.operativeReport?.primarySurgeonId;
       _surgeryAssistantController.text = surg.assistantSurgeon ?? '';
+      _assistantSurgeonId = surg.operativeReport?.assistantSurgeonId;
       _surgeryAnesthesiaDoctorController.text = surg.anesthesiaDoctor ?? '';
+      _anesthesiaDoctorId = surg.anesthesiaRecord?.providerId;
       _surgeryPreOpDiagController.text = surg.preOpDiagnosis ?? '';
       _surgeryNotesController.text = surg.surgicalNotes ?? '';
       if (surg.operatingRoom != null && surg.operatingRoom!.isNotEmpty) {
@@ -191,6 +197,7 @@ class _ClinicalPlanDialogState extends State<ClinicalPlanDialog> {
       final user = Get.find<AuthController>().user.value;
       if (user != null && user.name.isNotEmpty) {
         _surgerySurgeonController.text = user.name;
+        _leadSurgeonId = user.uid;
       }
     }
     if (widget.activeDiagnoses.isNotEmpty) {
@@ -311,7 +318,7 @@ class _ClinicalPlanDialogState extends State<ClinicalPlanDialog> {
                     encounterId: widget.encounterId,
                     planId: '',
                     diagnosisId: newOrder.diagnosisId,
-                    requestedBy: newOrder.prescribingClinician,
+                    requestedBy: 'Clinician',
                     createdAt: DateTime.now(),
                     updatedAt: DateTime.now(),
                     priority: newOrder.priority,
@@ -351,7 +358,7 @@ class _ClinicalPlanDialogState extends State<ClinicalPlanDialog> {
       context: context,
       builder: (ctx) => HoldMedicationDialog(
         activeOrders: activeOrders,
-        onHoldConfirmed: (order, clinicianName, reason, instructions) {
+        onHoldConfirmed: (order, clinicianName, clinicianId, reason, instructions) {
           setState(() {
             final action = MedicationActionOrder(
               id: order.id,
@@ -360,6 +367,7 @@ class _ClinicalPlanDialogState extends State<ClinicalPlanDialog> {
               planId: '',
               diagnosisId: order.diagnosisId,
               requestedBy: clinicianName,
+              requestedById: clinicianId,
               createdAt: DateTime.now(),
               updatedAt: DateTime.now(),
               priority: order.priority,
@@ -396,7 +404,7 @@ class _ClinicalPlanDialogState extends State<ClinicalPlanDialog> {
       context: context,
       builder: (ctx) => ResumeMedicationDialog(
         heldOrders: heldOrders,
-        onResumeConfirmed: (order, clinicianName, notes) {
+        onResumeConfirmed: (order, clinicianName, clinicianId, notes) {
           setState(() {
             final action = MedicationActionOrder(
               id: order.id,
@@ -405,6 +413,7 @@ class _ClinicalPlanDialogState extends State<ClinicalPlanDialog> {
               planId: '',
               diagnosisId: order.diagnosisId,
               requestedBy: clinicianName,
+              requestedById: clinicianId,
               createdAt: DateTime.now(),
               updatedAt: DateTime.now(),
               priority: order.priority,
@@ -441,7 +450,7 @@ class _ClinicalPlanDialogState extends State<ClinicalPlanDialog> {
       context: context,
       builder: (ctx) => StopMedicationDialog(
         activeOrders: activeOrHeldOrders,
-        onStopConfirmed: (order, clinicianName, reason) {
+        onStopConfirmed: (order, clinicianName, clinicianId, reason) {
           setState(() {
             final action = MedicationActionOrder(
               id: order.id,
@@ -450,6 +459,7 @@ class _ClinicalPlanDialogState extends State<ClinicalPlanDialog> {
               planId: '',
               diagnosisId: order.diagnosisId,
               requestedBy: clinicianName,
+              requestedById: clinicianId,
               createdAt: DateTime.now(),
               updatedAt: DateTime.now(),
               priority: order.priority,
@@ -515,6 +525,7 @@ class _ClinicalPlanDialogState extends State<ClinicalPlanDialog> {
   void _addCurrentAction() {
     final authCtrl = Get.find<AuthController>();
     final clinicianName = authCtrl.user.value?.name ?? 'Clinician';
+    final clinicianId = authCtrl.user.value?.uid;
     final now = DateTime.now();
 
     final ClinicalAction newAction;
@@ -531,6 +542,7 @@ class _ClinicalPlanDialogState extends State<ClinicalPlanDialog> {
           encounterId: widget.encounterId,
           planId: '',
           requestedBy: clinicianName,
+          requestedById: clinicianId,
           createdAt: now,
           updatedAt: now,
           priority: _labPriority,
@@ -552,6 +564,7 @@ class _ClinicalPlanDialogState extends State<ClinicalPlanDialog> {
           encounterId: widget.encounterId,
           planId: '',
           requestedBy: clinicianName,
+          requestedById: clinicianId,
           createdAt: now,
           updatedAt: now,
           priority: _imagingPriority,
@@ -585,6 +598,7 @@ class _ClinicalPlanDialogState extends State<ClinicalPlanDialog> {
           encounterId: widget.encounterId,
           planId: '',
           requestedBy: clinicianName,
+          requestedById: clinicianId,
           createdAt: now,
           updatedAt: now,
           priority: _procPriority,
@@ -607,6 +621,7 @@ class _ClinicalPlanDialogState extends State<ClinicalPlanDialog> {
           encounterId: widget.encounterId,
           planId: '',
           requestedBy: clinicianName,
+          requestedById: clinicianId,
           createdAt: now,
           updatedAt: now,
           priority: _bedsidePriority,
@@ -628,6 +643,7 @@ class _ClinicalPlanDialogState extends State<ClinicalPlanDialog> {
           encounterId: widget.encounterId,
           planId: '',
           requestedBy: clinicianName,
+          requestedById: clinicianId,
           createdAt: now,
           updatedAt: now,
           priority: _consultUrgency == 'stat' ? ActionPriority.stat : ActionPriority.urgent,
@@ -649,6 +665,7 @@ class _ClinicalPlanDialogState extends State<ClinicalPlanDialog> {
           encounterId: widget.encounterId,
           planId: '',
           requestedBy: clinicianName,
+          requestedById: clinicianId,
           createdAt: now,
           updatedAt: now,
           parameter: _monParamController.text.trim(),
@@ -667,6 +684,7 @@ class _ClinicalPlanDialogState extends State<ClinicalPlanDialog> {
           encounterId: widget.encounterId,
           planId: '',
           requestedBy: clinicianName,
+          requestedById: clinicianId,
           createdAt: now,
           updatedAt: now,
           instruction: _nursingInstructionController.text.trim(),
@@ -686,6 +704,7 @@ class _ClinicalPlanDialogState extends State<ClinicalPlanDialog> {
           encounterId: widget.encounterId,
           planId: '',
           requestedBy: clinicianName,
+          requestedById: clinicianId,
           createdAt: now,
           updatedAt: now,
           followUpTitle: _followUpTitleController.text.trim(),
@@ -701,6 +720,7 @@ class _ClinicalPlanDialogState extends State<ClinicalPlanDialog> {
           encounterId: widget.encounterId,
           planId: '',
           requestedBy: clinicianName,
+          requestedById: clinicianId,
           createdAt: now,
           updatedAt: now,
           targetFacility: 'Specialized Hospital',
@@ -717,6 +737,7 @@ class _ClinicalPlanDialogState extends State<ClinicalPlanDialog> {
           encounterId: widget.encounterId,
           planId: '',
           requestedBy: clinicianName,
+          requestedById: clinicianId,
           createdAt: now,
           updatedAt: now,
           dispositionType: _dispositionType,
@@ -732,6 +753,18 @@ class _ClinicalPlanDialogState extends State<ClinicalPlanDialog> {
         final leadSurgeon = _surgerySurgeonController.text.trim().isNotEmpty
             ? _surgerySurgeonController.text.trim()
             : null;
+        final assistantSurgeon = _surgeryAssistantController.text.trim().isNotEmpty
+            ? _surgeryAssistantController.text.trim()
+            : null;
+        final anesthesiaDoctor = _surgeryAnesthesiaDoctorController.text.trim().isNotEmpty
+            ? _surgeryAnesthesiaDoctorController.text.trim()
+            : null;
+        final preOpDiagnosis = _surgeryPreOpDiagController.text.trim().isNotEmpty
+            ? _surgeryPreOpDiagController.text.trim()
+            : (widget.activeDiagnoses.isNotEmpty ? widget.activeDiagnoses.first : null);
+        final surgicalNotes = _surgeryNotesController.text.trim().isNotEmpty
+            ? _surgeryNotesController.text.trim()
+            : null;
 
         final surgeryId = _editingSurgeryId ?? 'surg_${DateTime.now().millisecondsSinceEpoch}';
 
@@ -742,6 +775,7 @@ class _ClinicalPlanDialogState extends State<ClinicalPlanDialog> {
           planId: '',
           diagnosisId: widget.activeDiagnoses.isNotEmpty ? widget.activeDiagnoses.first : null,
           requestedBy: clinicianName,
+          requestedById: clinicianId,
           createdAt: now,
           updatedAt: now,
           priority: _surgeryPriority,
@@ -752,22 +786,32 @@ class _ClinicalPlanDialogState extends State<ClinicalPlanDialog> {
               : (_surgeryPriority == ActionPriority.urgent ? 'urgent' : 'elective'),
           preferredDate: _surgeryScheduledDate,
           isTimeTBD: _surgeryIsTimeTBD,
-          operatingSurgeon: leadSurgeon,
-          assistantSurgeon: _surgeryAssistantController.text.trim().isNotEmpty
-              ? _surgeryAssistantController.text.trim()
+          // operativeReport/anesthesiaRecord are the actual storage for
+          // surgeon/assistant/anesthesiologist — the constructor's bare
+          // operatingSurgeon/assistantSurgeon/anesthesiaDoctor params only
+          // feed the auto-generated description string, they are never
+          // persisted into a sub-record, so building these explicitly here
+          // is required for the names (and ids) to actually be saved.
+          operativeReport: (leadSurgeon != null || assistantSurgeon != null || preOpDiagnosis != null || surgicalNotes != null)
+              ? OperativeReport(
+                  primarySurgeon: leadSurgeon,
+                  primarySurgeonId: _leadSurgeonId,
+                  assistantSurgeon: assistantSurgeon,
+                  assistantSurgeonId: _assistantSurgeonId,
+                  preOpDiagnosis: preOpDiagnosis,
+                  surgicalNotes: surgicalNotes,
+                )
               : null,
-          anesthesiaDoctor: _surgeryAnesthesiaDoctorController.text.trim().isNotEmpty
-              ? _surgeryAnesthesiaDoctorController.text.trim()
+          anesthesiaRecord: anesthesiaDoctor != null
+              ? AnesthesiaRecord(
+                  providerName: anesthesiaDoctor,
+                  providerId: _anesthesiaDoctorId,
+                  anesthesiaType: _surgeryAnesthesiaType,
+                )
               : null,
           operatingRoom: _surgeryRoom,
           anesthesiaType: _surgeryAnesthesiaType,
           consentObtained: _surgeryConsentObtained,
-          preOpDiagnosis: _surgeryPreOpDiagController.text.trim().isNotEmpty
-              ? _surgeryPreOpDiagController.text.trim()
-              : (widget.activeDiagnoses.isNotEmpty ? widget.activeDiagnoses.first : null),
-          surgicalNotes: _surgeryNotesController.text.trim().isNotEmpty
-              ? _surgeryNotesController.text.trim()
-              : null,
         );
 
         if (_editingSurgeryId != null) {
@@ -842,9 +886,7 @@ class _ClinicalPlanDialogState extends State<ClinicalPlanDialog> {
             : _titleController.text.trim(),
         planType: _selectedPlanType,
         summary: _narrativeController.text.trim(),
-        createdBy: user?.name ?? 'Clinician',
         createdById: user?.uid,
-        authorRole: user?.role.displayName ?? user?.role.name ?? 'doctor',
         createdAt: now,
         updatedAt: now,
         status: PlanStatus.active,
@@ -1938,6 +1980,7 @@ class _ClinicalPlanDialogState extends State<ClinicalPlanDialog> {
                     Expanded(
                       child: TextField(
                         controller: _surgerySurgeonController,
+                        onChanged: (_) => _leadSurgeonId = null,
                         decoration: InputDecoration(
                           labelText: 'Lead Surgeon (Optional / TBD)',
                           hintText: 'e.g. Dr. Jane Smith or select TBD',
@@ -1952,6 +1995,7 @@ class _ClinicalPlanDialogState extends State<ClinicalPlanDialog> {
                     Expanded(
                       child: TextField(
                         controller: _surgeryAssistantController,
+                        onChanged: (_) => _assistantSurgeonId = null,
                         decoration: InputDecoration(
                           labelText: 'Assistant Surgeon (Optional)',
                           hintText: 'e.g. Dr. Alex Doe',
@@ -1973,14 +2017,20 @@ class _ClinicalPlanDialogState extends State<ClinicalPlanDialog> {
                       label: const Text('TBD (Day of Surgery)', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold)),
                       backgroundColor: const Color(0xFFFEF3C7),
                       side: const BorderSide(color: Color(0xFFFDE68A)),
-                      onPressed: () => setState(() => _surgerySurgeonController.text = 'TBD (Day of Surgery)'),
+                      onPressed: () => setState(() {
+                        _surgerySurgeonController.text = 'TBD (Day of Surgery)';
+                        _leadSurgeonId = null;
+                      }),
                     ),
                     ActionChip(
                       avatar: const Icon(LucideIcons.userCheck, size: 12, color: Color(0xFF2563EB)),
                       label: const Text('On-Duty Surgeon', style: TextStyle(fontSize: 10)),
                       backgroundColor: const Color(0xFFEFF6FF),
                       side: const BorderSide(color: Color(0xFFBFDBFE)),
-                      onPressed: () => setState(() => _surgerySurgeonController.text = 'On-Duty Surgeon'),
+                      onPressed: () => setState(() {
+                        _surgerySurgeonController.text = 'On-Duty Surgeon';
+                        _leadSurgeonId = null;
+                      }),
                     ),
                     if (currentUserName.isNotEmpty)
                       ActionChip(
@@ -1988,13 +2038,19 @@ class _ClinicalPlanDialogState extends State<ClinicalPlanDialog> {
                         label: Text(currentUserName, style: const TextStyle(fontSize: 10)),
                         backgroundColor: const Color(0xFF7C3AED).withValues(alpha: 0.1),
                         side: const BorderSide(color: Color(0xFFC4B5FD)),
-                        onPressed: () => setState(() => _surgerySurgeonController.text = currentUserName),
+                        onPressed: () => setState(() {
+                          _surgerySurgeonController.text = currentUserName;
+                          _leadSurgeonId = Get.find<AuthController>().user.value?.uid;
+                        }),
                       ),
                     if (_surgerySurgeonController.text.isNotEmpty)
                       ActionChip(
                         avatar: const Icon(LucideIcons.x, size: 12, color: Colors.grey),
                         label: const Text('Clear', style: TextStyle(fontSize: 10, color: Colors.grey)),
-                        onPressed: () => setState(() => _surgerySurgeonController.clear()),
+                        onPressed: () => setState(() {
+                          _surgerySurgeonController.clear();
+                          _leadSurgeonId = null;
+                        }),
                       ),
                   ],
                 ),
@@ -2034,6 +2090,7 @@ class _ClinicalPlanDialogState extends State<ClinicalPlanDialog> {
                   flex: 3,
                   child: TextField(
                     controller: _surgeryAnesthesiaDoctorController,
+                    onChanged: (_) => _anesthesiaDoctorId = null,
                     decoration: InputDecoration(
                       labelText: 'Anesthesiologist (Optional)',
                       hintText: 'e.g. Dr. Robert Lee',

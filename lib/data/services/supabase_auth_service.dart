@@ -46,6 +46,7 @@ class SupabaseAuthService implements AuthService {
       'photoUrl': row['photo_url'],
       'isActive': row['is_active'],
       'createdAt': row['created_at'],
+      'history': row['history'],
     };
   }
 
@@ -75,6 +76,7 @@ class SupabaseAuthService implements AuthService {
       'email': fallback.email,
       'role': fallback.role.name,
       'is_active': true,
+      'history': [],
     });
     return fallback;
   }
@@ -121,6 +123,7 @@ class SupabaseAuthService implements AuthService {
       'email': profile.email,
       'role': profile.role.name,
       'is_active': true,
+      'history': [],
     });
     _currentUser.value = profile;
     return profile;
@@ -198,6 +201,7 @@ class SupabaseAuthService implements AuthService {
       'theme_mode': user.themeMode,
       'photo_url': user.photoUrl,
       'is_active': user.isActive,
+      'history': user.history.map((e) => e.toMap()).toList(),
     });
     if (_currentUser.value?.uid == user.uid) {
       _currentUser.value = user;

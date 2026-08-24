@@ -1,3 +1,7 @@
+import 'dart:convert';
+import 'master_data_audit_event.dart';
+import '../../app/utils/app_datetime_utils.dart';
+
 enum UserRole {
   admin,
   doctor,
@@ -39,6 +43,7 @@ class UserProfile {
   final String? photoUrl;
   final bool isActive;
   final DateTime? createdAt;
+  final List<MasterDataAuditEvent> history;
 
   UserProfile({
     required this.uid,
@@ -49,6 +54,7 @@ class UserProfile {
     this.photoUrl,
     this.isActive = true,
     this.createdAt,
+    this.history = const [],
   });
 
   String get displayName => name;
@@ -62,6 +68,7 @@ class UserProfile {
     String? photoUrl,
     bool? isActive,
     DateTime? createdAt,
+    List<MasterDataAuditEvent>? history,
   }) {
     return UserProfile(
       uid: uid ?? this.uid,
@@ -72,6 +79,7 @@ class UserProfile {
       photoUrl: photoUrl ?? this.photoUrl,
       isActive: isActive ?? this.isActive,
       createdAt: createdAt ?? this.createdAt,
+      history: history ?? this.history,
     );
   }
 
@@ -84,7 +92,8 @@ class UserProfile {
       'themeMode': themeMode,
       'photoUrl': photoUrl,
       'isActive': isActive,
-      'createdAt': createdAt?.toIso8601String(),
+      'createdAt': AppDateTimeUtils.toUtcIso(createdAt),
+      'history': history.map((e) => e.toMap()).toList(),
     };
   }
 
@@ -97,16 +106,23 @@ class UserProfile {
         role: UserRole.nurse,
       );
     }
-    final uidVal = map['uid']?.toString() ?? '';
+    final uidVal = map['uid']?.toString() ?? map['id']?.toString() ?? '';
     final nameVal = map['name']?.toString() ?? map['displayName']?.toString() ?? 'Medical Staff';
     final emailVal = map['email']?.toString() ?? '';
     final roleVal = UserRole.fromString(map['role']?.toString());
-    final themeVal = map['themeMode']?.toString();
-    final photoVal = map['photoUrl']?.toString();
-    final isActiveVal = map['isActive'] == true || map['isActive'] == null;
-    final createdAtVal = map['createdAt'] != null
-        ? DateTime.tryParse(map['createdAt'].toString())
-        : null;
+    final themeVal = map['themeMode']?.toString() ?? map['theme_mode']?.toString();
+    final photoVal = map['photoUrl']?.toString() ?? map['photo_url']?.toString();
+    final isActiveVal = map['isActive'] == true || map['is_active'] == true || (map['isActive'] == null && map['is_active'] == null);
+    final createdAtVal = AppDateTimeUtils.parseToLocal(map['createdAt'] ?? map['created_at']);
+
+    final rawHistory = map['history'];
+    List<MasterDataAuditEvent> parsedHistory = [];
+    if (rawHistory is List) {
+      parsedHistory = rawHistory
+          .whereType<Map>()
+          .map((e) => MasterDataAuditEvent.fromMap(Map<String, dynamic>.from(e)))
+          .toList();
+    }
 
     return UserProfile(
       uid: uidVal,
@@ -117,6 +133,11 @@ class UserProfile {
       photoUrl: photoVal,
       isActive: isActiveVal,
       createdAt: createdAtVal,
+      history: parsedHistory,
     );
   }
+
+  String toJson() => json.encode(toMap());
+
+  factory UserProfile.fromJson(String source) => UserProfile.fromMap(json.decode(source));
 }

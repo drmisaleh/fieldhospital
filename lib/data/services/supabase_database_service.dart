@@ -14,9 +14,11 @@ import '../models/operation_theater.dart';
 import '../models/outpatient_clinic.dart';
 import '../models/patient.dart';
 import '../models/ward.dart';
+import '../models/master_data_audit_event.dart';
 import 'auth_service.dart';
 import 'database_service.dart';
 import 'medication_scheduler_service.dart';
+import '../../app/utils/app_datetime_utils.dart';
 
 /// Supabase/Postgres implementation of [DatabaseService].
 ///
@@ -135,8 +137,8 @@ class SupabaseDatabaseService implements DatabaseService {
       'diagnosis_id': action.diagnosisId,
       'requested_by': action.requestedBy,
       'requested_by_id': action.requestedById,
-      'created_at': action.createdAt.toIso8601String(),
-      'updated_at': action.updatedAt.toIso8601String(),
+      'created_at': AppDateTimeUtils.toUtcIsoRequired(action.createdAt),
+      'updated_at': AppDateTimeUtils.toUtcIsoRequired(action.updatedAt),
       'priority': action.priority.name,
       'status': action.status,
       'category': action.actionCategory.name,
@@ -203,8 +205,8 @@ class SupabaseDatabaseService implements DatabaseService {
       'author_name': entry.authorName,
       'author_role': entry.authorRole,
       'author_department': entry.authorDepartment,
-      'created_at': entry.createdAt.toIso8601String(),
-      'updated_at': entry.updatedAt?.toIso8601String(),
+      'created_at': AppDateTimeUtils.toUtcIsoRequired(entry.createdAt),
+      'updated_at': AppDateTimeUtils.toUtcIso(entry.updatedAt),
       'version': entry.version,
       'previous_version_id': entry.previousVersionId,
       'edit_history': entry.editHistory.map((e) => e.toMap()).toList(),
@@ -581,7 +583,28 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Future<void> deleteWard(String wardId) async {
-    await _db.from('wards').delete().eq('id', wardId);
+    final user = Get.isRegistered<AuthService>()
+        ? Get.find<AuthService>().currentUser
+        : null;
+    final row = await _db.from('wards').select().eq('id', wardId).maybeSingle();
+    if (row != null) {
+      final ward = Ward.fromMap(_toModelMap(row), docId: row['id'] as String);
+      final audit = MasterDataAuditEvent(
+        eventId: 'audit_${DateTime.now().millisecondsSinceEpoch}',
+        timestamp: DateTime.now(),
+        userId: user?.uid ?? 'system',
+        userName: user?.name ?? 'System',
+        action: 'archive',
+        reason: 'Archived via administrative action',
+      );
+      final updated = ward.copyWith(
+        isActive: false,
+        history: [...ward.history, audit],
+      );
+      await updateWard(updated);
+    } else {
+      await _db.from('wards').delete().eq('id', wardId);
+    }
   }
 
   @override
@@ -612,7 +635,28 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Future<void> deleteOT(String otId) async {
-    await _db.from('operation_theaters').delete().eq('id', otId);
+    final user = Get.isRegistered<AuthService>()
+        ? Get.find<AuthService>().currentUser
+        : null;
+    final row = await _db.from('operation_theaters').select().eq('id', otId).maybeSingle();
+    if (row != null) {
+      final ot = OperationTheater.fromMap(_toModelMap(row), docId: row['id'] as String);
+      final audit = MasterDataAuditEvent(
+        eventId: 'audit_${DateTime.now().millisecondsSinceEpoch}',
+        timestamp: DateTime.now(),
+        userId: user?.uid ?? 'system',
+        userName: user?.name ?? 'System',
+        action: 'archive',
+        reason: 'Archived via administrative action',
+      );
+      final updated = ot.copyWith(
+        isActive: false,
+        history: [...ot.history, audit],
+      );
+      await updateOT(updated);
+    } else {
+      await _db.from('operation_theaters').delete().eq('id', otId);
+    }
   }
 
   @override
@@ -643,7 +687,28 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Future<void> deleteOutpatientClinic(String clinicId) async {
-    await _db.from('outpatient_clinics').delete().eq('id', clinicId);
+    final user = Get.isRegistered<AuthService>()
+        ? Get.find<AuthService>().currentUser
+        : null;
+    final row = await _db.from('outpatient_clinics').select().eq('id', clinicId).maybeSingle();
+    if (row != null) {
+      final clinic = OutpatientClinic.fromMap(_toModelMap(row), docId: row['id'] as String);
+      final audit = MasterDataAuditEvent(
+        eventId: 'audit_${DateTime.now().millisecondsSinceEpoch}',
+        timestamp: DateTime.now(),
+        userId: user?.uid ?? 'system',
+        userName: user?.name ?? 'System',
+        action: 'archive',
+        reason: 'Archived via administrative action',
+      );
+      final updated = clinic.copyWith(
+        isActive: false,
+        history: [...clinic.history, audit],
+      );
+      await updateOutpatientClinic(updated);
+    } else {
+      await _db.from('outpatient_clinics').delete().eq('id', clinicId);
+    }
   }
 
   // ===========================================================================
@@ -1161,11 +1226,7 @@ class SupabaseDatabaseService implements DatabaseService {
     final user = Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
 
     final planWithId = plan.copyWith(
-      createdBy: plan.createdBy.isNotEmpty && plan.createdBy != 'Clinician'
-          ? plan.createdBy
-          : (user?.name ?? 'Clinician'),
       createdById: plan.createdById ?? user?.uid,
-      authorRole: plan.authorRole ?? user?.role.displayName,
       createdAt: now,
       updatedAt: now,
     );
@@ -1183,7 +1244,13 @@ class SupabaseDatabaseService implements DatabaseService {
     final nonMedicationRows = <Map<String, dynamic>>[];
     for (final action in actions) {
       if (action is MedicationActionOrder) {
-        await _processMedicationAction(action, planId, user?.name ?? 'Clinician');
+        await _processMedicationAction(
+          action,
+          planId,
+          user?.name ?? 'Clinician',
+          user?.uid,
+          planWithId.title,
+        );
         continue;
       }
       final row = _actionToRow(action);
@@ -1191,8 +1258,8 @@ class SupabaseDatabaseService implements DatabaseService {
       row['requested_by'] =
           action.requestedBy.isNotEmpty ? action.requestedBy : (user?.name ?? 'Clinician');
       row['requested_by_id'] = action.requestedById ?? user?.uid;
-      row['created_at'] = now.toIso8601String();
-      row['updated_at'] = now.toIso8601String();
+      row['created_at'] = AppDateTimeUtils.toUtcIsoRequired(now);
+      row['updated_at'] = AppDateTimeUtils.toUtcIsoRequired(now);
       nonMedicationRows.add(row);
     }
     if (nonMedicationRows.isNotEmpty) {
@@ -1211,14 +1278,16 @@ class SupabaseDatabaseService implements DatabaseService {
         .update({'status': 'cancelled'})
         .eq('medication_order_id', medicationOrderId)
         .eq('status', 'scheduled')
-        .gt('scheduled_date_time', DateTime.now().toIso8601String());
+        .gt('scheduled_date_time', AppDateTimeUtils.toUtcIsoRequired(DateTime.now()));
   }
 
   Future<void> _processMedicationAction(
     MedicationActionOrder action,
     String planId,
-    String clinicianName,
-  ) async {
+    String clinicianName, [
+    String? clinicianId,
+    String? planTitle,
+  ]) async {
     final orderType = action.orderType.toLowerCase();
     final targetOrderId =
         action.toMedicationOrder().id.isNotEmpty ? action.toMedicationOrder().id : action.id;
@@ -1237,8 +1306,11 @@ class SupabaseDatabaseService implements DatabaseService {
         medicationName: order.medicationName,
         actionType: MedicationOrderActionType.start,
         performedBy: clinicianName,
+        performedById: clinicianId,
         performedAt: DateTime.now(),
         reason: 'Prescription started via clinical plan',
+        planId: planId,
+        planTitle: planTitle,
       ));
     } else if (orderType == 'adjust') {
       final newOrder = action.toMedicationOrder().copyWith(planId: planId);
@@ -1248,6 +1320,7 @@ class SupabaseDatabaseService implements DatabaseService {
           parentId,
           MedicationOrderStatus.discontinued,
           clinicianName: clinicianName,
+          clinicianId: clinicianId,
           reason: 'Adjusted in clinical plan',
         );
         await _cancelFutureScheduledOccurrences(parentId);
@@ -1264,8 +1337,11 @@ class SupabaseDatabaseService implements DatabaseService {
         medicationName: newOrder.medicationName,
         actionType: MedicationOrderActionType.adjust,
         performedBy: clinicianName,
+        performedById: clinicianId,
         performedAt: DateTime.now(),
         reason: action.indication ?? 'Regimen adjusted in clinical plan',
+        planId: planId,
+        planTitle: planTitle,
       ));
     } else if (orderType == 'hold') {
       if (targetOrderId.isNotEmpty) {
@@ -1273,6 +1349,7 @@ class SupabaseDatabaseService implements DatabaseService {
           targetOrderId,
           MedicationOrderStatus.onHold,
           clinicianName: clinicianName,
+          clinicianId: clinicianId,
           reason: action.indication ?? 'Placed on hold via clinical plan',
           planId: planId,
         );
@@ -1282,8 +1359,11 @@ class SupabaseDatabaseService implements DatabaseService {
           medicationName: action.medication,
           actionType: MedicationOrderActionType.hold,
           performedBy: clinicianName,
+          performedById: clinicianId,
           performedAt: DateTime.now(),
           reason: action.indication ?? 'Placed on hold via clinical plan',
+          planId: planId,
+          planTitle: planTitle,
         ));
       }
     } else if (orderType == 'resume') {
@@ -1292,6 +1372,7 @@ class SupabaseDatabaseService implements DatabaseService {
           targetOrderId,
           MedicationOrderStatus.active,
           clinicianName: clinicianName,
+          clinicianId: clinicianId,
           reason: action.indication ?? 'Resumed via clinical plan',
           planId: planId,
         );
@@ -1301,8 +1382,11 @@ class SupabaseDatabaseService implements DatabaseService {
           medicationName: action.medication,
           actionType: MedicationOrderActionType.resume,
           performedBy: clinicianName,
+          performedById: clinicianId,
           performedAt: DateTime.now(),
           reason: action.indication ?? 'Resumed via clinical plan',
+          planId: planId,
+          planTitle: planTitle,
         ));
       }
     } else if (orderType == 'stop') {
@@ -1311,6 +1395,7 @@ class SupabaseDatabaseService implements DatabaseService {
           targetOrderId,
           MedicationOrderStatus.discontinued,
           clinicianName: clinicianName,
+          clinicianId: clinicianId,
           reason: action.indication ?? 'Discontinued via clinical plan',
           planId: planId,
         );
@@ -1321,8 +1406,11 @@ class SupabaseDatabaseService implements DatabaseService {
           medicationName: action.medication,
           actionType: MedicationOrderActionType.stop,
           performedBy: clinicianName,
+          performedById: clinicianId,
           performedAt: DateTime.now(),
           reason: action.indication ?? 'Discontinued via clinical plan',
+          planId: planId,
+          planTitle: planTitle,
         ));
       }
     }
@@ -1343,7 +1431,7 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
-  Future<String> ensureActivePlanForEncounter({
+  Future<ClinicalPlan> ensureActivePlanForEncounter({
     required String patientId,
     required String encounterId,
     String? clinicianName,
@@ -1359,17 +1447,15 @@ class SupabaseDatabaseService implements DatabaseService {
 
     final user = Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
     final currentUserId = user?.uid;
-    final currentUserName = user?.name ?? clinicianName ?? 'Dr. Clinician';
 
     final activePlans = rows
         .map((r) => ClinicalPlan.fromMap(_toModelMap(r), docId: r['id'] as String))
         .toList();
 
-    final userPlan = activePlans.firstWhereOrNull((p) =>
-        (currentUserId != null && p.createdById == currentUserId) ||
-        p.createdBy == currentUserName);
-    if (userPlan != null) return userPlan.id;
-    if (activePlans.isNotEmpty) return activePlans.first.id;
+    final userPlan = activePlans.firstWhereOrNull(
+        (p) => currentUserId != null && p.createdById == currentUserId);
+    if (userPlan != null) return userPlan;
+    if (activePlans.isNotEmpty) return activePlans.first;
 
     final now = DateTime.now();
     final newPlan = ClinicalPlan(
@@ -1379,16 +1465,14 @@ class SupabaseDatabaseService implements DatabaseService {
       title: 'Medication & Clinical Management Plan',
       planType: PlanType.initialManagement,
       summary: 'Auto-generated clinical action plan for encounter management',
-      createdBy: user?.name ?? clinicianName ?? 'Dr. Clinician',
       createdById: user?.uid,
-      authorRole: user?.role.displayName ?? 'Medical Doctor',
       createdAt: now,
       updatedAt: now,
       status: PlanStatus.active,
     );
     final row = _toRow(newPlan.toMap(), drop: {'id'});
     final inserted = await _db.from('plans').insert(row).select('id').single();
-    return inserted['id'] as String;
+    return newPlan.copyWith(id: inserted['id'] as String);
   }
 
   @override
@@ -1449,7 +1533,7 @@ class SupabaseDatabaseService implements DatabaseService {
     required String newStatus,
     String? notes,
   }) async {
-    final now = DateTime.now().toIso8601String();
+    final now = AppDateTimeUtils.toUtcIsoRequired(DateTime.now());
     if (collectionName == 'medication_orders') {
       // medication_orders has no completedAt/technicianNotes/consultantNotes
       // columns (those only exist in the actions table's `details` tail) —
@@ -1530,11 +1614,11 @@ class SupabaseDatabaseService implements DatabaseService {
   Future<String> createMedicationOrder(MedicationOrder order) async {
     var planId = order.planId;
     if (planId.isEmpty) {
-      planId = await ensureActivePlanForEncounter(
+      final plan = await ensureActivePlanForEncounter(
         patientId: order.patientId,
         encounterId: order.encounterId,
-        clinicianName: order.prescribingClinician,
       );
+      planId = plan.id;
     }
     final row = _toRow(order.copyWith(planId: planId).toMap(),
         overrides: _medOrderToRow, drop: {'id'});
@@ -1579,10 +1663,11 @@ class SupabaseDatabaseService implements DatabaseService {
     String orderId,
     MedicationOrderStatus status, {
     String? clinicianName,
+    String? clinicianId,
     String? reason,
     String? planId,
   }) async {
-    final now = DateTime.now().toIso8601String();
+    final now = AppDateTimeUtils.toUtcIsoRequired(DateTime.now());
     final data = <String, dynamic>{
       'status': status.name,
       'updated_at': now,
@@ -1591,9 +1676,11 @@ class SupabaseDatabaseService implements DatabaseService {
         status == MedicationOrderStatus.completed) {
       data['stop_at'] = now;
       data['discontinued_at'] = now;
-      data['current_infusion_status'] = 'stopped';
       if (clinicianName != null && clinicianName.isNotEmpty) {
         data['discontinued_by'] = clinicianName;
+      }
+      if (clinicianId != null && clinicianId.isNotEmpty) {
+        data['discontinued_by_id'] = clinicianId;
       }
       if (reason != null && reason.isNotEmpty) {
         data['discontinue_reason'] = reason;
@@ -1615,7 +1702,7 @@ class SupabaseDatabaseService implements DatabaseService {
     final result = await _db.rpc('modify_medication_order', params: {
       'p_original_order_id': originalOrderId,
       'p_new_order': row,
-      'p_effective_date': effectiveDate.toIso8601String(),
+      'p_effective_date': AppDateTimeUtils.toUtcIsoRequired(effectiveDate),
     });
     return result as String;
   }
@@ -1627,6 +1714,7 @@ class SupabaseDatabaseService implements DatabaseService {
     required DateTime effectiveDate,
     required String adjustmentReason,
     Map<String, Map<String, String>>? changes,
+    String? planTitle,
   }) async {
     final newOrderRow = _toRow(newOrder.toMap(), overrides: _medOrderToRow, drop: {'id'});
 
@@ -1637,7 +1725,6 @@ class SupabaseDatabaseService implements DatabaseService {
     final previewOrder = newOrder.copyWith(
       id: 'preview',
       parentOrderId: originalOrderId,
-      effectiveDate: effectiveDate,
       startAt: effectiveDate,
       status: MedicationOrderStatus.active,
     );
@@ -1649,11 +1736,13 @@ class SupabaseDatabaseService implements DatabaseService {
     final result = await _db.rpc('modify_medication_order_atomic', params: {
       'p_original_order_id': originalOrderId,
       'p_new_order': newOrderRow,
-      'p_effective_date': effectiveDate.toIso8601String(),
+      'p_effective_date': AppDateTimeUtils.toUtcIsoRequired(effectiveDate),
       'p_adjustment_reason': adjustmentReason,
-      'p_prescribing_clinician': newOrder.prescribingClinician,
+      'p_prescribing_clinician': 'Clinician',
       'p_changes': changes,
       'p_new_occurrences': occurrenceRows,
+      'p_prescribing_clinician_id': null,
+      'p_plan_title': planTitle,
     });
     return result as String;
   }
@@ -1692,21 +1781,30 @@ class SupabaseDatabaseService implements DatabaseService {
         });
   }
 
+  static final RegExp _uuidRegex = RegExp(
+    r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+  );
+
   @override
   Future<String> recordMedicationAdministration(MedicationAdministrationRecord record) async {
+    final validDoseOccurrenceId = record.doseOccurrenceId != null &&
+            _uuidRegex.hasMatch(record.doseOccurrenceId!)
+        ? record.doseOccurrenceId
+        : null;
+
     // No copyWith on this model (matches the Firebase implementation, which
     // also constructs a fresh instance field-by-field here).
     final newRecord = MedicationAdministrationRecord(
       id: record.id,
       medicationOrderId: record.medicationOrderId,
-      doseOccurrenceId: record.doseOccurrenceId,
+      doseOccurrenceId: validDoseOccurrenceId,
       medicationName: record.medicationName,
       patientId: record.patientId,
       encounterId: record.encounterId,
       scheduledTime: record.scheduledTime,
       administeredTime: record.administeredTime ?? DateTime.now(),
-      administeredBy: record.administeredBy,
-      witness: record.witness,
+      administeredById: record.administeredById,
+      witnessId: record.witnessId,
       doseGiven: record.doseGiven,
       administeredDoseUnit: record.administeredDoseUnit,
       routeUsed: record.routeUsed,
@@ -1757,7 +1855,8 @@ class SupabaseDatabaseService implements DatabaseService {
     String adminId, {
     required String newStatus,
     required String reason,
-    required String clinicianName,
+    String? clinicianName,
+    String? clinicianId,
   }) async {
     final row = await _db
         .from('medication_administration')
@@ -1768,9 +1867,9 @@ class SupabaseDatabaseService implements DatabaseService {
     final data = <String, dynamic>{
       'status': newStatus,
       'is_amended': true,
-      'amended_by': clinicianName,
+      if (clinicianId != null && clinicianId.isNotEmpty) 'amended_by_id': clinicianId,
       'amendment_reason': reason,
-      'amended_at': DateTime.now().toIso8601String(),
+      'amended_at': AppDateTimeUtils.toUtcIsoRequired(DateTime.now()),
       if (previousStatus != null) 'previous_status': previousStatus,
     };
     await _db.from('medication_administration').update(data).eq('id', adminId);

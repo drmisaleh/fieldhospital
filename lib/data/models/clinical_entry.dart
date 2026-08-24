@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'diagnosis_model.dart';
+import '../../app/utils/app_datetime_utils.dart';
 
 export 'diagnosis_model.dart' show DiagnosisPriority;
 
@@ -858,8 +859,8 @@ class ClinicalEntry {
       'authorName': authorName,
       'authorRole': authorRole,
       'authorDepartment': authorDepartment,
-      'createdAt': createdAt.toIso8601String(),
-      'updatedAt': updatedAt?.toIso8601String(),
+      'createdAt': AppDateTimeUtils.toUtcIsoRequired(createdAt),
+      'updatedAt': AppDateTimeUtils.toUtcIso(updatedAt),
       'version': version,
       'previousVersionId': previousVersionId,
       'editHistory': editHistory.map((e) => e.toMap()).toList(),
@@ -886,12 +887,8 @@ class ClinicalEntry {
       authorName: map['authorName'] ?? 'Unknown Provider',
       authorRole: map['authorRole'] ?? 'Doctor',
       authorDepartment: map['authorDepartment'],
-      createdAt: map['createdAt'] != null
-          ? DateTime.tryParse(map['createdAt'].toString()) ?? DateTime.now()
-          : DateTime.now(),
-      updatedAt: map['updatedAt'] != null
-          ? DateTime.tryParse(map['updatedAt'].toString())
-          : null,
+      createdAt: AppDateTimeUtils.parseToLocalRequired(map['createdAt']),
+      updatedAt: AppDateTimeUtils.parseToLocal(map['updatedAt']),
       version: map['version'] ?? 1,
       previousVersionId: map['previousVersionId'],
       editHistory: (map['editHistory'] as List? ?? [])

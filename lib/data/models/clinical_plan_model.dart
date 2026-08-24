@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import '../../app/utils/app_datetime_utils.dart';
 
 enum PlanType {
   initialManagement,
@@ -142,9 +143,7 @@ class ClinicalPlan {
   final String title;
   final PlanType planType;
   final String? summary;
-  final String createdBy;
   final String? createdById;
-  final String? authorRole;
   final DateTime createdAt;
   final DateTime updatedAt;
   final PlanStatus status;
@@ -156,9 +155,7 @@ class ClinicalPlan {
     required this.title,
     required this.planType,
     this.summary,
-    required this.createdBy,
     this.createdById,
-    this.authorRole,
     required this.createdAt,
     required this.updatedAt,
     this.status = PlanStatus.active,
@@ -171,9 +168,7 @@ class ClinicalPlan {
     String? title,
     PlanType? planType,
     String? summary,
-    String? createdBy,
     String? createdById,
-    String? authorRole,
     DateTime? createdAt,
     DateTime? updatedAt,
     PlanStatus? status,
@@ -185,9 +180,7 @@ class ClinicalPlan {
       title: title ?? this.title,
       planType: planType ?? this.planType,
       summary: summary ?? this.summary,
-      createdBy: createdBy ?? this.createdBy,
       createdById: createdById ?? this.createdById,
-      authorRole: authorRole ?? this.authorRole,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       status: status ?? this.status,
@@ -202,11 +195,9 @@ class ClinicalPlan {
       'title': title,
       'planType': planType.name,
       'summary': summary,
-      'createdBy': createdBy,
       'createdById': createdById,
-      'authorRole': authorRole,
-      'createdAt': createdAt.toIso8601String(),
-      'updatedAt': updatedAt.toIso8601String(),
+      'createdAt': AppDateTimeUtils.toUtcIsoRequired(createdAt),
+      'updatedAt': AppDateTimeUtils.toUtcIsoRequired(updatedAt),
       'status': status.name,
     };
   }
@@ -219,15 +210,9 @@ class ClinicalPlan {
       title: map['title'] ?? 'Clinical Management Plan',
       planType: PlanType.fromString(map['planType']),
       summary: map['summary'],
-      createdBy: map['createdBy'] ?? 'Clinician',
       createdById: map['createdById'],
-      authorRole: map['authorRole'],
-      createdAt: map['createdAt'] != null
-          ? DateTime.parse(map['createdAt'])
-          : DateTime.now(),
-      updatedAt: map['updatedAt'] != null
-          ? DateTime.parse(map['updatedAt'])
-          : DateTime.now(),
+      createdAt: AppDateTimeUtils.parseToLocalRequired(map['createdAt']),
+      updatedAt: AppDateTimeUtils.parseToLocalRequired(map['updatedAt']),
       status: PlanStatus.fromString(map['status']),
     );
   }

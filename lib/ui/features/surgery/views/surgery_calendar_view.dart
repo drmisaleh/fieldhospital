@@ -1818,6 +1818,28 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
     );
   }
 
+  /// Modal list-picker of registered staff (optionally filtered by [role])
+  /// used to attach a real user id to a perioperative staff-assignment
+  /// field instead of only ever capturing a free-typed name.
+  Future<UserProfile?> _pickStaff(BuildContext context, {UserRole? role}) {
+    final users = (role != null ? _authCtrl.usersByRole(role) : _authCtrl.userCache.values.toList())
+      ..sort((a, b) => a.name.compareTo(b.name));
+    return showDialog<UserProfile>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('Select Staff Member'),
+        children: users.isEmpty
+            ? [const Padding(padding: EdgeInsets.all(16), child: Text('No registered staff found.'))]
+            : users
+                .map((u) => SimpleDialogOption(
+                      onPressed: () => Navigator.pop(ctx, u),
+                      child: Text('${u.name} — ${u.role.displayName}'),
+                    ))
+                .toList(),
+      ),
+    );
+  }
+
   void _showAnesthesiaDialog(
     BuildContext context,
     SurgeryActionOrder surgery,
@@ -1826,6 +1848,8 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
     final current = surgery.anesthesiaRecord ?? const AnesthesiaRecord();
     final docCtrl = TextEditingController(text: current.providerName ?? surgery.anesthesiaDoctor ?? '');
     final techCtrl = TextEditingController(text: current.technicianName ?? surgery.anesthesiaTechnician ?? '');
+    String? docId = current.providerId;
+    String? techId = current.technicianId;
     final typeCtrl = TextEditingController(text: current.anesthesiaType ?? surgery.anesthesiaType ?? 'General Anesthesia');
     final asaCtrl = TextEditingController(text: current.asaScore ?? 'ASA II');
     final airwayCtrl = TextEditingController(text: current.airwayAssessment ?? 'Mallampati I - Easy');
@@ -1857,9 +1881,21 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
                         Expanded(
                           child: TextFormField(
                             controller: docCtrl,
-                            decoration: const InputDecoration(
+                            onChanged: (_) => docId = null,
+                            decoration: InputDecoration(
                               labelText: 'Anesthesia Doctor / Anesthesiologist',
-                              prefixIcon: Icon(LucideIcons.userCheck, size: 16),
+                              prefixIcon: const Icon(LucideIcons.userCheck, size: 16),
+                              suffixIcon: IconButton(
+                                icon: const Icon(LucideIcons.users, size: 16),
+                                tooltip: 'Select from registered staff',
+                                onPressed: () async {
+                                  final picked = await _pickStaff(context, role: UserRole.doctor);
+                                  if (picked != null) {
+                                    docCtrl.text = picked.name;
+                                    docId = picked.uid;
+                                  }
+                                },
+                              ),
                             ),
                             validator: (val) => val == null || val.trim().isEmpty ? 'Required' : null,
                           ),
@@ -1868,9 +1904,21 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
                         Expanded(
                           child: TextFormField(
                             controller: techCtrl,
-                            decoration: const InputDecoration(
+                            onChanged: (_) => techId = null,
+                            decoration: InputDecoration(
                               labelText: 'Anesthesia Technician',
-                              prefixIcon: Icon(LucideIcons.wrench, size: 16),
+                              prefixIcon: const Icon(LucideIcons.wrench, size: 16),
+                              suffixIcon: IconButton(
+                                icon: const Icon(LucideIcons.users, size: 16),
+                                tooltip: 'Select from registered staff',
+                                onPressed: () async {
+                                  final picked = await _pickStaff(context);
+                                  if (picked != null) {
+                                    techCtrl.text = picked.name;
+                                    techId = picked.uid;
+                                  }
+                                },
+                              ),
                             ),
                           ),
                         ),
@@ -1938,16 +1986,26 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
             ElevatedButton.icon(
               onPressed: () async {
                 if (formKey.currentState!.validate()) {
-                  final record = current.copyWith(
+                  // A raw constructor (not copyWith) is used here because
+                  // copyWith's `field ?? this.field` idiom can't tell "the
+                  // id was cleared" apart from "the id wasn't passed" — it
+                  // would silently keep a stale id if the typed name no
+                  // longer matches who it was picked for. Re-verifying the
+                  // name/id pairing at save time avoids that.
+                  final resolvedDocId = (docId != null && _authCtrl.userById(docId)?.name == docCtrl.text.trim()) ? docId : null;
+                  final resolvedTechId = (techId != null && _authCtrl.userById(techId)?.name == techCtrl.text.trim()) ? techId : null;
+                  final record = AnesthesiaRecord(
                     providerName: docCtrl.text.trim(),
+                    providerId: resolvedDocId,
                     technicianName: techCtrl.text.trim(),
+                    technicianId: resolvedTechId,
                     anesthesiaType: typeCtrl.text.trim(),
                     asaScore: asaCtrl.text.trim(),
                     airwayAssessment: airwayCtrl.text.trim(),
                     preOpNotes: preOpNotesCtrl.text.trim(),
                     intraOpNotes: intraOpNotesCtrl.text.trim(),
                     completedAt: DateTime.now(),
-                    completedBy: _authCtrl.user.value?.name ?? _authCtrl.user.value?.email,
+                    completedBy: _authCtrl.user.value?.uid,
                   );
                   await _surgeryCtrl.updateAnesthesiaRecord(surgery, record);
                   if (context.mounted) Navigator.pop(context);
@@ -1974,6 +2032,8 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
     final notesCtrl = TextEditingController(text: current.nursingNotes ?? '');
     bool whoChecklist = current.whoChecklistDone;
     bool countsCorrect = current.countsCorrect;
+    String? scrubId = current.scrubNurseId;
+    String? circulateId = current.circulatingNurseId;
 
     showDialog(
       context: context,
@@ -2003,9 +2063,23 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
                             Expanded(
                               child: TextFormField(
                                 controller: scrubCtrl,
-                                decoration: const InputDecoration(
+                                onChanged: (_) => setDialogState(() => scrubId = null),
+                                decoration: InputDecoration(
                                   labelText: 'Scrub Nurse',
-                                  prefixIcon: Icon(LucideIcons.users, size: 16),
+                                  prefixIcon: const Icon(LucideIcons.users, size: 16),
+                                  suffixIcon: IconButton(
+                                    icon: const Icon(LucideIcons.users, size: 16),
+                                    tooltip: 'Select from registered staff',
+                                    onPressed: () async {
+                                      final picked = await _pickStaff(context, role: UserRole.nurse);
+                                      if (picked != null) {
+                                        setDialogState(() {
+                                          scrubCtrl.text = picked.name;
+                                          scrubId = picked.uid;
+                                        });
+                                      }
+                                    },
+                                  ),
                                 ),
                               ),
                             ),
@@ -2013,9 +2087,23 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
                             Expanded(
                               child: TextFormField(
                                 controller: circulateCtrl,
-                                decoration: const InputDecoration(
+                                onChanged: (_) => setDialogState(() => circulateId = null),
+                                decoration: InputDecoration(
                                   labelText: 'Circulating Nurse',
-                                  prefixIcon: Icon(LucideIcons.userCheck, size: 16),
+                                  prefixIcon: const Icon(LucideIcons.userCheck, size: 16),
+                                  suffixIcon: IconButton(
+                                    icon: const Icon(LucideIcons.users, size: 16),
+                                    tooltip: 'Select from registered staff',
+                                    onPressed: () async {
+                                      final picked = await _pickStaff(context, role: UserRole.nurse);
+                                      if (picked != null) {
+                                        setDialogState(() {
+                                          circulateCtrl.text = picked.name;
+                                          circulateId = picked.uid;
+                                        });
+                                      }
+                                    },
+                                  ),
                                 ),
                               ),
                             ),
@@ -2075,14 +2163,25 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
                 ElevatedButton.icon(
                   onPressed: () async {
                     if (formKey.currentState!.validate()) {
-                      final record = current.copyWith(
+                      // See the AnesthesiaRecord save handler's comment: a
+                      // raw constructor avoids copyWith silently keeping a
+                      // stale id when the typed name no longer matches it.
+                      final resolvedScrubId = (scrubId != null && _authCtrl.userById(scrubId)?.name == scrubCtrl.text.trim()) ? scrubId : null;
+                      final resolvedCirculateId = (circulateId != null && _authCtrl.userById(circulateId)?.name == circulateCtrl.text.trim()) ? circulateId : null;
+                      final record = NursingRecord(
                         scrubNurse: scrubCtrl.text.trim(),
+                        scrubNurseId: resolvedScrubId,
                         circulatingNurse: circulateCtrl.text.trim(),
+                        circulatingNurseId: resolvedCirculateId,
+                        timeIn: current.timeIn,
+                        incisionTime: current.incisionTime,
+                        closureTime: current.closureTime,
+                        timeOut: current.timeOut,
                         whoChecklistDone: whoChecklist,
                         countsCorrect: countsCorrect,
                         nursingNotes: notesCtrl.text.trim(),
                         completedAt: DateTime.now(),
-                        completedBy: _authCtrl.user.value?.name ?? _authCtrl.user.value?.email,
+                        completedBy: _authCtrl.user.value?.uid,
                       );
                       await _surgeryCtrl.updateNursingRecord(surgery, record);
                       if (context.mounted) Navigator.pop(context);
@@ -2119,6 +2218,8 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
     final planCtrl = TextEditingController(text: current.postOpPlan ?? surgery.postOpPlan ?? '');
     final notesCtrl = TextEditingController(text: current.surgicalNotes ?? surgery.surgicalNotes ?? '');
     bool isComplete = markCompleted;
+    String? surgeonId = current.primarySurgeonId;
+    String? assistantId = current.assistantSurgeonId;
 
     showDialog(
       context: context,
@@ -2147,9 +2248,23 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
                             Expanded(
                               child: TextFormField(
                                 controller: surgeonCtrl,
-                                decoration: const InputDecoration(
+                                onChanged: (_) => setDialogState(() => surgeonId = null),
+                                decoration: InputDecoration(
                                   labelText: 'Lead Operating Surgeon',
-                                  prefixIcon: Icon(LucideIcons.user, size: 16),
+                                  prefixIcon: const Icon(LucideIcons.user, size: 16),
+                                  suffixIcon: IconButton(
+                                    icon: const Icon(LucideIcons.users, size: 16),
+                                    tooltip: 'Select from registered staff',
+                                    onPressed: () async {
+                                      final picked = await _pickStaff(context, role: UserRole.doctor);
+                                      if (picked != null) {
+                                        setDialogState(() {
+                                          surgeonCtrl.text = picked.name;
+                                          surgeonId = picked.uid;
+                                        });
+                                      }
+                                    },
+                                  ),
                                 ),
                                 validator: (val) => val == null || val.trim().isEmpty ? 'Required' : null,
                               ),
@@ -2158,9 +2273,23 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
                             Expanded(
                               child: TextFormField(
                                 controller: assistantCtrl,
-                                decoration: const InputDecoration(
+                                onChanged: (_) => setDialogState(() => assistantId = null),
+                                decoration: InputDecoration(
                                   labelText: 'Assistant Surgeon (if any)',
-                                  prefixIcon: Icon(LucideIcons.userPlus, size: 16),
+                                  prefixIcon: const Icon(LucideIcons.userPlus, size: 16),
+                                  suffixIcon: IconButton(
+                                    icon: const Icon(LucideIcons.users, size: 16),
+                                    tooltip: 'Select from registered staff',
+                                    onPressed: () async {
+                                      final picked = await _pickStaff(context, role: UserRole.doctor);
+                                      if (picked != null) {
+                                        setDialogState(() {
+                                          assistantCtrl.text = picked.name;
+                                          assistantId = picked.uid;
+                                        });
+                                      }
+                                    },
+                                  ),
                                 ),
                               ),
                             ),
@@ -2285,9 +2414,16 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
                   onPressed: () async {
                     if (formKey.currentState!.validate()) {
                       final ebl = int.tryParse(eblCtrl.text.trim()) ?? 0;
-                      final report = current.copyWith(
+                      // See the AnesthesiaRecord save handler's comment: a
+                      // raw constructor avoids copyWith silently keeping a
+                      // stale id when the typed name no longer matches it.
+                      final resolvedSurgeonId = (surgeonId != null && _authCtrl.userById(surgeonId)?.name == surgeonCtrl.text.trim()) ? surgeonId : null;
+                      final resolvedAssistantId = (assistantId != null && _authCtrl.userById(assistantId)?.name == assistantCtrl.text.trim()) ? assistantId : null;
+                      final report = OperativeReport(
                         primarySurgeon: surgeonCtrl.text.trim(),
+                        primarySurgeonId: resolvedSurgeonId,
                         assistantSurgeon: assistantCtrl.text.trim(),
+                        assistantSurgeonId: resolvedAssistantId,
                         patientPosition: positionCtrl.text.trim(),
                         preOpDiagnosis: preOpDiagCtrl.text.trim(),
                         postOpDiagnosis: postOpDiagCtrl.text.trim(),
@@ -2298,7 +2434,7 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
                         postOpPlan: planCtrl.text.trim(),
                         surgicalNotes: notesCtrl.text.trim(),
                         completedAt: DateTime.now(),
-                        completedBy: _authCtrl.user.value?.name ?? _authCtrl.user.value?.email,
+                        completedBy: _authCtrl.user.value?.uid,
                       );
                       await _surgeryCtrl.updateOperativeReport(
                         surgery,
@@ -2385,7 +2521,7 @@ class _SurgeryQueueCardState extends State<_SurgeryQueueCard> {
     final patientName = patient?.name ?? 'Unknown Patient';
     final patientAge = patient?.ageString;
     final bookingUser = surgery.requestedBy.isNotEmpty
-        ? surgery.requestedBy
+        ? Get.find<AuthController>().getUserName(surgery.requestedById ?? surgery.requestedBy)
         : null;
 
     // Extract Ward Code and Bed directly from linked Encounter ID

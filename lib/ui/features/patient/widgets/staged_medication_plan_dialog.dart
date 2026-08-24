@@ -3,6 +3,7 @@ import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../data/models/clinical_plan_model.dart';
 import '../../../../data/models/staged_medication_change.dart';
+import '../../../../data/services/clinical_plan_templates.dart';
 import '../controllers/medication_controller.dart';
 
 class StagedMedicationPlanDialog extends StatefulWidget {
@@ -40,10 +41,29 @@ class StagedMedicationPlanDialog extends StatefulWidget {
 }
 
 class _StagedMedicationPlanDialogState extends State<StagedMedicationPlanDialog> {
-  final _titleController = TextEditingController(text: 'Medication Management Plan');
-  final _summaryController = TextEditingController();
+  late final TextEditingController _titleController;
+  late final TextEditingController _summaryController;
   PlanType _selectedPlanType = PlanType.initialManagement;
   bool _isSubmitting = false;
+  bool _isNarrativeCustomized = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _titleController = TextEditingController(text: 'Medication Management Plan');
+    final initialSummary = ClinicalPlanTemplates.generateMedicationNarrativeSummary(
+      widget.medicationController.stagedChanges,
+    );
+    _summaryController = TextEditingController(text: initialSummary);
+  }
+
+  void _updateGeneratedNarrative() {
+    if (!_isNarrativeCustomized) {
+      _summaryController.text = ClinicalPlanTemplates.generateMedicationNarrativeSummary(
+        widget.medicationController.stagedChanges,
+      );
+    }
+  }
 
   @override
   void dispose() {
@@ -230,10 +250,13 @@ class _StagedMedicationPlanDialogState extends State<StagedMedicationPlanDialog>
                           TextFormField(
                             controller: _summaryController,
                             enabled: !_isSubmitting,
-                            maxLines: 2,
+                            maxLines: 3,
+                            onChanged: (_) {
+                              _isNarrativeCustomized = true;
+                            },
                             decoration: InputDecoration(
-                              labelText: 'Clinical Notes / Rationale (Optional)',
-                              hintText: 'e.g., Adjusting regimen based on morning lab results and clinical response...',
+                              labelText: 'Plan Summary / Clinical Narrative',
+                              hintText: 'Clinical narrative generated automatically from staged medication actions. Edit if needed.',
                               isDense: true,
                               filled: true,
                               fillColor: isDark ? const Color(0xFF1E293B) : Colors.white,
@@ -431,6 +454,7 @@ class _StagedMedicationPlanDialogState extends State<StagedMedicationPlanDialog>
               tooltip: 'Remove staged action',
               onPressed: () {
                 widget.medicationController.removeStagedChange(item.id);
+                _updateGeneratedNarrative();
               },
             ),
         ],

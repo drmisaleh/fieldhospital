@@ -1,3 +1,5 @@
+import '../../app/utils/app_datetime_utils.dart';
+
 /// Timing/context of a blood glucose measurement.
 enum BloodGlucoseContext {
   fasting,
@@ -129,8 +131,8 @@ class VitalEntry {
       'id': id,
       'patientId': patientId,
       'encounterId': encounterId,
-      'timestamp': timestamp.toIso8601String(),
-      'updatedAt': updatedAt?.toIso8601String(),
+      'timestamp': AppDateTimeUtils.toUtcIsoRequired(timestamp),
+      'updatedAt': AppDateTimeUtils.toUtcIso(updatedAt),
       'bloodPressure': bloodPressure,
       'heartRate': heartRate,
       'temperature': temperature,
@@ -158,12 +160,8 @@ class VitalEntry {
       id: docId ?? map['id'] ?? '',
       patientId: map['patientId'] ?? defaultPatientId ?? '',
       encounterId: map['encounterId'] ?? defaultEncounterId ?? '',
-      timestamp: map['timestamp'] != null
-          ? DateTime.parse(map['timestamp'])
-          : DateTime.now(),
-      updatedAt: map['updatedAt'] != null
-          ? DateTime.parse(map['updatedAt'])
-          : null,
+      timestamp: AppDateTimeUtils.parseToLocalRequired(map['timestamp']),
+      updatedAt: AppDateTimeUtils.parseToLocal(map['updatedAt']),
       bloodPressure: map['bloodPressure'],
       heartRate: map['heartRate'] != null ? (map['heartRate'] as num).toInt() : null,
       temperature: map['temperature']?.toDouble(),

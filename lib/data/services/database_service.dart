@@ -12,7 +12,9 @@ import '../models/diagnosis_model.dart' hide DiagnosisPriority;
 import '../models/clinical_plan_model.dart';
 import '../models/clinical_action_models.dart';
 import '../models/fluid_record.dart';
+import '../models/master_data_audit_event.dart';
 import 'medication_scheduler_service.dart';
+import '../../app/utils/app_datetime_utils.dart';
 
 abstract class DatabaseService {
   Stream<List<Patient>> getPatientsStream();
@@ -152,7 +154,7 @@ abstract class DatabaseService {
   });
   Future<void> updateClinicalPlan(ClinicalPlan plan);
   Future<void> deleteClinicalPlan(String planId);
-  Future<String> ensureActivePlanForEncounter({
+  Future<ClinicalPlan> ensureActivePlanForEncounter({
     required String patientId,
     required String encounterId,
     String? clinicianName,
@@ -198,6 +200,7 @@ abstract class DatabaseService {
     String orderId,
     MedicationOrderStatus status, {
     String? clinicianName,
+    String? clinicianId,
     String? reason,
     // When provided, also reassigns the order's planId — used when a
     // hold/resume/stop action is staged under a different (newer) plan than
@@ -224,6 +227,7 @@ abstract class DatabaseService {
     required DateTime effectiveDate,
     required String adjustmentReason,
     Map<String, Map<String, String>>? changes,
+    String? planTitle,
   });
   Stream<List<MedicationAdministrationRecord>>
   getMedicationAdministrationsForEncounterStream(String encounterId);
@@ -240,7 +244,8 @@ abstract class DatabaseService {
     String adminId, {
     required String newStatus,
     required String reason,
-    required String clinicianName,
+    String? clinicianName,
+    String? clinicianId,
   });
   Future<String> logMedicationOrderAction(MedicationOrderActionLog actionLog);
   Stream<List<MedicationOrderActionLog>> getMedicationOrderActionsStream(
@@ -294,21 +299,54 @@ class MockDatabaseService implements DatabaseService {
         name: 'Male Medical Ward',
         code: 'MMW',
         capacity: 20,
+        isActive: true,
         createdAt: now.subtract(const Duration(days: 10)),
+        history: [
+          MasterDataAuditEvent(
+            eventId: 'audit_ward_1',
+            timestamp: now.subtract(const Duration(days: 10)),
+            userId: 'usr_admin',
+            userName: 'System Administrator',
+            action: 'create',
+            reason: 'Initial setup',
+          ),
+        ],
       ),
       Ward(
         id: 'ward_2',
         name: 'Female Surgical Ward',
         code: 'FSW',
         capacity: 15,
+        isActive: true,
         createdAt: now.subtract(const Duration(days: 9)),
+        history: [
+          MasterDataAuditEvent(
+            eventId: 'audit_ward_2',
+            timestamp: now.subtract(const Duration(days: 9)),
+            userId: 'usr_admin',
+            userName: 'System Administrator',
+            action: 'create',
+            reason: 'Initial setup',
+          ),
+        ],
       ),
       Ward(
         id: 'ward_3',
         name: 'Pediatric ICU',
         code: 'PICU',
         capacity: 5,
+        isActive: true,
         createdAt: now.subtract(const Duration(days: 8)),
+        history: [
+          MasterDataAuditEvent(
+            eventId: 'audit_ward_3',
+            timestamp: now.subtract(const Duration(days: 8)),
+            userId: 'usr_admin',
+            userName: 'System Administrator',
+            action: 'create',
+            reason: 'Initial setup',
+          ),
+        ],
       ),
     ]);
 
@@ -318,13 +356,35 @@ class MockDatabaseService implements DatabaseService {
         id: 'ot_1',
         name: 'Operation Theater 1',
         code: 'OT-1',
+        isActive: true,
         createdAt: now.subtract(const Duration(days: 10)),
+        history: [
+          MasterDataAuditEvent(
+            eventId: 'audit_ot_1',
+            timestamp: now.subtract(const Duration(days: 10)),
+            userId: 'usr_admin',
+            userName: 'System Administrator',
+            action: 'create',
+            reason: 'Initial setup',
+          ),
+        ],
       ),
       OperationTheater(
         id: 'ot_2',
         name: 'Operation Theater 2',
         code: 'OT-2',
+        isActive: true,
         createdAt: now.subtract(const Duration(days: 9)),
+        history: [
+          MasterDataAuditEvent(
+            eventId: 'audit_ot_2',
+            timestamp: now.subtract(const Duration(days: 9)),
+            userId: 'usr_admin',
+            userName: 'System Administrator',
+            action: 'create',
+            reason: 'Initial setup',
+          ),
+        ],
       ),
     ]);
 
@@ -339,7 +399,18 @@ class MockDatabaseService implements DatabaseService {
         endTime: '14:00',
         attendingDoctor: 'Dr. Sarah Jenkins',
         location: 'Room 101, Main Building',
+        isActive: true,
         createdAt: now.subtract(const Duration(days: 10)),
+        history: [
+          MasterDataAuditEvent(
+            eventId: 'audit_clinic_1',
+            timestamp: now.subtract(const Duration(days: 10)),
+            userId: 'usr_admin',
+            userName: 'System Administrator',
+            action: 'create',
+            reason: 'Initial setup',
+          ),
+        ],
       ),
       OutpatientClinic(
         id: 'clinic_2',
@@ -350,7 +421,18 @@ class MockDatabaseService implements DatabaseService {
         endTime: '13:00',
         attendingDoctor: 'Dr. Robert Chen',
         location: 'Room 204, Specialty Wing',
+        isActive: true,
         createdAt: now.subtract(const Duration(days: 9)),
+        history: [
+          MasterDataAuditEvent(
+            eventId: 'audit_clinic_2',
+            timestamp: now.subtract(const Duration(days: 9)),
+            userId: 'usr_admin',
+            userName: 'System Administrator',
+            action: 'create',
+            reason: 'Initial setup',
+          ),
+        ],
       ),
       OutpatientClinic(
         id: 'clinic_3',
@@ -361,7 +443,18 @@ class MockDatabaseService implements DatabaseService {
         endTime: '13:30',
         attendingDoctor: 'Dr. Maria Santos',
         location: 'Room 105, Pediatrics Wing',
+        isActive: true,
         createdAt: now.subtract(const Duration(days: 8)),
+        history: [
+          MasterDataAuditEvent(
+            eventId: 'audit_clinic_3',
+            timestamp: now.subtract(const Duration(days: 8)),
+            userId: 'usr_admin',
+            userName: 'System Administrator',
+            action: 'create',
+            reason: 'Initial setup',
+          ),
+        ],
       ),
       OutpatientClinic(
         id: 'clinic_4',
@@ -372,7 +465,18 @@ class MockDatabaseService implements DatabaseService {
         endTime: '15:00',
         attendingDoctor: 'Dr. Alex Rivera',
         location: 'Room 108, Surgical OPD',
+        isActive: true,
         createdAt: now.subtract(const Duration(days: 7)),
+        history: [
+          MasterDataAuditEvent(
+            eventId: 'audit_clinic_4',
+            timestamp: now.subtract(const Duration(days: 7)),
+            userId: 'usr_admin',
+            userName: 'System Administrator',
+            action: 'create',
+            reason: 'Initial setup',
+          ),
+        ],
       ),
     ]);
     final p1 = Patient(
@@ -1242,9 +1346,12 @@ class MockDatabaseService implements DatabaseService {
   }
 
   @override
+  @override
   Future<String> addWard(Ward ward) async {
     await Future.delayed(const Duration(milliseconds: 300));
-    final id = 'ward_${DateTime.now().millisecondsSinceEpoch}';
+    final id = ward.id.isEmpty
+        ? 'ward_${DateTime.now().millisecondsSinceEpoch}'
+        : ward.id;
     final newWard = ward.copyWith(id: id);
     _wards.add(newWard);
     return id;
@@ -1256,13 +1363,32 @@ class MockDatabaseService implements DatabaseService {
     final idx = _wards.indexWhere((w) => w.id == ward.id);
     if (idx != -1) {
       _wards[idx] = ward;
+      _wards.refresh();
     }
   }
 
   @override
   Future<void> deleteWard(String wardId) async {
     await Future.delayed(const Duration(milliseconds: 300));
-    _wards.removeWhere((w) => w.id == wardId);
+    final idx = _wards.indexWhere((w) => w.id == wardId);
+    if (idx != -1) {
+      final user = Get.isRegistered<AuthService>()
+          ? Get.find<AuthService>().currentUser
+          : null;
+      final audit = MasterDataAuditEvent(
+        eventId: 'audit_${DateTime.now().millisecondsSinceEpoch}',
+        timestamp: DateTime.now(),
+        userId: user?.uid ?? 'system',
+        userName: user?.name ?? 'System',
+        action: 'archive',
+        reason: 'Archived via administrative action',
+      );
+      _wards[idx] = _wards[idx].copyWith(
+        isActive: false,
+        history: [..._wards[idx].history, audit],
+      );
+      _wards.refresh();
+    }
   }
 
   @override
@@ -1276,7 +1402,9 @@ class MockDatabaseService implements DatabaseService {
   @override
   Future<String> addOT(OperationTheater ot) async {
     await Future.delayed(const Duration(milliseconds: 300));
-    final id = 'ot_${DateTime.now().millisecondsSinceEpoch}';
+    final id = ot.id.isEmpty
+        ? 'ot_${DateTime.now().millisecondsSinceEpoch}'
+        : ot.id;
     final newOT = ot.copyWith(id: id);
     _operationTheaters.add(newOT);
     return id;
@@ -1288,13 +1416,32 @@ class MockDatabaseService implements DatabaseService {
     final idx = _operationTheaters.indexWhere((o) => o.id == ot.id);
     if (idx != -1) {
       _operationTheaters[idx] = ot;
+      _operationTheaters.refresh();
     }
   }
 
   @override
   Future<void> deleteOT(String otId) async {
     await Future.delayed(const Duration(milliseconds: 300));
-    _operationTheaters.removeWhere((o) => o.id == otId);
+    final idx = _operationTheaters.indexWhere((o) => o.id == otId);
+    if (idx != -1) {
+      final user = Get.isRegistered<AuthService>()
+          ? Get.find<AuthService>().currentUser
+          : null;
+      final audit = MasterDataAuditEvent(
+        eventId: 'audit_${DateTime.now().millisecondsSinceEpoch}',
+        timestamp: DateTime.now(),
+        userId: user?.uid ?? 'system',
+        userName: user?.name ?? 'System',
+        action: 'archive',
+        reason: 'Archived via administrative action',
+      );
+      _operationTheaters[idx] = _operationTheaters[idx].copyWith(
+        isActive: false,
+        history: [..._operationTheaters[idx].history, audit],
+      );
+      _operationTheaters.refresh();
+    }
   }
 
   @override
@@ -1392,7 +1539,9 @@ class MockDatabaseService implements DatabaseService {
   @override
   Future<String> addOutpatientClinic(OutpatientClinic clinic) async {
     await Future.delayed(const Duration(milliseconds: 300));
-    final id = 'clinic_${DateTime.now().millisecondsSinceEpoch}';
+    final id = clinic.id.isEmpty
+        ? 'clinic_${DateTime.now().millisecondsSinceEpoch}'
+        : clinic.id;
     final newClinic = clinic.copyWith(id: id);
     _outpatientClinics.add(newClinic);
     return id;
@@ -1404,13 +1553,32 @@ class MockDatabaseService implements DatabaseService {
     final idx = _outpatientClinics.indexWhere((c) => c.id == clinic.id);
     if (idx != -1) {
       _outpatientClinics[idx] = clinic;
+      _outpatientClinics.refresh();
     }
   }
 
   @override
   Future<void> deleteOutpatientClinic(String clinicId) async {
     await Future.delayed(const Duration(milliseconds: 300));
-    _outpatientClinics.removeWhere((c) => c.id == clinicId);
+    final idx = _outpatientClinics.indexWhere((c) => c.id == clinicId);
+    if (idx != -1) {
+      final user = Get.isRegistered<AuthService>()
+          ? Get.find<AuthService>().currentUser
+          : null;
+      final audit = MasterDataAuditEvent(
+        eventId: 'audit_${DateTime.now().millisecondsSinceEpoch}',
+        timestamp: DateTime.now(),
+        userId: user?.uid ?? 'system',
+        userName: user?.name ?? 'System',
+        action: 'archive',
+        reason: 'Archived via administrative action',
+      );
+      _outpatientClinics[idx] = _outpatientClinics[idx].copyWith(
+        isActive: false,
+        history: [..._outpatientClinics[idx].history, audit],
+      );
+      _outpatientClinics.refresh();
+    }
   }
 
   // Lab Requests
@@ -1886,11 +2054,7 @@ class MockDatabaseService implements DatabaseService {
 
     final createdPlan = plan.copyWith(
       id: planId,
-      createdBy: plan.createdBy.isNotEmpty && plan.createdBy != 'Clinician'
-          ? plan.createdBy
-          : (user?.name ?? 'Clinician'),
       createdById: plan.createdById ?? user?.uid,
-      authorRole: plan.authorRole ?? user?.role.displayName,
       createdAt: now,
       updatedAt: now,
     );
@@ -1903,6 +2067,7 @@ class MockDatabaseService implements DatabaseService {
           act,
           planId,
           user?.name ?? 'Clinician',
+          createdPlan.title,
         );
         continue;
       }
@@ -1917,8 +2082,8 @@ class MockDatabaseService implements DatabaseService {
           ? act.requestedBy
           : (user?.name ?? 'Clinician');
       map['requestedById'] = act.requestedById ?? user?.uid;
-      map['createdAt'] = now.toIso8601String();
-      map['updatedAt'] = now.toIso8601String();
+      map['createdAt'] = AppDateTimeUtils.toUtcIsoRequired(now);
+      map['updatedAt'] = AppDateTimeUtils.toUtcIsoRequired(now);
       final parsedAction = parseClinicalActionFromMap(map);
       _clinicalActions.add(parsedAction);
     }
@@ -1929,8 +2094,9 @@ class MockDatabaseService implements DatabaseService {
   Future<void> _processMockMedicationAction(
     MedicationActionOrder action,
     String planId,
-    String clinicianName,
-  ) async {
+    String clinicianName, [
+    String? planTitle,
+  ]) async {
     final orderType = action.orderType.toLowerCase();
     final targetOrderId = action.toMedicationOrder().id.isNotEmpty
         ? action.toMedicationOrder().id
@@ -1962,6 +2128,8 @@ class MockDatabaseService implements DatabaseService {
           performedBy: clinicianName,
           performedAt: DateTime.now(),
           reason: 'Prescription started via clinical plan',
+          planId: planId,
+          planTitle: planTitle,
         ),
       );
     } else if (orderType == 'adjust') {
@@ -2012,6 +2180,8 @@ class MockDatabaseService implements DatabaseService {
           performedBy: clinicianName,
           performedAt: DateTime.now(),
           reason: action.indication ?? 'Regimen adjusted in clinical plan',
+          planId: planId,
+          planTitle: planTitle,
         ),
       );
     } else if (orderType == 'hold') {
@@ -2031,6 +2201,8 @@ class MockDatabaseService implements DatabaseService {
             performedBy: clinicianName,
             performedAt: DateTime.now(),
             reason: action.indication ?? 'Placed on hold via clinical plan',
+            planId: planId,
+            planTitle: planTitle,
           ),
         );
       }
@@ -2051,6 +2223,8 @@ class MockDatabaseService implements DatabaseService {
             performedBy: clinicianName,
             performedAt: DateTime.now(),
             reason: action.indication ?? 'Resumed via clinical plan',
+            planId: planId,
+            planTitle: planTitle,
           ),
         );
       }
@@ -2084,6 +2258,8 @@ class MockDatabaseService implements DatabaseService {
             performedBy: clinicianName,
             performedAt: DateTime.now(),
             reason: action.indication ?? 'Discontinued via clinical plan',
+            planId: planId,
+            planTitle: planTitle,
           ),
         );
       }
@@ -2107,7 +2283,7 @@ class MockDatabaseService implements DatabaseService {
   }
 
   @override
-  Future<String> ensureActivePlanForEncounter({
+  Future<ClinicalPlan> ensureActivePlanForEncounter({
     required String patientId,
     required String encounterId,
     String? clinicianName,
@@ -2116,7 +2292,6 @@ class MockDatabaseService implements DatabaseService {
         ? Get.find<AuthService>().currentUser
         : null;
     final currentUserId = user?.uid;
-    final currentUserName = user?.name ?? clinicianName ?? 'Dr. Clinician';
 
     final activePlans = _clinicalPlans
         .where(
@@ -2126,17 +2301,15 @@ class MockDatabaseService implements DatabaseService {
 
     // Prefer an active plan authored by the current user for this encounter
     final userPlan = activePlans.firstWhereOrNull(
-      (p) =>
-          (currentUserId != null && p.createdById == currentUserId) ||
-          p.createdBy == currentUserName,
+      (p) => currentUserId != null && p.createdById == currentUserId,
     );
 
     if (userPlan != null) {
-      return userPlan.id;
+      return userPlan;
     }
 
     if (activePlans.isNotEmpty) {
-      return activePlans.first.id;
+      return activePlans.first;
     }
 
     final now = DateTime.now();
@@ -2149,16 +2322,14 @@ class MockDatabaseService implements DatabaseService {
       title: 'Medication & Clinical Management Plan',
       planType: PlanType.initialManagement,
       summary: 'Auto-generated clinical action plan for encounter management',
-      createdBy: user?.name ?? clinicianName ?? 'Dr. Clinician',
       createdById: user?.uid,
-      authorRole: user?.role.displayName ?? 'Medical Doctor',
       createdAt: now,
       updatedAt: now,
       status: PlanStatus.active,
     );
 
     _clinicalPlans.add(newPlan);
-    return id;
+    return newPlan;
   }
 
   @override
@@ -2291,11 +2462,11 @@ class MockDatabaseService implements DatabaseService {
       final item = _clinicalActions[idx];
       final map = item.toMap();
       map['status'] = newStatus;
-      map['updatedAt'] = DateTime.now().toIso8601String();
+      map['updatedAt'] = AppDateTimeUtils.toUtcIsoRequired(DateTime.now());
       if (newStatus == 'completed' ||
           newStatus == 'reviewed' ||
           newStatus == 'performed') {
-        map['completedAt'] = DateTime.now().toIso8601String();
+        map['completedAt'] = AppDateTimeUtils.toUtcIsoRequired(DateTime.now());
       }
       if (notes != null && notes.isNotEmpty) {
         map['technicianNotes'] = notes;
@@ -2344,11 +2515,11 @@ class MockDatabaseService implements DatabaseService {
     await Future.delayed(const Duration(milliseconds: 150));
     String planId = order.planId;
     if (planId.isEmpty) {
-      planId = await ensureActivePlanForEncounter(
+      final plan = await ensureActivePlanForEncounter(
         patientId: order.patientId,
         encounterId: order.encounterId,
-        clinicianName: order.prescribingClinician,
       );
+      planId = plan.id;
     }
 
     final id = order.id.isEmpty
@@ -2419,6 +2590,7 @@ class MockDatabaseService implements DatabaseService {
     String orderId,
     MedicationOrderStatus status, {
     String? clinicianName,
+    String? clinicianId,
     String? reason,
     String? planId,
   }) async {
@@ -2439,12 +2611,15 @@ class MockDatabaseService implements DatabaseService {
             (isEnded && clinicianName != null && clinicianName.isNotEmpty)
             ? clinicianName
             : current.discontinuedBy,
+        discontinuedById: (isEnded && clinicianId != null && clinicianId.isNotEmpty)
+            ? clinicianId
+            : current.discontinuedById,
         discontinueReason: (isEnded && reason != null && reason.isNotEmpty)
             ? reason
             : current.discontinueReason,
-        currentInfusionStatus: isEnded
-            ? 'stopped'
-            : current.currentInfusionStatus,
+        infusionState: isEnded
+            ? (current.infusionState ?? const MedicationInfusionState()).copyWith(status: 'stopped')
+            : current.infusionState,
         updatedAt: now,
       );
       _medicationOrders[idx] = updated;
@@ -2478,7 +2653,6 @@ class MockDatabaseService implements DatabaseService {
     final newId = await createMedicationOrder(
       newOrder.copyWith(
         parentOrderId: originalOrderId,
-        effectiveDate: effectiveDate,
         startAt: effectiveDate,
       ),
     );
@@ -2493,6 +2667,7 @@ class MockDatabaseService implements DatabaseService {
     required DateTime effectiveDate,
     required String adjustmentReason,
     Map<String, Map<String, String>>? changes,
+    String? planTitle,
   }) async {
     await Future.delayed(const Duration(milliseconds: 200));
 
@@ -2501,18 +2676,19 @@ class MockDatabaseService implements DatabaseService {
     );
     final origMedName = origOrder?.medicationName ?? newOrder.medicationName;
     String planId = newOrder.planId;
+    String? resolvedPlanTitle = planTitle;
     if (planId.isEmpty) {
-      planId = await ensureActivePlanForEncounter(
+      final plan = await ensureActivePlanForEncounter(
         patientId: newOrder.patientId,
         encounterId: newOrder.encounterId,
-        clinicianName: newOrder.prescribingClinician,
       );
+      planId = plan.id;
+      resolvedPlanTitle = plan.title;
     }
 
     await updateMedicationOrderStatus(
       originalOrderId,
       MedicationOrderStatus.discontinued,
-      clinicianName: newOrder.prescribingClinician,
       reason: adjustmentReason,
     );
 
@@ -2538,7 +2714,6 @@ class MockDatabaseService implements DatabaseService {
         id: '',
         planId: planId,
         parentOrderId: originalOrderId,
-        effectiveDate: effectiveDate,
         startAt: effectiveDate,
         status: MedicationOrderStatus.active,
       ),
@@ -2561,10 +2736,12 @@ class MockDatabaseService implements DatabaseService {
         medicationOrderId: newId,
         medicationName: origMedName,
         actionType: MedicationOrderActionType.adjust,
-        performedBy: newOrder.prescribingClinician,
+        performedBy: 'Clinician',
         performedAt: now,
         reason: adjustmentReason,
         changes: changes,
+        planId: planId.isNotEmpty ? planId : null,
+        planTitle: planId.isNotEmpty ? resolvedPlanTitle : null,
       ),
     );
 
@@ -2606,7 +2783,8 @@ class MockDatabaseService implements DatabaseService {
       encounterId: record.encounterId,
       scheduledTime: record.scheduledTime,
       administeredTime: record.administeredTime ?? DateTime.now(),
-      administeredBy: record.administeredBy,
+      administeredById: record.administeredById,
+      witnessId: record.witnessId,
       doseGiven: record.doseGiven,
       routeUsed: record.routeUsed,
       status: record.status,
@@ -2623,7 +2801,8 @@ class MockDatabaseService implements DatabaseService {
     String adminId, {
     required String newStatus,
     required String reason,
-    required String clinicianName,
+    String? clinicianName,
+    String? clinicianId,
   }) async {
     await Future.delayed(const Duration(milliseconds: 150));
     final idx = _medicationAdministrations.indexWhere((m) => m.id == adminId);
@@ -2636,7 +2815,8 @@ class MockDatabaseService implements DatabaseService {
         encounterId: old.encounterId,
         scheduledTime: old.scheduledTime,
         administeredTime: old.administeredTime,
-        administeredBy: old.administeredBy,
+        administeredById: old.administeredById,
+        witnessId: old.witnessId,
         doseGiven: old.doseGiven,
         routeUsed: old.routeUsed,
         status: AdministrationStatus.fromString(newStatus),
@@ -2644,7 +2824,7 @@ class MockDatabaseService implements DatabaseService {
         notes: old.notes,
         createdAt: old.createdAt,
         isAmended: true,
-        amendedBy: clinicianName,
+        amendedById: clinicianId,
         amendmentReason: reason,
       );
     }

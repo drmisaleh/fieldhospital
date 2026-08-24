@@ -1,5 +1,6 @@
 import '../models/clinical_action_models.dart';
 import '../models/clinical_plan_model.dart';
+import '../models/staged_medication_change.dart';
 
 class OrderSetTemplate {
   final String title;
@@ -113,6 +114,40 @@ class ClinicalPlanTemplates {
     }
 
     return 'Plan: ${sentences.join(" ")}';
+  }
+
+  /// Generate concise clinical narrative text from staged medication changes (Medication Center).
+  static String generateMedicationNarrativeSummary(List<StagedMedicationChange> changes) {
+    if (changes.isEmpty) return 'Plan formulated with no active orders.';
+
+    final medList = changes.map((c) {
+      switch (c.changeType) {
+        case StagedMedicationChangeType.start:
+          final o = c.newOrder;
+          if (o != null) {
+            final details = [o.dose, o.unit, o.route, o.frequency].where((s) => s.isNotEmpty).join(' ');
+            return 'START ${o.medicationName} $details'.replaceAll(RegExp(r'\s+'), ' ').trim();
+          }
+          return 'START ${c.medicationName}';
+        case StagedMedicationChangeType.adjust:
+          final o = c.newOrder;
+          if (o != null) {
+            final details = [o.dose, o.unit, o.route, o.frequency].where((s) => s.isNotEmpty).join(' ');
+            return 'ADJUST ${o.medicationName} to $details'.replaceAll(RegExp(r'\s+'), ' ').trim();
+          }
+          return 'ADJUST ${c.medicationName}';
+        case StagedMedicationChangeType.hold:
+          final reasonStr = c.reason != null && c.reason!.isNotEmpty ? ' (${c.reason})' : '';
+          return 'HOLD ${c.medicationName}$reasonStr';
+        case StagedMedicationChangeType.resume:
+          return 'RESUME ${c.medicationName}';
+        case StagedMedicationChangeType.stop:
+          final reasonStr = c.reason != null && c.reason!.isNotEmpty ? ' (${c.reason})' : '';
+          return 'STOP ${c.medicationName}$reasonStr';
+      }
+    }).join('; ');
+
+    return 'Plan: Medication orders: $medList.';
   }
 
   /// Diagnosis-aware order sets and templates

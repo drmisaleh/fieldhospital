@@ -26,8 +26,6 @@ void main() {
         dose: '500',
         unit: 'mg',
         route: 'IV',
-        frequency: 'PRN',
-        scheduleType: MedicationScheduleType.prn,
         schedule: MedicationSchedule(
           kind: ScheduleKind.prn,
           minIntervalMinutes: minIntervalMinutes,
@@ -37,7 +35,6 @@ void main() {
           prnIndication: 'Pain/Fever',
         ),
         startAt: baseTime,
-        prescribingClinician: 'Dr. Test',
         createdAt: baseTime,
         updatedAt: baseTime,
       );
@@ -56,7 +53,7 @@ void main() {
         patientId: 'p1',
         encounterId: 'e1',
         administeredTime: at,
-        administeredBy: 'Nurse',
+        administeredById: 'nurse_1',
         doseGiven: doseGiven,
         administeredDoseUnit: administeredDoseUnit,
         status: status,
@@ -65,24 +62,13 @@ void main() {
     }
 
     test(
-        'a mass-based 24h ceiling ("30 mg / 24h") never becomes a dose-count '
-        'ceiling — the historical regex-inference bug must stay dead', () {
-      // maxDailyDose is a free-text DISPLAY string only; passing a value
-      // that looks like "30" must never be interpreted as "30 doses/24h".
-      final order = buildPrnOrder(minIntervalMinutes: 0, maxDosesPer24h: null, maxDoseAmountPer24h: null);
-      final schedule = MedicationSchedule.fromLegacyFrequency(
+        'MedicationSchedule.fromPreset correctly parses PRN parameters', () {
+      final schedule = MedicationSchedule.fromPreset(
         'PRN',
-        MedicationScheduleType.prn,
-        maxDailyDose: '30 mg / 24 hours',
+        maxDosesPer24h: 4,
       );
-      // With no explicit maxDosesPer24h/maxDoseAmountPer24h supplied, the
-      // factory must fall back to the safe default (4), never derive "30"
-      // from the free-text string.
       expect(schedule.maxDosesPer24h, equals(4));
       expect(schedule.maxDoseAmountPer24h, isNull);
-      // Sanity: the order built above (no legacy maxDailyDose parsing
-      // involved) also carries no spurious count.
-      expect(order.schedule.maxDosesPer24h, isNull);
     });
 
     test('cumulative amount ceiling blocks once the running total reaches the cap, independent of dose count', () {
@@ -219,13 +205,9 @@ void main() {
         dose: '2',
         unit: 'g',
         route: 'IV',
-        frequency: 'STAT',
-        scheduleType: MedicationScheduleType.stat,
-        isStat: true,
-        schedule: MedicationSchedule(kind: ScheduleKind.oneTime),
-        course: MedicationCourse(kind: CourseKind.singleDose),
+        schedule: const MedicationSchedule(kind: ScheduleKind.oneTime),
+        course: const MedicationCourse(kind: CourseKind.singleDose),
         startAt: baseTime,
-        prescribingClinician: 'Dr. Test',
         createdAt: baseTime,
         updatedAt: baseTime,
       );
@@ -252,13 +234,9 @@ void main() {
         dose: '2',
         unit: 'g',
         route: 'IV',
-        frequency: 'STAT',
-        scheduleType: MedicationScheduleType.stat,
-        isStat: true,
-        schedule: MedicationSchedule(kind: ScheduleKind.oneTime),
-        course: MedicationCourse(kind: CourseKind.singleDose),
+        schedule: const MedicationSchedule(kind: ScheduleKind.oneTime),
+        course: const MedicationCourse(kind: CourseKind.singleDose),
         startAt: baseTime,
-        prescribingClinician: 'Dr. Test',
         createdAt: baseTime,
         updatedAt: baseTime,
       );
@@ -269,7 +247,7 @@ void main() {
         patientId: 'p1',
         encounterId: 'e1',
         administeredTime: baseTime.add(const Duration(minutes: 10)),
-        administeredBy: 'Nurse',
+        administeredById: 'nurse_1',
         status: AdministrationStatus.given,
         createdAt: baseTime,
       );
@@ -294,11 +272,9 @@ void main() {
         dose: '500',
         unit: 'mg',
         route: 'PO',
-        frequency: 'Q24H',
-        schedule: MedicationSchedule(kind: ScheduleKind.fixedInterval, intervalHours: 24),
+        schedule: const MedicationSchedule(kind: ScheduleKind.fixedInterval, intervalHours: 24),
         course: MedicationCourse(kind: CourseKind.doseCount, maxDoseCount: 3),
         startAt: baseTime,
-        prescribingClinician: 'Dr. Test',
         createdAt: baseTime,
         updatedAt: baseTime,
       );
@@ -325,7 +301,7 @@ void main() {
         encounterId: 'e1',
         scheduledTime: trueLastOccurrence.scheduledDateTime,
         administeredTime: trueLastOccurrence.scheduledDateTime.add(const Duration(minutes: 5)),
-        administeredBy: 'Nurse',
+        administeredById: 'nurse_1',
         status: AdministrationStatus.given,
         createdAt: baseTime,
       );
@@ -341,7 +317,7 @@ void main() {
         encounterId: 'e1',
         scheduledTime: occurrencesInOrder.first.scheduledDateTime,
         administeredTime: occurrencesInOrder.first.scheduledDateTime.add(const Duration(minutes: 5)),
-        administeredBy: 'Nurse',
+        administeredById: 'nurse_1',
         status: AdministrationStatus.given,
         createdAt: baseTime,
       );

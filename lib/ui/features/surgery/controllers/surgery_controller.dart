@@ -1,7 +1,9 @@
 import 'package:get/get.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/operation_theater.dart';
+import '../../../../data/models/master_data_audit_event.dart';
 import '../../../../data/repositories/surgery_repository.dart';
+import '../../../../data/services/auth_service.dart';
 
 class SurgeryController extends GetxController {
   final SurgeryRepository _surgeryRepo;
@@ -16,23 +18,41 @@ class SurgeryController extends GetxController {
 
   final RxBool isLoading = false.obs;
   final RxList<OperationTheater> operationTheaters = <OperationTheater>[].obs;
+  bool _streamsBound = false;
 
   SurgeryController(this._surgeryRepo);
 
   @override
   void onInit() {
     super.onInit();
-    // Bind the stream of surgeries
-    surgeries.bindStream(_surgeryRepo.getSurgicalQueue());
 
-    // Bind Operation Theaters stream
-    operationTheaters.bindStream(_surgeryRepo.getOTsStream());
+    // Streams query Supabase tables gated by `auth.uid() is not null` RLS
+    // policies. This controller is registered permanent at app boot (see
+    // InitialBinding), which runs before Supabase's session restore/login
+    // completes, so binding unconditionally here would seed every stream
+    // from an unauthenticated (RLS-empty) select that never gets re-run —
+    // wait for a real session before subscribing.
+    final authService = Get.find<AuthService>();
+    if (authService.currentUser != null) {
+      _bindDataStreams();
+    }
+    authService.onAuthStateChanged.listen((user) {
+      if (user != null && !_streamsBound) {
+        _bindDataStreams();
+      }
+    });
 
     // Set up auto-filtering
     ever(surgeries, (_) => _applyFilters());
     ever(filterDate, (_) => _applyFilters());
     ever(filterRoom, (_) => _applyFilters());
     ever(filterSurgeon, (_) => _applyFilters());
+  }
+
+  void _bindDataStreams() {
+    _streamsBound = true;
+    surgeries.bindStream(_surgeryRepo.getSurgicalQueue());
+    operationTheaters.bindStream(_surgeryRepo.getOTsStream());
   }
 
   void _applyFilters() {
@@ -609,7 +629,21 @@ class SurgeryController extends GetxController {
   Future<void> addOT(OperationTheater ot) async {
     try {
       isLoading.value = true;
-      await _surgeryRepo.addOT(ot);
+      final user = Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
+      final history = ot.history.isEmpty
+          ? [
+              MasterDataAuditEvent(
+                eventId: 'audit_${DateTime.now().millisecondsSinceEpoch}',
+                timestamp: DateTime.now(),
+                userId: user?.uid ?? 'system',
+                userName: user?.name ?? 'System',
+                action: 'create',
+                reason: 'Operation theater created',
+              )
+            ]
+          : ot.history;
+      final otToSave = ot.copyWith(history: history);
+      await _surgeryRepo.addOT(otToSave);
       Get.snackbar('Success', 'Operation Theater "${ot.name}" added successfully', snackPosition: SnackPosition.BOTTOM);
     } catch (e) {
       Get.snackbar('Error', 'Failed to add operation theater: $e', snackPosition: SnackPosition.BOTTOM);
@@ -618,13 +652,75 @@ class SurgeryController extends GetxController {
     }
   }
 
-  Future<void> updateOT(OperationTheater ot) async {
+  Future<void> updateOT(OperationTheater ot, {String? reason}) async {
     try {
       isLoading.value = true;
-      await _surgeryRepo.updateOT(ot);
+      final user = Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
+      final audit = MasterDataAuditEvent(
+        eventId: 'audit_${DateTime.now().millisecondsSinceEpoch}',
+        timestamp: DateTime.now(),
+        userId: user?.uid ?? 'system',
+        userName: user?.name ?? 'System',
+        action: 'update',
+        reason: reason ?? 'Operation theater updated',
+      );
+      final updatedOT = ot.copyWith(
+        history: [...ot.history, audit],
+      );
+      await _surgeryRepo.updateOT(updatedOT);
       Get.snackbar('Success', 'Operation Theater updated successfully', snackPosition: SnackPosition.BOTTOM);
     } catch (e) {
       Get.snackbar('Error', 'Failed to update operation theater: $e', snackPosition: SnackPosition.BOTTOM);
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
+  Future<void> archiveOT(OperationTheater ot, {required String reason}) async {
+    try {
+      isLoading.value = true;
+      final user = Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
+      final audit = MasterDataAuditEvent(
+        eventId: 'audit_${DateTime.now().millisecondsSinceEpoch}',
+        timestamp: DateTime.now(),
+        userId: user?.uid ?? 'system',
+        userName: user?.name ?? 'System',
+        action: 'archive',
+        reason: reason,
+      );
+      final updatedOT = ot.copyWith(
+        isActive: false,
+        history: [...ot.history, audit],
+      );
+      await _surgeryRepo.updateOT(updatedOT);
+      Get.snackbar('OT Archived', 'Operation Theater "${ot.name}" has been archived', snackPosition: SnackPosition.BOTTOM);
+    } catch (e) {
+      Get.snackbar('Error', 'Failed to archive operation theater: $e', snackPosition: SnackPosition.BOTTOM);
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
+  Future<void> reactivateOT(OperationTheater ot, {String? reason}) async {
+    try {
+      isLoading.value = true;
+      final user = Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
+      final audit = MasterDataAuditEvent(
+        eventId: 'audit_${DateTime.now().millisecondsSinceEpoch}',
+        timestamp: DateTime.now(),
+        userId: user?.uid ?? 'system',
+        userName: user?.name ?? 'System',
+        action: 'reactivate',
+        reason: reason ?? 'Operation theater reactivated',
+      );
+      final updatedOT = ot.copyWith(
+        isActive: true,
+        history: [...ot.history, audit],
+      );
+      await _surgeryRepo.updateOT(updatedOT);
+      Get.snackbar('OT Reactivated', 'Operation Theater "${ot.name}" is now active', snackPosition: SnackPosition.BOTTOM);
+    } catch (e) {
+      Get.snackbar('Error', 'Failed to reactivate operation theater: $e', snackPosition: SnackPosition.BOTTOM);
     } finally {
       isLoading.value = false;
     }
@@ -634,7 +730,7 @@ class SurgeryController extends GetxController {
     try {
       isLoading.value = true;
       await _surgeryRepo.deleteOT(otId);
-      Get.snackbar('Success', 'Operation Theater deleted successfully', snackPosition: SnackPosition.BOTTOM);
+      Get.snackbar('Success', 'Operation Theater archived successfully', snackPosition: SnackPosition.BOTTOM);
     } catch (e) {
       Get.snackbar('Error', 'Failed to delete operation theater: $e', snackPosition: SnackPosition.BOTTOM);
     } finally {

@@ -112,31 +112,31 @@ void main() {
     expect(submittedOrder, isNotNull);
     expect(submittedOrder!.schedule.kind, equals(ScheduleKind.fixedInterval));
     expect(submittedOrder!.schedule.intervalHours, equals(36));
-    expect(submittedOrder!.frequency, equals('Every 36 hours'));
+    expect(submittedOrder!.frequency, equals('Q36H'));
   });
 
-  test('MedicationSchedule.fromLegacyFrequency parses extended presets correctly', () {
-    final qhs = MedicationSchedule.fromLegacyFrequency('QHS', MedicationScheduleType.scheduled);
+  test('MedicationSchedule.fromPreset parses extended presets correctly', () {
+    final qhs = MedicationSchedule.fromPreset('QHS');
     expect(qhs.kind, equals(ScheduleKind.daily));
     expect(qhs.clockTimes, contains('21:00'));
 
-    final qod = MedicationSchedule.fromLegacyFrequency('QOD', MedicationScheduleType.scheduled);
+    final qod = MedicationSchedule.fromPreset('QOD');
     expect(qod.kind, equals(ScheduleKind.fixedInterval));
     expect(qod.intervalHours, equals(48));
 
-    final q72h = MedicationSchedule.fromLegacyFrequency('Q72H', MedicationScheduleType.scheduled);
+    final q72h = MedicationSchedule.fromPreset('Q72H');
     expect(q72h.kind, equals(ScheduleKind.fixedInterval));
     expect(q72h.intervalHours, equals(72));
 
-    final qweekly = MedicationSchedule.fromLegacyFrequency('QWEEKLY', MedicationScheduleType.scheduled);
+    final qweekly = MedicationSchedule.fromPreset('QWEEKLY');
     expect(qweekly.kind, equals(ScheduleKind.weekly));
     expect(qweekly.daysOfWeek, equals([1]));
 
-    final biw = MedicationSchedule.fromLegacyFrequency('BIW', MedicationScheduleType.scheduled);
+    final biw = MedicationSchedule.fromPreset('BIW');
     expect(biw.kind, equals(ScheduleKind.weekly));
     expect(biw.daysOfWeek, equals([1, 4]));
 
-    final tiw = MedicationSchedule.fromLegacyFrequency('TIW', MedicationScheduleType.scheduled);
+    final tiw = MedicationSchedule.fromPreset('TIW');
     expect(tiw.kind, equals(ScheduleKind.weekly));
     expect(tiw.daysOfWeek, equals([1, 3, 5]));
   });

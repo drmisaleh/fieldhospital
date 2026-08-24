@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'surgical_record.dart';
 import 'medication_models.dart';
+import '../../app/utils/app_datetime_utils.dart';
 export 'surgical_record.dart' show SurgeryStatus;
 export 'medication_models.dart';
 
@@ -319,8 +320,8 @@ class LabActionOrder extends ClinicalAction {
       'diagnosisId': diagnosisId,
       'requestedBy': requestedBy,
       'requestedById': requestedById,
-      'createdAt': createdAt.toIso8601String(),
-      'updatedAt': updatedAt.toIso8601String(),
+      'createdAt': AppDateTimeUtils.toUtcIsoRequired(createdAt),
+      'updatedAt': AppDateTimeUtils.toUtcIsoRequired(updatedAt),
       'priority': priority.name,
       'status': status,
       'actionCategory': actionCategory.name,
@@ -329,10 +330,54 @@ class LabActionOrder extends ClinicalAction {
       'clinicalNotes': clinicalNotes,
       'testResults': testResults,
       'technicianNotes': technicianNotes,
-      'completedAt': completedAt?.toIso8601String(),
+      'completedAt': AppDateTimeUtils.toUtcIso(completedAt),
       'result': result,
       'attachments': attachments,
     };
+  }
+
+  LabActionOrder copyWith({
+    String? id,
+    String? patientId,
+    String? encounterId,
+    String? planId,
+    String? diagnosisId,
+    String? requestedBy,
+    String? requestedById,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+    ActionPriority? priority,
+    String? status,
+    List<String>? tests,
+    String? specimenSource,
+    String? clinicalNotes,
+    Map<String, String>? testResults,
+    String? technicianNotes,
+    DateTime? completedAt,
+    String? result,
+    List<String>? attachments,
+  }) {
+    return LabActionOrder(
+      id: id ?? this.id,
+      patientId: patientId ?? this.patientId,
+      encounterId: encounterId ?? this.encounterId,
+      planId: planId ?? this.planId,
+      diagnosisId: diagnosisId ?? this.diagnosisId,
+      requestedBy: requestedBy ?? this.requestedBy,
+      requestedById: requestedById ?? this.requestedById,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      priority: priority ?? this.priority,
+      status: status ?? this.status,
+      tests: tests ?? this.tests,
+      specimenSource: specimenSource ?? this.specimenSource,
+      clinicalNotes: clinicalNotes ?? this.clinicalNotes,
+      testResults: testResults ?? this.testResults,
+      technicianNotes: technicianNotes ?? this.technicianNotes,
+      completedAt: completedAt ?? this.completedAt,
+      result: result ?? this.result,
+      attachments: attachments ?? this.attachments,
+    );
   }
 
   factory LabActionOrder.fromMap(Map<String, dynamic> map, {String? docId}) {
@@ -344,12 +389,8 @@ class LabActionOrder extends ClinicalAction {
       diagnosisId: map['diagnosisId'],
       requestedBy: map['requestedBy'] ?? 'Clinician',
       requestedById: map['requestedById'],
-      createdAt: map['createdAt'] != null
-          ? DateTime.parse(map['createdAt'])
-          : DateTime.now(),
-      updatedAt: map['updatedAt'] != null
-          ? DateTime.parse(map['updatedAt'])
-          : DateTime.now(),
+      createdAt: AppDateTimeUtils.parseToLocalRequired(map['createdAt']),
+      updatedAt: AppDateTimeUtils.parseToLocalRequired(map['updatedAt']),
       priority: ActionPriority.fromString(map['priority']),
       status: map['status'] ?? 'requested',
       tests: List<String>.from(map['tests'] ?? []),
@@ -357,9 +398,7 @@ class LabActionOrder extends ClinicalAction {
       clinicalNotes: map['clinicalNotes'],
       testResults: Map<String, String>.from(map['testResults'] ?? {}),
       technicianNotes: map['technicianNotes'],
-      completedAt: map['completedAt'] != null
-          ? DateTime.parse(map['completedAt'])
-          : null,
+      completedAt: AppDateTimeUtils.parseToLocal(map['completedAt']),
       result: map['result'],
       attachments: List<String>.from(map['attachments'] ?? []),
     );
@@ -385,6 +424,7 @@ class RadiologyActionOrder extends ClinicalAction {
     required super.planId,
     super.diagnosisId,
     required super.requestedBy,
+    super.requestedById,
     required super.createdAt,
     required super.updatedAt,
     super.priority,
@@ -405,6 +445,52 @@ class RadiologyActionOrder extends ClinicalAction {
           description: clinicalIndication,
         );
 
+  RadiologyActionOrder copyWith({
+    String? id,
+    String? patientId,
+    String? encounterId,
+    String? planId,
+    String? diagnosisId,
+    String? requestedBy,
+    String? requestedById,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+    ActionPriority? priority,
+    String? status,
+    String? modality,
+    String? bodySite,
+    String? clinicalIndication,
+    bool? contrast,
+    String? reportSummary,
+    String? technicianNotes,
+    DateTime? completedAt,
+    List<String>? tests,
+    List<String>? attachments,
+  }) {
+    return RadiologyActionOrder(
+      id: id ?? this.id,
+      patientId: patientId ?? this.patientId,
+      encounterId: encounterId ?? this.encounterId,
+      planId: planId ?? this.planId,
+      diagnosisId: diagnosisId ?? this.diagnosisId,
+      requestedBy: requestedBy ?? this.requestedBy,
+      requestedById: requestedById ?? this.requestedById,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      priority: priority ?? this.priority,
+      status: status ?? this.status,
+      modality: modality ?? this.modality,
+      bodySite: bodySite ?? this.bodySite,
+      clinicalIndication: clinicalIndication ?? this.clinicalIndication,
+      contrast: contrast ?? this.contrast,
+      reportSummary: reportSummary ?? this.reportSummary,
+      technicianNotes: technicianNotes ?? this.technicianNotes,
+      completedAt: completedAt ?? this.completedAt,
+      tests: tests ?? this.tests,
+      attachments: attachments ?? this.attachments,
+    );
+  }
+
   String? get result => reportSummary;
 
   @override
@@ -423,8 +509,9 @@ class RadiologyActionOrder extends ClinicalAction {
       'planId': planId,
       'diagnosisId': diagnosisId,
       'requestedBy': requestedBy,
-      'createdAt': createdAt.toIso8601String(),
-      'updatedAt': updatedAt.toIso8601String(),
+      'requestedById': requestedById,
+      'createdAt': AppDateTimeUtils.toUtcIsoRequired(createdAt),
+      'updatedAt': AppDateTimeUtils.toUtcIsoRequired(updatedAt),
       'priority': priority.name,
       'status': status,
       'actionCategory': actionCategory.name,
@@ -434,7 +521,7 @@ class RadiologyActionOrder extends ClinicalAction {
       'contrast': contrast,
       'reportSummary': reportSummary,
       'technicianNotes': technicianNotes,
-      'completedAt': completedAt?.toIso8601String(),
+      'completedAt': AppDateTimeUtils.toUtcIso(completedAt),
       'tests': tests,
       'attachments': attachments,
     };
@@ -451,12 +538,9 @@ class RadiologyActionOrder extends ClinicalAction {
       planId: map['planId'] ?? '',
       diagnosisId: map['diagnosisId'],
       requestedBy: map['requestedBy'] ?? 'Clinician',
-      createdAt: map['createdAt'] != null
-          ? DateTime.parse(map['createdAt'])
-          : DateTime.now(),
-      updatedAt: map['updatedAt'] != null
-          ? DateTime.parse(map['updatedAt'])
-          : DateTime.now(),
+      requestedById: map['requestedById'],
+      createdAt: AppDateTimeUtils.parseToLocalRequired(map['createdAt']),
+      updatedAt: AppDateTimeUtils.parseToLocalRequired(map['updatedAt']),
       priority: ActionPriority.fromString(map['priority']),
       status: map['status'] ?? 'requested',
       modality: map['modality'] ?? 'X-ray',
@@ -465,9 +549,7 @@ class RadiologyActionOrder extends ClinicalAction {
       contrast: map['contrast'] ?? false,
       reportSummary: map['reportSummary'] ?? map['result'],
       technicianNotes: map['technicianNotes'],
-      completedAt: map['completedAt'] != null
-          ? DateTime.parse(map['completedAt'])
-          : null,
+      completedAt: AppDateTimeUtils.parseToLocal(map['completedAt']),
       tests: map['tests'] != null ? List<String>.from(map['tests']) : null,
       attachments: List<String>.from(map['attachments'] ?? []),
     );
@@ -522,6 +604,33 @@ class MedicationActionOrder extends ClinicalAction {
     final numericDose = parts.isNotEmpty ? parts.first : dose;
     final unit = parts.length > 1 ? parts.sublist(1).join(' ') : 'mg';
 
+    final schedule = MedicationSchedule.fromPreset(
+      frequency,
+      prnIndication: indication,
+    );
+
+    final MedicationCourse course;
+    if (frequency == 'STAT') {
+      course = const MedicationCourse(kind: CourseKind.singleDose);
+    } else if (duration != null && duration!.isNotEmpty) {
+      final matchDays = RegExp(r'(\d+)\s*day', caseSensitive: false).firstMatch(duration!);
+      final matchDoses = RegExp(r'(\d+)\s*dose', caseSensitive: false).firstMatch(duration!);
+      if (matchDays != null) {
+        course = MedicationCourse(kind: CourseKind.duration, durationDays: int.tryParse(matchDays.group(1)!));
+      } else if (matchDoses != null) {
+        course = MedicationCourse(kind: CourseKind.doseCount, maxDoseCount: int.tryParse(matchDoses.group(1)!));
+      } else {
+        final days = int.tryParse(duration!);
+        if (days != null) {
+          course = MedicationCourse(kind: CourseKind.duration, durationDays: days);
+        } else {
+          course = const MedicationCourse(kind: CourseKind.untilDiscontinued);
+        }
+      }
+    } else {
+      course = const MedicationCourse(kind: CourseKind.untilDiscontinued);
+    }
+
     return MedicationOrder(
       id: id,
       patientId: patientId,
@@ -533,18 +642,11 @@ class MedicationActionOrder extends ClinicalAction {
       dose: numericDose,
       unit: unit,
       route: route,
-      frequency: frequency,
-      scheduleType: frequency == 'STAT'
-          ? MedicationScheduleType.stat
-          : (indication?.toLowerCase().contains('prn') == true || frequency.contains('PRN')
-              ? MedicationScheduleType.prn
-              : MedicationScheduleType.scheduled),
-      duration: duration,
+      schedule: schedule,
+      course: course,
       startAt: createdAt,
       indication: indication,
       priority: priority,
-      prescribingClinician: requestedBy,
-      prescribingClinicianId: requestedById,
       createdAt: createdAt,
       updatedAt: updatedAt,
       status: MedicationOrderStatus.fromString(status),
@@ -558,8 +660,8 @@ class MedicationActionOrder extends ClinicalAction {
       encounterId: order.encounterId,
       planId: order.planId,
       diagnosisId: order.diagnosisId,
-      requestedBy: order.prescribingClinician,
-      requestedById: order.prescribingClinicianId,
+      requestedBy: 'Clinician',
+      requestedById: null,
       createdAt: order.createdAt,
       updatedAt: order.updatedAt,
       priority: order.priority,
@@ -597,8 +699,8 @@ class MedicationActionOrder extends ClinicalAction {
       'diagnosisId': diagnosisId,
       'requestedBy': requestedBy,
       'requestedById': requestedById,
-      'createdAt': createdAt.toIso8601String(),
-      'updatedAt': updatedAt.toIso8601String(),
+      'createdAt': AppDateTimeUtils.toUtcIsoRequired(createdAt),
+      'updatedAt': AppDateTimeUtils.toUtcIsoRequired(updatedAt),
       'priority': priority.name,
       'status': status,
       'actionCategory': actionCategory.name,
@@ -623,7 +725,8 @@ class MedicationActionOrder extends ClinicalAction {
       encounterId: medOrder.encounterId,
       planId: medOrder.planId,
       diagnosisId: medOrder.diagnosisId,
-      requestedBy: medOrder.prescribingClinician,
+      requestedBy: map['requestedBy'] ?? 'Clinician',
+      requestedById: map['requestedById'],
       createdAt: medOrder.createdAt,
       updatedAt: medOrder.updatedAt,
       priority: medOrder.priority,
@@ -662,6 +765,7 @@ class ProcedureActionOrder extends ClinicalAction {
     required super.planId,
     super.diagnosisId,
     required super.requestedBy,
+    super.requestedById,
     required super.createdAt,
     required super.updatedAt,
     super.priority,
@@ -689,8 +793,9 @@ class ProcedureActionOrder extends ClinicalAction {
       'planId': planId,
       'diagnosisId': diagnosisId,
       'requestedBy': requestedBy,
-      'createdAt': createdAt.toIso8601String(),
-      'updatedAt': updatedAt.toIso8601String(),
+      'requestedById': requestedById,
+      'createdAt': AppDateTimeUtils.toUtcIsoRequired(createdAt),
+      'updatedAt': AppDateTimeUtils.toUtcIsoRequired(updatedAt),
       'priority': priority.name,
       'status': status,
       'actionCategory': actionCategory.name,
@@ -716,12 +821,9 @@ class ProcedureActionOrder extends ClinicalAction {
       planId: map['planId'] ?? '',
       diagnosisId: map['diagnosisId'],
       requestedBy: map['requestedBy'] ?? 'Clinician',
-      createdAt: map['createdAt'] != null
-          ? DateTime.parse(map['createdAt'])
-          : DateTime.now(),
-      updatedAt: map['updatedAt'] != null
-          ? DateTime.parse(map['updatedAt'])
-          : DateTime.now(),
+      requestedById: map['requestedById'],
+      createdAt: AppDateTimeUtils.parseToLocalRequired(map['createdAt']),
+      updatedAt: AppDateTimeUtils.parseToLocalRequired(map['updatedAt']),
       priority: ActionPriority.fromString(map['priority']),
       status: map['status'] ?? 'requested',
       procedureName: map['procedureName'] ?? '',
@@ -749,6 +851,7 @@ class BedsideActionOrder extends ClinicalAction {
     required super.planId,
     super.diagnosisId,
     required super.requestedBy,
+    super.requestedById,
     required super.createdAt,
     required super.updatedAt,
     super.priority,
@@ -771,14 +874,15 @@ class BedsideActionOrder extends ClinicalAction {
       'planId': planId,
       'diagnosisId': diagnosisId,
       'requestedBy': requestedBy,
-      'createdAt': createdAt.toIso8601String(),
-      'updatedAt': updatedAt.toIso8601String(),
+      'requestedById': requestedById,
+      'createdAt': AppDateTimeUtils.toUtcIsoRequired(createdAt),
+      'updatedAt': AppDateTimeUtils.toUtcIsoRequired(updatedAt),
       'priority': priority.name,
       'status': status,
       'actionCategory': actionCategory.name,
       'interventionName': interventionName,
       'instructions': instructions,
-      'completedAt': completedAt?.toIso8601String(),
+      'completedAt': AppDateTimeUtils.toUtcIso(completedAt),
     };
   }
 
@@ -793,19 +897,14 @@ class BedsideActionOrder extends ClinicalAction {
       planId: map['planId'] ?? '',
       diagnosisId: map['diagnosisId'],
       requestedBy: map['requestedBy'] ?? 'Clinician',
-      createdAt: map['createdAt'] != null
-          ? DateTime.parse(map['createdAt'])
-          : DateTime.now(),
-      updatedAt: map['updatedAt'] != null
-          ? DateTime.parse(map['updatedAt'])
-          : DateTime.now(),
+      requestedById: map['requestedById'],
+      createdAt: AppDateTimeUtils.parseToLocalRequired(map['createdAt']),
+      updatedAt: AppDateTimeUtils.parseToLocalRequired(map['updatedAt']),
       priority: ActionPriority.fromString(map['priority']),
       status: map['status'] ?? 'ordered',
       interventionName: map['interventionName'] ?? '',
       instructions: map['instructions'],
-      completedAt: map['completedAt'] != null
-          ? DateTime.parse(map['completedAt'])
-          : null,
+      completedAt: AppDateTimeUtils.parseToLocal(map['completedAt']),
     );
   }
 }
@@ -824,6 +923,7 @@ class ConsultationActionOrder extends ClinicalAction {
     required super.planId,
     super.diagnosisId,
     required super.requestedBy,
+    super.requestedById,
     required super.createdAt,
     required super.updatedAt,
     super.priority,
@@ -847,8 +947,9 @@ class ConsultationActionOrder extends ClinicalAction {
       'planId': planId,
       'diagnosisId': diagnosisId,
       'requestedBy': requestedBy,
-      'createdAt': createdAt.toIso8601String(),
-      'updatedAt': updatedAt.toIso8601String(),
+      'requestedById': requestedById,
+      'createdAt': AppDateTimeUtils.toUtcIsoRequired(createdAt),
+      'updatedAt': AppDateTimeUtils.toUtcIsoRequired(updatedAt),
       'priority': priority.name,
       'status': status,
       'actionCategory': actionCategory.name,
@@ -870,12 +971,9 @@ class ConsultationActionOrder extends ClinicalAction {
       planId: map['planId'] ?? '',
       diagnosisId: map['diagnosisId'],
       requestedBy: map['requestedBy'] ?? 'Clinician',
-      createdAt: map['createdAt'] != null
-          ? DateTime.parse(map['createdAt'])
-          : DateTime.now(),
-      updatedAt: map['updatedAt'] != null
-          ? DateTime.parse(map['updatedAt'])
-          : DateTime.now(),
+      requestedById: map['requestedById'],
+      createdAt: AppDateTimeUtils.parseToLocalRequired(map['createdAt']),
+      updatedAt: AppDateTimeUtils.parseToLocalRequired(map['updatedAt']),
       priority: ActionPriority.fromString(map['priority']),
       status: map['status'] ?? 'requested',
       specialty: map['specialty'] ?? '',
@@ -889,7 +987,9 @@ class ConsultationActionOrder extends ClinicalAction {
 // 7. Multi-Source Perioperative Records & Surgery Action
 class AnesthesiaRecord {
   final String? providerName;
+  final String? providerId;
   final String? technicianName;
+  final String? technicianId;
   final String? anesthesiaType;
   final String? asaScore;
   final String? airwayAssessment;
@@ -900,7 +1000,9 @@ class AnesthesiaRecord {
 
   const AnesthesiaRecord({
     this.providerName,
+    this.providerId,
     this.technicianName,
+    this.technicianId,
     this.anesthesiaType,
     this.asaScore,
     this.airwayAssessment,
@@ -917,13 +1019,15 @@ class AnesthesiaRecord {
   Map<String, dynamic> toMap() {
     return {
       'providerName': providerName,
+      'providerId': providerId,
       'technicianName': technicianName,
+      'technicianId': technicianId,
       'anesthesiaType': anesthesiaType,
       'asaScore': asaScore,
       'airwayAssessment': airwayAssessment,
       'preOpNotes': preOpNotes,
       'intraOpNotes': intraOpNotes,
-      'completedAt': completedAt?.toIso8601String(),
+      'completedAt': AppDateTimeUtils.toUtcIso(completedAt),
       'completedBy': completedBy,
     };
   }
@@ -931,22 +1035,24 @@ class AnesthesiaRecord {
   factory AnesthesiaRecord.fromMap(Map<String, dynamic> map) {
     return AnesthesiaRecord(
       providerName: map['providerName'] ?? map['anesthesiaDoctor'],
+      providerId: map['providerId'],
       technicianName: map['technicianName'] ?? map['anesthesiaTechnician'],
+      technicianId: map['technicianId'],
       anesthesiaType: map['anesthesiaType'],
       asaScore: map['asaScore'],
       airwayAssessment: map['airwayAssessment'],
       preOpNotes: map['preOpNotes'],
       intraOpNotes: map['intraOpNotes'],
-      completedAt: map['completedAt'] != null
-          ? DateTime.tryParse(map['completedAt'])
-          : null,
+      completedAt: AppDateTimeUtils.parseToLocal(map['completedAt']),
       completedBy: map['completedBy'],
     );
   }
 
   AnesthesiaRecord copyWith({
     String? providerName,
+    String? providerId,
     String? technicianName,
+    String? technicianId,
     String? anesthesiaType,
     String? asaScore,
     String? airwayAssessment,
@@ -957,7 +1063,9 @@ class AnesthesiaRecord {
   }) {
     return AnesthesiaRecord(
       providerName: providerName ?? this.providerName,
+      providerId: providerId ?? this.providerId,
       technicianName: technicianName ?? this.technicianName,
+      technicianId: technicianId ?? this.technicianId,
       anesthesiaType: anesthesiaType ?? this.anesthesiaType,
       asaScore: asaScore ?? this.asaScore,
       airwayAssessment: airwayAssessment ?? this.airwayAssessment,
@@ -971,7 +1079,9 @@ class AnesthesiaRecord {
 
 class NursingRecord {
   final String? scrubNurse;
+  final String? scrubNurseId;
   final String? circulatingNurse;
+  final String? circulatingNurseId;
   final DateTime? timeIn;
   final DateTime? incisionTime;
   final DateTime? closureTime;
@@ -984,7 +1094,9 @@ class NursingRecord {
 
   const NursingRecord({
     this.scrubNurse,
+    this.scrubNurseId,
     this.circulatingNurse,
+    this.circulatingNurseId,
     this.timeIn,
     this.incisionTime,
     this.closureTime,
@@ -1004,15 +1116,17 @@ class NursingRecord {
   Map<String, dynamic> toMap() {
     return {
       'scrubNurse': scrubNurse,
+      'scrubNurseId': scrubNurseId,
       'circulatingNurse': circulatingNurse,
-      'timeIn': timeIn?.toIso8601String(),
-      'incisionTime': incisionTime?.toIso8601String(),
-      'closureTime': closureTime?.toIso8601String(),
-      'timeOut': timeOut?.toIso8601String(),
+      'circulatingNurseId': circulatingNurseId,
+      'timeIn': AppDateTimeUtils.toUtcIso(timeIn),
+      'incisionTime': AppDateTimeUtils.toUtcIso(incisionTime),
+      'closureTime': AppDateTimeUtils.toUtcIso(closureTime),
+      'timeOut': AppDateTimeUtils.toUtcIso(timeOut),
       'whoChecklistDone': whoChecklistDone,
       'countsCorrect': countsCorrect,
       'nursingNotes': nursingNotes,
-      'completedAt': completedAt?.toIso8601String(),
+      'completedAt': AppDateTimeUtils.toUtcIso(completedAt),
       'completedBy': completedBy,
     };
   }
@@ -1020,30 +1134,26 @@ class NursingRecord {
   factory NursingRecord.fromMap(Map<String, dynamic> map) {
     return NursingRecord(
       scrubNurse: map['scrubNurse'],
+      scrubNurseId: map['scrubNurseId'],
       circulatingNurse: map['circulatingNurse'],
-      timeIn: map['timeIn'] != null ? DateTime.tryParse(map['timeIn']) : null,
-      incisionTime: map['incisionTime'] != null
-          ? DateTime.tryParse(map['incisionTime'])
-          : null,
-      closureTime: map['closureTime'] != null
-          ? DateTime.tryParse(map['closureTime'])
-          : null,
-      timeOut: map['timeOut'] != null
-          ? DateTime.tryParse(map['timeOut'])
-          : null,
+      circulatingNurseId: map['circulatingNurseId'],
+      timeIn: AppDateTimeUtils.parseToLocal(map['timeIn']),
+      incisionTime: AppDateTimeUtils.parseToLocal(map['incisionTime']),
+      closureTime: AppDateTimeUtils.parseToLocal(map['closureTime']),
+      timeOut: AppDateTimeUtils.parseToLocal(map['timeOut']),
       whoChecklistDone: map['whoChecklistDone'] ?? false,
       countsCorrect: map['countsCorrect'] ?? true,
       nursingNotes: map['nursingNotes'],
-      completedAt: map['completedAt'] != null
-          ? DateTime.tryParse(map['completedAt'])
-          : null,
+      completedAt: AppDateTimeUtils.parseToLocal(map['completedAt']),
       completedBy: map['completedBy'],
     );
   }
 
   NursingRecord copyWith({
     String? scrubNurse,
+    String? scrubNurseId,
     String? circulatingNurse,
+    String? circulatingNurseId,
     DateTime? timeIn,
     DateTime? incisionTime,
     DateTime? closureTime,
@@ -1056,7 +1166,9 @@ class NursingRecord {
   }) {
     return NursingRecord(
       scrubNurse: scrubNurse ?? this.scrubNurse,
+      scrubNurseId: scrubNurseId ?? this.scrubNurseId,
       circulatingNurse: circulatingNurse ?? this.circulatingNurse,
+      circulatingNurseId: circulatingNurseId ?? this.circulatingNurseId,
       timeIn: timeIn ?? this.timeIn,
       incisionTime: incisionTime ?? this.incisionTime,
       closureTime: closureTime ?? this.closureTime,
@@ -1072,7 +1184,9 @@ class NursingRecord {
 
 class OperativeReport {
   final String? primarySurgeon;
+  final String? primarySurgeonId;
   final String? assistantSurgeon;
+  final String? assistantSurgeonId;
   final String? patientPosition;
   final String? preOpDiagnosis;
   final String? postOpDiagnosis;
@@ -1087,7 +1201,9 @@ class OperativeReport {
 
   const OperativeReport({
     this.primarySurgeon,
+    this.primarySurgeonId,
     this.assistantSurgeon,
+    this.assistantSurgeonId,
     this.patientPosition,
     this.preOpDiagnosis,
     this.postOpDiagnosis,
@@ -1109,7 +1225,9 @@ class OperativeReport {
   Map<String, dynamic> toMap() {
     return {
       'primarySurgeon': primarySurgeon,
+      'primarySurgeonId': primarySurgeonId,
       'assistantSurgeon': assistantSurgeon,
+      'assistantSurgeonId': assistantSurgeonId,
       'patientPosition': patientPosition,
       'preOpDiagnosis': preOpDiagnosis,
       'postOpDiagnosis': postOpDiagnosis,
@@ -1119,7 +1237,7 @@ class OperativeReport {
       'estimatedBloodLossMl': estimatedBloodLossMl,
       'postOpPlan': postOpPlan,
       'surgicalNotes': surgicalNotes,
-      'completedAt': completedAt?.toIso8601String(),
+      'completedAt': AppDateTimeUtils.toUtcIso(completedAt),
       'completedBy': completedBy,
     };
   }
@@ -1129,7 +1247,9 @@ class OperativeReport {
       primarySurgeon: map['primarySurgeon'] ??
           map['operatingSurgeon'] ??
           map['surgeonName'],
+      primarySurgeonId: map['primarySurgeonId'],
       assistantSurgeon: map['assistantSurgeon'],
+      assistantSurgeonId: map['assistantSurgeonId'],
       patientPosition: map['patientPosition'],
       preOpDiagnosis: map['preOpDiagnosis'],
       postOpDiagnosis: map['postOpDiagnosis'],
@@ -1139,16 +1259,16 @@ class OperativeReport {
       estimatedBloodLossMl: map['estimatedBloodLossMl'],
       postOpPlan: map['postOpPlan'],
       surgicalNotes: map['surgicalNotes'],
-      completedAt: map['completedAt'] != null
-          ? DateTime.tryParse(map['completedAt'])
-          : null,
+      completedAt: AppDateTimeUtils.parseToLocal(map['completedAt']),
       completedBy: map['completedBy'],
     );
   }
 
   OperativeReport copyWith({
     String? primarySurgeon,
+    String? primarySurgeonId,
     String? assistantSurgeon,
+    String? assistantSurgeonId,
     String? patientPosition,
     String? preOpDiagnosis,
     String? postOpDiagnosis,
@@ -1163,7 +1283,9 @@ class OperativeReport {
   }) {
     return OperativeReport(
       primarySurgeon: primarySurgeon ?? this.primarySurgeon,
+      primarySurgeonId: primarySurgeonId ?? this.primarySurgeonId,
       assistantSurgeon: assistantSurgeon ?? this.assistantSurgeon,
+      assistantSurgeonId: assistantSurgeonId ?? this.assistantSurgeonId,
       patientPosition: patientPosition ?? this.patientPosition,
       preOpDiagnosis: preOpDiagnosis ?? this.preOpDiagnosis,
       postOpDiagnosis: postOpDiagnosis ?? this.postOpDiagnosis,
@@ -1215,6 +1337,7 @@ class SurgeryActionOrder extends ClinicalAction {
     required super.planId,
     super.diagnosisId,
     required super.requestedBy,
+    super.requestedById,
     required super.createdAt,
     required super.updatedAt,
     super.priority,
@@ -1319,14 +1442,15 @@ class SurgeryActionOrder extends ClinicalAction {
       'planId': planId,
       'diagnosisId': diagnosisId,
       'requestedBy': requestedBy,
-      'createdAt': createdAt.toIso8601String(),
-      'updatedAt': updatedAt.toIso8601String(),
+      'requestedById': requestedById,
+      'createdAt': AppDateTimeUtils.toUtcIsoRequired(createdAt),
+      'updatedAt': AppDateTimeUtils.toUtcIsoRequired(updatedAt),
       'priority': priority.name,
       'status': status,
       'actionCategory': actionCategory.name,
       'procedureName': procedureName,
       'urgency': urgency,
-      'preferredDate': preferredDate?.toIso8601String(),
+      'preferredDate': AppDateTimeUtils.toUtcIso(preferredDate),
       'operatingRoom': operatingRoom,
       'operatingRoomBooking': operatingRoomBooking,
       'consentObtained': consentObtained,
@@ -1334,11 +1458,11 @@ class SurgeryActionOrder extends ClinicalAction {
       'cancelReason': cancelReason,
       'postponementReason': postponementReason,
       'attachments': attachments,
-      'calledAt': calledAt?.toIso8601String(),
-      'preOpCheckedInAt': preOpCheckedInAt?.toIso8601String(),
-      'wheelsInAt': wheelsInAt?.toIso8601String(),
-      'pacuArrivedAt': pacuArrivedAt?.toIso8601String(),
-      'dischargedAt': dischargedAt?.toIso8601String(),
+      'calledAt': AppDateTimeUtils.toUtcIso(calledAt),
+      'preOpCheckedInAt': AppDateTimeUtils.toUtcIso(preOpCheckedInAt),
+      'wheelsInAt': AppDateTimeUtils.toUtcIso(wheelsInAt),
+      'pacuArrivedAt': AppDateTimeUtils.toUtcIso(pacuArrivedAt),
+      'dischargedAt': AppDateTimeUtils.toUtcIso(dischargedAt),
       'preOpNotes': preOpNotes,
       'pacuNotes': pacuNotes,
       'dischargeNotes': dischargeNotes,
@@ -1365,48 +1489,57 @@ class SurgeryActionOrder extends ClinicalAction {
     Map<String, dynamic> map, {
     String? docId,
   }) {
-    final anesthesiaRec = map['anesthesiaRecord'] != null
-        ? AnesthesiaRecord.fromMap(Map<String, dynamic>.from(map['anesthesiaRecord']))
-        : ((map['anesthesiaDoctor'] != null ||
-                map['anesthesiaTechnician'] != null ||
-                map['anesthesiaType'] != null)
-            ? AnesthesiaRecord(
-                providerName: map['anesthesiaDoctor'],
-                technicianName: map['anesthesiaTechnician'],
-                anesthesiaType: map['anesthesiaType'],
-              )
-            : null);
+    AnesthesiaRecord? anesthesiaRec;
+    if (map['anesthesiaRecord'] != null) {
+      anesthesiaRec = AnesthesiaRecord.fromMap(
+        Map<String, dynamic>.from(map['anesthesiaRecord']),
+      );
+    } else if (map['anesthesiaDoctor'] != null ||
+        map['anesthesiaTechnician'] != null ||
+        map['anesthesiaType'] != null) {
+      anesthesiaRec = AnesthesiaRecord(
+        providerName: map['anesthesiaDoctor'],
+        technicianName: map['anesthesiaTechnician'],
+        anesthesiaType: map['anesthesiaType'],
+      );
+    }
 
-    final nursingRec = map['nursingRecord'] != null
-        ? NursingRecord.fromMap(Map<String, dynamic>.from(map['nursingRecord']))
-        : ((map['scrubNurse'] != null || map['circulatingNurse'] != null)
-            ? NursingRecord(
-                scrubNurse: map['scrubNurse'],
-                circulatingNurse: map['circulatingNurse'],
-              )
-            : null);
+    NursingRecord? nursingRec;
+    if (map['nursingRecord'] != null) {
+      nursingRec = NursingRecord.fromMap(
+        Map<String, dynamic>.from(map['nursingRecord']),
+      );
+    } else if (map['scrubNurse'] != null || map['circulatingNurse'] != null) {
+      nursingRec = NursingRecord(
+        scrubNurse: map['scrubNurse'],
+        circulatingNurse: map['circulatingNurse'],
+      );
+    }
 
-    final opReportRec = map['operativeReport'] != null
-        ? OperativeReport.fromMap(Map<String, dynamic>.from(map['operativeReport']))
-        : ((map['operatingSurgeon'] != null ||
-                map['surgeonName'] != null ||
-                map['preOpDiagnosis'] != null ||
-                map['postOpDiagnosis'] != null ||
-                map['procedureDescription'] != null ||
-                map['findings'] != null ||
-                map['postOpPlan'] != null)
-            ? OperativeReport(
-                primarySurgeon: map['operatingSurgeon'] ?? map['surgeonName'],
-                assistantSurgeon: map['assistantSurgeon'],
-                patientPosition: map['patientPosition'],
-                preOpDiagnosis: map['preOpDiagnosis'],
-                postOpDiagnosis: map['postOpDiagnosis'],
-                procedureDescription: map['procedureDescription'],
-                findings: map['findings'],
-                postOpPlan: map['postOpPlan'],
-                surgicalNotes: map['surgicalNotes'],
-              )
-            : null);
+    OperativeReport? opReportRec;
+    if (map['operativeReport'] != null) {
+      opReportRec = OperativeReport.fromMap(
+        Map<String, dynamic>.from(map['operativeReport']),
+      );
+    } else if (map['operatingSurgeon'] != null ||
+        map['surgeonName'] != null ||
+        map['preOpDiagnosis'] != null ||
+        map['postOpDiagnosis'] != null ||
+        map['procedureDescription'] != null ||
+        map['findings'] != null ||
+        map['postOpPlan'] != null) {
+      opReportRec = OperativeReport(
+        primarySurgeon: map['operatingSurgeon'] ?? map['surgeonName'],
+        assistantSurgeon: map['assistantSurgeon'],
+        patientPosition: map['patientPosition'],
+        preOpDiagnosis: map['preOpDiagnosis'],
+        postOpDiagnosis: map['postOpDiagnosis'],
+        procedureDescription: map['procedureDescription'],
+        findings: map['findings'],
+        postOpPlan: map['postOpPlan'],
+        surgicalNotes: map['surgicalNotes'],
+      );
+    }
 
     return SurgeryActionOrder(
       id: docId ?? map['id'] ?? '',
@@ -1415,21 +1548,15 @@ class SurgeryActionOrder extends ClinicalAction {
       planId: map['planId'] ?? '',
       diagnosisId: map['diagnosisId'],
       requestedBy: map['requestedBy'] ?? 'Clinician',
-      createdAt: map['createdAt'] != null
-          ? DateTime.parse(map['createdAt'])
-          : DateTime.now(),
-      updatedAt: map['updatedAt'] != null
-          ? DateTime.parse(map['updatedAt'])
-          : DateTime.now(),
+      requestedById: map['requestedById'],
+      createdAt: AppDateTimeUtils.parseToLocalRequired(map['createdAt']),
+      updatedAt: AppDateTimeUtils.parseToLocalRequired(map['updatedAt']),
       priority: ActionPriority.fromString(map['priority']),
       status: map['status'] ?? 'pending',
       procedureName: map['procedureName'] ?? map['operationName'] ?? '',
       urgency: map['urgency'] ?? 'urgent',
-      preferredDate: map['preferredDate'] != null
-          ? DateTime.parse(map['preferredDate'])
-          : (map['scheduledDateTime'] != null
-              ? DateTime.parse(map['scheduledDateTime'])
-              : null),
+      preferredDate: AppDateTimeUtils.parseToLocal(map['preferredDate']) ??
+          AppDateTimeUtils.parseToLocal(map['scheduledDateTime']),
       operatingRoom: map['operatingRoom'],
       operatingRoomBooking: map['operatingRoomBooking'],
       consentObtained: map['consentObtained'] ?? false,
@@ -1440,19 +1567,11 @@ class SurgeryActionOrder extends ClinicalAction {
       anesthesiaRecord: anesthesiaRec,
       nursingRecord: nursingRec,
       operativeReport: opReportRec,
-      calledAt: map['calledAt'] != null ? DateTime.parse(map['calledAt']) : null,
-      preOpCheckedInAt: map['preOpCheckedInAt'] != null
-          ? DateTime.parse(map['preOpCheckedInAt'])
-          : null,
-      wheelsInAt: map['wheelsInAt'] != null
-          ? DateTime.parse(map['wheelsInAt'])
-          : null,
-      pacuArrivedAt: map['pacuArrivedAt'] != null
-          ? DateTime.parse(map['pacuArrivedAt'])
-          : null,
-      dischargedAt: map['dischargedAt'] != null
-          ? DateTime.parse(map['dischargedAt'])
-          : null,
+      calledAt: AppDateTimeUtils.parseToLocal(map['calledAt']),
+      preOpCheckedInAt: AppDateTimeUtils.parseToLocal(map['preOpCheckedInAt']),
+      wheelsInAt: AppDateTimeUtils.parseToLocal(map['wheelsInAt']),
+      pacuArrivedAt: AppDateTimeUtils.parseToLocal(map['pacuArrivedAt']),
+      dischargedAt: AppDateTimeUtils.parseToLocal(map['dischargedAt']),
       preOpNotes: map['preOpNotes'],
       pacuNotes: map['pacuNotes'],
       dischargeNotes: map['dischargeNotes'],
@@ -1541,6 +1660,7 @@ class MonitoringActionOrder extends ClinicalAction {
     required super.planId,
     super.diagnosisId,
     required super.requestedBy,
+    super.requestedById,
     required super.createdAt,
     required super.updatedAt,
     super.priority,
@@ -1563,8 +1683,9 @@ class MonitoringActionOrder extends ClinicalAction {
       'planId': planId,
       'diagnosisId': diagnosisId,
       'requestedBy': requestedBy,
-      'createdAt': createdAt.toIso8601String(),
-      'updatedAt': updatedAt.toIso8601String(),
+      'requestedById': requestedById,
+      'createdAt': AppDateTimeUtils.toUtcIsoRequired(createdAt),
+      'updatedAt': AppDateTimeUtils.toUtcIsoRequired(updatedAt),
       'priority': priority.name,
       'status': status,
       'actionCategory': actionCategory.name,
@@ -1585,12 +1706,9 @@ class MonitoringActionOrder extends ClinicalAction {
       planId: map['planId'] ?? '',
       diagnosisId: map['diagnosisId'],
       requestedBy: map['requestedBy'] ?? 'Clinician',
-      createdAt: map['createdAt'] != null
-          ? DateTime.parse(map['createdAt'])
-          : DateTime.now(),
-      updatedAt: map['updatedAt'] != null
-          ? DateTime.parse(map['updatedAt'])
-          : DateTime.now(),
+      requestedById: map['requestedById'],
+      createdAt: AppDateTimeUtils.parseToLocalRequired(map['createdAt']),
+      updatedAt: AppDateTimeUtils.parseToLocalRequired(map['updatedAt']),
       priority: ActionPriority.fromString(map['priority']),
       status: map['status'] ?? 'active',
       parameter: map['parameter'] ?? '',
@@ -1612,6 +1730,7 @@ class NursingInstructionActionOrder extends ClinicalAction {
     required super.planId,
     super.diagnosisId,
     required super.requestedBy,
+    super.requestedById,
     required super.createdAt,
     required super.updatedAt,
     super.priority,
@@ -1633,8 +1752,9 @@ class NursingInstructionActionOrder extends ClinicalAction {
       'planId': planId,
       'diagnosisId': diagnosisId,
       'requestedBy': requestedBy,
-      'createdAt': createdAt.toIso8601String(),
-      'updatedAt': updatedAt.toIso8601String(),
+      'requestedById': requestedById,
+      'createdAt': AppDateTimeUtils.toUtcIsoRequired(createdAt),
+      'updatedAt': AppDateTimeUtils.toUtcIsoRequired(updatedAt),
       'priority': priority.name,
       'status': status,
       'actionCategory': actionCategory.name,
@@ -1654,12 +1774,9 @@ class NursingInstructionActionOrder extends ClinicalAction {
       planId: map['planId'] ?? '',
       diagnosisId: map['diagnosisId'],
       requestedBy: map['requestedBy'] ?? 'Clinician',
-      createdAt: map['createdAt'] != null
-          ? DateTime.parse(map['createdAt'])
-          : DateTime.now(),
-      updatedAt: map['updatedAt'] != null
-          ? DateTime.parse(map['updatedAt'])
-          : DateTime.now(),
+      requestedById: map['requestedById'],
+      createdAt: AppDateTimeUtils.parseToLocalRequired(map['createdAt']),
+      updatedAt: AppDateTimeUtils.parseToLocalRequired(map['updatedAt']),
       priority: ActionPriority.fromString(map['priority']),
       status: map['status'] ?? 'ordered',
       instruction: map['instruction'] ?? '',
@@ -1681,6 +1798,7 @@ class FollowUpActionOrder extends ClinicalAction {
     required super.planId,
     super.diagnosisId,
     required super.requestedBy,
+    super.requestedById,
     required super.createdAt,
     required super.updatedAt,
     super.priority,
@@ -1703,13 +1821,14 @@ class FollowUpActionOrder extends ClinicalAction {
       'planId': planId,
       'diagnosisId': diagnosisId,
       'requestedBy': requestedBy,
-      'createdAt': createdAt.toIso8601String(),
-      'updatedAt': updatedAt.toIso8601String(),
+      'requestedById': requestedById,
+      'createdAt': AppDateTimeUtils.toUtcIsoRequired(createdAt),
+      'updatedAt': AppDateTimeUtils.toUtcIsoRequired(updatedAt),
       'priority': priority.name,
       'status': status,
       'actionCategory': actionCategory.name,
       'followUpTitle': followUpTitle,
-      'targetDate': targetDate?.toIso8601String(),
+      'targetDate': AppDateTimeUtils.toUtcIso(targetDate),
       'reminderNotes': reminderNotes,
     };
   }
@@ -1725,18 +1844,13 @@ class FollowUpActionOrder extends ClinicalAction {
       planId: map['planId'] ?? '',
       diagnosisId: map['diagnosisId'],
       requestedBy: map['requestedBy'] ?? 'Clinician',
-      createdAt: map['createdAt'] != null
-          ? DateTime.parse(map['createdAt'])
-          : DateTime.now(),
-      updatedAt: map['updatedAt'] != null
-          ? DateTime.parse(map['updatedAt'])
-          : DateTime.now(),
+      requestedById: map['requestedById'],
+      createdAt: AppDateTimeUtils.parseToLocalRequired(map['createdAt']),
+      updatedAt: AppDateTimeUtils.parseToLocalRequired(map['updatedAt']),
       priority: ActionPriority.fromString(map['priority']),
       status: map['status'] ?? 'ordered',
       followUpTitle: map['followUpTitle'] ?? map['title'] ?? 'Follow-up',
-      targetDate: map['targetDate'] != null
-          ? DateTime.parse(map['targetDate'])
-          : null,
+      targetDate: AppDateTimeUtils.parseToLocal(map['targetDate']),
       reminderNotes: map['reminderNotes'],
     );
   }
@@ -1756,6 +1870,7 @@ class ReferralActionOrder extends ClinicalAction {
     required super.planId,
     super.diagnosisId,
     required super.requestedBy,
+    super.requestedById,
     required super.createdAt,
     required super.updatedAt,
     super.priority,
@@ -1779,8 +1894,9 @@ class ReferralActionOrder extends ClinicalAction {
       'planId': planId,
       'diagnosisId': diagnosisId,
       'requestedBy': requestedBy,
-      'createdAt': createdAt.toIso8601String(),
-      'updatedAt': updatedAt.toIso8601String(),
+      'requestedById': requestedById,
+      'createdAt': AppDateTimeUtils.toUtcIsoRequired(createdAt),
+      'updatedAt': AppDateTimeUtils.toUtcIsoRequired(updatedAt),
       'priority': priority.name,
       'status': status,
       'actionCategory': actionCategory.name,
@@ -1802,12 +1918,9 @@ class ReferralActionOrder extends ClinicalAction {
       planId: map['planId'] ?? '',
       diagnosisId: map['diagnosisId'],
       requestedBy: map['requestedBy'] ?? 'Clinician',
-      createdAt: map['createdAt'] != null
-          ? DateTime.parse(map['createdAt'])
-          : DateTime.now(),
-      updatedAt: map['updatedAt'] != null
-          ? DateTime.parse(map['updatedAt'])
-          : DateTime.now(),
+      requestedById: map['requestedById'],
+      createdAt: AppDateTimeUtils.parseToLocalRequired(map['createdAt']),
+      updatedAt: AppDateTimeUtils.parseToLocalRequired(map['updatedAt']),
       priority: ActionPriority.fromString(map['priority']),
       status: map['status'] ?? 'ordered',
       targetFacility: map['targetFacility'] ?? '',
@@ -1821,7 +1934,7 @@ class ReferralActionOrder extends ClinicalAction {
 // 12. Disposition Action
 class DispositionActionOrder extends ClinicalAction {
   final String
-  dispositionType; // Admit, Transfer ICU, Transfer Ward, Discharge, Referral
+      dispositionType; // Admit, Transfer ICU, Transfer Ward, Discharge, Referral
   final String? destination;
   final String? dischargeInstructions;
   final String? conditionAtDisposition;
@@ -1833,6 +1946,7 @@ class DispositionActionOrder extends ClinicalAction {
     required super.planId,
     super.diagnosisId,
     required super.requestedBy,
+    super.requestedById,
     required super.createdAt,
     required super.updatedAt,
     super.priority,
@@ -1857,8 +1971,9 @@ class DispositionActionOrder extends ClinicalAction {
       'planId': planId,
       'diagnosisId': diagnosisId,
       'requestedBy': requestedBy,
-      'createdAt': createdAt.toIso8601String(),
-      'updatedAt': updatedAt.toIso8601String(),
+      'requestedById': requestedById,
+      'createdAt': AppDateTimeUtils.toUtcIsoRequired(createdAt),
+      'updatedAt': AppDateTimeUtils.toUtcIsoRequired(updatedAt),
       'priority': priority.name,
       'status': status,
       'actionCategory': actionCategory.name,
@@ -1880,12 +1995,9 @@ class DispositionActionOrder extends ClinicalAction {
       planId: map['planId'] ?? '',
       diagnosisId: map['diagnosisId'],
       requestedBy: map['requestedBy'] ?? 'Clinician',
-      createdAt: map['createdAt'] != null
-          ? DateTime.parse(map['createdAt'])
-          : DateTime.now(),
-      updatedAt: map['updatedAt'] != null
-          ? DateTime.parse(map['updatedAt'])
-          : DateTime.now(),
+      requestedById: map['requestedById'],
+      createdAt: AppDateTimeUtils.parseToLocalRequired(map['createdAt']),
+      updatedAt: AppDateTimeUtils.parseToLocalRequired(map['updatedAt']),
       priority: ActionPriority.fromString(map['priority']),
       status: map['status'] ?? 'ordered',
       dispositionType: map['dispositionType'] ?? 'Admit',

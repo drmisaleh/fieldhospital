@@ -3,6 +3,7 @@ import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../data/models/diagnosis_model.dart';
+import '../../auth/controllers/auth_controller.dart';
 import '../controllers/diagnosis_controller.dart';
 import 'diagnosis_form_dialog.dart';
 import 'link_order_to_diagnosis_dialog.dart';
@@ -623,7 +624,7 @@ class _DiagnosisCardState extends State<_DiagnosisCard> {
                               const SizedBox(width: 6),
                               Expanded(
                                 child: Text(
-                                  '${dateFormat.format(evt.timestamp)} - ${evt.userName}: ${evt.action} ${evt.note != null ? "(${evt.note})" : ""}',
+                                  '${dateFormat.format(evt.timestamp)} - ${Get.find<AuthController>().getUserName(evt.userId, fallback: evt.userName)}: ${evt.action} ${evt.note != null ? "(${evt.note})" : ""}',
                                   style: const TextStyle(fontSize: 11),
                                 ),
                               ),

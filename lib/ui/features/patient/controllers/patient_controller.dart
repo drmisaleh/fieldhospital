@@ -12,6 +12,8 @@ import '../../../../data/models/anthropometric_measurement.dart';
 import '../../../../data/models/clinical_plan_model.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/fluid_record.dart';
+import '../../../../data/models/master_data_audit_event.dart';
+import '../../../../data/services/auth_service.dart';
 
 class PatientController extends GetxController {
   final PatientRepository _patientRepo;
@@ -47,37 +49,47 @@ class PatientController extends GetxController {
   final RxList<Ward> wards = <Ward>[].obs;
   final RxList<OutpatientClinic> outpatientClinics = <OutpatientClinic>[].obs;
 
+  String? _boundPatientId;
   String? _boundClinicalEntriesEncounterId;
   String? _boundVitalsEncounterId;
   String? _boundAnthropometricsEncounterId;
   String? _boundFluidRecordsEncounterId;
+  bool _streamsBound = false;
 
   PatientController(this._patientRepo);
 
   PatientRepository get patientRepo => _patientRepo;
 
+  void _showNotification(String title, String message) {
+    if (Get.context != null) {
+      Get.snackbar(title, message, snackPosition: SnackPosition.BOTTOM);
+    }
+  }
+
   @override
   void onInit() {
     super.onInit();
-    // Bind patients stream
-    patients.bindStream(_patientRepo.getPatientsStream());
 
-    // Bind all encounters stream
-    allEncounters.bindStream(_patientRepo.getAllEncounters());
-
-    // Bind all anthropometrics stream
-    allAnthropometrics.bindStream(_patientRepo.getAllAnthropometrics());
-
-    // Bind lab, radiology & vitals streams
-    allLabRequests.bindStream(_patientRepo.getAllLabRequests());
-    allRadiologyRequests.bindStream(_patientRepo.getAllRadiologyRequests());
-    allVitals.bindStream(_patientRepo.getAllVitals());
-
-    // Bind wards stream
-    wards.bindStream(_patientRepo.getWardsStream());
-
-    // Bind outpatient clinics stream
-    outpatientClinics.bindStream(_patientRepo.getOutpatientClinicsStream());
+    // Streams query Supabase tables gated by `auth.uid() is not null` RLS
+    // policies. This controller is registered permanent at app boot (see
+    // InitialBinding), which runs before Supabase's session restore/login
+    // completes, so binding unconditionally here would seed every stream
+    // from an unauthenticated (RLS-empty) select that never gets re-run —
+    // wait for a real session before subscribing.
+    final authService =
+        Get.isRegistered<AuthService>() ? Get.find<AuthService>() : null;
+    if (authService != null) {
+      if (authService.currentUser != null) {
+        _bindDataStreams();
+      }
+      authService.onAuthStateChanged.listen((user) {
+        if (user != null && !_streamsBound) {
+          _bindDataStreams();
+        }
+      });
+    } else {
+      _bindDataStreams();
+    }
 
     // Auto-update filtered list on search query or patient list change
     ever(patients, (List<Patient> list) {
@@ -94,6 +106,8 @@ class PatientController extends GetxController {
     // Auto-update encounters & anthropometrics when selected patient changes
     ever(selectedPatient, (Patient? patient) {
       if (patient != null) {
+        if (_boundPatientId == patient.id) return;
+        _boundPatientId = patient.id;
         selectedPatientEncounters.bindStream(
           _patientRepo.getEncounters(patient.id),
         );
@@ -110,6 +124,7 @@ class PatientController extends GetxController {
           _patientRepo.getVitalsForPatient(patient.id),
         );
       } else {
+        _boundPatientId = null;
         selectedPatientEncounters.clear();
         selectedPatientAnthropometrics.clear();
         selectedPatientLabRequests.clear();
@@ -119,6 +134,18 @@ class PatientController extends GetxController {
     });
   }
 
+  void _bindDataStreams() {
+    _streamsBound = true;
+    patients.bindStream(_patientRepo.getPatientsStream());
+    allEncounters.bindStream(_patientRepo.getAllEncounters());
+    allAnthropometrics.bindStream(_patientRepo.getAllAnthropometrics());
+    allLabRequests.bindStream(_patientRepo.getAllLabRequests());
+    allRadiologyRequests.bindStream(_patientRepo.getAllRadiologyRequests());
+    allVitals.bindStream(_patientRepo.getAllVitals());
+    wards.bindStream(_patientRepo.getWardsStream());
+    outpatientClinics.bindStream(_patientRepo.getOutpatientClinicsStream());
+  }
+
   Future<void> selectPatientById(String patientId) async {
     final match = patients.firstWhereOrNull((p) => p.id == patientId);
     if (match != null) {
@@ -126,19 +153,19 @@ class PatientController extends GetxController {
         selectedPatient.value = match;
       }
     } else {
-      // Ensure streams are bound for patientId if not matched yet
-      selectedPatientEncounters.bindStream(
-        _patientRepo.getEncounters(patientId),
-      );
-      selectedPatientAnthropometrics.bindStream(
-        _patientRepo.getAnthropometricsStream(patientId),
-      );
-
       if (Get.isRegistered<DatabaseService>()) {
         final db = Get.find<DatabaseService>();
         final all = await db.getPatientsOnce();
         final found = all.firstWhereOrNull((p) => p.id == patientId);
         if (found != null) {
+          final idx = patients.indexWhere((p) => p.id == found.id);
+          if (idx >= 0) {
+            patients[idx] = found;
+          } else {
+            patients.insert(0, found);
+          }
+          patients.refresh();
+          _filterPatients();
           selectedPatient.value = found;
         }
       }
@@ -193,21 +220,28 @@ class PatientController extends GetxController {
       );
 
       final patientId = await _patientRepo.addPatient(newPatient);
-      Get.snackbar(
+      final registered = newPatient.copyWith(id: patientId);
+
+      // Immediately add to reactive local state and select
+      final existingIndex = patients.indexWhere((p) => p.id == patientId);
+      if (existingIndex >= 0) {
+        patients[existingIndex] = registered;
+      } else {
+        patients.insert(0, registered);
+      }
+      patients.refresh();
+      _filterPatients();
+      selectedPatient.value = registered;
+
+      _showNotification(
         'Patient Registered',
         'Name: $name',
-        snackPosition: SnackPosition.BOTTOM,
       );
-
-      // Select the newly registered patient
-      final registered = newPatient.copyWith(id: patientId);
-      selectedPatient.value = registered;
       return registered;
     } catch (e) {
-      Get.snackbar(
+      _showNotification(
         'Registration Failed',
         e.toString(),
-        snackPosition: SnackPosition.BOTTOM,
       );
       return null;
     } finally {
@@ -227,18 +261,16 @@ class PatientController extends GetxController {
       if (selectedPatient.value?.id == patient.id) {
         selectedPatient.value = patient;
       }
+      _filterPatients();
     } catch (e) {
-      Get.snackbar(
+      _showNotification(
         'Error',
         'Failed to update patient: $e',
-        snackPosition: SnackPosition.BOTTOM,
       );
     } finally {
       isLoading.value = false;
     }
   }
-
-
 
   /// Returns the next auto-increment sequence number for the given date (e.g. "001", "002", "1000").
   String getNextIcrcSequence(DateTime date) {
@@ -279,17 +311,36 @@ class PatientController extends GetxController {
         encounter = encounter.copyWith(icrcId: generateNextIcrcId(encounter.timestamp));
       }
       final id = await _patientRepo.addEncounter(encounter);
-      Get.snackbar(
+      final savedEncounter = encounter.copyWith(id: id);
+
+      // Immediately update local reactive lists
+      final allIdx = allEncounters.indexWhere((e) => e.id == id);
+      if (allIdx >= 0) {
+        allEncounters[allIdx] = savedEncounter;
+      } else {
+        allEncounters.insert(0, savedEncounter);
+      }
+      allEncounters.refresh();
+
+      if (selectedPatient.value?.id == savedEncounter.patientId) {
+        final selIdx = selectedPatientEncounters.indexWhere((e) => e.id == id);
+        if (selIdx >= 0) {
+          selectedPatientEncounters[selIdx] = savedEncounter;
+        } else {
+          selectedPatientEncounters.insert(0, savedEncounter);
+        }
+        selectedPatientEncounters.refresh();
+      }
+
+      _showNotification(
         'Success',
         'Clinical encounter recorded successfully',
-        snackPosition: SnackPosition.BOTTOM,
       );
       return id;
     } catch (e) {
-      Get.snackbar(
+      _showNotification(
         'Error',
         'Failed to log encounter: $e',
-        snackPosition: SnackPosition.BOTTOM,
       );
       rethrow;
     } finally {
@@ -297,7 +348,7 @@ class PatientController extends GetxController {
     }
   }
 
-  /// Like [addEncounter] but returns the newly created encounter's Firestore ID.
+  /// Like [addEncounter] but returns the newly created encounter's ID.
   /// Used when the caller needs to store the follow-up ID on the parent encounter.
   Future<String?> addEncounterAndGetId(ClinicalService encounter) async {
     try {
@@ -306,12 +357,32 @@ class PatientController extends GetxController {
         encounter = encounter.copyWith(icrcId: generateNextIcrcId(encounter.timestamp));
       }
       final id = await _patientRepo.addEncounter(encounter);
+      final savedEncounter = encounter.copyWith(id: id);
+
+      // Immediately update local reactive lists
+      final allIdx = allEncounters.indexWhere((e) => e.id == id);
+      if (allIdx >= 0) {
+        allEncounters[allIdx] = savedEncounter;
+      } else {
+        allEncounters.insert(0, savedEncounter);
+      }
+      allEncounters.refresh();
+
+      if (selectedPatient.value?.id == savedEncounter.patientId) {
+        final selIdx = selectedPatientEncounters.indexWhere((e) => e.id == id);
+        if (selIdx >= 0) {
+          selectedPatientEncounters[selIdx] = savedEncounter;
+        } else {
+          selectedPatientEncounters.insert(0, savedEncounter);
+        }
+        selectedPatientEncounters.refresh();
+      }
+
       return id;
     } catch (e) {
-      Get.snackbar(
+      _showNotification(
         'Error',
         'Failed to create follow-up encounter: $e',
-        snackPosition: SnackPosition.BOTTOM,
       );
       return null;
     } finally {
@@ -322,23 +393,25 @@ class PatientController extends GetxController {
   Future<void> updateEncounter(ClinicalService encounter) async {
     try {
       isLoading.value = true;
-      print(encounter.referredHospitalName);
       await _patientRepo.updateEncounter(encounter);
       final encIdx = allEncounters.indexWhere((e) => e.id == encounter.id);
       if (encIdx != -1) {
         allEncounters[encIdx] = encounter;
         allEncounters.refresh();
       }
-      Get.snackbar(
+      final selIdx = selectedPatientEncounters.indexWhere((e) => e.id == encounter.id);
+      if (selIdx != -1) {
+        selectedPatientEncounters[selIdx] = encounter;
+        selectedPatientEncounters.refresh();
+      }
+      _showNotification(
         'Success',
         'Clinical encounter updated successfully',
-        snackPosition: SnackPosition.BOTTOM,
       );
     } catch (e) {
-      Get.snackbar(
+      _showNotification(
         'Error',
         'Failed to update encounter: $e',
-        snackPosition: SnackPosition.BOTTOM,
       );
     } finally {
       isLoading.value = false;
@@ -349,16 +422,18 @@ class PatientController extends GetxController {
     try {
       isLoading.value = true;
       await _patientRepo.deleteEncounter(encounterId);
-      Get.snackbar(
+      allEncounters.removeWhere((e) => e.id == encounterId);
+      selectedPatientEncounters.removeWhere((e) => e.id == encounterId);
+      allEncounters.refresh();
+      selectedPatientEncounters.refresh();
+      _showNotification(
         'Success',
         'Clinical encounter deleted successfully',
-        snackPosition: SnackPosition.BOTTOM,
       );
     } catch (e) {
-      Get.snackbar(
+      _showNotification(
         'Error',
         'Failed to delete encounter: $e',
-        snackPosition: SnackPosition.BOTTOM,
       );
     } finally {
       isLoading.value = false;
@@ -368,37 +443,144 @@ class PatientController extends GetxController {
   Future<void> addWard(Ward ward) async {
     try {
       isLoading.value = true;
-      await _patientRepo.addWard(ward);
-      Get.snackbar(
+      final user = Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
+      final history = ward.history.isEmpty
+          ? [
+              MasterDataAuditEvent(
+                eventId: 'audit_${DateTime.now().millisecondsSinceEpoch}',
+                timestamp: DateTime.now(),
+                userId: user?.uid ?? 'system',
+                userName: user?.name ?? 'System',
+                action: 'create',
+                reason: 'Ward created',
+              )
+            ]
+          : ward.history;
+      final wardToSave = ward.copyWith(history: history);
+      final id = await _patientRepo.addWard(wardToSave);
+      final saved = wardToSave.copyWith(id: id);
+      final idx = wards.indexWhere((w) => w.id == id);
+      if (idx >= 0) {
+        wards[idx] = saved;
+      } else {
+        wards.add(saved);
+      }
+      wards.refresh();
+      _showNotification(
         'Success',
         'Ward "${ward.name}" added successfully',
-        snackPosition: SnackPosition.BOTTOM,
       );
     } catch (e) {
-      Get.snackbar(
+      _showNotification(
         'Error',
         'Failed to add ward: $e',
-        snackPosition: SnackPosition.BOTTOM,
       );
     } finally {
       isLoading.value = false;
     }
   }
 
-  Future<void> updateWard(Ward ward) async {
+  Future<void> updateWard(Ward ward, {String? reason}) async {
     try {
       isLoading.value = true;
-      await _patientRepo.updateWard(ward);
-      Get.snackbar(
+      final user = Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
+      final audit = MasterDataAuditEvent(
+        eventId: 'audit_${DateTime.now().millisecondsSinceEpoch}',
+        timestamp: DateTime.now(),
+        userId: user?.uid ?? 'system',
+        userName: user?.name ?? 'System',
+        action: 'update',
+        reason: reason ?? 'Ward details updated',
+      );
+      final updatedWard = ward.copyWith(
+        history: [...ward.history, audit],
+      );
+      await _patientRepo.updateWard(updatedWard);
+      final idx = wards.indexWhere((w) => w.id == ward.id);
+      if (idx != -1) {
+        wards[idx] = updatedWard;
+        wards.refresh();
+      }
+      _showNotification(
         'Success',
         'Ward updated successfully',
-        snackPosition: SnackPosition.BOTTOM,
       );
     } catch (e) {
-      Get.snackbar(
+      _showNotification(
         'Error',
         'Failed to update ward: $e',
-        snackPosition: SnackPosition.BOTTOM,
+      );
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
+  Future<void> archiveWard(Ward ward, {required String reason}) async {
+    try {
+      isLoading.value = true;
+      final user = Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
+      final audit = MasterDataAuditEvent(
+        eventId: 'audit_${DateTime.now().millisecondsSinceEpoch}',
+        timestamp: DateTime.now(),
+        userId: user?.uid ?? 'system',
+        userName: user?.name ?? 'System',
+        action: 'archive',
+        reason: reason,
+      );
+      final updatedWard = ward.copyWith(
+        isActive: false,
+        history: [...ward.history, audit],
+      );
+      await _patientRepo.updateWard(updatedWard);
+      final idx = wards.indexWhere((w) => w.id == ward.id);
+      if (idx != -1) {
+        wards[idx] = updatedWard;
+        wards.refresh();
+      }
+      _showNotification(
+        'Ward Archived',
+        'Ward "${ward.name}" has been archived',
+      );
+    } catch (e) {
+      _showNotification(
+        'Error',
+        'Failed to archive ward: $e',
+      );
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
+  Future<void> reactivateWard(Ward ward, {String? reason}) async {
+    try {
+      isLoading.value = true;
+      final user = Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
+      final audit = MasterDataAuditEvent(
+        eventId: 'audit_${DateTime.now().millisecondsSinceEpoch}',
+        timestamp: DateTime.now(),
+        userId: user?.uid ?? 'system',
+        userName: user?.name ?? 'System',
+        action: 'reactivate',
+        reason: reason ?? 'Ward reactivated',
+      );
+      final updatedWard = ward.copyWith(
+        isActive: true,
+        history: [...ward.history, audit],
+      );
+      await _patientRepo.updateWard(updatedWard);
+      final idx = wards.indexWhere((w) => w.id == ward.id);
+      if (idx != -1) {
+        wards[idx] = updatedWard;
+        wards.refresh();
+      }
+      _showNotification(
+        'Ward Reactivated',
+        'Ward "${ward.name}" is now active',
+      );
+    } catch (e) {
+      _showNotification(
+        'Error',
+        'Failed to reactivate ward: $e',
       );
     } finally {
       isLoading.value = false;
@@ -409,16 +591,16 @@ class PatientController extends GetxController {
     try {
       isLoading.value = true;
       await _patientRepo.deleteWard(wardId);
-      Get.snackbar(
+      wards.removeWhere((w) => w.id == wardId);
+      wards.refresh();
+      _showNotification(
         'Success',
-        'Ward deleted successfully',
-        snackPosition: SnackPosition.BOTTOM,
+        'Ward archived successfully',
       );
     } catch (e) {
-      Get.snackbar(
+      _showNotification(
         'Error',
         'Failed to delete ward: $e',
-        snackPosition: SnackPosition.BOTTOM,
       );
     } finally {
       isLoading.value = false;
@@ -428,17 +610,44 @@ class PatientController extends GetxController {
   Future<void> addAnthropometricMeasurement(AnthropometricMeasurement measurement) async {
     try {
       isLoading.value = true;
-      await _patientRepo.addAnthropometricMeasurement(measurement);
-      Get.snackbar(
+      final id = await _patientRepo.addAnthropometricMeasurement(measurement);
+      final saved = measurement.copyWith(id: id);
+      final allIdx = allAnthropometrics.indexWhere((a) => a.id == id);
+      if (allIdx >= 0) {
+        allAnthropometrics[allIdx] = saved;
+      } else {
+        allAnthropometrics.insert(0, saved);
+      }
+      allAnthropometrics.refresh();
+
+      if (selectedPatient.value?.id == saved.patientId) {
+        final pIdx = selectedPatientAnthropometrics.indexWhere((a) => a.id == id);
+        if (pIdx >= 0) {
+          selectedPatientAnthropometrics[pIdx] = saved;
+        } else {
+          selectedPatientAnthropometrics.insert(0, saved);
+        }
+        selectedPatientAnthropometrics.refresh();
+      }
+
+      if (_boundAnthropometricsEncounterId == saved.encounterId) {
+        final eIdx = selectedEncounterAnthropometrics.indexWhere((a) => a.id == id);
+        if (eIdx >= 0) {
+          selectedEncounterAnthropometrics[eIdx] = saved;
+        } else {
+          selectedEncounterAnthropometrics.insert(0, saved);
+        }
+        selectedEncounterAnthropometrics.refresh();
+      }
+
+      _showNotification(
         'Success',
         'Anthropometric measurement recorded',
-        snackPosition: SnackPosition.BOTTOM,
       );
     } catch (e) {
-      Get.snackbar(
+      _showNotification(
         'Error',
         'Failed to log anthropometrics: $e',
-        snackPosition: SnackPosition.BOTTOM,
       );
     } finally {
       isLoading.value = false;
@@ -449,16 +658,29 @@ class PatientController extends GetxController {
     try {
       isLoading.value = true;
       await _patientRepo.updateAnthropometricMeasurement(measurement);
-      Get.snackbar(
+      final allIdx = allAnthropometrics.indexWhere((a) => a.id == measurement.id);
+      if (allIdx >= 0) {
+        allAnthropometrics[allIdx] = measurement;
+        allAnthropometrics.refresh();
+      }
+      final pIdx = selectedPatientAnthropometrics.indexWhere((a) => a.id == measurement.id);
+      if (pIdx >= 0) {
+        selectedPatientAnthropometrics[pIdx] = measurement;
+        selectedPatientAnthropometrics.refresh();
+      }
+      final eIdx = selectedEncounterAnthropometrics.indexWhere((a) => a.id == measurement.id);
+      if (eIdx >= 0) {
+        selectedEncounterAnthropometrics[eIdx] = measurement;
+        selectedEncounterAnthropometrics.refresh();
+      }
+      _showNotification(
         'Success',
         'Anthropometric record updated',
-        snackPosition: SnackPosition.BOTTOM,
       );
     } catch (e) {
-      Get.snackbar(
+      _showNotification(
         'Error',
         'Failed to update anthropometrics: $e',
-        snackPosition: SnackPosition.BOTTOM,
       );
     } finally {
       isLoading.value = false;
@@ -469,16 +691,20 @@ class PatientController extends GetxController {
     try {
       isLoading.value = true;
       await _patientRepo.deleteAnthropometricMeasurement(id);
-      Get.snackbar(
+      allAnthropometrics.removeWhere((a) => a.id == id);
+      selectedPatientAnthropometrics.removeWhere((a) => a.id == id);
+      selectedEncounterAnthropometrics.removeWhere((a) => a.id == id);
+      allAnthropometrics.refresh();
+      selectedPatientAnthropometrics.refresh();
+      selectedEncounterAnthropometrics.refresh();
+      _showNotification(
         'Success',
         'Anthropometric record deleted',
-        snackPosition: SnackPosition.BOTTOM,
       );
     } catch (e) {
-      Get.snackbar(
+      _showNotification(
         'Error',
         'Failed to delete record: $e',
-        snackPosition: SnackPosition.BOTTOM,
       );
     } finally {
       isLoading.value = false;
@@ -488,37 +714,144 @@ class PatientController extends GetxController {
   Future<void> addOutpatientClinic(OutpatientClinic clinic) async {
     try {
       isLoading.value = true;
-      await _patientRepo.addOutpatientClinic(clinic);
-      Get.snackbar(
+      final user = Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
+      final history = clinic.history.isEmpty
+          ? [
+              MasterDataAuditEvent(
+                eventId: 'audit_${DateTime.now().millisecondsSinceEpoch}',
+                timestamp: DateTime.now(),
+                userId: user?.uid ?? 'system',
+                userName: user?.name ?? 'System',
+                action: 'create',
+                reason: 'Outpatient clinic created',
+              )
+            ]
+          : clinic.history;
+      final clinicToSave = clinic.copyWith(history: history);
+      final id = await _patientRepo.addOutpatientClinic(clinicToSave);
+      final saved = clinicToSave.copyWith(id: id);
+      final idx = outpatientClinics.indexWhere((c) => c.id == id);
+      if (idx >= 0) {
+        outpatientClinics[idx] = saved;
+      } else {
+        outpatientClinics.add(saved);
+      }
+      outpatientClinics.refresh();
+      _showNotification(
         'Clinic Created',
         'Outpatient Clinic "${clinic.name}" added successfully',
-        snackPosition: SnackPosition.BOTTOM,
       );
     } catch (e) {
-      Get.snackbar(
+      _showNotification(
         'Error',
         'Failed to add outpatient clinic: $e',
-        snackPosition: SnackPosition.BOTTOM,
       );
     } finally {
       isLoading.value = false;
     }
   }
 
-  Future<void> updateOutpatientClinic(OutpatientClinic clinic) async {
+  Future<void> updateOutpatientClinic(OutpatientClinic clinic, {String? reason}) async {
     try {
       isLoading.value = true;
-      await _patientRepo.updateOutpatientClinic(clinic);
-      Get.snackbar(
+      final user = Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
+      final audit = MasterDataAuditEvent(
+        eventId: 'audit_${DateTime.now().millisecondsSinceEpoch}',
+        timestamp: DateTime.now(),
+        userId: user?.uid ?? 'system',
+        userName: user?.name ?? 'System',
+        action: 'update',
+        reason: reason ?? 'Clinic details updated',
+      );
+      final updatedClinic = clinic.copyWith(
+        history: [...clinic.history, audit],
+      );
+      await _patientRepo.updateOutpatientClinic(updatedClinic);
+      final idx = outpatientClinics.indexWhere((c) => c.id == clinic.id);
+      if (idx != -1) {
+        outpatientClinics[idx] = updatedClinic;
+        outpatientClinics.refresh();
+      }
+      _showNotification(
         'Clinic Updated',
         'Outpatient Clinic "${clinic.name}" updated successfully',
-        snackPosition: SnackPosition.BOTTOM,
       );
     } catch (e) {
-      Get.snackbar(
+      _showNotification(
         'Error',
         'Failed to update outpatient clinic: $e',
-        snackPosition: SnackPosition.BOTTOM,
+      );
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
+  Future<void> archiveOutpatientClinic(OutpatientClinic clinic, {required String reason}) async {
+    try {
+      isLoading.value = true;
+      final user = Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
+      final audit = MasterDataAuditEvent(
+        eventId: 'audit_${DateTime.now().millisecondsSinceEpoch}',
+        timestamp: DateTime.now(),
+        userId: user?.uid ?? 'system',
+        userName: user?.name ?? 'System',
+        action: 'archive',
+        reason: reason,
+      );
+      final updatedClinic = clinic.copyWith(
+        isActive: false,
+        history: [...clinic.history, audit],
+      );
+      await _patientRepo.updateOutpatientClinic(updatedClinic);
+      final idx = outpatientClinics.indexWhere((c) => c.id == clinic.id);
+      if (idx != -1) {
+        outpatientClinics[idx] = updatedClinic;
+        outpatientClinics.refresh();
+      }
+      _showNotification(
+        'Clinic Archived',
+        'Clinic "${clinic.name}" has been archived',
+      );
+    } catch (e) {
+      _showNotification(
+        'Error',
+        'Failed to archive clinic: $e',
+      );
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
+  Future<void> reactivateOutpatientClinic(OutpatientClinic clinic, {String? reason}) async {
+    try {
+      isLoading.value = true;
+      final user = Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
+      final audit = MasterDataAuditEvent(
+        eventId: 'audit_${DateTime.now().millisecondsSinceEpoch}',
+        timestamp: DateTime.now(),
+        userId: user?.uid ?? 'system',
+        userName: user?.name ?? 'System',
+        action: 'reactivate',
+        reason: reason ?? 'Clinic reactivated',
+      );
+      final updatedClinic = clinic.copyWith(
+        isActive: true,
+        history: [...clinic.history, audit],
+      );
+      await _patientRepo.updateOutpatientClinic(updatedClinic);
+      final idx = outpatientClinics.indexWhere((c) => c.id == clinic.id);
+      if (idx != -1) {
+        outpatientClinics[idx] = updatedClinic;
+        outpatientClinics.refresh();
+      }
+      _showNotification(
+        'Clinic Reactivated',
+        'Clinic "${clinic.name}" is now active',
+      );
+    } catch (e) {
+      _showNotification(
+        'Error',
+        'Failed to reactivate clinic: $e',
       );
     } finally {
       isLoading.value = false;
@@ -529,16 +862,16 @@ class PatientController extends GetxController {
     try {
       isLoading.value = true;
       await _patientRepo.deleteOutpatientClinic(clinicId);
-      Get.snackbar(
+      outpatientClinics.removeWhere((c) => c.id == clinicId);
+      outpatientClinics.refresh();
+      _showNotification(
         'Clinic Removed',
-        'Outpatient Clinic removed',
-        snackPosition: SnackPosition.BOTTOM,
+        'Outpatient Clinic archived',
       );
     } catch (e) {
-      Get.snackbar(
+      _showNotification(
         'Error',
         'Failed to remove outpatient clinic: $e',
-        snackPosition: SnackPosition.BOTTOM,
       );
     } finally {
       isLoading.value = false;
@@ -550,17 +883,34 @@ class PatientController extends GetxController {
     try {
       isLoading.value = true;
       final requestId = await _patientRepo.addLabRequest(request);
-      Get.snackbar(
+      final saved = request.copyWith(id: requestId ?? request.id);
+      final allIdx = allLabRequests.indexWhere((r) => r.id == saved.id);
+      if (allIdx >= 0) {
+        allLabRequests[allIdx] = saved;
+      } else {
+        allLabRequests.insert(0, saved);
+      }
+      allLabRequests.refresh();
+
+      if (selectedPatient.value?.id == saved.patientId) {
+        final pIdx = selectedPatientLabRequests.indexWhere((r) => r.id == saved.id);
+        if (pIdx >= 0) {
+          selectedPatientLabRequests[pIdx] = saved;
+        } else {
+          selectedPatientLabRequests.insert(0, saved);
+        }
+        selectedPatientLabRequests.refresh();
+      }
+
+      _showNotification(
         'Success',
         'Laboratory test request saved',
-        snackPosition: SnackPosition.BOTTOM,
       );
       return requestId;
     } catch (e) {
-      Get.snackbar(
+      _showNotification(
         'Error',
         'Failed to save lab request: $e',
-        snackPosition: SnackPosition.BOTTOM,
       );
       return null;
     } finally {
@@ -572,16 +922,24 @@ class PatientController extends GetxController {
     try {
       isLoading.value = true;
       await _patientRepo.updateLabRequest(request);
-      Get.snackbar(
+      final allIdx = allLabRequests.indexWhere((r) => r.id == request.id);
+      if (allIdx >= 0) {
+        allLabRequests[allIdx] = request;
+        allLabRequests.refresh();
+      }
+      final pIdx = selectedPatientLabRequests.indexWhere((r) => r.id == request.id);
+      if (pIdx >= 0) {
+        selectedPatientLabRequests[pIdx] = request;
+        selectedPatientLabRequests.refresh();
+      }
+      _showNotification(
         'Success',
         'Lab request updated successfully',
-        snackPosition: SnackPosition.BOTTOM,
       );
     } catch (e) {
-      Get.snackbar(
+      _showNotification(
         'Error',
         'Failed to update lab request: $e',
-        snackPosition: SnackPosition.BOTTOM,
       );
     } finally {
       isLoading.value = false;
@@ -592,8 +950,12 @@ class PatientController extends GetxController {
     try {
       isLoading.value = true;
       await _patientRepo.deleteLabRequest(requestId);
+      allLabRequests.removeWhere((r) => r.id == requestId);
+      selectedPatientLabRequests.removeWhere((r) => r.id == requestId);
+      allLabRequests.refresh();
+      selectedPatientLabRequests.refresh();
     } catch (e) {
-      Get.snackbar('Error', 'Failed to delete lab request: $e');
+      _showNotification('Error', 'Failed to delete lab request: $e');
     } finally {
       isLoading.value = false;
     }
@@ -604,17 +966,34 @@ class PatientController extends GetxController {
     try {
       isLoading.value = true;
       final requestId = await _patientRepo.addRadiologyRequest(request);
-      Get.snackbar(
+      final saved = request.copyWith(id: requestId ?? request.id);
+      final allIdx = allRadiologyRequests.indexWhere((r) => r.id == saved.id);
+      if (allIdx >= 0) {
+        allRadiologyRequests[allIdx] = saved;
+      } else {
+        allRadiologyRequests.insert(0, saved);
+      }
+      allRadiologyRequests.refresh();
+
+      if (selectedPatient.value?.id == saved.patientId) {
+        final pIdx = selectedPatientRadiologyRequests.indexWhere((r) => r.id == saved.id);
+        if (pIdx >= 0) {
+          selectedPatientRadiologyRequests[pIdx] = saved;
+        } else {
+          selectedPatientRadiologyRequests.insert(0, saved);
+        }
+        selectedPatientRadiologyRequests.refresh();
+      }
+
+      _showNotification(
         'Success',
         'Radiology request saved',
-        snackPosition: SnackPosition.BOTTOM,
       );
       return requestId;
     } catch (e) {
-      Get.snackbar(
+      _showNotification(
         'Error',
         'Failed to save radiology request: $e',
-        snackPosition: SnackPosition.BOTTOM,
       );
       return null;
     } finally {
@@ -626,16 +1005,24 @@ class PatientController extends GetxController {
     try {
       isLoading.value = true;
       await _patientRepo.updateRadiologyRequest(request);
-      Get.snackbar(
+      final allIdx = allRadiologyRequests.indexWhere((r) => r.id == request.id);
+      if (allIdx >= 0) {
+        allRadiologyRequests[allIdx] = request;
+        allRadiologyRequests.refresh();
+      }
+      final pIdx = selectedPatientRadiologyRequests.indexWhere((r) => r.id == request.id);
+      if (pIdx >= 0) {
+        selectedPatientRadiologyRequests[pIdx] = request;
+        selectedPatientRadiologyRequests.refresh();
+      }
+      _showNotification(
         'Success',
         'Radiology request updated successfully',
-        snackPosition: SnackPosition.BOTTOM,
       );
     } catch (e) {
-      Get.snackbar(
+      _showNotification(
         'Error',
         'Failed to update radiology request: $e',
-        snackPosition: SnackPosition.BOTTOM,
       );
     } finally {
       isLoading.value = false;
@@ -646,8 +1033,12 @@ class PatientController extends GetxController {
     try {
       isLoading.value = true;
       await _patientRepo.deleteRadiologyRequest(requestId);
+      allRadiologyRequests.removeWhere((r) => r.id == requestId);
+      selectedPatientRadiologyRequests.removeWhere((r) => r.id == requestId);
+      allRadiologyRequests.refresh();
+      selectedPatientRadiologyRequests.refresh();
     } catch (e) {
-      Get.snackbar('Error', 'Failed to delete radiology request: $e');
+      _showNotification('Error', 'Failed to delete radiology request: $e');
     } finally {
       isLoading.value = false;
     }
@@ -681,14 +1072,42 @@ class PatientController extends GetxController {
     try {
       isLoading.value = true;
       final id = await _patientRepo.addVitalEntry(entry);
-      Get.snackbar(
+      final saved = entry.copyWith(id: id);
+      final allIdx = allVitals.indexWhere((v) => v.id == id);
+      if (allIdx >= 0) {
+        allVitals[allIdx] = saved;
+      } else {
+        allVitals.insert(0, saved);
+      }
+      allVitals.refresh();
+
+      if (selectedPatient.value?.id == saved.patientId) {
+        final pIdx = selectedPatientVitals.indexWhere((v) => v.id == id);
+        if (pIdx >= 0) {
+          selectedPatientVitals[pIdx] = saved;
+        } else {
+          selectedPatientVitals.insert(0, saved);
+        }
+        selectedPatientVitals.refresh();
+      }
+
+      if (_boundVitalsEncounterId == saved.encounterId) {
+        final eIdx = selectedEncounterVitals.indexWhere((v) => v.id == id);
+        if (eIdx >= 0) {
+          selectedEncounterVitals[eIdx] = saved;
+        } else {
+          selectedEncounterVitals.insert(0, saved);
+        }
+        selectedEncounterVitals.refresh();
+      }
+
+      _showNotification(
         'Success',
         'Vitals recorded successfully',
-        snackPosition: SnackPosition.BOTTOM,
       );
       return id;
     } catch (e) {
-      Get.snackbar('Error', 'Failed to record vitals: $e');
+      _showNotification('Error', 'Failed to record vitals: $e');
       return null;
     } finally {
       isLoading.value = false;
@@ -699,13 +1118,27 @@ class PatientController extends GetxController {
     try {
       isLoading.value = true;
       await _patientRepo.updateVitalEntry(entry);
-      Get.snackbar(
+      final allIdx = allVitals.indexWhere((v) => v.id == entry.id);
+      if (allIdx >= 0) {
+        allVitals[allIdx] = entry;
+        allVitals.refresh();
+      }
+      final pIdx = selectedPatientVitals.indexWhere((v) => v.id == entry.id);
+      if (pIdx >= 0) {
+        selectedPatientVitals[pIdx] = entry;
+        selectedPatientVitals.refresh();
+      }
+      final eIdx = selectedEncounterVitals.indexWhere((v) => v.id == entry.id);
+      if (eIdx >= 0) {
+        selectedEncounterVitals[eIdx] = entry;
+        selectedEncounterVitals.refresh();
+      }
+      _showNotification(
         'Success',
         'Vitals updated successfully',
-        snackPosition: SnackPosition.BOTTOM,
       );
     } catch (e) {
-      Get.snackbar('Error', 'Failed to update vitals: $e');
+      _showNotification('Error', 'Failed to update vitals: $e');
     } finally {
       isLoading.value = false;
     }
@@ -715,8 +1148,14 @@ class PatientController extends GetxController {
     try {
       isLoading.value = true;
       await _patientRepo.deleteVitalEntry(vitalId);
+      allVitals.removeWhere((v) => v.id == vitalId);
+      selectedPatientVitals.removeWhere((v) => v.id == vitalId);
+      selectedEncounterVitals.removeWhere((v) => v.id == vitalId);
+      allVitals.refresh();
+      selectedPatientVitals.refresh();
+      selectedEncounterVitals.refresh();
     } catch (e) {
-      Get.snackbar('Error', 'Failed to delete vitals: $e');
+      _showNotification('Error', 'Failed to delete vitals: $e');
     } finally {
       isLoading.value = false;
     }
@@ -734,14 +1173,13 @@ class PatientController extends GetxController {
         selectedEncounterClinicalEntries.add(newEntry);
       }
       selectedEncounterClinicalEntries.refresh();
-      Get.snackbar(
+      _showNotification(
         'Success',
         '${entry.type.displayName} entry added successfully',
-        snackPosition: SnackPosition.BOTTOM,
       );
       return id;
     } catch (e) {
-      Get.snackbar('Error', 'Failed to add clinical entry: $e');
+      _showNotification('Error', 'Failed to add clinical entry: $e');
       return null;
     } finally {
       isLoading.value = false;
@@ -757,13 +1195,12 @@ class PatientController extends GetxController {
         selectedEncounterClinicalEntries[idx] = entry;
         selectedEncounterClinicalEntries.refresh();
       }
-      Get.snackbar(
+      _showNotification(
         'Success',
         '${entry.type.displayName} entry updated (v${entry.version + 1})',
-        snackPosition: SnackPosition.BOTTOM,
       );
     } catch (e) {
-      Get.snackbar('Error', 'Failed to update clinical entry: $e');
+      _showNotification('Error', 'Failed to update clinical entry: $e');
     } finally {
       isLoading.value = false;
     }
@@ -776,7 +1213,7 @@ class PatientController extends GetxController {
       selectedEncounterClinicalEntries.removeWhere((e) => e.id == entryId);
       selectedEncounterClinicalEntries.refresh();
     } catch (e) {
-      Get.snackbar('Error', 'Failed to delete clinical entry: $e');
+      _showNotification('Error', 'Failed to delete clinical entry: $e');
     } finally {
       isLoading.value = false;
     }
@@ -816,10 +1253,18 @@ class PatientController extends GetxController {
     try {
       isLoading.value = true;
       final id = await _patientRepo.addFluidRecord(record);
-      Get.snackbar('Success', 'Fluid record saved', snackPosition: SnackPosition.BOTTOM);
+      final saved = record.copyWith(id: id);
+      final idx = selectedEncounterFluidRecords.indexWhere((f) => f.id == id);
+      if (idx >= 0) {
+        selectedEncounterFluidRecords[idx] = saved;
+      } else {
+        selectedEncounterFluidRecords.insert(0, saved);
+      }
+      selectedEncounterFluidRecords.refresh();
+      _showNotification('Success', 'Fluid record saved');
       return id;
     } catch (e) {
-      Get.snackbar('Error', 'Failed to save fluid record: $e');
+      _showNotification('Error', 'Failed to save fluid record: $e');
       return null;
     } finally {
       isLoading.value = false;
@@ -830,8 +1275,13 @@ class PatientController extends GetxController {
     try {
       isLoading.value = true;
       await _patientRepo.updateFluidRecord(record);
+      final idx = selectedEncounterFluidRecords.indexWhere((f) => f.id == record.id);
+      if (idx >= 0) {
+        selectedEncounterFluidRecords[idx] = record;
+        selectedEncounterFluidRecords.refresh();
+      }
     } catch (e) {
-      Get.snackbar('Error', 'Failed to update fluid record: $e');
+      _showNotification('Error', 'Failed to update fluid record: $e');
     } finally {
       isLoading.value = false;
     }
@@ -841,8 +1291,10 @@ class PatientController extends GetxController {
     try {
       isLoading.value = true;
       await _patientRepo.deleteFluidRecord(id);
+      selectedEncounterFluidRecords.removeWhere((f) => f.id == id);
+      selectedEncounterFluidRecords.refresh();
     } catch (e) {
-      Get.snackbar('Error', 'Failed to delete fluid record: $e');
+      _showNotification('Error', 'Failed to delete fluid record: $e');
     } finally {
       isLoading.value = false;
     }

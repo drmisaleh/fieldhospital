@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../../data/models/clinical_service.dart';
 import '../../../../../data/models/patient.dart';
 import '../../../../../data/models/fluid_record.dart';
 import '../../../../../data/models/clinical_value_interpretation.dart';
+import '../../../auth/controllers/auth_controller.dart';
 import '../../controllers/patient_controller.dart';
 
 // ---------------------------------------------------------------------------
@@ -398,6 +400,7 @@ class _QuickLookWidgetState extends State<QuickLookWidget> {
     List<FluidRecord> fluidRecords,
   ) {
     final results = <_QuickLookItem>[];
+    final authCtrl = Get.find<AuthController>();
 
     // ------ Vitals extremes ------
     double? highestTemp;
@@ -432,7 +435,8 @@ class _QuickLookWidgetState extends State<QuickLookWidget> {
     String? lowestGlucoseBy;
 
     for (final v in vitals) {
-      final who = v.takenBy ?? v.createdBy;
+      final whoRaw = v.createdBy ?? v.takenBy;
+      final who = whoRaw != null ? authCtrl.getUserName(whoRaw) : null;
 
       if (v.temperature != null) {
         if (highestTemp == null || v.temperature! > highestTemp!) {
@@ -551,7 +555,9 @@ class _QuickLookWidgetState extends State<QuickLookWidget> {
           unit: 'kg',
           timestamp: latest.timestamp,
           status: ClinicalValueStatus.unknown,
-          recordedBy: latest.recordedBy,
+          recordedBy: (latest.recordedById != null || latest.recordedBy != null)
+              ? authCtrl.getUserName(latest.recordedById ?? latest.recordedBy)
+              : null,
         ));
       }
       if (latest.height != null) {
@@ -561,7 +567,9 @@ class _QuickLookWidgetState extends State<QuickLookWidget> {
           unit: 'cm',
           timestamp: latest.timestamp,
           status: ClinicalValueStatus.unknown,
-          recordedBy: latest.recordedBy,
+          recordedBy: (latest.recordedById != null || latest.recordedBy != null)
+              ? authCtrl.getUserName(latest.recordedById ?? latest.recordedBy)
+              : null,
         ));
       }
     }

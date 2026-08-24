@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'master_data_audit_event.dart';
+import '../../app/utils/app_datetime_utils.dart';
 
 class OutpatientClinic {
   final String id;
@@ -11,6 +13,7 @@ class OutpatientClinic {
   final String? location;
   final bool isActive;
   final DateTime createdAt;
+  final List<MasterDataAuditEvent> history;
 
   OutpatientClinic({
     required this.id,
@@ -23,6 +26,7 @@ class OutpatientClinic {
     this.location,
     this.isActive = true,
     required this.createdAt,
+    this.history = const [],
   });
 
   static const List<String> dayNames = [
@@ -86,6 +90,7 @@ class OutpatientClinic {
     String? location,
     bool? isActive,
     DateTime? createdAt,
+    List<MasterDataAuditEvent>? history,
   }) {
     return OutpatientClinic(
       id: id ?? this.id,
@@ -98,6 +103,7 @@ class OutpatientClinic {
       location: location ?? this.location,
       isActive: isActive ?? this.isActive,
       createdAt: createdAt ?? this.createdAt,
+      history: history ?? this.history,
     );
   }
 
@@ -112,15 +118,25 @@ class OutpatientClinic {
       'attendingDoctor': attendingDoctor,
       'location': location,
       'isActive': isActive,
-      'createdAt': createdAt.toIso8601String(),
+      'createdAt': AppDateTimeUtils.toUtcIsoRequired(createdAt),
+      'history': history.map((e) => e.toMap()).toList(),
     };
   }
 
   factory OutpatientClinic.fromMap(Map<String, dynamic> map, {String? docId}) {
-    final rawDays = map['availableDays'];
+    final rawDays = map['availableDays'] ?? map['available_days'];
     List<int> parsedDays = [];
     if (rawDays is List) {
       parsedDays = rawDays.map((e) => (e as num).toInt()).toList();
+    }
+
+    final rawHistory = map['history'];
+    List<MasterDataAuditEvent> parsedHistory = [];
+    if (rawHistory is List) {
+      parsedHistory = rawHistory
+          .whereType<Map>()
+          .map((e) => MasterDataAuditEvent.fromMap(Map<String, dynamic>.from(e)))
+          .toList();
     }
 
     return OutpatientClinic(
@@ -128,14 +144,13 @@ class OutpatientClinic {
       name: map['name'] ?? '',
       code: map['code'] ?? '',
       availableDays: parsedDays,
-      startTime: map['startTime'] ?? '08:00',
-      endTime: map['endTime'] ?? '14:00',
-      attendingDoctor: map['attendingDoctor'],
+      startTime: map['startTime'] ?? map['start_time'] ?? '08:00',
+      endTime: map['endTime'] ?? map['end_time'] ?? '16:00',
+      attendingDoctor: map['attendingDoctor'] ?? map['attending_doctor'],
       location: map['location'],
-      isActive: map['isActive'] ?? true,
-      createdAt: map['createdAt'] != null
-          ? DateTime.parse(map['createdAt'])
-          : DateTime.now(),
+      isActive: map['isActive'] ?? map['is_active'] ?? true,
+      createdAt: AppDateTimeUtils.parseToLocalRequired(map['createdAt'] ?? map['created_at']),
+      history: parsedHistory,
     );
   }
 

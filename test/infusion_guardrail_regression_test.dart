@@ -147,8 +147,6 @@ void main() {
         dose: '4',
         unit: 'mg',
         route: 'IV',
-        frequency: 'Continuous',
-        scheduleType: MedicationScheduleType.continuous,
         schedule: MedicationSchedule(
           kind: ScheduleKind.continuous,
           infusionRate: infusionRate,
@@ -157,13 +155,8 @@ void main() {
           maxInfusionRate: maxInfusionRate,
         ),
         startAt: now,
-        prescribingClinician: 'Dr. ICU',
         createdAt: now,
         updatedAt: now,
-        dosingUnit: 'mcg/kg/min',
-        infusionRate: infusionRate,
-        minInfusionRate: minInfusionRate,
-        maxInfusionRate: maxInfusionRate,
         version: version,
       );
     }
@@ -200,17 +193,17 @@ void main() {
         dose: '25000',
         unit: 'units',
         route: 'IV',
-        frequency: 'Continuous',
-        scheduleType: MedicationScheduleType.continuous,
+        schedule: MedicationSchedule(
+          kind: ScheduleKind.continuous,
+          dosingUnit: 'units/hr',
+          infusionRate: '1000 units/hr',
+          minInfusionRate: '500 units/hr',
+          maxInfusionRate: '2000 units/hr',
+        ),
         startAt: now,
-        prescribingClinician: 'Dr. Hematologist',
         createdAt: now,
         updatedAt: now,
-        dosingUnit: 'units/hr',
-        infusionRate: '1000 units/hr',
-        currentInfusionRate: '1000 units/hr',
-        minInfusionRate: '500 units/hr',
-        maxInfusionRate: '2000 units/hr',
+        infusionState: const MedicationInfusionState(currentRate: '1000 units/hr'),
       );
     }
 
@@ -230,8 +223,10 @@ void main() {
               onActionCompleted: ({
                 required mode,
                 required rate,
-                required administeredBy,
+                administeredBy,
+                administeredById,
                 witness,
+                witnessId,
                 lineSite,
                 pumpChannel,
                 rationale,
@@ -284,8 +279,10 @@ void main() {
               onActionCompleted: ({
                 required mode,
                 required rate,
-                required administeredBy,
+                administeredBy,
+                administeredById,
                 witness,
+                witnessId,
                 lineSite,
                 pumpChannel,
                 rationale,

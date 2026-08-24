@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../data/models/medication_models.dart';
+import '../../auth/controllers/auth_controller.dart';
 
 enum InfusionActionMode {
   start,
@@ -17,8 +19,10 @@ class InfusionActionDialog extends StatefulWidget {
   final Function({
     required InfusionActionMode mode,
     required String rate,
-    required String administeredBy,
+    String? administeredBy,
+    String? administeredById,
     String? witness,
+    String? witnessId,
     String? lineSite,
     String? pumpChannel,
     String? rationale,
@@ -45,8 +49,8 @@ class _InfusionActionDialogState extends State<InfusionActionDialog> {
 
   late InfusionActionMode _currentMode;
   late TextEditingController _rateController;
-  late TextEditingController _nurseNameController;
-  late TextEditingController _witnessController;
+  String? _administeredById;
+  String? _selectedWitnessId;
   late TextEditingController _lineSiteController;
   late TextEditingController _pumpChannelController;
   late TextEditingController _rationaleController;
@@ -100,8 +104,8 @@ class _InfusionActionDialogState extends State<InfusionActionDialog> {
     final rawRateNum = currentRateStr.split(' ').first;
 
     _rateController = TextEditingController(text: rawRateNum);
-    _nurseNameController = TextEditingController(text: 'Nurse Practitioner');
-    _witnessController = TextEditingController();
+    final currentUser = Get.isRegistered<AuthController>() ? Get.find<AuthController>().user.value : null;
+    _administeredById = currentUser?.uid;
     _lineSiteController = TextEditingController(text: _commonLineSites.first);
     _pumpChannelController = TextEditingController(text: _commonPumpChannels.first);
     _rationaleController = TextEditingController(text: _commonTitrationReasons.first);
@@ -114,8 +118,6 @@ class _InfusionActionDialogState extends State<InfusionActionDialog> {
   @override
   void dispose() {
     _rateController.dispose();
-    _nurseNameController.dispose();
-    _witnessController.dispose();
     _lineSiteController.dispose();
     _pumpChannelController.dispose();
     _rationaleController.dispose();
@@ -260,37 +262,40 @@ class _InfusionActionDialogState extends State<InfusionActionDialog> {
                         _buildStopFields(),
                       ],
 
-                      const SizedBox(height: 16),
+                      // Witness Dropdown Sign-Off
+                      Builder(
+                        builder: (context) {
+                          final authCtrl = Get.isRegistered<AuthController>() ? Get.find<AuthController>() : null;
+                          final users = authCtrl != null ? authCtrl.userCache.values.toList() : [];
+                          users.sort((a, b) => a.name.compareTo(b.name));
 
-                      // Clinician & Witness Sign-Off
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextFormField(
-                              controller: _nurseNameController,
-                              decoration: const InputDecoration(
-                                labelText: 'Administering Nurse *',
-                                prefixIcon: Icon(LucideIcons.userCheck, size: 16),
-                                border: OutlineInputBorder(),
-                                isDense: true,
-                              ),
-                              validator: (v) => (v == null || v.trim().isEmpty) ? 'Required' : null,
+                          return DropdownButtonFormField<String?>(
+                            value: _selectedWitnessId,
+                            decoration: const InputDecoration(
+                              labelText: 'Dual-Nurse Witness / Co-Signer',
+                              prefixIcon: Icon(LucideIcons.shieldCheck, size: 16, color: Color(0xFF059669)),
+                              border: OutlineInputBorder(),
+                              isDense: true,
                             ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: TextFormField(
-                              controller: _witnessController,
-                              decoration: const InputDecoration(
-                                labelText: 'Dual-Nurse Witness / Co-Signer',
-                                prefixIcon: Icon(LucideIcons.shieldCheck, size: 16, color: Color(0xFF059669)),
-                                hintText: 'Optional or 2nd RN',
-                                border: OutlineInputBorder(),
-                                isDense: true,
+                            items: [
+                              const DropdownMenuItem<String?>(
+                                value: null,
+                                child: Text('None / No Co-Signer'),
                               ),
-                            ),
-                          ),
-                        ],
+                              ...users.map(
+                                (u) => DropdownMenuItem<String?>(
+                                  value: u.uid,
+                                  child: Text('${u.name} (${u.role.displayName})'),
+                                ),
+                              ),
+                            ],
+                            onChanged: (val) {
+                              setState(() {
+                                _selectedWitnessId = val;
+                              });
+                            },
+                          );
+                        },
                       ),
                       const SizedBox(height: 12),
 
@@ -695,11 +700,15 @@ class _InfusionActionDialogState extends State<InfusionActionDialog> {
       if (_notesController.text.trim().isNotEmpty) _notesController.text.trim(),
     ].join(' • ');
 
+    final authCtrl = Get.isRegistered<AuthController>() ? Get.find<AuthController>() : null;
+    final activeUser = authCtrl?.user.value;
+    final effectiveAdministeredById = _administeredById ?? activeUser?.uid;
+
     widget.onActionCompleted(
       mode: _currentMode,
       rate: rateWithUnit,
-      administeredBy: _nurseNameController.text.trim(),
-      witness: _witnessController.text.trim().isNotEmpty ? _witnessController.text.trim() : null,
+      administeredById: effectiveAdministeredById,
+      witnessId: _selectedWitnessId,
       lineSite: _lineSiteController.text.trim(),
       pumpChannel: _pumpChannelController.text.trim(),
       rationale: _rationaleController.text.trim(),

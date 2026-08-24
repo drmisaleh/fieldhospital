@@ -115,6 +115,24 @@ Deno.serve(async (req: Request) => {
       });
     }
 
+    const callerName =
+      (callerProfile as { name?: string })?.name ||
+      (caller.user_metadata?.name as string) ||
+      "Administrator";
+
+    const initialHistory = Array.isArray(body?.history) && body.history.length > 0
+      ? body.history
+      : [
+          {
+            eventId: `audit_${Date.now()}`,
+            timestamp: new Date().toISOString(),
+            userId: caller.id,
+            userName: callerName,
+            action: "create",
+            reason: "Staff user account created",
+          },
+        ];
+
     const profile = {
       id: created.user.id,
       name,
@@ -122,6 +140,7 @@ Deno.serve(async (req: Request) => {
       role,
       is_active: isActive !== false,
       created_at: new Date().toISOString(),
+      history: initialHistory,
     };
 
     const { error: profileError } = await adminClient.from("profiles").insert(profile);
@@ -141,6 +160,7 @@ Deno.serve(async (req: Request) => {
         role: profile.role,
         isActive: profile.is_active,
         createdAt: profile.created_at,
+        history: profile.history,
       },
     });
   } catch (e) {

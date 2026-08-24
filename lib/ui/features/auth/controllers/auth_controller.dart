@@ -37,6 +37,8 @@ class AuthController extends GetxController {
     });
   }
 
+  bool _isRefreshingUserCache = false;
+
   Future<void> loadUsersCache() async {
     try {
       final allUsers = await _authRepo.getAllUsers();
@@ -63,7 +65,33 @@ class AuthController extends GetxController {
     if (currentUserVal != null && currentUserVal.uid == clean) {
       return currentUserVal.name;
     }
+    // Unresolved id not in this session's cache yet (e.g. a staff account
+    // created after the cache was loaded) — refresh once in the background
+    // so the next rebuild of any Obx watching userCache picks up the real
+    // name, instead of re-fetching per lookup.
+    _refreshUserCacheOnMiss();
     return clean;
+  }
+
+  /// Returns the full cached [UserProfile] for [uid], or null if unknown.
+  /// Prefer [getUserName] for display; use this when the caller needs more
+  /// than the name (role, photo, active status, etc.).
+  UserProfile? userById(String? uid) {
+    if (uid == null || uid.trim().isEmpty) return null;
+    return userCache[uid.trim()];
+  }
+
+  /// Registered staff with the given [role], sourced entirely from the
+  /// session cache — used to populate staff-assignment pickers (surgeon,
+  /// scrub nurse, etc.) without an extra query.
+  List<UserProfile> usersByRole(UserRole role) =>
+      userCache.values.where((u) => u.role == role).toList()
+        ..sort((a, b) => a.name.compareTo(b.name));
+
+  void _refreshUserCacheOnMiss() {
+    if (_isRefreshingUserCache) return;
+    _isRefreshingUserCache = true;
+    loadUsersCache().whenComplete(() => _isRefreshingUserCache = false);
   }
 
   void _showSnackbar(

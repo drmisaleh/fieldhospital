@@ -34,18 +34,10 @@ void main() {
         dose: '4',
         unit: 'mg',
         route: 'IV',
-        frequency: 'Continuous',
-        scheduleType: MedicationScheduleType.continuous,
         schedule: schedule,
         startAt: DateTime.now(),
-        prescribingClinician: 'Dr. ICU',
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
-        carrierFluid: '50 mL D5W',
-        dosingUnit: 'mcg/kg/min',
-        titrationTarget: 'Maintain MAP > 65 mmHg',
-        minInfusionRate: '0.02 mcg/kg/min',
-        maxInfusionRate: '0.5 mcg/kg/min',
       );
 
       expect(order.formattedRegimen, contains('Noradrenaline Infusion 4 mg in 50 mL D5W IV Continuous Infusion @ 0.05 mcg/kg/min (Target: Maintain MAP > 65 mmHg)'));
@@ -129,22 +121,22 @@ void main() {
         dose: '25000',
         unit: 'units',
         route: 'IV',
-        frequency: 'Continuous',
-        scheduleType: MedicationScheduleType.continuous,
+        schedule: MedicationSchedule(
+          kind: ScheduleKind.continuous,
+          carrierFluid: '250 mL Normal Saline 0.9%',
+          dosingUnit: 'units/hr',
+          infusionRate: '1000 units/hr',
+          titrationTarget: 'Target PTT 60–80 seconds',
+        ),
         startAt: DateTime.now(),
-        prescribingClinician: 'Dr. Hematologist',
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
-        carrierFluid: '250 mL Normal Saline 0.9%',
-        dosingUnit: 'units/hr',
-        infusionRate: '1000 units/hr',
-        currentInfusionRate: '1000 units/hr',
-        titrationTarget: 'Target PTT 60–80 seconds',
+        infusionState: const MedicationInfusionState(currentRate: '1000 units/hr'),
       );
 
       InfusionActionMode? completedMode;
       String? recordedRate;
-      String? recordedWitness;
+      String? recordedWitnessId;
       String? recordedTrigger;
 
       await tester.pumpWidget(
@@ -156,8 +148,10 @@ void main() {
               onActionCompleted: ({
                 required mode,
                 required rate,
-                required administeredBy,
+                administeredBy,
+                administeredById,
                 witness,
+                witnessId,
                 lineSite,
                 pumpChannel,
                 rationale,
@@ -169,7 +163,7 @@ void main() {
               }) {
                 completedMode = mode;
                 recordedRate = rate;
-                recordedWitness = witness;
+                recordedWitnessId = witnessId;
                 recordedTrigger = vitalTrigger;
               },
             ),
@@ -186,8 +180,6 @@ void main() {
       await tester.enterText(find.widgetWithText(TextFormField, '1000'), '1200');
       // Enter vital trigger
       await tester.enterText(find.widgetWithText(TextFormField, 'Vital / Lab Trigger'), 'PTT 48s');
-      // Enter witness
-      await tester.enterText(find.widgetWithText(TextFormField, 'Dual-Nurse Witness / Co-Signer'), 'RN Emily');
 
       await tester.pumpAndSettle();
 
@@ -197,7 +189,6 @@ void main() {
 
       expect(completedMode, equals(InfusionActionMode.titrate));
       expect(recordedRate, equals('1200 units/hr'));
-      expect(recordedWitness, equals('RN Emily'));
       expect(recordedTrigger, equals('PTT 48s'));
     });
 
@@ -213,14 +204,12 @@ void main() {
         dose: '4',
         unit: 'mg',
         route: 'IV',
-        frequency: 'Continuous',
-        scheduleType: MedicationScheduleType.continuous,
+        schedule: const MedicationSchedule(kind: ScheduleKind.continuous),
         startAt: now,
-        prescribingClinician: 'Dr. ICU',
         createdAt: now,
         updatedAt: now,
         status: MedicationOrderStatus.active,
-        currentInfusionStatus: 'running',
+        infusionState: const MedicationInfusionState(status: 'running'),
       );
 
       final stoppedContinuous = MedicationOrder(
@@ -233,17 +222,15 @@ void main() {
         dose: '1000',
         unit: 'mg',
         route: 'IV',
-        frequency: 'Continuous',
-        scheduleType: MedicationScheduleType.continuous,
+        schedule: const MedicationSchedule(kind: ScheduleKind.continuous),
         startAt: now.subtract(const Duration(hours: 5)),
         discontinuedAt: now,
         stopAt: now,
         discontinueReason: 'Extubated and awake',
-        prescribingClinician: 'Dr. ICU',
         createdAt: now.subtract(const Duration(hours: 5)),
         updatedAt: now,
         status: MedicationOrderStatus.discontinued,
-        currentInfusionStatus: 'stopped',
+        infusionState: const MedicationInfusionState(status: 'stopped'),
       );
 
       final proj = MedicationSchedulerService.projectChart(

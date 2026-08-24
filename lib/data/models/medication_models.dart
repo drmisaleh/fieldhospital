@@ -1,4 +1,6 @@
+import 'package:intl/intl.dart';
 import 'clinical_action_models.dart';
+import '../../app/utils/app_datetime_utils.dart';
 
 /// Sentinel used by [MedicationOrder.copyWith] to distinguish "field not
 /// passed, keep existing value" from "field explicitly passed as null,
@@ -96,7 +98,7 @@ class MedicationSchedule {
   final String? minInfusionRate; // e.g. "2 mL/hr"
   final String? maxInfusionRate; // e.g. "30 mL/hr"
 
-  MedicationSchedule({
+  const MedicationSchedule({
     required this.kind,
     this.intervalHours,
     this.clockTimes,
@@ -115,6 +117,61 @@ class MedicationSchedule {
     this.minInfusionRate,
     this.maxInfusionRate,
   });
+
+  String get formattedSchedule {
+    switch (kind) {
+      case ScheduleKind.oneTime:
+        return 'STAT';
+      case ScheduleKind.continuous:
+        return 'Continuous';
+      case ScheduleKind.prn:
+        return 'PRN';
+      case ScheduleKind.fixedInterval:
+        if (intervalHours == 24) return 'Q24H';
+        if (intervalHours == 12) return 'BID';
+        if (intervalHours == 8) return 'Q8H';
+        if (intervalHours == 6) return 'Q6H';
+        if (intervalHours == 4) return 'Q4H';
+        if (intervalHours == 48) return 'QOD';
+        if (intervalHours == 72) return 'Q72H';
+        if (intervalHours != null) return 'Q${intervalHours}H';
+        return 'Fixed Interval';
+      case ScheduleKind.daily:
+        if (timesPerDay == 3) return 'TID';
+        if (timesPerDay == 4) return 'QID';
+        if (timesPerDay == 1) return 'Daily';
+        if (timesPerDay != null) return '$timesPerDay times daily';
+        return 'Daily';
+      case ScheduleKind.fixedTimes:
+        if (clockTimes != null && clockTimes!.isNotEmpty) {
+          return clockTimes!.join(', ');
+        }
+        return 'Fixed Times';
+      case ScheduleKind.weekly:
+        if (daysOfWeek != null && daysOfWeek!.isNotEmpty) {
+          const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+          final names = daysOfWeek!.map((d) => (d >= 1 && d <= 7) ? days[d - 1] : '$d').join(', ');
+          return 'Weekly ($names)';
+        }
+        return 'Weekly';
+    }
+  }
+
+  MedicationScheduleType toScheduleType() {
+    switch (kind) {
+      case ScheduleKind.oneTime:
+        return MedicationScheduleType.stat;
+      case ScheduleKind.prn:
+        return MedicationScheduleType.prn;
+      case ScheduleKind.continuous:
+        return MedicationScheduleType.continuous;
+      case ScheduleKind.fixedInterval:
+      case ScheduleKind.fixedTimes:
+      case ScheduleKind.daily:
+      case ScheduleKind.weekly:
+        return MedicationScheduleType.scheduled;
+    }
+  }
 
   Map<String, dynamic> toMap() {
     return {
@@ -140,7 +197,7 @@ class MedicationSchedule {
 
   factory MedicationSchedule.fromMap(Map<String, dynamic>? map) {
     if (map == null) {
-      return MedicationSchedule(kind: ScheduleKind.fixedInterval, intervalHours: 24);
+      return const MedicationSchedule(kind: ScheduleKind.fixedInterval, intervalHours: 24);
     }
     return MedicationSchedule(
       kind: ScheduleKind.fromString(map['kind']),
@@ -163,17 +220,13 @@ class MedicationSchedule {
     );
   }
 
-  factory MedicationSchedule.fromLegacyFrequency(
-    String frequency,
-    MedicationScheduleType scheduleType, {
+  factory MedicationSchedule.fromPreset(
+    String preset, {
     int? minIntervalMinutes,
-    // Legacy free-text display string (e.g. "4 g / 24 hours"). No longer
-    // parsed for enforcement — use maxDosesPer24h / maxDoseAmountPer24h
-    // + maxDoseUnit instead, which the caller must supply explicitly.
-    String? maxDailyDose,
     int? maxDosesPer24h,
     num? maxDoseAmountPer24h,
     String? maxDoseUnit,
+    String? prnIndication,
     String? infusionRate,
     String? concentration,
     String? carrierFluid,
@@ -182,10 +235,11 @@ class MedicationSchedule {
     String? minInfusionRate,
     String? maxInfusionRate,
   }) {
-    if (scheduleType == MedicationScheduleType.stat || frequency.toUpperCase() == 'STAT') {
-      return MedicationSchedule(kind: ScheduleKind.oneTime);
+    final upper = preset.toUpperCase().trim();
+    if (upper == 'STAT') {
+      return const MedicationSchedule(kind: ScheduleKind.oneTime);
     }
-    if (scheduleType == MedicationScheduleType.continuous || frequency.toUpperCase() == 'CONTINUOUS') {
+    if (upper == 'CONTINUOUS') {
       return MedicationSchedule(
         kind: ScheduleKind.continuous,
         infusionRate: infusionRate,
@@ -197,39 +251,37 @@ class MedicationSchedule {
         maxInfusionRate: maxInfusionRate,
       );
     }
-    if (scheduleType == MedicationScheduleType.prn || frequency.toUpperCase().contains('PRN')) {
-      // Only fall back to a default dose-count cap of 4/24h when the caller
-      // supplied NEITHER an explicit dose-count cap NOR a cumulative-amount
-      // cap — i.e. this order has no configured PRN safety limit at all.
-      // Never derive a dose count from a mass string (e.g. "30 mg / 24h"
-      // must never become "30 doses/24h").
-      final hasStructuredCap = maxDosesPer24h != null || maxDoseAmountPer24h != null;
+    if (upper.contains('PRN')) {
       return MedicationSchedule(
         kind: ScheduleKind.prn,
         minIntervalMinutes: minIntervalMinutes ?? 240,
-        maxDosesPer24h: maxDosesPer24h ?? (hasStructuredCap ? null : 4),
+        maxDosesPer24h: maxDosesPer24h,
         maxDoseAmountPer24h: maxDoseAmountPer24h,
         maxDoseUnit: maxDoseUnit,
-        prnIndication: 'As needed',
+        prnIndication: prnIndication ?? 'As needed',
       );
     }
+    if (upper == 'QHS' || upper.contains('BEDTIME')) {
+      return const MedicationSchedule(kind: ScheduleKind.daily, timesPerDay: 1, clockTimes: ['21:00']);
+    }
+    if (upper == 'TID') {
+      return const MedicationSchedule(kind: ScheduleKind.daily, timesPerDay: 3, clockTimes: ['08:00', '14:00', '20:00']);
+    }
+    if (upper == 'QID') {
+      return const MedicationSchedule(kind: ScheduleKind.daily, timesPerDay: 4, clockTimes: ['08:00', '12:00', '16:00', '20:00']);
+    }
+    if (upper == 'Q4H') return const MedicationSchedule(kind: ScheduleKind.fixedInterval, intervalHours: 4);
+    if (upper == 'Q6H') return const MedicationSchedule(kind: ScheduleKind.fixedInterval, intervalHours: 6);
+    if (upper == 'Q8H') return const MedicationSchedule(kind: ScheduleKind.fixedInterval, intervalHours: 8);
+    if (upper == 'Q12H' || upper == 'BID') return const MedicationSchedule(kind: ScheduleKind.fixedInterval, intervalHours: 12);
+    if (upper == 'QD' || upper == 'Q24H' || upper == 'DAILY' || upper == 'ONCE') return const MedicationSchedule(kind: ScheduleKind.fixedInterval, intervalHours: 24);
+    if (upper == 'QOD' || upper.contains('48H')) return const MedicationSchedule(kind: ScheduleKind.fixedInterval, intervalHours: 48);
+    if (upper == 'Q72H' || upper.contains('72H')) return const MedicationSchedule(kind: ScheduleKind.fixedInterval, intervalHours: 72);
+    if (upper == 'QWEEKLY' || upper == 'WEEKLY') return const MedicationSchedule(kind: ScheduleKind.weekly, daysOfWeek: [1], clockTimes: ['08:00']);
+    if (upper == 'BIW') return const MedicationSchedule(kind: ScheduleKind.weekly, daysOfWeek: [1, 4], clockTimes: ['08:00']);
+    if (upper == 'TIW') return const MedicationSchedule(kind: ScheduleKind.weekly, daysOfWeek: [1, 3, 5], clockTimes: ['08:00']);
 
-    final upper = frequency.toUpperCase().trim();
-    if (upper == 'QHS' || upper.contains('BEDTIME')) return MedicationSchedule(kind: ScheduleKind.daily, timesPerDay: 1, clockTimes: ['21:00']);
-    if (upper.contains('Q4H')) return MedicationSchedule(kind: ScheduleKind.fixedInterval, intervalHours: 4);
-    if (upper.contains('Q6H')) return MedicationSchedule(kind: ScheduleKind.fixedInterval, intervalHours: 6);
-    if (upper.contains('Q8H')) return MedicationSchedule(kind: ScheduleKind.fixedInterval, intervalHours: 8);
-    if (upper.contains('Q12H') || upper == 'BID') return MedicationSchedule(kind: ScheduleKind.fixedInterval, intervalHours: 12);
-    if (upper == 'TID') return MedicationSchedule(kind: ScheduleKind.daily, timesPerDay: 3, clockTimes: ['08:00', '14:00', '20:00']);
-    if (upper == 'QID') return MedicationSchedule(kind: ScheduleKind.daily, timesPerDay: 4, clockTimes: ['08:00', '12:00', '16:00', '20:00']);
-    if (upper == 'QD' || upper == 'Q24H' || upper == 'DAILY' || upper == 'ONCE') return MedicationSchedule(kind: ScheduleKind.fixedInterval, intervalHours: 24);
-    if (upper == 'QOD' || upper.contains('48H') || upper.contains('OTHER DAY')) return MedicationSchedule(kind: ScheduleKind.fixedInterval, intervalHours: 48);
-    if (upper == 'Q72H' || upper.contains('72H') || upper.contains('3 DAYS')) return MedicationSchedule(kind: ScheduleKind.fixedInterval, intervalHours: 72);
-    if (upper == 'QWEEKLY' || upper.contains('ONCE WEEKLY') || upper == 'WEEKLY') return MedicationSchedule(kind: ScheduleKind.weekly, daysOfWeek: [1], clockTimes: ['08:00']);
-    if (upper == 'BIW' || upper.contains('TWICE WEEKLY')) return MedicationSchedule(kind: ScheduleKind.weekly, daysOfWeek: [1, 4], clockTimes: ['08:00']);
-    if (upper == 'TIW' || upper.contains('3 TIMES A WEEK') || upper.contains('THRICE WEEKLY')) return MedicationSchedule(kind: ScheduleKind.weekly, daysOfWeek: [1, 3, 5], clockTimes: ['08:00']);
-
-    return MedicationSchedule(kind: ScheduleKind.fixedInterval, intervalHours: 24);
+    return const MedicationSchedule(kind: ScheduleKind.fixedInterval, intervalHours: 24);
   }
 }
 
@@ -272,7 +324,7 @@ class MedicationCourse {
   final DateTime? endDateTime;
   final int? maxDoseCount;
 
-  MedicationCourse({
+  const MedicationCourse({
     required this.kind,
     this.durationDays,
     this.durationHours,
@@ -280,55 +332,52 @@ class MedicationCourse {
     this.maxDoseCount,
   });
 
+  String? get formattedCourse {
+    switch (kind) {
+      case CourseKind.singleDose:
+        return 'Single Dose';
+      case CourseKind.duration:
+        if (durationDays != null && durationDays! > 0) {
+          return '$durationDays ${durationDays == 1 ? "day" : "days"}';
+        }
+        if (durationHours != null && durationHours! > 0) {
+          return '$durationHours ${durationHours == 1 ? "hour" : "hours"}';
+        }
+        return 'Fixed Duration';
+      case CourseKind.doseCount:
+        if (maxDoseCount != null) {
+          return '$maxDoseCount ${maxDoseCount == 1 ? "dose" : "doses"}';
+        }
+        return 'Fixed Dose Count';
+      case CourseKind.endDate:
+        if (endDateTime != null) {
+          return 'Until ${endDateTime!.toLocal().toString().substring(0, 10)}';
+        }
+        return 'Until End Date';
+      case CourseKind.untilDiscontinued:
+        return 'Until Discontinued';
+    }
+  }
+
   Map<String, dynamic> toMap() {
     return {
       'kind': kind.name,
       'durationDays': durationDays,
       'durationHours': durationHours,
-      'endDateTime': endDateTime?.toIso8601String(),
+      'endDateTime': AppDateTimeUtils.toUtcIso(endDateTime),
       'maxDoseCount': maxDoseCount,
     };
   }
 
   factory MedicationCourse.fromMap(Map<String, dynamic>? map) {
-    if (map == null) return MedicationCourse(kind: CourseKind.untilDiscontinued);
+    if (map == null) return const MedicationCourse(kind: CourseKind.untilDiscontinued);
     return MedicationCourse(
       kind: CourseKind.fromString(map['kind']),
       durationDays: map['durationDays'] as int?,
       durationHours: map['durationHours'] as int?,
-      endDateTime: map['endDateTime'] != null ? DateTime.parse(map['endDateTime']) : null,
+      endDateTime: AppDateTimeUtils.parseToLocal(map['endDateTime']),
       maxDoseCount: map['maxDoseCount'] as int?,
     );
-  }
-
-  factory MedicationCourse.fromLegacyDuration(
-    String? duration,
-    MedicationScheduleType scheduleType,
-    DateTime? stopAt,
-  ) {
-    if (scheduleType == MedicationScheduleType.stat) {
-      return MedicationCourse(kind: CourseKind.singleDose);
-    }
-    if (stopAt != null) {
-      return MedicationCourse(kind: CourseKind.endDate, endDateTime: stopAt);
-    }
-    if (duration != null && duration.isNotEmpty) {
-      final lower = duration.toLowerCase();
-      if (lower.contains('day')) {
-        final match = RegExp(r'(\d+)').firstMatch(lower);
-        if (match != null) {
-          final days = int.tryParse(match.group(1)!);
-          if (days != null) return MedicationCourse(kind: CourseKind.duration, durationDays: days);
-        }
-      } else if (lower.contains('dose')) {
-        final match = RegExp(r'(\d+)').firstMatch(lower);
-        if (match != null) {
-          final doses = int.tryParse(match.group(1)!);
-          if (doses != null) return MedicationCourse(kind: CourseKind.doseCount, maxDoseCount: doses);
-        }
-      }
-    }
-    return MedicationCourse(kind: CourseKind.untilDiscontinued);
   }
 }
 
@@ -412,13 +461,13 @@ class DoseOccurrence {
       'medicationOrderId': medicationOrderId,
       'patientId': patientId,
       'encounterId': encounterId,
-      'scheduledDateTime': scheduledDateTime.toIso8601String(),
+      'scheduledDateTime': AppDateTimeUtils.toUtcIsoRequired(scheduledDateTime),
       'status': status.name,
       'dose': dose,
       'doseUnit': doseUnit,
       'route': route,
       'administrationEventId': administrationEventId,
-      'createdAt': createdAt.toIso8601String(),
+      'createdAt': AppDateTimeUtils.toUtcIsoRequired(createdAt),
       'metadata': metadata,
     };
   }
@@ -429,17 +478,13 @@ class DoseOccurrence {
       medicationOrderId: map['medicationOrderId'] ?? '',
       patientId: map['patientId'] ?? '',
       encounterId: map['encounterId'] ?? '',
-      scheduledDateTime: map['scheduledDateTime'] != null
-          ? DateTime.parse(map['scheduledDateTime'])
-          : DateTime.now(),
+      scheduledDateTime: AppDateTimeUtils.parseToLocalRequired(map['scheduledDateTime']),
       status: DoseOccurrenceStatus.fromString(map['status']),
       dose: map['dose']?.toString() ?? '1',
       doseUnit: map['doseUnit']?.toString() ?? map['unit']?.toString() ?? 'mg',
       route: map['route']?.toString() ?? 'PO',
       administrationEventId: map['administrationEventId']?.toString(),
-      createdAt: map['createdAt'] != null
-          ? DateTime.parse(map['createdAt'])
-          : DateTime.now(),
+      createdAt: AppDateTimeUtils.parseToLocalRequired(map['createdAt']),
       metadata: map['metadata'] as Map<String, dynamic>?,
     );
   }
@@ -563,7 +608,57 @@ enum AdministrationStatus {
       this == AdministrationStatus.given || this == AdministrationStatus.delayed;
 }
 
-/// Represents a single medication prescription order in `medication_orders` collection.
+/// Live/mutable continuous-infusion runtime state — grouped into one
+/// `infusion_state` jsonb column on `medication_orders` rather than four
+/// separate flat columns, since these change together and frequently while
+/// an infusion is running (titration, pause/resume), unlike the mostly-static
+/// prescribed config in [MedicationSchedule].
+class MedicationInfusionState {
+  final String? currentRate; // live RUNNING rate — null unless status == 'running'
+  final String? status; // "running", "paused", "stopped"
+  final String? pausedAtRate; // rate the infusion was running at when paused — for display/resume prefill only, never treated as "running"
+  final double? totalVolumeInfusedMl; // cumulative volume delivered
+
+  const MedicationInfusionState({
+    this.currentRate,
+    this.status,
+    this.pausedAtRate,
+    this.totalVolumeInfusedMl,
+  });
+
+  Map<String, dynamic> toMap() {
+    return {
+      'currentRate': currentRate,
+      'status': status,
+      'pausedAtRate': pausedAtRate,
+      'totalVolumeInfusedMl': totalVolumeInfusedMl,
+    };
+  }
+
+  factory MedicationInfusionState.fromMap(Map<String, dynamic> map) {
+    return MedicationInfusionState(
+      currentRate: map['currentRate'],
+      status: map['status'],
+      pausedAtRate: map['pausedAtRate'],
+      totalVolumeInfusedMl: (map['totalVolumeInfusedMl'] as num?)?.toDouble(),
+    );
+  }
+
+  MedicationInfusionState copyWith({
+    Object? currentRate = _unset,
+    String? status,
+    Object? pausedAtRate = _unset,
+    double? totalVolumeInfusedMl,
+  }) {
+    return MedicationInfusionState(
+      currentRate: identical(currentRate, _unset) ? this.currentRate : currentRate as String?,
+      status: status ?? this.status,
+      pausedAtRate: identical(pausedAtRate, _unset) ? this.pausedAtRate : pausedAtRate as String?,
+      totalVolumeInfusedMl: totalVolumeInfusedMl ?? this.totalVolumeInfusedMl,
+    );
+  }
+}
+
 /// Represents a single medication prescription order in `medication_orders` collection.
 /// The Medication Order is the single source of truth for prescriptions.
 class MedicationOrder {
@@ -578,52 +673,64 @@ class MedicationOrder {
   final String dose;
   final String unit;
   final String route;
-  final String frequency;
-  final MedicationScheduleType scheduleType;
   final MedicationSchedule schedule;
-  final String? duration;
   final MedicationCourse course;
   final DateTime startAt;
   final DateTime? stopAt;
   final String? indication;
   final ActionPriority priority;
   final String? instructions;
-  final String prescribingClinician;
-  final String? prescribingClinicianId;
   final DateTime createdAt;
   final DateTime updatedAt;
   final MedicationOrderStatus status;
 
-  // PRN Specific Fields
-  final int? minimumIntervalMinutes; // e.g. 240 for Q4H PRN
-  final String? maxDailyDose; // legacy free-text display string, e.g. "4 g / 24 hours" — not used for enforcement
-  final num? maxDoseAmountPer24h; // structured cumulative amount ceiling, in maxDoseUnit
-  final String? maxDoseUnit; // unit maxDoseAmountPer24h is expressed in
-
-  // STAT Specific Fields
-  final bool isStat;
-
-  // Continuous Infusion Specific Fields
-  final String? infusionRate; // e.g. "10 mL/hr" or "0.05 mcg/kg/min"
-  final String? concentration; // e.g. "100 units / 100 mL"
-  final String? carrierFluid; // e.g. "50 mL D5W"
-  final String? dosingUnit; // e.g. "mcg/kg/min", "mL/hr", "units/hr"
-  final String? titrationTarget; // e.g. "Maintain MAP > 65 mmHg"
-  final String? minInfusionRate; // e.g. "2 mL/hr"
-  final String? maxInfusionRate; // e.g. "30 mL/hr"
+  // Free-text clinical notes — no structured equivalent, kept as real columns.
   final String? adjustments; // titration parameters
   final String? monitoringRequirements; // e.g. "Check PTT q6h"
-  final String? currentInfusionRate; // live RUNNING rate — null unless currentInfusionStatus == 'running'
-  final String? currentInfusionStatus; // "running", "paused", "stopped"
-  final String? pausedAtRate; // rate the infusion was running at when paused — for display/resume prefill only, never treated as "running"
-  final double? totalVolumeInfusedMl; // cumulative volume delivered
+
+  // Live/mutable continuous-infusion runtime state (rate titrations,
+  // pause/resume) — grouped into one `infusion_state` jsonb column, distinct
+  // from the mostly-static prescribed config on [schedule].
+  final MedicationInfusionState? infusionState;
+
+  // --- Computed accessors ---
+  String get frequency => schedule.formattedSchedule;
+  String? get duration => course.formattedCourse;
+  MedicationScheduleType get scheduleType => schedule.toScheduleType();
+  bool get isStat => schedule.kind == ScheduleKind.oneTime;
+  int? get minimumIntervalMinutes => schedule.minIntervalMinutes;
+  num? get maxDoseAmountPer24h => schedule.maxDoseAmountPer24h;
+  String? get maxDoseUnit => schedule.maxDoseUnit;
+  String? get infusionRate => schedule.infusionRate;
+  String? get concentration => schedule.concentration;
+  String? get carrierFluid => schedule.carrierFluid;
+  String? get dosingUnit => schedule.dosingUnit;
+  String? get titrationTarget => schedule.titrationTarget;
+  String? get minInfusionRate => schedule.minInfusionRate;
+  String? get maxInfusionRate => schedule.maxInfusionRate;
+  String? get currentInfusionRate => infusionState?.currentRate;
+  String? get currentInfusionStatus => infusionState?.status;
+  String? get pausedAtRate => infusionState?.pausedAtRate;
+  double? get totalVolumeInfusedMl => infusionState?.totalVolumeInfusedMl;
+
+  /// Regenerated legacy display string (was a stored "not used for
+  /// enforcement" free-text column) — combines the two structured PRN
+  /// ceilings that ARE enforced, [maxDoseAmountPer24h]/[maxDoseUnit] and
+  /// [MedicationSchedule.maxDosesPer24h].
+  String? get maxDailyDose {
+    final parts = <String>[
+      if (maxDoseAmountPer24h != null) '${'$maxDoseAmountPer24h ${maxDoseUnit ?? ''}'.trim()} / 24h',
+      if (schedule.maxDosesPer24h != null) '${schedule.maxDosesPer24h} doses / 24h',
+    ];
+    return parts.isEmpty ? null : parts.join(', ');
+  }
 
   // Regimen Versioning / Audit Modifications
   final String? parentOrderId;
   final int version;
-  final DateTime? effectiveDate;
   final DateTime? discontinuedAt;
   final String? discontinuedBy;
+  final String? discontinuedById;
   final String? discontinueReason;
 
   MedicationOrder({
@@ -638,67 +745,26 @@ class MedicationOrder {
     required this.dose,
     required this.unit,
     required this.route,
-    required this.frequency,
-    this.scheduleType = MedicationScheduleType.scheduled,
-    MedicationSchedule? schedule,
-    this.duration,
-    MedicationCourse? course,
+    this.schedule = const MedicationSchedule(kind: ScheduleKind.fixedInterval, intervalHours: 24),
+    this.course = const MedicationCourse(kind: CourseKind.untilDiscontinued),
     required this.startAt,
     this.stopAt,
     this.indication,
     this.priority = ActionPriority.routine,
     this.instructions,
-    required this.prescribingClinician,
-    this.prescribingClinicianId,
     required this.createdAt,
     required this.updatedAt,
     this.status = MedicationOrderStatus.active,
-    this.minimumIntervalMinutes,
-    this.maxDailyDose,
-    this.maxDoseAmountPer24h,
-    this.maxDoseUnit,
-    this.isStat = false,
-    this.infusionRate,
-    this.concentration,
-    this.carrierFluid,
-    this.dosingUnit,
-    this.titrationTarget,
-    this.minInfusionRate,
-    this.maxInfusionRate,
     this.adjustments,
     this.monitoringRequirements,
-    this.currentInfusionRate,
-    this.currentInfusionStatus,
-    this.pausedAtRate,
-    this.totalVolumeInfusedMl,
+    this.infusionState,
     this.parentOrderId,
     this.version = 1,
-    this.effectiveDate,
     this.discontinuedAt,
     this.discontinuedBy,
+    this.discontinuedById,
     this.discontinueReason,
-  })  : schedule = schedule ??
-            MedicationSchedule.fromLegacyFrequency(
-              frequency,
-              scheduleType,
-              minIntervalMinutes: minimumIntervalMinutes,
-              maxDailyDose: maxDailyDose,
-              maxDoseAmountPer24h: maxDoseAmountPer24h,
-              maxDoseUnit: maxDoseUnit,
-              infusionRate: infusionRate,
-              concentration: concentration,
-              carrierFluid: carrierFluid,
-              dosingUnit: dosingUnit,
-              titrationTarget: titrationTarget,
-              minInfusionRate: minInfusionRate,
-              maxInfusionRate: maxInfusionRate,
-            ),
-        course = course ??
-            MedicationCourse.fromLegacyDuration(
-              duration,
-              scheduleType,
-              stopAt,
-            );
+  });
 
   String get formattedRegimen {
     if (scheduleType == MedicationScheduleType.prn || schedule.kind == ScheduleKind.prn) {
@@ -706,7 +772,7 @@ class MedicationOrder {
     }
     if (scheduleType == MedicationScheduleType.continuous || schedule.kind == ScheduleKind.continuous) {
       final carrier = (carrierFluid != null && carrierFluid!.isNotEmpty) ? ' in $carrierFluid' : '';
-      final rateStr = currentInfusionRate ?? schedule.infusionRate ?? infusionRate ?? '10 mL/hr';
+      final rateStr = currentInfusionRate ?? infusionRate ?? '10 mL/hr';
       final targetStr = (titrationTarget != null && titrationTarget!.isNotEmpty) ? ' (Target: $titrationTarget)' : '';
       return '$medicationName $dose $unit$carrier $route Continuous Infusion @ $rateStr$targetStr';
     }
@@ -734,54 +800,22 @@ class MedicationOrder {
     if (scheduleType != newOrder.scheduleType) {
       diff['Schedule Type'] = {'from': scheduleType.displayName, 'to': newOrder.scheduleType.displayName};
     }
-    if (duration != newOrder.duration && (duration != null || newOrder.duration != null)) {
-      diff['Duration'] = {'from': duration ?? 'Unspecified', 'to': newOrder.duration ?? 'Unspecified'};
+    if (duration != newOrder.duration) {
+      diff['Duration'] = {'from': duration ?? 'Ongoing', 'to': newOrder.duration ?? 'Ongoing'};
     }
-    if (priority != newOrder.priority) {
-      diff['Priority'] = {'from': priority.displayName, 'to': newOrder.priority.displayName};
+    if (indication != newOrder.indication) {
+      diff['Indication'] = {'from': indication ?? 'None', 'to': newOrder.indication ?? 'None'};
     }
-    if (minimumIntervalMinutes != newOrder.minimumIntervalMinutes &&
-        (minimumIntervalMinutes != null || newOrder.minimumIntervalMinutes != null)) {
-      diff['PRN Min Interval'] = {
-        'from': minimumIntervalMinutes != null ? '$minimumIntervalMinutes mins' : 'N/A',
-        'to': newOrder.minimumIntervalMinutes != null ? '${newOrder.minimumIntervalMinutes} mins' : 'N/A',
-      };
+    if (instructions != newOrder.instructions) {
+      diff['Instructions'] = {'from': instructions ?? 'None', 'to': newOrder.instructions ?? 'None'};
     }
-    if (maxDailyDose != newOrder.maxDailyDose && (maxDailyDose != null || newOrder.maxDailyDose != null)) {
-      diff['PRN Max Daily Dose'] = {
-        'from': maxDailyDose ?? 'N/A',
-        'to': newOrder.maxDailyDose ?? 'N/A',
-      };
+    if (adjustments != newOrder.adjustments) {
+      diff['Titration / Adjustments'] = {'from': adjustments ?? 'None', 'to': newOrder.adjustments ?? 'None'};
     }
-    if ((maxDoseAmountPer24h != newOrder.maxDoseAmountPer24h || maxDoseUnit != newOrder.maxDoseUnit) &&
-        (maxDoseAmountPer24h != null || newOrder.maxDoseAmountPer24h != null)) {
-      diff['PRN Max Cumulative Amount'] = {
-        'from': maxDoseAmountPer24h != null ? '$maxDoseAmountPer24h ${maxDoseUnit ?? ''} / 24h'.trim() : 'N/A',
-        'to': newOrder.maxDoseAmountPer24h != null ? '${newOrder.maxDoseAmountPer24h} ${newOrder.maxDoseUnit ?? ''} / 24h'.trim() : 'N/A',
-      };
-    }
-    if (infusionRate != newOrder.infusionRate && (infusionRate != null || newOrder.infusionRate != null)) {
-      diff['Infusion Rate'] = {
-        'from': infusionRate ?? 'N/A',
-        'to': newOrder.infusionRate ?? 'N/A',
-      };
-    }
-    if (carrierFluid != newOrder.carrierFluid && (carrierFluid != null || newOrder.carrierFluid != null)) {
-      diff['Carrier Fluid'] = {
-        'from': carrierFluid ?? 'None',
-        'to': newOrder.carrierFluid ?? 'None',
-      };
-    }
-    if (titrationTarget != newOrder.titrationTarget && (titrationTarget != null || newOrder.titrationTarget != null)) {
-      diff['Titration Target'] = {
-        'from': titrationTarget ?? 'None',
-        'to': newOrder.titrationTarget ?? 'None',
-      };
-    }
-    if (instructions != newOrder.instructions && (instructions != null || newOrder.instructions != null)) {
-      diff['Instructions'] = {
-        'from': instructions ?? 'None',
-        'to': newOrder.instructions ?? 'None',
+    if (!startAt.isAtSameMomentAs(newOrder.startAt)) {
+      diff['First Dose / Start Time'] = {
+        'from': DateFormat('MMM dd, yyyy HH:mm').format(startAt),
+        'to': DateFormat('MMM dd, yyyy HH:mm').format(newOrder.startAt),
       };
     }
 
@@ -801,44 +835,24 @@ class MedicationOrder {
       'dose': dose,
       'unit': unit,
       'route': route,
-      'frequency': frequency,
-      'scheduleType': scheduleType.name,
       'schedule': schedule.toMap(),
-      'duration': duration,
       'course': course.toMap(),
-      'startAt': startAt.toIso8601String(),
-      'stopAt': stopAt?.toIso8601String(),
+      'startAt': AppDateTimeUtils.toUtcIsoRequired(startAt),
+      'stopAt': AppDateTimeUtils.toUtcIso(stopAt),
       'indication': indication,
       'priority': priority.name,
       'instructions': instructions,
-      'prescribingClinician': prescribingClinician,
-      'prescribingClinicianId': prescribingClinicianId,
-      'createdAt': createdAt.toIso8601String(),
-      'updatedAt': updatedAt.toIso8601String(),
+      'createdAt': AppDateTimeUtils.toUtcIsoRequired(createdAt),
+      'updatedAt': AppDateTimeUtils.toUtcIsoRequired(updatedAt),
       'status': status.name,
-      'minimumIntervalMinutes': minimumIntervalMinutes,
-      'maxDailyDose': maxDailyDose,
-      'maxDoseAmountPer24h': maxDoseAmountPer24h,
-      'maxDoseUnit': maxDoseUnit,
-      'isStat': isStat,
-      'infusionRate': infusionRate,
-      'concentration': concentration,
-      'carrierFluid': carrierFluid,
-      'dosingUnit': dosingUnit,
-      'titrationTarget': titrationTarget,
-      'minInfusionRate': minInfusionRate,
-      'maxInfusionRate': maxInfusionRate,
       'adjustments': adjustments,
       'monitoringRequirements': monitoringRequirements,
-      'currentInfusionRate': currentInfusionRate,
-      'currentInfusionStatus': currentInfusionStatus,
-      'pausedAtRate': pausedAtRate,
-      'totalVolumeInfusedMl': totalVolumeInfusedMl,
+      'infusionState': infusionState?.toMap(),
       'parentOrderId': parentOrderId,
       'version': version,
-      'effectiveDate': effectiveDate?.toIso8601String(),
-      'discontinuedAt': discontinuedAt?.toIso8601String(),
+      'discontinuedAt': AppDateTimeUtils.toUtcIso(discontinuedAt),
       'discontinuedBy': discontinuedBy,
+      'discontinuedById': discontinuedById,
       'discontinueReason': discontinueReason,
     };
   }
@@ -853,38 +867,19 @@ class MedicationOrder {
     }
     if (parsedUnit.isEmpty) parsedUnit = 'mg';
 
-    final schedType = MedicationScheduleType.fromString(map['scheduleType']);
-    final freq = map['frequency'] ?? 'QD';
-    final dur = map['duration']?.toString();
-    final stop = map['stopAt'] != null ? DateTime.parse(map['stopAt']) : null;
+    final stop = AppDateTimeUtils.parseToLocal(map['stopAt']);
 
     final parsedSchedule = map['schedule'] != null
         ? MedicationSchedule.fromMap(Map<String, dynamic>.from(map['schedule']))
-        : MedicationSchedule.fromLegacyFrequency(
-            freq,
-            schedType,
-            minIntervalMinutes: map['minimumIntervalMinutes'] is int
-                ? map['minimumIntervalMinutes']
-                : int.tryParse(map['minimumIntervalMinutes']?.toString() ?? ''),
-            maxDailyDose: map['maxDailyDose']?.toString(),
-            maxDoseAmountPer24h: map['maxDoseAmountPer24h'] as num?,
-            maxDoseUnit: map['maxDoseUnit']?.toString(),
-            infusionRate: map['infusionRate']?.toString(),
-            concentration: map['concentration']?.toString(),
-            carrierFluid: map['carrierFluid']?.toString(),
-            dosingUnit: map['dosingUnit']?.toString(),
-            titrationTarget: map['titrationTarget']?.toString(),
-            minInfusionRate: map['minInfusionRate']?.toString(),
-            maxInfusionRate: map['maxInfusionRate']?.toString(),
-          );
+        : (map['frequency'] != null
+            ? MedicationSchedule.fromPreset(map['frequency'].toString())
+            : const MedicationSchedule(kind: ScheduleKind.fixedInterval, intervalHours: 24));
 
     final parsedCourse = map['course'] != null
         ? MedicationCourse.fromMap(Map<String, dynamic>.from(map['course']))
-        : MedicationCourse.fromLegacyDuration(
-            dur,
-            schedType,
-            stop,
-          );
+        : (stop != null
+            ? MedicationCourse(kind: CourseKind.endDate, endDateTime: stop)
+            : const MedicationCourse(kind: CourseKind.untilDiscontinued));
 
     return MedicationOrder(
       id: docId ?? map['id'] ?? '',
@@ -898,56 +893,28 @@ class MedicationOrder {
       dose: rawDose,
       unit: parsedUnit,
       route: map['route'] ?? 'PO',
-      frequency: freq,
-      scheduleType: schedType,
       schedule: parsedSchedule,
-      duration: dur,
       course: parsedCourse,
-      startAt: map['startAt'] != null
-          ? DateTime.parse(map['startAt'])
-          : (map['createdAt'] != null ? DateTime.parse(map['createdAt']) : DateTime.now()),
+      startAt: AppDateTimeUtils.parseToLocal(map['startAt']) ??
+          AppDateTimeUtils.parseToLocal(map['createdAt']) ??
+          DateTime.now(),
       stopAt: stop,
       indication: map['indication'],
       priority: ActionPriority.fromString(map['priority']),
       instructions: map['instructions'] ?? map['clinicalNotes'],
-      prescribingClinician: map['prescribingClinician'] ?? map['requestedBy'] ?? 'Physician',
-      prescribingClinicianId: map['prescribingClinicianId'] ?? map['requestedById'],
-      createdAt: map['createdAt'] != null
-          ? DateTime.parse(map['createdAt'])
-          : DateTime.now(),
-      updatedAt: map['updatedAt'] != null
-          ? DateTime.parse(map['updatedAt'])
-          : DateTime.now(),
+      createdAt: AppDateTimeUtils.parseToLocalRequired(map['createdAt']),
+      updatedAt: AppDateTimeUtils.parseToLocalRequired(map['updatedAt']),
       status: MedicationOrderStatus.fromString(map['status']),
-      minimumIntervalMinutes: map['minimumIntervalMinutes'] is int
-          ? map['minimumIntervalMinutes']
-          : int.tryParse(map['minimumIntervalMinutes']?.toString() ?? ''),
-      maxDailyDose: map['maxDailyDose'],
-      maxDoseAmountPer24h: map['maxDoseAmountPer24h'] as num?,
-      maxDoseUnit: map['maxDoseUnit'],
-      isStat: map['isStat'] ?? (map['frequency'] == 'STAT' || map['scheduleType'] == 'stat'),
-      infusionRate: map['infusionRate'],
-      concentration: map['concentration'],
-      carrierFluid: map['carrierFluid'],
-      dosingUnit: map['dosingUnit'],
-      titrationTarget: map['titrationTarget'],
-      minInfusionRate: map['minInfusionRate'],
-      maxInfusionRate: map['maxInfusionRate'],
       adjustments: map['adjustments'],
       monitoringRequirements: map['monitoringRequirements'],
-      currentInfusionRate: map['currentInfusionRate'],
-      currentInfusionStatus: map['currentInfusionStatus'],
-      pausedAtRate: map['pausedAtRate'],
-      totalVolumeInfusedMl: (map['totalVolumeInfusedMl'] as num?)?.toDouble(),
+      infusionState: map['infusionState'] != null
+          ? MedicationInfusionState.fromMap(Map<String, dynamic>.from(map['infusionState']))
+          : null,
       parentOrderId: map['parentOrderId'],
       version: (map['version'] as num?)?.toInt() ?? 1,
-      effectiveDate: map['effectiveDate'] != null
-          ? DateTime.parse(map['effectiveDate'])
-          : null,
-      discontinuedAt: map['discontinuedAt'] != null
-          ? DateTime.parse(map['discontinuedAt'])
-          : null,
+      discontinuedAt: AppDateTimeUtils.parseToLocal(map['discontinuedAt']),
       discontinuedBy: map['discontinuedBy'],
+      discontinuedById: map['discontinuedById'],
       discontinueReason: map['discontinueReason'],
     );
   }
@@ -964,47 +931,24 @@ class MedicationOrder {
     String? dose,
     String? unit,
     String? route,
-    String? frequency,
-    MedicationScheduleType? scheduleType,
     MedicationSchedule? schedule,
-    String? duration,
     MedicationCourse? course,
     DateTime? startAt,
     DateTime? stopAt,
     String? indication,
     ActionPriority? priority,
     String? instructions,
-    String? prescribingClinician,
-    String? prescribingClinicianId,
     DateTime? createdAt,
     DateTime? updatedAt,
     MedicationOrderStatus? status,
-    int? minimumIntervalMinutes,
-    String? maxDailyDose,
-    num? maxDoseAmountPer24h,
-    String? maxDoseUnit,
-    bool? isStat,
-    String? infusionRate,
-    String? concentration,
-    String? carrierFluid,
-    String? dosingUnit,
-    String? titrationTarget,
-    String? minInfusionRate,
-    String? maxInfusionRate,
     String? adjustments,
     String? monitoringRequirements,
-    // Object? + _unset sentinel: pass `currentInfusionRate: null` explicitly
-    // to CLEAR the running rate (e.g. on stop) — omitting the parameter
-    // keeps the existing value, matching every other field's ?? semantics.
-    Object? currentInfusionRate = _unset,
-    String? currentInfusionStatus,
-    String? pausedAtRate,
-    double? totalVolumeInfusedMl,
+    Object? infusionState = _unset,
     String? parentOrderId,
     int? version,
-    DateTime? effectiveDate,
     DateTime? discontinuedAt,
     String? discontinuedBy,
+    String? discontinuedById,
     String? discontinueReason,
   }) {
     return MedicationOrder(
@@ -1019,46 +963,26 @@ class MedicationOrder {
       dose: dose ?? this.dose,
       unit: unit ?? this.unit,
       route: route ?? this.route,
-      frequency: frequency ?? this.frequency,
-      scheduleType: scheduleType ?? this.scheduleType,
       schedule: schedule ?? this.schedule,
-      duration: duration ?? this.duration,
       course: course ?? this.course,
       startAt: startAt ?? this.startAt,
       stopAt: stopAt ?? this.stopAt,
       indication: indication ?? this.indication,
       priority: priority ?? this.priority,
       instructions: instructions ?? this.instructions,
-      prescribingClinician: prescribingClinician ?? this.prescribingClinician,
-      prescribingClinicianId: prescribingClinicianId ?? this.prescribingClinicianId,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       status: status ?? this.status,
-      minimumIntervalMinutes: minimumIntervalMinutes ?? this.minimumIntervalMinutes,
-      maxDailyDose: maxDailyDose ?? this.maxDailyDose,
-      maxDoseAmountPer24h: maxDoseAmountPer24h ?? this.maxDoseAmountPer24h,
-      maxDoseUnit: maxDoseUnit ?? this.maxDoseUnit,
-      isStat: isStat ?? this.isStat,
-      infusionRate: infusionRate ?? this.infusionRate,
-      concentration: concentration ?? this.concentration,
-      carrierFluid: carrierFluid ?? this.carrierFluid,
-      dosingUnit: dosingUnit ?? this.dosingUnit,
-      titrationTarget: titrationTarget ?? this.titrationTarget,
-      minInfusionRate: minInfusionRate ?? this.minInfusionRate,
-      maxInfusionRate: maxInfusionRate ?? this.maxInfusionRate,
       adjustments: adjustments ?? this.adjustments,
       monitoringRequirements: monitoringRequirements ?? this.monitoringRequirements,
-      currentInfusionRate: identical(currentInfusionRate, _unset)
-          ? this.currentInfusionRate
-          : currentInfusionRate as String?,
-      currentInfusionStatus: currentInfusionStatus ?? this.currentInfusionStatus,
-      pausedAtRate: pausedAtRate ?? this.pausedAtRate,
-      totalVolumeInfusedMl: totalVolumeInfusedMl ?? this.totalVolumeInfusedMl,
+      infusionState: identical(infusionState, _unset)
+          ? this.infusionState
+          : infusionState as MedicationInfusionState?,
       parentOrderId: parentOrderId ?? this.parentOrderId,
       version: version ?? this.version,
-      effectiveDate: effectiveDate ?? this.effectiveDate,
       discontinuedAt: discontinuedAt ?? this.discontinuedAt,
       discontinuedBy: discontinuedBy ?? this.discontinuedBy,
+      discontinuedById: discontinuedById ?? this.discontinuedById,
       discontinueReason: discontinueReason ?? this.discontinueReason,
     );
   }
@@ -1075,8 +999,8 @@ class MedicationAdministrationRecord {
   final String encounterId;
   final DateTime? scheduledTime;
   final DateTime? administeredTime;
-  final String? administeredBy;
-  final String? witness;
+  final String? administeredById;
+  final String? witnessId;
   final String? doseGiven;
   final String? administeredDoseUnit;
   final String? routeUsed;
@@ -1087,7 +1011,7 @@ class MedicationAdministrationRecord {
 
   // Audit trail for corrections
   final bool isAmended;
-  final String? amendedBy;
+  final String? amendedById;
   final String? amendmentReason;
   final DateTime? amendedAt;
 
@@ -1100,8 +1024,8 @@ class MedicationAdministrationRecord {
     required this.encounterId,
     this.scheduledTime,
     this.administeredTime,
-    this.administeredBy,
-    this.witness,
+    this.administeredById,
+    this.witnessId,
     this.doseGiven,
     this.administeredDoseUnit,
     this.routeUsed,
@@ -1110,7 +1034,7 @@ class MedicationAdministrationRecord {
     this.notes,
     required this.createdAt,
     this.isAmended = false,
-    this.amendedBy,
+    this.amendedById,
     this.amendmentReason,
     this.amendedAt,
   });
@@ -1123,21 +1047,21 @@ class MedicationAdministrationRecord {
       'medicationName': medicationName,
       'patientId': patientId,
       'encounterId': encounterId,
-      'scheduledTime': scheduledTime?.toIso8601String(),
-      'administeredTime': administeredTime?.toIso8601String(),
-      'administeredBy': administeredBy,
-      'witness': witness,
+      'scheduledTime': AppDateTimeUtils.toUtcIso(scheduledTime),
+      'administeredTime': AppDateTimeUtils.toUtcIso(administeredTime),
+      'administeredById': administeredById,
+      'witnessId': witnessId,
       'doseGiven': doseGiven,
       'administeredDoseUnit': administeredDoseUnit,
       'routeUsed': routeUsed,
       'status': status.name,
       'reasonNotGiven': reasonNotGiven,
       'notes': notes,
-      'createdAt': createdAt.toIso8601String(),
+      'createdAt': AppDateTimeUtils.toUtcIsoRequired(createdAt),
       'isAmended': isAmended,
-      'amendedBy': amendedBy,
+      'amendedById': amendedById,
       'amendmentReason': amendmentReason,
-      'amendedAt': amendedAt?.toIso8601String(),
+      'amendedAt': AppDateTimeUtils.toUtcIso(amendedAt),
     };
   }
 
@@ -1149,29 +1073,21 @@ class MedicationAdministrationRecord {
       medicationName: map['medicationName'],
       patientId: map['patientId'] ?? '',
       encounterId: map['encounterId'] ?? '',
-      scheduledTime: map['scheduledTime'] != null
-          ? DateTime.parse(map['scheduledTime'])
-          : null,
-      administeredTime: map['administeredTime'] != null
-          ? DateTime.parse(map['administeredTime'])
-          : null,
-      administeredBy: map['administeredBy'],
-      witness: map['witness'],
+      scheduledTime: AppDateTimeUtils.parseToLocal(map['scheduledTime']),
+      administeredTime: AppDateTimeUtils.parseToLocal(map['administeredTime']),
+      administeredById: map['administeredById'],
+      witnessId: map['witnessId'],
       doseGiven: map['doseGiven'],
       administeredDoseUnit: map['administeredDoseUnit'],
       routeUsed: map['routeUsed'],
       status: AdministrationStatus.fromString(map['status']),
       reasonNotGiven: map['reasonNotGiven'],
       notes: map['notes'],
-      createdAt: map['createdAt'] != null
-          ? DateTime.parse(map['createdAt'])
-          : DateTime.now(),
+      createdAt: AppDateTimeUtils.parseToLocalRequired(map['createdAt']),
       isAmended: map['isAmended'] ?? false,
-      amendedBy: map['amendedBy'],
+      amendedById: map['amendedById'],
       amendmentReason: map['amendmentReason'],
-      amendedAt: map['amendedAt'] != null
-          ? DateTime.parse(map['amendedAt'])
-          : null,
+      amendedAt: AppDateTimeUtils.parseToLocal(map['amendedAt']),
     );
   }
 }
@@ -1277,10 +1193,13 @@ class MedicationOrderActionLog {
   final String medicationName;
   final MedicationOrderActionType actionType;
   final String performedBy;
+  final String? performedById;
   final DateTime performedAt;
   final String? reason;
   final Map<String, Map<String, String>>? changes;
   final String? notes;
+  final String? planId;
+  final String? planTitle;
 
   MedicationOrderActionLog({
     required this.id,
@@ -1288,10 +1207,13 @@ class MedicationOrderActionLog {
     required this.medicationName,
     required this.actionType,
     required this.performedBy,
+    this.performedById,
     required this.performedAt,
     this.reason,
     this.changes,
     this.notes,
+    this.planId,
+    this.planTitle,
   });
 
   Map<String, dynamic> toMap() {
@@ -1301,10 +1223,13 @@ class MedicationOrderActionLog {
       'medicationName': medicationName,
       'actionType': actionType.name,
       'performedBy': performedBy,
-      'performedAt': performedAt.toIso8601String(),
+      'performedById': performedById,
+      'performedAt': AppDateTimeUtils.toUtcIsoRequired(performedAt),
       'reason': reason,
       'changes': changes,
       'notes': notes,
+      'planId': planId,
+      'planTitle': planTitle,
     };
   }
 
@@ -1329,12 +1254,13 @@ class MedicationOrderActionLog {
       medicationName: map['medicationName'] ?? 'Medication',
       actionType: MedicationOrderActionType.fromString(map['actionType']),
       performedBy: map['performedBy'] ?? 'Clinician',
-      performedAt: map['performedAt'] != null
-          ? DateTime.parse(map['performedAt'])
-          : DateTime.now(),
+      performedById: map['performedById'],
+      performedAt: AppDateTimeUtils.parseToLocalRequired(map['performedAt']),
       reason: map['reason']?.toString(),
       changes: parsedChanges,
       notes: map['notes']?.toString(),
+      planId: map['planId']?.toString(),
+      planTitle: map['planTitle']?.toString(),
     );
   }
 }

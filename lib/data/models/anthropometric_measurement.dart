@@ -1,3 +1,5 @@
+import '../../app/utils/app_datetime_utils.dart';
+
 class AnthropometricMeasurement {
   final String id;
   final String patientId;
@@ -12,6 +14,7 @@ class AnthropometricMeasurement {
   final double? skinfoldThickness; // in mm
   final String? notes;
   final String? recordedBy;
+  final String? recordedById;
 
   AnthropometricMeasurement({
     required this.id,
@@ -27,6 +30,7 @@ class AnthropometricMeasurement {
     this.skinfoldThickness,
     this.notes,
     this.recordedBy,
+    this.recordedById,
   });
 
   /// Calculates Body Mass Index (BMI) in kg/m²
@@ -80,6 +84,7 @@ class AnthropometricMeasurement {
     double? skinfoldThickness,
     String? notes,
     String? recordedBy,
+    String? recordedById,
   }) {
     return AnthropometricMeasurement(
       id: id ?? this.id,
@@ -95,6 +100,7 @@ class AnthropometricMeasurement {
       skinfoldThickness: skinfoldThickness ?? this.skinfoldThickness,
       notes: notes ?? this.notes,
       recordedBy: recordedBy ?? this.recordedBy,
+      recordedById: recordedById ?? this.recordedById,
     );
   }
 
@@ -103,7 +109,7 @@ class AnthropometricMeasurement {
       'id': id,
       'patientId': patientId,
       'encounterId': encounterId,
-      'timestamp': timestamp.toIso8601String(),
+      'timestamp': AppDateTimeUtils.toUtcIsoRequired(timestamp),
       'height': height,
       'weight': weight,
       'muac': muac,
@@ -113,6 +119,7 @@ class AnthropometricMeasurement {
       'skinfoldThickness': skinfoldThickness,
       'notes': notes,
       'recordedBy': recordedBy,
+      'recordedById': recordedById,
     };
   }
 
@@ -121,9 +128,7 @@ class AnthropometricMeasurement {
       id: docId ?? map['id'] ?? '',
       patientId: map['patientId'] ?? '',
       encounterId: map['encounterId'],
-      timestamp: map['timestamp'] != null
-          ? DateTime.parse(map['timestamp'])
-          : DateTime.now(),
+      timestamp: AppDateTimeUtils.parseToLocalRequired(map['timestamp']),
       height: map['height']?.toDouble(),
       weight: map['weight']?.toDouble(),
       muac: map['muac']?.toDouble(),
@@ -133,6 +138,7 @@ class AnthropometricMeasurement {
       skinfoldThickness: map['skinfoldThickness']?.toDouble(),
       notes: map['notes'],
       recordedBy: map['recordedBy'],
+      recordedById: map['recordedById'],
     );
   }
 }

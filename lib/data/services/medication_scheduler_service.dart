@@ -74,36 +74,14 @@ class MedicationSchedulerService {
       courseEnd = order.stopAt;
     }
 
-    // Single Dose / STAT Orders
+    // STAT, PRN & Continuous orders do not pre-generate discrete fixed schedule occurrences
     if (order.isStat ||
         order.scheduleType == MedicationScheduleType.stat ||
         order.schedule.kind == ScheduleKind.oneTime ||
-        order.course.kind == CourseKind.singleDose) {
-      final scheduledTime = order.startAt;
-      if (scheduledTime.isAfter(horizonEnd)) return [];
-
-      final status = _determineOccurrenceInitialStatus(order, scheduledTime);
-      return [
-        DoseOccurrence(
-          id: generateOccurrenceId(order.id, scheduledTime),
-          medicationOrderId: order.id,
-          patientId: order.patientId,
-          encounterId: order.encounterId,
-          scheduledDateTime: scheduledTime,
-          status: status,
-          dose: order.dose,
-          doseUnit: order.unit,
-          route: order.route,
-          createdAt: order.createdAt,
-        )
-      ];
-    }
-
-    // Continuous & PRN orders do not pre-generate discrete fixed schedule occurrences
-    if (order.scheduleType == MedicationScheduleType.continuous ||
-        order.schedule.kind == ScheduleKind.continuous ||
         order.scheduleType == MedicationScheduleType.prn ||
-        order.schedule.kind == ScheduleKind.prn) {
+        order.schedule.kind == ScheduleKind.prn ||
+        order.scheduleType == MedicationScheduleType.continuous ||
+        order.schedule.kind == ScheduleKind.continuous) {
       return [];
     }
 
@@ -420,7 +398,17 @@ class MedicationSchedulerService {
         final hasAdminForLast = marRecords.any((r) =>
             r.medicationOrderId == order.id &&
             (r.doseOccurrenceId == lastOccurrence.id ||
-                (r.scheduledTime != null && r.scheduledTime!.difference(lastOccurrence.scheduledDateTime).abs().inMinutes < 60)));
+                r.doseOccurrenceId ==
+                    generateOccurrenceId(
+                      order.id,
+                      lastOccurrence.scheduledDateTime,
+                    ) ||
+                (r.scheduledTime != null &&
+                    r.scheduledTime!
+                            .difference(lastOccurrence.scheduledDateTime)
+                            .abs()
+                            .inMinutes <
+                        60)));
 
         if (hasAdminForLast || now.isAfter(lastOccurrence.scheduledDateTime.add(const Duration(hours: 4)))) {
           return true;
@@ -486,6 +474,7 @@ class MedicationSchedulerService {
     if (existingOccurrences != null) {
       for (final occ in existingOccurrences) {
         existingMap[occ.id] = occ;
+        existingMap[generateOccurrenceId(occ.medicationOrderId, occ.scheduledDateTime)] = occ;
       }
     }
 
@@ -516,6 +505,7 @@ class MedicationSchedulerService {
 
       if (order.isStat || order.scheduleType == MedicationScheduleType.stat || order.schedule.kind == ScheduleKind.oneTime) {
         statOrders.add(order);
+        continue;
       }
 
       // Calculate occurrences for today's projection
@@ -526,7 +516,8 @@ class MedicationSchedulerService {
       );
 
       for (final rawOcc in dayOccurrences) {
-        final occ = existingMap[rawOcc.id] ?? rawOcc;
+        final occKey = generateOccurrenceId(rawOcc.medicationOrderId, rawOcc.scheduledDateTime);
+        final occ = existingMap[occKey] ?? existingMap[rawOcc.id] ?? rawOcc;
         allOccurrences.add(occ);
 
         final shift = getShiftName(occ.scheduledDateTime);
@@ -535,7 +526,14 @@ class MedicationSchedulerService {
         MedicationAdministrationRecord? matchingMar;
         for (final mar in marRecords) {
           if (mar.medicationOrderId == order.id) {
-            if (mar.doseOccurrenceId == occ.id) {
+            final marDoseOccId = mar.doseOccurrenceId;
+            if (marDoseOccId != null &&
+                (marDoseOccId == occ.id ||
+                    marDoseOccId ==
+                        generateOccurrenceId(
+                          order.id,
+                          occ.scheduledDateTime,
+                        ))) {
               matchingMar = mar;
               break;
             } else if (mar.scheduledTime != null &&

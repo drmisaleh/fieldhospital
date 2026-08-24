@@ -196,17 +196,26 @@ class _PatientListViewState extends State<PatientListView> {
                   if (isWide) {
                     return GridView.builder(
                       controller: _scrollController,
-                      padding: const EdgeInsets.only(left: 16, right: 16, bottom: 16, top: 0),
-                      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                        maxCrossAxisExtent: 450,
-                        mainAxisExtent: 140,
-                        crossAxisSpacing: 16,
-                        mainAxisSpacing: 16,
+                      padding: const EdgeInsets.only(
+                        left: 16,
+                        right: 16,
+                        bottom: 16,
+                        top: 0,
                       ),
+                      gridDelegate:
+                          const SliverGridDelegateWithMaxCrossAxisExtent(
+                            maxCrossAxisExtent: 450,
+                            mainAxisExtent: 140,
+                            crossAxisSpacing: 16,
+                            mainAxisSpacing: 16,
+                          ),
                       itemCount: patientCtrl.filteredPatients.length,
                       itemBuilder: (context, index) {
                         final patient = patientCtrl.filteredPatients[index];
-                        return _PatientCard(key: ValueKey(patient.id), patient: patient);
+                        return _PatientCard(
+                          key: ValueKey(patient.id),
+                          patient: patient,
+                        );
                       },
                     );
                   }
@@ -224,7 +233,10 @@ class _PatientListViewState extends State<PatientListView> {
                         const SizedBox(height: 12),
                     itemBuilder: (context, index) {
                       final patient = patientCtrl.filteredPatients[index];
-                      return _PatientCard(key: ValueKey(patient.id), patient: patient);
+                      return _PatientCard(
+                        key: ValueKey(patient.id),
+                        patient: patient,
+                      );
                     },
                   );
                 },
@@ -286,97 +298,101 @@ class _PatientCard extends StatelessWidget {
             context.go('/patients/${patient.id}');
           },
           child: Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF1E293B) : Colors.white,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: isDark ? const Color(0xFF1E293B) : Colors.white,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: isDark
+                    ? const Color(0xFF334155)
+                    : const Color(0xFFE2E8F0),
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.02),
+                  blurRadius: 10,
+                  offset: const Offset(0, 4),
+                ),
+              ],
             ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.02),
-                blurRadius: 10,
-                offset: const Offset(0, 4),
-              ),
-            ],
-          ),
-          child: Row(
-            children: [
-              // Avatar
-              Container(
-                width: 48,
-                height: 48,
-                decoration: BoxDecoration(
-                  color: patient.gender == Gender.male
-                      ? const Color(0xFF3B82F6).withValues(alpha: 0.1)
-                      : patient.gender == Gender.female
-                      ? const Color(0xFFEC4899).withValues(alpha: 0.1)
-                      : const Color(0xFF8B5CF6).withValues(alpha: 0.1),
-                  shape: BoxShape.circle,
+            child: Row(
+              children: [
+                // Avatar
+                Container(
+                  width: 48,
+                  height: 48,
+                  decoration: BoxDecoration(
+                    color: patient.gender == Gender.male
+                        ? const Color(0xFF3B82F6).withValues(alpha: 0.1)
+                        : patient.gender == Gender.female
+                        ? const Color(0xFFEC4899).withValues(alpha: 0.1)
+                        : const Color(0xFF8B5CF6).withValues(alpha: 0.1),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    patient.gender == Gender.male
+                        ? LucideIcons.user
+                        : patient.gender == Gender.female
+                        ? LucideIcons.user2
+                        : LucideIcons.users,
+                    color: patient.gender == Gender.male
+                        ? const Color(0xFF3B82F6)
+                        : patient.gender == Gender.female
+                        ? const Color(0xFFEC4899)
+                        : const Color(0xFF8B5CF6),
+                  ),
                 ),
-                child: Icon(
-                  patient.gender == Gender.male
-                      ? LucideIcons.user
-                      : patient.gender == Gender.female
-                      ? LucideIcons.user2
-                      : LucideIcons.users,
-                  color: patient.gender == Gender.male
-                      ? const Color(0xFF3B82F6)
-                      : patient.gender == Gender.female
-                      ? const Color(0xFFEC4899)
-                      : const Color(0xFF8B5CF6),
-                ),
-              ),
-              const SizedBox(width: 16),
+                const SizedBox(width: 16),
 
-              // Patient Core Details
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      patient.name,
-                      style: theme.textTheme.titleLarge?.copyWith(fontSize: 16),
-                    ),
-                    const SizedBox(height: 4),
-                    Wrap(
-                      children: [
-                        Text(
-                          'DOB: $dobFormatted (${patient.ageString})',
-                          style: theme.textTheme.bodyMedium,
+                // Patient Core Details
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        patient.name,
+                        style: theme.textTheme.titleLarge?.copyWith(
+                          fontSize: 16,
                         ),
-                        const SizedBox(width: 12),
-                        Container(
-                          width: 4,
-                          height: 4,
-                          decoration: BoxDecoration(
-                            color: isDark ? Colors.white24 : Colors.black26,
-                            shape: BoxShape.circle,
+                      ),
+                      const SizedBox(height: 4),
+                      Wrap(
+                        children: [
+                          Text(
+                            'DOB: $dobFormatted (${patient.ageString})',
+                            style: theme.textTheme.bodyMedium,
                           ),
-                        ),
-                        const SizedBox(width: 12),
-                        Text(
-                          'ID: ${patient.nationalId}',
-                          style: theme.textTheme.bodyMedium,
-                        ),
-                      ],
-                    ),
-                  ],
+                          const SizedBox(width: 12),
+                          Container(
+                            width: 4,
+                            height: 4,
+                            decoration: BoxDecoration(
+                              color: isDark ? Colors.white24 : Colors.black26,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Text(
+                            'ID: ${patient.nationalId}',
+                            style: theme.textTheme.bodyMedium,
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
-              ),
 
-              const Icon(
-                LucideIcons.chevronRight,
-                size: 16,
-                color: Colors.grey,
-              ),
-            ],
+                const Icon(
+                  LucideIcons.chevronRight,
+                  size: 16,
+                  color: Colors.grey,
+                ),
+              ],
+            ),
           ),
         ),
       ),
-    ),
-  );
+    );
   }
 }
 
@@ -443,8 +459,10 @@ class _RegisterPatientFormState extends State<_RegisterPatientForm> {
     final picked = await showBoardDateTimePicker(
       context: context,
       pickerType: DateTimePickerType.date,
-      initialDate: _dob ?? DateTime.now().subtract(const Duration(days: 365 * 30)),
+      initialDate:
+          _dob ?? DateTime.now().subtract(const Duration(days: 365 * 30)),
       maximumDate: DateTime.now(),
+      minimumDate: DateTime(1900),
     );
     if (picked != null) {
       setState(() {

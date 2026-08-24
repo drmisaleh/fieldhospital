@@ -5,6 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../../data/models/clinical_service.dart';
 import '../../../../../data/models/patient.dart';
 import '../../../../../data/models/clinical_value_interpretation.dart';
+import '../../../auth/controllers/auth_controller.dart';
 import '../../controllers/patient_controller.dart';
 import '../../../../widgets/vitals_trend_chart.dart';
 
@@ -220,7 +221,7 @@ class _VitalsChartWidgetState extends State<VitalsChartWidget> {
                       : '—',
                 )),
                 DataCell(Text(
-                  v.takenBy ?? v.createdBy ?? '—',
+                  Get.find<AuthController>().getUserName(v.createdBy ?? v.takenBy, fallback: '—'),
                   style: const TextStyle(fontSize: 11),
                 )),
               ],

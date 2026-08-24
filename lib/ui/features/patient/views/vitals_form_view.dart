@@ -1593,7 +1593,7 @@ class _VitalsFormViewState extends State<VitalsFormView> {
                       ),
                       DataCell(
                         Text(
-                          v.takenBy ?? '--',
+                          v.createdBy != null ? Get.find<AuthController>().getUserName(v.createdBy) : (v.takenBy ?? '--'),
                           style: const TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w500,
@@ -1800,6 +1800,8 @@ class _VitalsFormViewState extends State<VitalsFormView> {
         spo2: spo2,
         painLevel: painLevel,
         takenBy: takenBy.isNotEmpty ? takenBy : null,
+        createdBy: existingVital?.createdBy ??
+            (Get.isRegistered<AuthController>() ? Get.find<AuthController>().user.value?.uid : null),
         respiratoryDistress: respDistress,
         oxygenSource: o2Source.isNotEmpty ? o2Source : null,
         oxygenFlowRate: o2Flow,

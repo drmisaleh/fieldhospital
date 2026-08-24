@@ -1,14 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:intl/intl.dart';
 import '../../../../data/models/medication_models.dart';
+import '../../auth/controllers/auth_controller.dart';
 import 'unified_medication_form_dialog.dart';
 
 /// Modal for STOP action: Select active medication -> Detail preview -> Reason & Clinician input -> Confirm STOP.
 class StopMedicationDialog extends StatefulWidget {
   final List<MedicationOrder> activeOrders;
   final String? initialSelectedOrderId;
-  final Function(MedicationOrder order, String clinicianName, String? reason)
+  final Function(MedicationOrder order, String clinicianName, String? clinicianId, String? reason)
   onStopConfirmed;
 
   const StopMedicationDialog({
@@ -179,7 +181,7 @@ class _StopMedicationDialogState extends State<StopMedicationDialog> {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          'Started: ${DateFormat('MMM dd, yyyy HH:mm').format(_selectedOrder!.startAt)} | Prescribed by: ${_selectedOrder!.prescribingClinician}',
+                          'Started: ${DateFormat('MMM dd, yyyy HH:mm').format(_selectedOrder!.startAt)}',
                           style: const TextStyle(
                             fontSize: 11,
                             color: Colors.black87,
@@ -256,6 +258,7 @@ class _StopMedicationDialogState extends State<StopMedicationDialog> {
                         widget.onStopConfirmed(
                           _selectedOrder!,
                           _clinicianController.text.trim(),
+                          Get.isRegistered<AuthController>() ? Get.find<AuthController>().user.value?.uid : null,
                           _reasonController.text.trim(),
                         );
                         Navigator.of(context).pop();
@@ -279,6 +282,7 @@ class HoldMedicationDialog extends StatefulWidget {
   final Function(
     MedicationOrder order,
     String clinicianName,
+    String? clinicianId,
     String? reason,
     String? instructions,
   )
@@ -500,6 +504,7 @@ class _HoldMedicationDialogState extends State<HoldMedicationDialog> {
                         widget.onHoldConfirmed(
                           _selectedOrder!,
                           _clinicianController.text.trim(),
+                          Get.isRegistered<AuthController>() ? Get.find<AuthController>().user.value?.uid : null,
                           _reasonController.text.trim(),
                           _instructionsController.text.trim(),
                         );
@@ -521,7 +526,7 @@ class _HoldMedicationDialogState extends State<HoldMedicationDialog> {
 class ResumeMedicationDialog extends StatefulWidget {
   final List<MedicationOrder> heldOrders;
   final String? initialSelectedOrderId;
-  final Function(MedicationOrder order, String clinicianName, String? notes)
+  final Function(MedicationOrder order, String clinicianName, String? clinicianId, String? notes)
   onResumeConfirmed;
 
   const ResumeMedicationDialog({
@@ -755,6 +760,7 @@ class _ResumeMedicationDialogState extends State<ResumeMedicationDialog> {
                         widget.onResumeConfirmed(
                           _selectedOrder!,
                           _clinicianController.text.trim(),
+                          Get.isRegistered<AuthController>() ? Get.find<AuthController>().user.value?.uid : null,
                           _notesController.text.trim(),
                         );
                         Navigator.of(context).pop();

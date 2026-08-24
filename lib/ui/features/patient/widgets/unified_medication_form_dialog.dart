@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:intl/intl.dart';
 import '../../../../data/models/clinical_action_models.dart';
@@ -76,7 +77,6 @@ class _UnifiedMedicationFormDialogState
   late TextEditingController _durationController;
   late TextEditingController _indicationController;
   late TextEditingController _instructionsController;
-  late TextEditingController _clinicianController;
   late TextEditingController _adjustmentReasonController;
 
   // PRN fields
@@ -123,7 +123,6 @@ class _UnifiedMedicationFormDialogState
   late ActionPriority _selectedPriority;
   late MedicationScheduleType _scheduleType;
   late DateTime _startAt;
-  DateTime? _effectiveDate;
 
   static const List<Map<String, String>> _frequencyOptions = [
     {'code': 'QD', 'label': 'QD — Once daily (morning)'},
@@ -323,9 +322,6 @@ class _UnifiedMedicationFormDialogState
       _instructionsController = TextEditingController(
         text: orig.instructions ?? '',
       );
-      _clinicianController = TextEditingController(
-        text: orig.prescribingClinician,
-      );
       _adjustmentReasonController = TextEditingController(
         text: 'Clinical response adjustment',
       );
@@ -378,7 +374,6 @@ class _UnifiedMedicationFormDialogState
       _selectedPriority = orig.priority;
       _scheduleType = orig.scheduleType;
       _startAt = orig.startAt;
-      _effectiveDate = DateTime.now();
     } else {
       _searchController = TextEditingController();
       _medNameController = TextEditingController(text: 'Ceftriaxone');
@@ -387,7 +382,6 @@ class _UnifiedMedicationFormDialogState
       _durationController = TextEditingController(text: '7 days');
       _indicationController = TextEditingController();
       _instructionsController = TextEditingController();
-      _clinicianController = TextEditingController(text: 'Dr. Clinician');
       _adjustmentReasonController = TextEditingController();
 
       _minIntervalController = TextEditingController(text: '240');
@@ -419,7 +413,6 @@ class _UnifiedMedicationFormDialogState
     _durationController.dispose();
     _indicationController.dispose();
     _instructionsController.dispose();
-    _clinicianController.dispose();
     _adjustmentReasonController.dispose();
     _minIntervalController.dispose();
     _maxDoseAmountController.dispose();
@@ -480,8 +473,6 @@ class _UnifiedMedicationFormDialogState
     final unit = _unitController.text.trim();
     final route = _selectedRoute;
 
-    String freq;
-    MedicationSchedule schedule;
 
     final rateVal = _rateController.text.trim();
     final dosingUnit = _dosingUnitController.text.trim();
@@ -494,28 +485,25 @@ class _UnifiedMedicationFormDialogState
     final maxDoseAmount = num.tryParse(_maxDoseAmountController.text.trim());
     final maxDosesCount = int.tryParse(_maxDosesCountController.text.trim());
     final maxDoseUnit = maxDoseAmount != null ? unit : null;
-    final maxDailyDoseDisplay = [
-      if (maxDoseAmount != null) '$maxDoseAmount $maxDoseUnit / 24h',
-      if (maxDosesCount != null) '$maxDosesCount doses / 24h',
-    ].join(', ');
+    // maxDailyDose display string is now a MedicationOrder getter, derived
+    // from schedule.maxDoseAmountPer24h/maxDoseUnit/maxDosesPer24h once
+    // this order is constructed — no need to precompute it here.
 
+    final MedicationSchedule schedule;
     if (_scheduleType == MedicationScheduleType.prn) {
-      freq = 'PRN';
-      schedule = MedicationSchedule.fromLegacyFrequency(
-        freq,
-        _scheduleType,
-        minIntervalMinutes: int.tryParse(_minIntervalController.text.trim()),
+      schedule = MedicationSchedule(
+        kind: ScheduleKind.prn,
+        minIntervalMinutes: int.tryParse(_minIntervalController.text.trim()) ?? 240,
         maxDosesPer24h: maxDosesCount,
         maxDoseAmountPer24h: maxDoseAmount,
         maxDoseUnit: maxDoseUnit,
+        prnIndication: _indicationController.text.trim().isNotEmpty ? _indicationController.text.trim() : 'As needed',
       );
     } else if (_scheduleType == MedicationScheduleType.continuous) {
-      freq = 'Continuous';
-      schedule = MedicationSchedule.fromLegacyFrequency(
-        freq,
-        _scheduleType,
+      schedule = MedicationSchedule(
+        kind: ScheduleKind.continuous,
         infusionRate: combinedRate,
-        concentration: _concentrationController.text.trim(),
+        concentration: _concentrationController.text.trim().isNotEmpty ? _concentrationController.text.trim() : null,
         carrierFluid: carrier.isNotEmpty ? carrier : null,
         dosingUnit: dosingUnit.isNotEmpty ? dosingUnit : 'mL/hr',
         titrationTarget: target.isNotEmpty ? target : null,
@@ -523,17 +511,12 @@ class _UnifiedMedicationFormDialogState
         maxInfusionRate: maxRate,
       );
     } else if (_scheduleType == MedicationScheduleType.stat) {
-      freq = 'STAT';
-      schedule = MedicationSchedule.fromLegacyFrequency(
-        freq,
-        _scheduleType,
+      schedule = const MedicationSchedule(
+        kind: ScheduleKind.oneTime,
       );
     } else if (_selectedFrequency == 'CUSTOM') {
       if (_customScheduleMode == 'weekdays') {
         final sortedDays = _customWeekdays.isEmpty ? [_startAt.weekday] : (_customWeekdays.toList()..sort());
-        const dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-        final dayStr = sortedDays.map((d) => dayNames[d - 1]).join(', ');
-        freq = 'Weekly ($dayStr)';
         schedule = MedicationSchedule(
           kind: ScheduleKind.weekly,
           daysOfWeek: sortedDays,
@@ -542,18 +525,13 @@ class _UnifiedMedicationFormDialogState
       } else {
         final intervalVal = int.tryParse(_customIntervalController.text.trim()) ?? 36;
         final totalHours = _customIntervalUnit == 'Days' ? (intervalVal * 24) : intervalVal;
-        freq = 'Every $intervalVal ${_customIntervalUnit.toLowerCase()}';
         schedule = MedicationSchedule(
           kind: ScheduleKind.fixedInterval,
           intervalHours: totalHours,
         );
       }
     } else {
-      freq = _selectedFrequency;
-      schedule = MedicationSchedule.fromLegacyFrequency(
-        freq,
-        _scheduleType,
-      );
+      schedule = MedicationSchedule.fromPreset(_selectedFrequency);
     }
 
     final dur = (_scheduleType == MedicationScheduleType.prn ||
@@ -563,7 +541,6 @@ class _UnifiedMedicationFormDialogState
         : _durationController.text.trim();
     final indication = _indicationController.text.trim();
     final instructions = _instructionsController.text.trim();
-    final clinician = _clinicianController.text.trim();
 
     final isAdjusting =
         widget.mode == UnifiedMedicationFormMode.adjust &&
@@ -572,13 +549,28 @@ class _UnifiedMedicationFormDialogState
 
     final version = isAdjusting ? (orig!.version + 1) : 1;
     final parentId = isAdjusting ? orig!.id : null;
-    final effective = isAdjusting ? (_effectiveDate ?? DateTime.now()) : null;
 
-    final course = MedicationCourse.fromLegacyDuration(
-      dur,
-      _scheduleType,
-      null,
-    );
+    final MedicationCourse course;
+    if (_scheduleType == MedicationScheduleType.stat) {
+      course = const MedicationCourse(kind: CourseKind.singleDose);
+    } else if (dur != null && dur.isNotEmpty) {
+      final matchDays = RegExp(r'(\d+)\s*day', caseSensitive: false).firstMatch(dur);
+      final matchDoses = RegExp(r'(\d+)\s*dose', caseSensitive: false).firstMatch(dur);
+      if (matchDays != null) {
+        course = MedicationCourse(kind: CourseKind.duration, durationDays: int.tryParse(matchDays.group(1)!));
+      } else if (matchDoses != null) {
+        course = MedicationCourse(kind: CourseKind.doseCount, maxDoseCount: int.tryParse(matchDoses.group(1)!));
+      } else {
+        final days = int.tryParse(dur);
+        if (days != null) {
+          course = MedicationCourse(kind: CourseKind.duration, durationDays: days);
+        } else {
+          course = const MedicationCourse(kind: CourseKind.untilDiscontinued);
+        }
+      }
+    } else {
+      course = const MedicationCourse(kind: CourseKind.untilDiscontinued);
+    }
 
     return MedicationOrder(
       id: isAdjusting ? '' : (orig?.id ?? ''),
@@ -591,36 +583,19 @@ class _UnifiedMedicationFormDialogState
       dose: dose,
       unit: unit,
       route: route,
-      frequency: freq,
-      scheduleType: _scheduleType,
       schedule: schedule,
-      duration: dur,
       course: course,
-      startAt: isAdjusting ? (effective ?? DateTime.now()) : _startAt,
+      startAt: _startAt,
       indication: indication.isNotEmpty ? indication : null,
       priority: _selectedPriority,
       instructions: instructions.isNotEmpty ? instructions : null,
-      prescribingClinician: clinician.isNotEmpty ? clinician : 'Physician',
       createdAt: DateTime.now(),
       updatedAt: DateTime.now(),
       status: MedicationOrderStatus.active,
-      minimumIntervalMinutes: int.tryParse(_minIntervalController.text.trim()),
-      maxDailyDose: maxDailyDoseDisplay,
-      maxDoseAmountPer24h: maxDoseAmount,
-      maxDoseUnit: maxDoseUnit,
-      isStat: _scheduleType == MedicationScheduleType.stat,
-      infusionRate: combinedRate,
-      concentration: _concentrationController.text.trim(),
-      carrierFluid: carrier.isNotEmpty ? carrier : null,
-      dosingUnit: dosingUnit.isNotEmpty ? dosingUnit : 'mL/hr',
-      titrationTarget: target.isNotEmpty ? target : null,
-      minInfusionRate: minRate,
-      maxInfusionRate: maxRate,
-      adjustments: _adjustmentsController.text.trim(),
-      monitoringRequirements: _monitoringController.text.trim(),
+      adjustments: _adjustmentsController.text.trim().isNotEmpty ? _adjustmentsController.text.trim() : null,
+      monitoringRequirements: _monitoringController.text.trim().isNotEmpty ? _monitoringController.text.trim() : null,
       parentOrderId: parentId,
       version: version,
-      effectiveDate: effective,
     );
   }
 
@@ -1527,35 +1502,15 @@ class _UnifiedMedicationFormDialogState
                         const SizedBox(height: 16),
                       ],
 
-                      // Indication, Instructions, & Clinician
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextFormField(
-                              controller: _indicationController,
-                              decoration: const InputDecoration(
-                                labelText: 'Clinical Indication',
-                                hintText: 'e.g. Sepsis, Severe Pain',
-                                border: OutlineInputBorder(),
-                                isDense: true,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: TextFormField(
-                              controller: _clinicianController,
-                              validator: (v) => (v == null || v.trim().isEmpty)
-                                  ? 'Clinician required'
-                                  : null,
-                              decoration: const InputDecoration(
-                                labelText: 'Prescribing Clinician *',
-                                border: OutlineInputBorder(),
-                                isDense: true,
-                              ),
-                            ),
-                          ),
-                        ],
+                      // Indication & Instructions
+                      TextFormField(
+                        controller: _indicationController,
+                        decoration: const InputDecoration(
+                          labelText: 'Clinical Indication',
+                          hintText: 'e.g. Sepsis, Severe Pain',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
                       ),
                       const SizedBox(height: 16),
                       TextFormField(

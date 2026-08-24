@@ -1,3 +1,5 @@
+import '../../app/utils/app_datetime_utils.dart';
+
 /// Clinical fluid balance record — tracks both inputs and outputs.
 ///
 /// Each document in the `fluidRecords` Firestore collection represents a
@@ -20,6 +22,7 @@ class FluidRecord {
   final String? notes;
 
   final String? recordedBy;
+  final String? recordedById;
   final FluidRecordStatus status;
 
   /// Firestore write timestamp — not the clinical timestamp.
@@ -35,6 +38,7 @@ class FluidRecord {
     required this.volume,
     this.notes,
     this.recordedBy,
+    this.recordedById,
     this.status = FluidRecordStatus.active,
     this.createdAt,
   });
@@ -49,6 +53,7 @@ class FluidRecord {
     double? volume,
     String? notes,
     String? recordedBy,
+    String? recordedById,
     FluidRecordStatus? status,
     DateTime? createdAt,
   }) {
@@ -62,6 +67,7 @@ class FluidRecord {
       volume: volume ?? this.volume,
       notes: notes ?? this.notes,
       recordedBy: recordedBy ?? this.recordedBy,
+      recordedById: recordedById ?? this.recordedById,
       status: status ?? this.status,
       createdAt: createdAt ?? this.createdAt,
     );
@@ -72,7 +78,7 @@ class FluidRecord {
       'id': id,
       'patientId': patientId,
       'encounterId': encounterId,
-      'timestamp': timestamp.toIso8601String(),
+      'timestamp': AppDateTimeUtils.toUtcIsoRequired(timestamp),
       'direction': direction.name,
       'category': category.name,
       'volume': volume,
@@ -80,7 +86,8 @@ class FluidRecord {
     };
     if (notes != null) map['notes'] = notes;
     if (recordedBy != null) map['recordedBy'] = recordedBy;
-    if (createdAt != null) map['createdAt'] = createdAt!.toIso8601String();
+    if (recordedById != null) map['recordedById'] = recordedById;
+    if (createdAt != null) map['createdAt'] = AppDateTimeUtils.toUtcIso(createdAt);
     return map;
   }
 
@@ -92,9 +99,7 @@ class FluidRecord {
       id: docId ?? map['id'] ?? '',
       patientId: map['patientId'] ?? '',
       encounterId: map['encounterId'] ?? '',
-      timestamp: map['timestamp'] != null
-          ? DateTime.parse(map['timestamp'])
-          : DateTime.now(),
+      timestamp: AppDateTimeUtils.parseToLocalRequired(map['timestamp']),
       direction: FluidDirection.values.firstWhere(
         (e) => e.name == map['direction'],
         orElse: () => FluidDirection.input,
@@ -106,13 +111,12 @@ class FluidRecord {
       volume: (map['volume'] as num?)?.toDouble() ?? 0.0,
       notes: map['notes'],
       recordedBy: map['recordedBy'],
+      recordedById: map['recordedById'],
       status: FluidRecordStatus.values.firstWhere(
         (e) => e.name == map['status'],
         orElse: () => FluidRecordStatus.active,
       ),
-      createdAt: map['createdAt'] != null
-          ? DateTime.tryParse(map['createdAt'])
-          : null,
+      createdAt: AppDateTimeUtils.parseToLocal(map['createdAt']),
     );
   }
 }

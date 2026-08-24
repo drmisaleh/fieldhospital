@@ -507,7 +507,7 @@ class PatientTimelineView extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Created By: ${plan.createdBy}${plan.authorRole != null ? " (${plan.authorRole})" : ""}',
+                    'Created By: ${Get.find<AuthController>().getUserName(plan.createdById)}${Get.find<AuthController>().userById(plan.createdById)?.role.displayName != null ? " (${Get.find<AuthController>().userById(plan.createdById)?.role.displayName})" : ""}',
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
@@ -671,7 +671,7 @@ class PatientTimelineView extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Requested By: ${action.requestedBy}',
+                    'Requested By: ${Get.find<AuthController>().getUserName(action.requestedById ?? action.requestedBy)}',
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
@@ -1095,17 +1095,17 @@ class PatientTimelineView extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Administered By: ${admin.administeredBy ?? "Nurse"}',
+                    'Administered By: ${Get.find<AuthController>().getUserName(admin.administeredById, fallback: "Nurse")}',
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
                       color: isDark ? Colors.white60 : Colors.black54,
                     ),
                   ),
-                  if (admin.witness != null && admin.witness!.isNotEmpty) ...[
+                  if (admin.witnessId != null && admin.witnessId!.isNotEmpty) ...[
                     const SizedBox(height: 2),
                     Text(
-                      'Witnessed By: ${admin.witness}',
+                      'Witnessed By: ${Get.find<AuthController>().getUserName(admin.witnessId)}',
                       style: const TextStyle(fontSize: 11, color: Colors.grey),
                     ),
                   ],

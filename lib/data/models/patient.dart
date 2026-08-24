@@ -1,4 +1,4 @@
-
+import '../../app/utils/app_datetime_utils.dart';
 
 enum Gender {
   male,
@@ -16,9 +16,10 @@ enum Gender {
     }
   }
 
-  static Gender fromString(String genderStr) {
+  static Gender fromString(String? value) {
+    if (value == null) return Gender.other;
     return Gender.values.firstWhere(
-      (e) => e.name.toLowerCase() == genderStr.toLowerCase(),
+      (e) => e.name.toLowerCase() == value.toLowerCase(),
       orElse: () => Gender.other,
     );
   }
@@ -54,39 +55,37 @@ class Patient {
 
   bool get hasKnownAllergies => allergies != null && allergies!.trim().isNotEmpty;
 
+  int get age {
+    final now = DateTime.now();
+    int age = now.year - dateOfBirth.year;
+    if (now.month < dateOfBirth.month ||
+        (now.month == dateOfBirth.month && now.day < dateOfBirth.day)) {
+      age--;
+    }
+    return age;
+  }
+
   String get ageFormatted => ageString;
 
   String get ageString {
     final now = DateTime.now();
-    if (now.isBefore(dateOfBirth)) return '0 days';
+    final difference = now.difference(dateOfBirth);
+    final days = difference.inDays;
 
-    final years = now.year - dateOfBirth.year;
-    final months = now.month - dateOfBirth.month;
-    final days = now.day - dateOfBirth.day;
-
-    int adjustedYears = years;
-    int adjustedMonths = months;
-    if (days < 0) {
-      adjustedMonths--;
+    if (days < 30) {
+      return '$days ${days == 1 ? 'day' : 'days'}';
+    } else if (days < 365) {
+      final months = (days / 30.44).floor();
+      return '$months ${months == 1 ? 'month' : 'months'}';
+    } else {
+      final years = age;
+      return '$years ${years == 1 ? 'year' : 'years'}';
     }
-    if (adjustedMonths < 0) {
-      adjustedYears--;
-      adjustedMonths += 12;
-    }
-
-    if (adjustedYears >= 2) {
-      return '$adjustedYears yrs';
-    }
-
-    final totalMonths = (now.year - dateOfBirth.year) * 12 + now.month - dateOfBirth.month - (now.day < dateOfBirth.day ? 1 : 0);
-
-    if (totalMonths >= 1) {
-      return '$totalMonths mths';
-    }
-
-    final totalDays = now.difference(dateOfBirth).inDays;
-    return '$totalDays ${totalDays == 1 ? "day" : "days"}';
   }
+
+  bool get isPediatric => age < 18;
+  bool get isNeonate => DateTime.now().difference(dateOfBirth).inDays <= 28;
+  bool get isInfant => age < 1;
 
   /// Factory constructor to create a new Patient
   factory Patient.create({
@@ -145,12 +144,12 @@ class Patient {
     final map = <String, dynamic>{
       'id': id,
       'name': name,
-      'dateOfBirth': dateOfBirth.toIso8601String(),
+      'dateOfBirth': AppDateTimeUtils.toDateOnlyIsoRequired(dateOfBirth),
       'nationalId': nationalId,
       'gender': gender.name,
       'phoneNumbers': phoneNumbers,
-      'createdAt': createdAt.toIso8601String(),
-      'updatedAt': updatedAt.toIso8601String(),
+      'createdAt': AppDateTimeUtils.toUtcIsoRequired(createdAt),
+      'updatedAt': AppDateTimeUtils.toUtcIsoRequired(updatedAt),
       'bloodGroup': bloodGroup,
       'allergies': allergies,
     };
@@ -162,21 +161,14 @@ class Patient {
     return Patient(
       id: docId ?? map['id'] ?? '',
       name: map['name'] ?? '',
-      dateOfBirth: map['dateOfBirth'] != null 
-          ? DateTime.parse(map['dateOfBirth']) 
-          : DateTime.now(),
+      dateOfBirth: AppDateTimeUtils.parseDateOnlyRequired(map['dateOfBirth']),
       nationalId: map['nationalId'] ?? '',
       gender: Gender.fromString(map['gender'] ?? 'other'),
       phoneNumbers: List<String>.from(map['phoneNumbers'] ?? []),
-      createdAt: map['createdAt'] != null 
-          ? DateTime.parse(map['createdAt']) 
-          : DateTime.now(),
-      updatedAt: map['updatedAt'] != null 
-          ? DateTime.parse(map['updatedAt']) 
-          : DateTime.now(),
+      createdAt: AppDateTimeUtils.parseToLocalRequired(map['createdAt']),
+      updatedAt: AppDateTimeUtils.parseToLocalRequired(map['updatedAt']),
       bloodGroup: map['bloodGroup'],
       allergies: map['allergies'],
     );
   }
 }
-

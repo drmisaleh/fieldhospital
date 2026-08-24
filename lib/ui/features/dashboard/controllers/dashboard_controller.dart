@@ -5,10 +5,12 @@ import '../../../../app/routes/app_routes.dart';
 import '../../../../app/routes/app_router.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/clinical_action_models.dart';
+import '../../../../data/services/auth_service.dart';
 import '../../../../data/services/database_service.dart';
 
 class DashboardController extends GetxController {
   final DatabaseService _db = Get.find<DatabaseService>();
+  bool _streamsBound = false;
 
   final RxList<ClinicalService> allEncounters = <ClinicalService>[].obs;
   final RxList<LabActionOrder> allLabRequests = <LabActionOrder>[].obs;
@@ -51,11 +53,31 @@ class DashboardController extends GetxController {
   @override
   void onInit() {
     super.onInit();
+
+    // Streams query Supabase tables gated by `auth.uid() is not null` RLS
+    // policies. This controller is registered permanent at app boot (see
+    // InitialBinding), which runs before Supabase's session restore/login
+    // completes, so binding unconditionally here would seed every stream
+    // from an unauthenticated (RLS-empty) select that never gets re-run —
+    // wait for a real session before subscribing.
+    final authService = Get.find<AuthService>();
+    if (authService.currentUser != null) {
+      _bindDataStreams();
+    }
+    authService.onAuthStateChanged.listen((user) {
+      if (user != null && !_streamsBound) {
+        _bindDataStreams();
+      }
+    });
+
+    ever(allEncounters, (_) => _recalculateStats());
+  }
+
+  void _bindDataStreams() {
+    _streamsBound = true;
     allEncounters.bindStream(_db.getAllEncountersStream());
     allLabRequests.bindStream(_db.getAllLabRequestsStream());
     allRadiologyRequests.bindStream(_db.getAllRadiologyRequestsStream());
-
-    ever(allEncounters, (_) => _recalculateStats());
   }
 
   void _recalculateStats() {

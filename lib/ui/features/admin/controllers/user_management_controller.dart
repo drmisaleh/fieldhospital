@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import '../../../../data/models/master_data_audit_event.dart';
 import '../../../../data/models/user_profile.dart';
 import '../../../../data/repositories/auth_repository.dart';
+import '../../../../data/services/auth_service.dart';
 
 class UserManagementController extends GetxController {
   final AuthRepository _authRepo;
@@ -55,6 +57,9 @@ class UserManagementController extends GetxController {
   int get disabledUsersCount => users.where((u) => !u.isActive).length;
   int get doctorsCount => users.where((u) => u.role == UserRole.doctor).length;
 
+  UserProfile? get _currentActor =>
+      Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
+
   Future<void> createUser({
     required String name,
     required String email,
@@ -64,6 +69,16 @@ class UserManagementController extends GetxController {
   }) async {
     try {
       isLoading.value = true;
+      final actor = _currentActor;
+      final initialAudit = MasterDataAuditEvent(
+        eventId: 'audit_${DateTime.now().millisecondsSinceEpoch}',
+        timestamp: DateTime.now(),
+        userId: actor?.uid ?? 'system',
+        userName: actor?.name ?? 'System Admin',
+        action: 'create',
+        reason: 'Staff user created',
+      );
+
       final newUser = UserProfile(
         uid: '',
         name: name,
@@ -71,6 +86,7 @@ class UserManagementController extends GetxController {
         role: role,
         isActive: isActive,
         createdAt: DateTime.now(),
+        history: [initialAudit],
       );
       final created = await _authRepo.createUser(newUser, password);
       users.add(created);
@@ -92,11 +108,56 @@ class UserManagementController extends GetxController {
     }
   }
 
-  Future<void> updateUser(UserProfile updatedUser) async {
+  Future<void> updateUser(
+    UserProfile updatedUser, {
+    String? reason,
+  }) async {
     try {
       isLoading.value = true;
-      final updated = await _authRepo.updateUser(updatedUser);
-      final idx = users.indexWhere((u) => u.uid == updated.uid);
+      final actor = _currentActor;
+      final idx = users.indexWhere((u) => u.uid == updatedUser.uid);
+      final oldUser = idx != -1 ? users[idx] : null;
+
+      // Compute field-level change deltas
+      final Map<String, dynamic> changes = {};
+      if (oldUser != null) {
+        if (oldUser.name != updatedUser.name) {
+          changes['name'] = {'from': oldUser.name, 'to': updatedUser.name};
+        }
+        if (oldUser.email != updatedUser.email) {
+          changes['email'] = {'from': oldUser.email, 'to': updatedUser.email};
+        }
+        if (oldUser.role != updatedUser.role) {
+          changes['role'] = {
+            'from': oldUser.role.displayName,
+            'to': updatedUser.role.displayName,
+          };
+        }
+        if (oldUser.isActive != updatedUser.isActive) {
+          changes['status'] = {
+            'from': oldUser.isActive ? 'Active' : 'Disabled',
+            'to': updatedUser.isActive ? 'Active' : 'Disabled',
+          };
+        }
+      }
+
+      final audit = MasterDataAuditEvent(
+        eventId: 'audit_${DateTime.now().millisecondsSinceEpoch}',
+        timestamp: DateTime.now(),
+        userId: actor?.uid ?? 'system',
+        userName: actor?.name ?? 'System Admin',
+        action: 'update',
+        reason: reason?.trim().isNotEmpty == true
+            ? reason!.trim()
+            : 'Staff profile details updated',
+        changes: changes.isNotEmpty ? changes : null,
+      );
+
+      final userWithAudit = updatedUser.copyWith(
+        history: [...(oldUser?.history ?? updatedUser.history), audit],
+      );
+
+      final updated = await _authRepo.updateUser(userWithAudit);
       if (idx != -1) {
         users[idx] = updated;
       }
@@ -118,21 +179,52 @@ class UserManagementController extends GetxController {
     }
   }
 
-  Future<void> toggleUserStatus(String uid, bool currentStatus) async {
+  Future<void> toggleUserStatus(
+    String uid,
+    bool currentStatus, {
+    String? reason,
+  }) async {
     try {
       final newStatus = !currentStatus;
-      await _authRepo.toggleUserActiveStatus(uid, newStatus);
       final idx = users.indexWhere((u) => u.uid == uid);
       if (idx != -1) {
-        users[idx] = users[idx].copyWith(isActive: newStatus);
+        final existing = users[idx];
+        final actor = _currentActor;
+        final audit = MasterDataAuditEvent(
+          eventId: 'audit_${DateTime.now().millisecondsSinceEpoch}',
+          timestamp: DateTime.now(),
+          userId: actor?.uid ?? 'system',
+          userName: actor?.name ?? 'System Admin',
+          action: newStatus ? 'reactivate' : 'archive',
+          reason: reason?.trim().isNotEmpty == true
+              ? reason!.trim()
+              : (newStatus ? 'Account activated' : 'Account disabled'),
+          changes: {
+            'status': {
+              'from': currentStatus ? 'Active' : 'Disabled',
+              'to': newStatus ? 'Active' : 'Disabled',
+            }
+          },
+        );
+
+        final updatedUser = existing.copyWith(
+          isActive: newStatus,
+          history: [...existing.history, audit],
+        );
+
+        final saved = await _authRepo.updateUser(updatedUser);
+        users[idx] = saved;
+
+        Get.snackbar(
+          newStatus ? 'Account Activated' : 'Account Disabled',
+          'User account has been ${newStatus ? 'activated' : 'disabled'}.',
+          backgroundColor: newStatus ? const Color(0xFF0D9488) : Colors.orange.shade800,
+          colorText: Colors.white,
+          snackPosition: SnackPosition.TOP,
+        );
+      } else {
+        await _authRepo.toggleUserActiveStatus(uid, newStatus);
       }
-      Get.snackbar(
-        newStatus ? 'Account Activated' : 'Account Disabled',
-        'User account has been ${newStatus ? 'activated' : 'disabled'}.',
-        backgroundColor: newStatus ? const Color(0xFF0D9488) : Colors.orange.shade800,
-        colorText: Colors.white,
-        snackPosition: SnackPosition.TOP,
-      );
     } catch (e) {
       Get.snackbar(
         'Action Failed',

@@ -443,7 +443,7 @@ class DelegatingDatabaseService implements DatabaseService {
       _sp.db.deleteClinicalPlan(planId);
 
   @override
-  Future<String> ensureActivePlanForEncounter({
+  Future<ClinicalPlan> ensureActivePlanForEncounter({
     required String patientId,
     required String encounterId,
     String? clinicianName,
@@ -519,10 +519,11 @@ class DelegatingDatabaseService implements DatabaseService {
     String orderId,
     MedicationOrderStatus status, {
     String? clinicianName,
+    String? clinicianId,
     String? reason,
     String? planId,
   }) =>
-      _sp.db.updateMedicationOrderStatus(orderId, status, clinicianName: clinicianName, reason: reason, planId: planId);
+      _sp.db.updateMedicationOrderStatus(orderId, status, clinicianName: clinicianName, clinicianId: clinicianId, reason: reason, planId: planId);
 
   @override
   Future<String> modifyMedicationOrder({
@@ -543,6 +544,7 @@ class DelegatingDatabaseService implements DatabaseService {
     required DateTime effectiveDate,
     required String adjustmentReason,
     Map<String, Map<String, String>>? changes,
+    String? planTitle,
   }) =>
       _sp.db.modifyMedicationOrderAtomic(
         originalOrderId: originalOrderId,
@@ -550,6 +552,7 @@ class DelegatingDatabaseService implements DatabaseService {
         effectiveDate: effectiveDate,
         adjustmentReason: adjustmentReason,
         changes: changes,
+        planTitle: planTitle,
       );
 
   @override
@@ -577,13 +580,15 @@ class DelegatingDatabaseService implements DatabaseService {
     String adminId, {
     required String newStatus,
     required String reason,
-    required String clinicianName,
+    String? clinicianName,
+    String? clinicianId,
   }) =>
       _sp.db.amendMedicationAdministration(
         adminId,
         newStatus: newStatus,
         reason: reason,
         clinicianName: clinicianName,
+        clinicianId: clinicianId,
       );
 
   @override

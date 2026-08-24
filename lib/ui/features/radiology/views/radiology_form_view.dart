@@ -8,6 +8,7 @@ import '../../dashboard/controllers/dashboard_controller.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/clinical_action_models.dart';
+import '../../auth/controllers/auth_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../../../widgets/attachment_section.dart';
 
@@ -142,13 +143,15 @@ class _RadiologyFormViewState extends State<RadiologyFormView> {
 
       setState(() => _isSaving = true);
       try {
+        final activeUser = Get.find<AuthController>().user.value;
         final firstTest = finalRequests.isNotEmpty ? finalRequests.first : 'Imaging';
         final newRequest = RadiologyActionOrder(
           id: 'rad_${DateTime.now().millisecondsSinceEpoch}',
           patientId: encounter.patientId,
           encounterId: encounter.id,
           planId: '',
-          requestedBy: 'Clinician',
+          requestedBy: activeUser?.name ?? 'Clinician',
+          requestedById: activeUser?.uid,
           createdAt: DateTime.now(),
           updatedAt: DateTime.now(),
           modality: firstTest.contains('CT') ? 'CT' : (firstTest.contains('MRI') ? 'MRI' : (firstTest.contains('Ultrasound') ? 'Ultrasound' : 'X-ray')),
@@ -200,6 +203,7 @@ class _RadiologyFormViewState extends State<RadiologyFormView> {
           planId: existingRequest!.planId,
           diagnosisId: existingRequest!.diagnosisId,
           requestedBy: existingRequest!.requestedBy,
+          requestedById: existingRequest!.requestedById,
           createdAt: existingRequest!.createdAt,
           updatedAt: DateTime.now(),
           priority: existingRequest!.priority,

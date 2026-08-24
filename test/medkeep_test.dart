@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart';
 import 'package:icrc_fieldhospital/data/models/patient.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_entry.dart';
@@ -7,7 +8,9 @@ import 'package:icrc_fieldhospital/data/models/user_profile.dart';
 import 'package:icrc_fieldhospital/data/models/ward.dart';
 import 'package:icrc_fieldhospital/data/models/operation_theater.dart';
 import 'package:icrc_fieldhospital/data/models/anthropometric_measurement.dart';
+import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
 
 void main() {
   group('Patient Profile Model Tests', () {
@@ -328,8 +331,9 @@ void main() {
 
         await db.deleteWard(docId);
         var afterDeleteList = await db.getWardsStream().first;
-        expect(afterDeleteList.length, equals(3));
-        expect(afterDeleteList.any((w) => w.id == docId), isFalse);
+        final deletedWard = afterDeleteList.firstWhere((w) => w.id == docId);
+        expect(deletedWard.isActive, isFalse);
+        expect(deletedWard.history.any((h) => h.action == 'archive'), isTrue);
       },
     );
   });
@@ -366,8 +370,9 @@ void main() {
 
         await db.deleteOT(docId);
         var afterDeleteList = await db.getOTsStream().first;
-        expect(afterDeleteList.length, equals(2));
-        expect(afterDeleteList.any((o) => o.id == docId), isFalse);
+        final deletedOT = afterDeleteList.firstWhere((o) => o.id == docId);
+        expect(deletedOT.isActive, isFalse);
+        expect(deletedOT.history.any((h) => h.action == 'archive'), isTrue);
       },
     );
   });
@@ -464,6 +469,65 @@ void main() {
 
       final nextSeq = (maxSeq + 1).toString().padLeft(3, '0');
       expect(nextSeq, equals('005'));
+    });
+  });
+
+  group('PatientController State Synchronization Tests', () {
+    test('registerPatient immediately updates patients list, filteredPatients, and selectedPatient', () async {
+      final db = MockDatabaseService();
+      final repo = PatientRepository(db);
+      final controller = PatientController(repo);
+      controller.onInit();
+
+      final patient = await controller.registerPatient(
+        name: 'Amina Al-Nuaimi',
+        dateOfBirth: DateTime(1998, 4, 12),
+        nationalId: 'NID-998877',
+        gender: Gender.female,
+        phoneNumbers: ['+968-9999-8888'],
+        bloodGroup: 'A +ve',
+      );
+
+      expect(patient, isNotNull);
+      expect(controller.patients.any((p) => p.name == 'Amina Al-Nuaimi'), isTrue);
+      expect(controller.filteredPatients.any((p) => p.name == 'Amina Al-Nuaimi'), isTrue);
+      expect(controller.selectedPatient.value?.name, equals('Amina Al-Nuaimi'));
+    });
+
+    test('addEncounter immediately updates allEncounters and selectedPatientEncounters', () async {
+      final db = MockDatabaseService();
+      final repo = PatientRepository(db);
+      final controller = PatientController(repo);
+      controller.onInit();
+
+      final patient = await controller.registerPatient(
+        name: 'Said Al-Habsi',
+        dateOfBirth: DateTime(1990, 1, 1),
+        nationalId: 'NID-112233',
+        gender: Gender.male,
+        phoneNumbers: ['+968-1111-2222'],
+      );
+
+      expect(patient, isNotNull);
+      expect(controller.selectedPatient.value?.id, equals(patient!.id));
+
+      final enc = ClinicalService(
+        id: '',
+        patientId: patient.id,
+        type: ServiceType.er,
+        timestamp: DateTime.now(),
+        createdBy: 'doc_1',
+      );
+
+      final encId = await controller.addEncounter(enc);
+      expect(encId, isNotEmpty);
+      expect(controller.allEncounters.any((e) => e.id == encId), isTrue);
+      expect(controller.selectedPatientEncounters.any((e) => e.id == encId), isTrue);
+
+      // Test deleteEncounter
+      await controller.deleteEncounter(encId);
+      expect(controller.allEncounters.any((e) => e.id == encId), isFalse);
+      expect(controller.selectedPatientEncounters.any((e) => e.id == encId), isFalse);
     });
   });
 }

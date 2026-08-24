@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import '../../app/utils/app_datetime_utils.dart';
 export 'vital_entry.dart';
 
 enum ErTriageLevel {
@@ -262,10 +263,10 @@ class ClinicalService {
       'id': id,
       'patientId': patientId,
       'type': type.name,
-      'timestamp': timestamp.toIso8601String(),
+      'timestamp': AppDateTimeUtils.toUtcIsoRequired(timestamp),
       'createdBy': createdBy,
-      'admissionDateTime': admissionDateTime?.toIso8601String(),
-      'dischargeDateTime': dischargeDateTime?.toIso8601String(),
+      'admissionDateTime': AppDateTimeUtils.toUtcIso(admissionDateTime),
+      'dischargeDateTime': AppDateTimeUtils.toUtcIso(dischargeDateTime),
       'wardNumber': wardNumber,
       'bedNumber': bedNumber,
       'parentEncounterId': parentEncounterId,
@@ -293,16 +294,10 @@ class ClinicalService {
       id: docId ?? map['id'] ?? '',
       patientId: map['patientId'] ?? '',
       type: ServiceType.fromString(map['type'] ?? 'opd'),
-      timestamp: map['timestamp'] != null
-          ? DateTime.parse(map['timestamp'])
-          : DateTime.now(),
+      timestamp: AppDateTimeUtils.parseToLocalRequired(map['timestamp']),
       createdBy: map['createdBy'] ?? map['providerId'] ?? map['providerName'],
-      admissionDateTime: map['admissionDateTime'] != null
-          ? DateTime.parse(map['admissionDateTime'])
-          : null,
-      dischargeDateTime: map['dischargeDateTime'] != null
-          ? DateTime.parse(map['dischargeDateTime'])
-          : null,
+      admissionDateTime: AppDateTimeUtils.parseToLocal(map['admissionDateTime']),
+      dischargeDateTime: AppDateTimeUtils.parseToLocal(map['dischargeDateTime']),
       wardNumber: map['wardNumber'],
       bedNumber: map['bedNumber'],
       parentEncounterId: map['parentEncounterId'],
@@ -386,13 +381,13 @@ class LabRequest {
       'id': id,
       'patientId': patientId,
       'encounterId': encounterId,
-      'timestamp': timestamp.toIso8601String(),
+      'timestamp': AppDateTimeUtils.toUtcIsoRequired(timestamp),
       'tests': tests,
       'isCompleted': isCompleted,
       'result': result,
       'testResults': testResults,
       'technicianNotes': technicianNotes,
-      'completedAt': completedAt?.toIso8601String(),
+      'completedAt': AppDateTimeUtils.toUtcIso(completedAt),
       'attachments': attachments,
     };
   }
@@ -402,17 +397,13 @@ class LabRequest {
       id: docId ?? map['id'] ?? '',
       patientId: map['patientId'] ?? defaultPatientId ?? '',
       encounterId: map['encounterId'] ?? defaultEncounterId ?? '',
-      timestamp: map['timestamp'] != null
-          ? DateTime.parse(map['timestamp'])
-          : DateTime.now(),
+      timestamp: AppDateTimeUtils.parseToLocalRequired(map['timestamp']),
       tests: List<String>.from(map['tests'] ?? []),
       isCompleted: map['isCompleted'] ?? false,
       result: map['result'],
       testResults: Map<String, String>.from(map['testResults'] ?? {}),
       technicianNotes: map['technicianNotes'],
-      completedAt: map['completedAt'] != null
-          ? DateTime.parse(map['completedAt'])
-          : null,
+      completedAt: AppDateTimeUtils.parseToLocal(map['completedAt']),
       attachments: List<String>.from(map['attachments'] ?? []),
     );
   }
@@ -474,12 +465,12 @@ class RadiologyRequest {
       'id': id,
       'patientId': patientId,
       'encounterId': encounterId,
-      'timestamp': timestamp.toIso8601String(),
+      'timestamp': AppDateTimeUtils.toUtcIsoRequired(timestamp),
       'tests': tests,
       'isCompleted': isCompleted,
       'result': result,
       'technicianNotes': technicianNotes,
-      'completedAt': completedAt?.toIso8601String(),
+      'completedAt': AppDateTimeUtils.toUtcIso(completedAt),
       'attachments': attachments,
     };
   }
@@ -489,16 +480,12 @@ class RadiologyRequest {
       id: docId ?? map['id'] ?? '',
       patientId: map['patientId'] ?? defaultPatientId ?? '',
       encounterId: map['encounterId'] ?? defaultEncounterId ?? '',
-      timestamp: map['timestamp'] != null
-          ? DateTime.parse(map['timestamp'])
-          : DateTime.now(),
+      timestamp: AppDateTimeUtils.parseToLocalRequired(map['timestamp']),
       tests: List<String>.from(map['tests'] ?? []),
       isCompleted: map['isCompleted'] ?? false,
       result: map['result'],
       technicianNotes: map['technicianNotes'],
-      completedAt: map['completedAt'] != null
-          ? DateTime.parse(map['completedAt'])
-          : null,
+      completedAt: AppDateTimeUtils.parseToLocal(map['completedAt']),
       attachments: List<String>.from(map['attachments'] ?? []),
     );
   }

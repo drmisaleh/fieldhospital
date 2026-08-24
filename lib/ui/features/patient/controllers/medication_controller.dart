@@ -5,8 +5,11 @@ import '../../../../data/models/clinical_plan_model.dart';
 import '../../../../data/models/medication_models.dart';
 import '../../../../data/models/staged_medication_change.dart';
 import '../../../../data/services/auth_service.dart';
+import '../../auth/controllers/auth_controller.dart';
 import '../../../../data/services/database_service.dart';
 import '../../../../data/services/medication_scheduler_service.dart';
+import '../../../../data/services/clinical_plan_templates.dart';
+import '../../../../app/utils/app_datetime_utils.dart';
 
 /// Thrown by [MedicationController.recordAdministration] when a PRN dose
 /// would exceed its configured interval/dose-count/cumulative-amount
@@ -53,7 +56,9 @@ class MedicationController extends GetxController {
   Worker? _occurrencesWorker;
 
   String? _sessionPlanId;
+  String? _sessionPlanTitle;
   String? get sessionPlanId => _sessionPlanId;
+  String? get sessionPlanTitle => _sessionPlanTitle;
   String? get currentEncounterId => _boundEncounterId;
   String? get currentPatientId => _boundPatientId;
 
@@ -73,14 +78,15 @@ class MedicationController extends GetxController {
       return '';
     }
 
-    final planId = await _db.ensureActivePlanForEncounter(
+    final plan = await _db.ensureActivePlanForEncounter(
       patientId: patientId,
       encounterId: encounterId,
       clinicianName: clinicianName,
     );
 
-    _sessionPlanId = planId;
-    return planId;
+    _sessionPlanId = plan.id;
+    _sessionPlanTitle = plan.title;
+    return plan.id;
   }
 
   /// Bind streams for a specific encounter with strict ID Tracking Guard.
@@ -92,6 +98,7 @@ class MedicationController extends GetxController {
     _boundPatientId = patientId;
     _boundEncounterId = encounterId;
     _sessionPlanId = null;
+    _sessionPlanTitle = null;
     stagedChanges.clear();
     isLoading.value = true;
 
@@ -236,9 +243,7 @@ class MedicationController extends GetxController {
       // Ensure valid planId for Action Center integration (single plan for user & session)
       String planId = order.planId;
       if (planId.isEmpty) {
-        planId = await ensureSessionPlanId(
-          clinicianName: order.prescribingClinician,
-        );
+        planId = await ensureSessionPlanId();
       }
 
       final orderWithPlan = order.copyWith(planId: planId);
@@ -252,6 +257,8 @@ class MedicationController extends GetxController {
         await _db.saveDoseOccurrences(initialOccurrences);
       }
 
+      final activeUser = Get.isRegistered<AuthController>() ? Get.find<AuthController>().user.value : null;
+
       // Log START action
       await _db.logMedicationOrderAction(
         MedicationOrderActionLog(
@@ -259,9 +266,12 @@ class MedicationController extends GetxController {
           medicationOrderId: id,
           medicationName: order.medicationName,
           actionType: MedicationOrderActionType.start,
-          performedBy: order.prescribingClinician,
+          performedBy: activeUser?.name ?? 'Clinician',
+          performedById: activeUser?.uid,
           performedAt: DateTime.now(),
           reason: 'Initial prescription activated',
+          planId: planId,
+          planTitle: planId == sessionPlanId ? sessionPlanTitle : null,
         ),
       );
 
@@ -292,6 +302,7 @@ class MedicationController extends GetxController {
   Future<void> holdMedicationOrder({
     required String orderId,
     required String clinicianName,
+    String? clinicianId,
     String? reason,
     String? instructions,
   }) async {
@@ -299,11 +310,16 @@ class MedicationController extends GetxController {
     final medName = order?.medicationName ?? 'Medication';
 
     try {
+      // Ensure valid planId for Action Center integration (single plan for user & session)
+      final planId = await ensureSessionPlanId();
+
       await _db.updateMedicationOrderStatus(
         orderId,
         MedicationOrderStatus.onHold,
         clinicianName: clinicianName,
+        clinicianId: clinicianId,
         reason: reason ?? 'Placed on hold by clinician',
+        planId: planId.isNotEmpty ? planId : null,
       );
 
       // Log HOLD action
@@ -314,9 +330,12 @@ class MedicationController extends GetxController {
           medicationName: medName,
           actionType: MedicationOrderActionType.hold,
           performedBy: clinicianName,
+          performedById: clinicianId,
           performedAt: DateTime.now(),
           reason: reason ?? 'Placed on hold',
           notes: instructions,
+          planId: planId.isNotEmpty ? planId : null,
+          planTitle: planId.isNotEmpty ? sessionPlanTitle : null,
         ),
       );
 
@@ -343,17 +362,23 @@ class MedicationController extends GetxController {
   Future<void> resumeMedicationOrder({
     required String orderId,
     required String clinicianName,
+    String? clinicianId,
     String? notes,
   }) async {
     final order = orders.firstWhereOrNull((o) => o.id == orderId);
     final medName = order?.medicationName ?? 'Medication';
 
     try {
+      // Ensure valid planId for Action Center integration (single plan for user & session)
+      final planId = await ensureSessionPlanId();
+
       await _db.updateMedicationOrderStatus(
         orderId,
         MedicationOrderStatus.active,
         clinicianName: clinicianName,
+        clinicianId: clinicianId,
         reason: 'Resumed by clinician',
+        planId: planId.isNotEmpty ? planId : null,
       );
 
       // Log RESUME action
@@ -364,9 +389,12 @@ class MedicationController extends GetxController {
           medicationName: medName,
           actionType: MedicationOrderActionType.resume,
           performedBy: clinicianName,
+          performedById: clinicianId,
           performedAt: DateTime.now(),
           reason: 'Order resumed',
           notes: notes,
+          planId: planId.isNotEmpty ? planId : null,
+          planTitle: planId.isNotEmpty ? sessionPlanTitle : null,
         ),
       );
 
@@ -393,17 +421,23 @@ class MedicationController extends GetxController {
   Future<void> discontinueMedicationOrder({
     required String orderId,
     required String clinicianName,
+    String? clinicianId,
     String? reason,
   }) async {
     final order = orders.firstWhereOrNull((o) => o.id == orderId);
     final medName = order?.medicationName ?? 'Medication';
 
     try {
+      // Ensure valid planId for Action Center integration (single plan for user & session)
+      final planId = await ensureSessionPlanId();
+
       await _db.updateMedicationOrderStatus(
         orderId,
         MedicationOrderStatus.discontinued,
         clinicianName: clinicianName,
+        clinicianId: clinicianId,
         reason: reason ?? 'Discontinued by clinician',
+        planId: planId.isNotEmpty ? planId : null,
       );
 
       // Cancel future scheduled occurrences
@@ -428,8 +462,11 @@ class MedicationController extends GetxController {
           medicationName: medName,
           actionType: MedicationOrderActionType.stop,
           performedBy: clinicianName,
+          performedById: clinicianId,
           performedAt: DateTime.now(),
           reason: reason ?? 'Discontinued',
+          planId: planId.isNotEmpty ? planId : null,
+          planTitle: planId.isNotEmpty ? sessionPlanTitle : null,
         ),
       );
 
@@ -476,9 +513,7 @@ class MedicationController extends GetxController {
       // Ensure valid planId for Action Center integration (single plan for user & session)
       String planId = newOrder.planId;
       if (planId.isEmpty) {
-        planId = await ensureSessionPlanId(
-          clinicianName: newOrder.prescribingClinician,
-        );
+        planId = await ensureSessionPlanId();
       }
       final orderWithPlan = newOrder.copyWith(planId: planId);
 
@@ -488,6 +523,7 @@ class MedicationController extends GetxController {
         effectiveDate: effectiveDate,
         adjustmentReason: reason,
         changes: computedChanges,
+        planTitle: planId == sessionPlanId ? sessionPlanTitle : null,
       );
 
       _showSnackbar(
@@ -529,8 +565,10 @@ class MedicationController extends GetxController {
     required String encounterId,
     DateTime? scheduledTime,
     DateTime? administeredTime,
-    required String administeredBy,
+    String? administeredBy,
+    String? administeredById,
     String? witness,
+    String? witnessId,
     required String doseGiven,
     String? administeredDoseUnit,
     required String routeUsed,
@@ -542,6 +580,8 @@ class MedicationController extends GetxController {
   }) async {
     final targetOrder = orders.firstWhereOrNull((o) => o.id == medicationOrderId);
     final actualTime = administeredTime ?? DateTime.now();
+    final activeUser = Get.isRegistered<AuthController>() ? Get.find<AuthController>().user.value : null;
+    final effectiveAdministeredById = administeredById ?? activeUser?.uid;
 
     String? effectiveNotes = notes;
     if (targetOrder != null &&
@@ -565,7 +605,8 @@ class MedicationController extends GetxController {
             medicationOrderId: medicationOrderId,
             medicationName: targetOrder.medicationName,
             actionType: MedicationOrderActionType.prnOverride,
-            performedBy: administeredBy,
+            performedBy: activeUser?.name ?? 'Clinician',
+            performedById: effectiveAdministeredById,
             performedAt: DateTime.now(),
             reason: overrideReason.trim(),
             notes: avail.reason,
@@ -574,17 +615,43 @@ class MedicationController extends GetxController {
       }
     }
 
+    // Resolve matching DoseOccurrence from occurrences list if available
+    DoseOccurrence? matchedOcc;
+    if (doseOccurrenceId != null && doseOccurrenceId.isNotEmpty) {
+      matchedOcc = occurrences.firstWhereOrNull((o) =>
+          o.id == doseOccurrenceId ||
+          MedicationSchedulerService.generateOccurrenceId(
+                o.medicationOrderId,
+                o.scheduledDateTime,
+              ) ==
+              doseOccurrenceId);
+    }
+    if (matchedOcc == null && scheduledTime != null) {
+      matchedOcc = occurrences.firstWhereOrNull((o) =>
+          o.medicationOrderId == medicationOrderId &&
+          o.scheduledDateTime.difference(scheduledTime).abs().inMinutes < 5);
+    }
+
+    final isDoseOccUuid = doseOccurrenceId != null &&
+        RegExp(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')
+            .hasMatch(doseOccurrenceId);
+    final effectiveDoseOccurrenceId = matchedOcc != null &&
+            RegExp(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')
+                .hasMatch(matchedOcc.id)
+        ? matchedOcc.id
+        : (isDoseOccUuid ? doseOccurrenceId : null);
+
     final record = MedicationAdministrationRecord(
       id: '',
       medicationOrderId: medicationOrderId,
-      doseOccurrenceId: doseOccurrenceId,
+      doseOccurrenceId: effectiveDoseOccurrenceId,
       medicationName: targetOrder?.medicationName,
       patientId: patientId,
       encounterId: encounterId,
       scheduledTime: scheduledTime,
       administeredTime: actualTime,
-      administeredBy: administeredBy,
-      witness: witness,
+      administeredById: effectiveAdministeredById,
+      witnessId: witnessId,
       doseGiven: doseGiven,
       administeredDoseUnit: administeredDoseUnit ?? targetOrder?.unit,
       routeUsed: routeUsed,
@@ -596,25 +663,22 @@ class MedicationController extends GetxController {
 
     final adminId = await _db.recordMedicationAdministration(record);
 
-    // Update DoseOccurrence if occurrence ID is known
-    if (doseOccurrenceId != null && doseOccurrenceId.isNotEmpty) {
-      final occ = occurrences.firstWhereOrNull((o) => o.id == doseOccurrenceId);
-      if (occ != null) {
-        DoseOccurrenceStatus occStatus = DoseOccurrenceStatus.administered;
-        if (status == AdministrationStatus.held) {
-          occStatus = DoseOccurrenceStatus.held;
-        } else if (status == AdministrationStatus.refused) {
-          occStatus = DoseOccurrenceStatus.refused;
-        } else if (status == AdministrationStatus.missed || status == AdministrationStatus.notAvailable) {
-          occStatus = DoseOccurrenceStatus.notGiven;
-        }
-
-        final updatedOcc = occ.copyWith(
-          status: occStatus,
-          administrationEventId: adminId,
-        );
-        await _db.saveDoseOccurrences([updatedOcc]);
+    // Update DoseOccurrence if matched
+    if (matchedOcc != null) {
+      DoseOccurrenceStatus occStatus = DoseOccurrenceStatus.administered;
+      if (status == AdministrationStatus.held) {
+        occStatus = DoseOccurrenceStatus.held;
+      } else if (status == AdministrationStatus.refused) {
+        occStatus = DoseOccurrenceStatus.refused;
+      } else if (status == AdministrationStatus.missed || status == AdministrationStatus.notAvailable) {
+        occStatus = DoseOccurrenceStatus.notGiven;
       }
+
+      final updatedOcc = matchedOcc.copyWith(
+        status: occStatus,
+        administrationEventId: adminId,
+      );
+      await _db.saveDoseOccurrences([updatedOcc]);
     }
 
     _scheduleProjectionUpdate();
@@ -626,13 +690,16 @@ class MedicationController extends GetxController {
     required String adminId,
     required String newStatus,
     required String reason,
-    required String clinicianName,
+    String? clinicianName,
+    String? clinicianId,
   }) async {
+    final activeUser = Get.isRegistered<AuthController>() ? Get.find<AuthController>().user.value : null;
     await _db.amendMedicationAdministration(
       adminId,
       newStatus: newStatus,
       reason: reason,
-      clinicianName: clinicianName,
+      clinicianName: clinicianName ?? activeUser?.name,
+      clinicianId: clinicianId ?? activeUser?.uid,
     );
   }
 
@@ -660,8 +727,10 @@ class MedicationController extends GetxController {
     required String encounterId,
     required String actionType, // 'start', 'titrate', 'changeBag', 'pause', 'resume', 'stop'
     required String rate,
-    required String administeredBy,
+    String? administeredBy,
+    String? administeredById,
     String? witness,
+    String? witnessId,
     String? lineSite,
     String? pumpChannel,
     String? rationale,
@@ -676,6 +745,8 @@ class MedicationController extends GetxController {
       throw StateError('Medication order $medicationOrderId not found — cannot record infusion action.');
     }
     final eventTime = actionTime ?? DateTime.now();
+    final activeUser = Get.isRegistered<AuthController>() ? Get.find<AuthController>().user.value : null;
+    final effectiveAdministeredById = administeredById ?? activeUser?.uid;
 
     if ((actionType == 'titrate' || actionType == 'changeBag') &&
         targetOrder.status != MedicationOrderStatus.active) {
@@ -713,8 +784,8 @@ class MedicationController extends GetxController {
       encounterId: encounterId,
       scheduledTime: eventTime,
       administeredTime: eventTime,
-      administeredBy: administeredBy,
-      witness: witness,
+      administeredById: effectiveAdministeredById,
+      witnessId: witnessId,
       doseGiven: 'Infusion @ $rate ($actionType)',
       administeredDoseUnit: targetOrder.dosingUnit ?? targetOrder.unit,
       routeUsed: targetOrder.route,
@@ -729,9 +800,7 @@ class MedicationController extends GetxController {
     // Update live state of the MedicationOrder in Firestore & local state.
     String statusStr = targetOrder.currentInfusionStatus ?? 'running';
     MedicationOrderStatus orderStatus = targetOrder.status;
-    // _unset sentinel default on copyWith's currentInfusionRate means "keep
-    // existing" — pass an explicit value (including null) per branch below.
-    Object? nextCurrentInfusionRate = rate;
+    String? nextCurrentInfusionRate = rate;
     String? nextPausedAtRate = targetOrder.pausedAtRate;
 
     MedicationOrderActionType logType;
@@ -787,19 +856,25 @@ class MedicationController extends GetxController {
       _ => <MedicationOrderStatus>[],
     };
 
+    final nextInfusionState = MedicationInfusionState(
+      currentRate: nextCurrentInfusionRate,
+      status: statusStr,
+      pausedAtRate: nextPausedAtRate,
+      totalVolumeInfusedMl: targetOrder.totalVolumeInfusedMl,
+    );
+
     await _db.updateInfusionOrderState(
       orderId: medicationOrderId,
       requiredCurrentStatuses: requiredStatuses,
       fields: {
-        'currentInfusionRate': nextCurrentInfusionRate,
-        'currentInfusionStatus': statusStr,
-        'pausedAtRate': nextPausedAtRate,
+        'infusionState': nextInfusionState.toMap(),
         'status': orderStatus.name,
-        'stopAt': (actionType == 'stop' ? eventTime : targetOrder.stopAt)?.toIso8601String(),
-        'discontinuedAt': (actionType == 'stop' ? eventTime : targetOrder.discontinuedAt)?.toIso8601String(),
-        'discontinuedBy': actionType == 'stop' ? administeredBy : targetOrder.discontinuedBy,
+        'stopAt': AppDateTimeUtils.toUtcIso(actionType == 'stop' ? eventTime : targetOrder.stopAt),
+        'discontinuedAt': AppDateTimeUtils.toUtcIso(actionType == 'stop' ? eventTime : targetOrder.discontinuedAt),
+        'discontinuedBy': actionType == 'stop' ? (activeUser?.name ?? 'Nurse') : targetOrder.discontinuedBy,
+        'discontinuedById': actionType == 'stop' ? effectiveAdministeredById : targetOrder.discontinuedById,
         'discontinueReason': actionType == 'stop' ? logReason : targetOrder.discontinueReason,
-        'updatedAt': DateTime.now().toIso8601String(),
+        'updatedAt': AppDateTimeUtils.toUtcIsoRequired(DateTime.now()),
       },
     );
 
@@ -809,7 +884,8 @@ class MedicationController extends GetxController {
         medicationOrderId: medicationOrderId,
         medicationName: targetOrder.medicationName,
         actionType: logType,
-        performedBy: administeredBy,
+        performedBy: activeUser?.name ?? 'Nurse',
+        performedById: effectiveAdministeredById,
         performedAt: eventTime,
         reason: logReason,
       ),
@@ -830,11 +906,13 @@ class MedicationController extends GetxController {
 
   /// Stage a new prescription (START).
   void stageStart(MedicationOrder order) {
+    final activeUser = Get.isRegistered<AuthController>() ? Get.find<AuthController>().user.value : null;
     final change = StagedMedicationChange(
       id: 'staged_start_${DateTime.now().millisecondsSinceEpoch}_${stagedChanges.length}',
       changeType: StagedMedicationChangeType.start,
       newOrder: order,
-      clinicianName: order.prescribingClinician,
+      clinicianName: activeUser?.name ?? 'Clinician',
+      clinicianId: activeUser?.uid,
     );
     stagedChanges.add(change);
     _showSnackbar(
@@ -852,6 +930,7 @@ class MedicationController extends GetxController {
     String? adjustmentReason,
     DateTime? effectiveDate,
   }) {
+    final activeUser = Get.isRegistered<AuthController>() ? Get.find<AuthController>().user.value : null;
     final computedChanges = changes ?? originalOrder.computeDiff(newOrder);
     final reason = adjustmentReason ?? 'Modified to version ${newOrder.version}: ${newOrder.formattedRegimen}';
     final change = StagedMedicationChange(
@@ -861,8 +940,9 @@ class MedicationController extends GetxController {
       newOrder: newOrder,
       changes: computedChanges,
       reason: reason,
-      effectiveDate: effectiveDate ?? DateTime.now(),
-      clinicianName: newOrder.prescribingClinician,
+      effectiveDate: effectiveDate ?? newOrder.startAt,
+      clinicianName: activeUser?.name ?? 'Clinician',
+      clinicianId: activeUser?.uid,
     );
     stagedChanges.add(change);
     _showSnackbar(
@@ -876,6 +956,7 @@ class MedicationController extends GetxController {
   void stageHold({
     required MedicationOrder order,
     required String clinicianName,
+    String? clinicianId,
     String? reason,
     String? instructions,
   }) {
@@ -886,6 +967,7 @@ class MedicationController extends GetxController {
       reason: reason ?? 'Placed on hold',
       instructions: instructions,
       clinicianName: clinicianName,
+      clinicianId: clinicianId,
     );
     stagedChanges.add(change);
     _showSnackbar(
@@ -899,6 +981,7 @@ class MedicationController extends GetxController {
   void stageResume({
     required MedicationOrder order,
     required String clinicianName,
+    String? clinicianId,
     String? notes,
   }) {
     final change = StagedMedicationChange(
@@ -907,6 +990,7 @@ class MedicationController extends GetxController {
       originalOrder: order,
       instructions: notes,
       clinicianName: clinicianName,
+      clinicianId: clinicianId,
     );
     stagedChanges.add(change);
     _showSnackbar(
@@ -920,6 +1004,7 @@ class MedicationController extends GetxController {
   void stageStop({
     required MedicationOrder order,
     required String clinicianName,
+    String? clinicianId,
     String? reason,
   }) {
     final change = StagedMedicationChange(
@@ -928,6 +1013,7 @@ class MedicationController extends GetxController {
       originalOrder: order,
       reason: reason ?? 'Discontinued',
       clinicianName: clinicianName,
+      clinicianId: clinicianId,
     );
     stagedChanges.add(change);
     _showSnackbar(
@@ -959,16 +1045,18 @@ class MedicationController extends GetxController {
 
     try {
       isLoading.value = true;
-      final patientId = _boundPatientId ?? '';
-      final encounterId = _boundEncounterId ?? '';
+      final patientId = (_boundPatientId != null && _boundPatientId!.isNotEmpty)
+          ? _boundPatientId!
+          : (stagedChanges.first.newOrder?.patientId ?? stagedChanges.first.originalOrder?.patientId ?? '');
+      final encounterId = (_boundEncounterId != null && _boundEncounterId!.isNotEmpty)
+          ? _boundEncounterId!
+          : (stagedChanges.first.newOrder?.encounterId ?? stagedChanges.first.originalOrder?.encounterId ?? '');
 
       final user = Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
-      final clinicianName = stagedChanges.first.clinicianName.isNotEmpty
-          ? stagedChanges.first.clinicianName
-          : (user?.name ?? 'Dr. Clinician');
 
       // Create a fresh Clinical Plan milestone for this batch of changes
       final now = DateTime.now();
+      final generatedSummary = ClinicalPlanTemplates.generateMedicationNarrativeSummary(stagedChanges);
       final newPlan = ClinicalPlan(
         id: '',
         patientId: patientId,
@@ -979,10 +1067,8 @@ class MedicationController extends GetxController {
         planType: planType,
         summary: summary != null && summary.trim().isNotEmpty
             ? summary.trim()
-            : 'Medication plan with ${stagedChanges.length} prescribed & modified action(s)',
-        createdBy: clinicianName,
+            : generatedSummary,
         createdById: user?.uid,
-        authorRole: user?.role.displayName ?? 'Medical Doctor',
         createdAt: now,
         updatedAt: now,
         status: PlanStatus.active,
@@ -993,6 +1079,7 @@ class MedicationController extends GetxController {
         actions: [],
       );
       _sessionPlanId = planId;
+      _sessionPlanTitle = newPlan.title;
 
       // Execute each staged change linked to this planId
       final changesToApply = List<StagedMedicationChange>.from(stagedChanges);
@@ -1015,8 +1102,11 @@ class MedicationController extends GetxController {
                   medicationName: orderWithPlan.medicationName,
                   actionType: MedicationOrderActionType.start,
                   performedBy: change.clinicianName,
+                  performedById: change.clinicianId,
                   performedAt: now,
                   reason: orderWithPlan.indication ?? 'Prescription started via clinical plan',
+                  planId: planId,
+                  planTitle: newPlan.title,
                 ),
               );
             }
@@ -1031,6 +1121,7 @@ class MedicationController extends GetxController {
                 effectiveDate: change.effectiveDate,
                 adjustmentReason: change.reason ?? 'Regimen adjusted via clinical plan',
                 changes: change.changes,
+                planTitle: newPlan.title,
               );
             }
             break;
@@ -1041,6 +1132,7 @@ class MedicationController extends GetxController {
                 change.originalOrder!.id,
                 MedicationOrderStatus.onHold,
                 clinicianName: change.clinicianName,
+                clinicianId: change.clinicianId,
                 reason: change.reason ?? 'Placed on hold via clinical plan',
                 planId: planId,
               );
@@ -1051,9 +1143,12 @@ class MedicationController extends GetxController {
                   medicationName: change.originalOrder!.medicationName,
                   actionType: MedicationOrderActionType.hold,
                   performedBy: change.clinicianName,
+                  performedById: change.clinicianId,
                   performedAt: now,
                   reason: change.reason ?? 'Placed on hold',
                   notes: change.instructions,
+                  planId: planId,
+                  planTitle: newPlan.title,
                 ),
               );
             }
@@ -1065,6 +1160,7 @@ class MedicationController extends GetxController {
                 change.originalOrder!.id,
                 MedicationOrderStatus.active,
                 clinicianName: change.clinicianName,
+                clinicianId: change.clinicianId,
                 reason: 'Resumed via clinical plan',
                 planId: planId,
               );
@@ -1075,9 +1171,12 @@ class MedicationController extends GetxController {
                   medicationName: change.originalOrder!.medicationName,
                   actionType: MedicationOrderActionType.resume,
                   performedBy: change.clinicianName,
+                  performedById: change.clinicianId,
                   performedAt: now,
                   reason: 'Order resumed',
                   notes: change.instructions,
+                  planId: planId,
+                  planTitle: newPlan.title,
                 ),
               );
             }
@@ -1089,6 +1188,7 @@ class MedicationController extends GetxController {
                 change.originalOrder!.id,
                 MedicationOrderStatus.discontinued,
                 clinicianName: change.clinicianName,
+                clinicianId: change.clinicianId,
                 reason: change.reason ?? 'Discontinued via clinical plan',
                 planId: planId,
               );
@@ -1109,8 +1209,11 @@ class MedicationController extends GetxController {
                   medicationName: change.originalOrder!.medicationName,
                   actionType: MedicationOrderActionType.stop,
                   performedBy: change.clinicianName,
+                  performedById: change.clinicianId,
                   performedAt: now,
                   reason: change.reason ?? 'Discontinued',
+                  planId: planId,
+                  planTitle: newPlan.title,
                 ),
               );
             }

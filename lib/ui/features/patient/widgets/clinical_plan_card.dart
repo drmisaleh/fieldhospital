@@ -5,6 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../data/models/clinical_plan_model.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/services/database_service.dart';
+import '../../auth/controllers/auth_controller.dart';
 
 class ClinicalPlanCard extends StatefulWidget {
   final ClinicalPlan plan;
@@ -157,7 +158,7 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
                             Icon(LucideIcons.user, size: 12, color: isDark ? Colors.grey[400] : Colors.grey[600]),
                             const SizedBox(width: 4),
                             Text(
-                              '${plan.createdBy}${plan.authorRole != null ? " (${plan.authorRole})" : ""}',
+                              '${Get.find<AuthController>().getUserName(plan.createdById)}${Get.find<AuthController>().userById(plan.createdById)?.role.displayName != null ? " (${Get.find<AuthController>().userById(plan.createdById)?.role.displayName})" : ""}',
                               style: TextStyle(fontSize: 12, color: isDark ? Colors.grey[400] : Colors.grey[600]),
                             ),
                             const SizedBox(width: 12),

@@ -204,7 +204,7 @@ abstract class VitalEntryInterpreter {
         unit: 'bpm',
         numericValue: v,
         timestamp: entry.timestamp,
-        recordedBy: entry.takenBy ?? entry.createdBy,
+        recordedBy: entry.createdBy ?? entry.takenBy,
         status: ClinicalThresholds.heartRate.interpret(v),
         threshold: ClinicalThresholds.heartRate,
       ));
@@ -223,7 +223,7 @@ abstract class VitalEntryInterpreter {
           unit: 'mmHg',
           numericValue: sys,
           timestamp: entry.timestamp,
-          recordedBy: entry.takenBy ?? entry.createdBy,
+          recordedBy: entry.createdBy ?? entry.takenBy,
           status: ClinicalThresholds.systolicBp.interpret(sys),
           threshold: ClinicalThresholds.systolicBp,
         ));
@@ -235,7 +235,7 @@ abstract class VitalEntryInterpreter {
           unit: 'mmHg',
           numericValue: dia,
           timestamp: entry.timestamp,
-          recordedBy: entry.takenBy ?? entry.createdBy,
+          recordedBy: entry.createdBy ?? entry.takenBy,
           status: ClinicalThresholds.diastolicBp.interpret(dia),
           threshold: ClinicalThresholds.diastolicBp,
         ));
@@ -251,7 +251,7 @@ abstract class VitalEntryInterpreter {
         unit: '°C',
         numericValue: v,
         timestamp: entry.timestamp,
-        recordedBy: entry.takenBy ?? entry.createdBy,
+        recordedBy: entry.createdBy ?? entry.takenBy,
         status: ClinicalThresholds.temperatureC.interpret(v),
         threshold: ClinicalThresholds.temperatureC,
       ));
@@ -272,7 +272,7 @@ abstract class VitalEntryInterpreter {
         unit: '%',
         numericValue: v,
         timestamp: entry.timestamp,
-        recordedBy: entry.takenBy ?? entry.createdBy,
+        recordedBy: entry.createdBy ?? entry.takenBy,
         status: ClinicalThresholds.spo2.interpret(v),
         threshold: ClinicalThresholds.spo2,
         contextNote: note,
@@ -288,7 +288,7 @@ abstract class VitalEntryInterpreter {
         unit: '/min',
         numericValue: v,
         timestamp: entry.timestamp,
-        recordedBy: entry.takenBy ?? entry.createdBy,
+        recordedBy: entry.createdBy ?? entry.takenBy,
         status: ClinicalThresholds.respiratoryRate.interpret(v),
         threshold: ClinicalThresholds.respiratoryRate,
       ));
@@ -307,7 +307,7 @@ abstract class VitalEntryInterpreter {
         unit: 'mg/dL',
         numericValue: v,
         timestamp: entry.timestamp,
-        recordedBy: entry.takenBy ?? entry.createdBy,
+        recordedBy: entry.createdBy ?? entry.takenBy,
         status: ClinicalThresholds.bloodGlucoseMgDl.interpret(v),
         threshold: ClinicalThresholds.bloodGlucoseMgDl,
         contextNote: note,
@@ -322,7 +322,7 @@ abstract class VitalEntryInterpreter {
         unit: '/10',
         numericValue: entry.painLevel!.toDouble(),
         timestamp: entry.timestamp,
-        recordedBy: entry.takenBy ?? entry.createdBy,
+        recordedBy: entry.createdBy ?? entry.takenBy,
         status: ClinicalValueStatus.unknown,
         threshold: ClinicalThresholds.painScore,
       ));
@@ -364,7 +364,7 @@ abstract class AnthroInterpreter {
         unit: 'kg',
         numericValue: m.weight,
         timestamp: m.timestamp,
-        recordedBy: m.recordedBy,
+        recordedBy: m.recordedById ?? m.recordedBy,
         status: ClinicalValueStatus.unknown,
       ));
     }
@@ -376,7 +376,7 @@ abstract class AnthroInterpreter {
         unit: 'cm',
         numericValue: m.height,
         timestamp: m.timestamp,
-        recordedBy: m.recordedBy,
+        recordedBy: m.recordedById ?? m.recordedBy,
         status: ClinicalValueStatus.unknown,
       ));
     }
@@ -388,7 +388,7 @@ abstract class AnthroInterpreter {
         unit: 'kg/m²',
         numericValue: m.bmi,
         timestamp: m.timestamp,
-        recordedBy: m.recordedBy,
+        recordedBy: m.recordedById ?? m.recordedBy,
         status: ClinicalValueStatus.unknown,
         contextNote: m.bmiCategory,
       ));
@@ -401,7 +401,7 @@ abstract class AnthroInterpreter {
         unit: 'cm',
         numericValue: m.muac,
         timestamp: m.timestamp,
-        recordedBy: m.recordedBy,
+        recordedBy: m.recordedById ?? m.recordedBy,
         status: ClinicalValueStatus.unknown,
         contextNote: m.muacCategory,
       ));
@@ -414,7 +414,7 @@ abstract class AnthroInterpreter {
         unit: 'cm',
         numericValue: m.headCircumference,
         timestamp: m.timestamp,
-        recordedBy: m.recordedBy,
+        recordedBy: m.recordedById ?? m.recordedBy,
         status: ClinicalValueStatus.unknown,
       ));
     }
