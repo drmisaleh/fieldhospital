@@ -192,6 +192,36 @@ class MedicationController extends GetxController {
       existingOccurrences: occList,
     );
     chartProjection.value = proj;
+
+    _topUpDoseOccurrenceHorizons(activeOrdersList, occList);
+  }
+
+  // Guards against firing a duplicate top-up write for the same order while
+  // one is already in flight — this runs on every chart recalculation (i.e.
+  // every stream update), and the top-up's own save would otherwise
+  // re-trigger this method via the occurrences stream before the first
+  // write lands.
+  final Set<String> _topUpInFlightOrderIds = {};
+
+  /// Opportunistically extends any active order's dose-occurrence horizon
+  /// that's running low, whenever this patient's medication chart is open.
+  /// See [MedicationSchedulerService.topUpDoseOccurrences] for why this is
+  /// needed and why it's safe to call on every recalculation.
+  void _topUpDoseOccurrenceHorizons(
+    List<MedicationOrder> activeOrdersList,
+    List<DoseOccurrence> occList,
+  ) {
+    for (final order in activeOrdersList) {
+      if (_topUpInFlightOrderIds.contains(order.id)) continue;
+      final newOccurrences =
+          MedicationSchedulerService.topUpDoseOccurrences(order, occList);
+      if (newOccurrences.isEmpty) continue;
+
+      _topUpInFlightOrderIds.add(order.id);
+      _db.saveDoseOccurrences(newOccurrences).catchError((e) {
+        debugPrint('Failed to extend dose occurrence horizon for order ${order.id}: $e');
+      }).whenComplete(() => _topUpInFlightOrderIds.remove(order.id));
+    }
   }
 
   /// Auto-completes a finished order's course. Guarded against duplicate
@@ -215,7 +245,6 @@ class MedicationController extends GetxController {
           medicationOrderId: order.id,
           medicationName: order.medicationName,
           actionType: MedicationOrderActionType.autoComplete,
-          performedBy: 'System Engine',
           performedAt: DateTime.now(),
           reason: 'Medication course reached endpoint automatically.',
         ),
@@ -266,12 +295,10 @@ class MedicationController extends GetxController {
           medicationOrderId: id,
           medicationName: order.medicationName,
           actionType: MedicationOrderActionType.start,
-          performedBy: activeUser?.name ?? 'Clinician',
           performedById: activeUser?.uid,
           performedAt: DateTime.now(),
           reason: 'Initial prescription activated',
           planId: planId,
-          planTitle: planId == sessionPlanId ? sessionPlanTitle : null,
         ),
       );
 
@@ -329,13 +356,11 @@ class MedicationController extends GetxController {
           medicationOrderId: orderId,
           medicationName: medName,
           actionType: MedicationOrderActionType.hold,
-          performedBy: clinicianName,
           performedById: clinicianId,
           performedAt: DateTime.now(),
           reason: reason ?? 'Placed on hold',
           notes: instructions,
           planId: planId.isNotEmpty ? planId : null,
-          planTitle: planId.isNotEmpty ? sessionPlanTitle : null,
         ),
       );
 
@@ -388,13 +413,11 @@ class MedicationController extends GetxController {
           medicationOrderId: orderId,
           medicationName: medName,
           actionType: MedicationOrderActionType.resume,
-          performedBy: clinicianName,
           performedById: clinicianId,
           performedAt: DateTime.now(),
           reason: 'Order resumed',
           notes: notes,
           planId: planId.isNotEmpty ? planId : null,
-          planTitle: planId.isNotEmpty ? sessionPlanTitle : null,
         ),
       );
 
@@ -461,12 +484,10 @@ class MedicationController extends GetxController {
           medicationOrderId: orderId,
           medicationName: medName,
           actionType: MedicationOrderActionType.stop,
-          performedBy: clinicianName,
           performedById: clinicianId,
           performedAt: DateTime.now(),
           reason: reason ?? 'Discontinued',
           planId: planId.isNotEmpty ? planId : null,
-          planTitle: planId.isNotEmpty ? sessionPlanTitle : null,
         ),
       );
 
@@ -523,7 +544,6 @@ class MedicationController extends GetxController {
         effectiveDate: effectiveDate,
         adjustmentReason: reason,
         changes: computedChanges,
-        planTitle: planId == sessionPlanId ? sessionPlanTitle : null,
       );
 
       _showSnackbar(
@@ -605,7 +625,6 @@ class MedicationController extends GetxController {
             medicationOrderId: medicationOrderId,
             medicationName: targetOrder.medicationName,
             actionType: MedicationOrderActionType.prnOverride,
-            performedBy: activeUser?.name ?? 'Clinician',
             performedById: effectiveAdministeredById,
             performedAt: DateTime.now(),
             reason: overrideReason.trim(),
@@ -884,7 +903,6 @@ class MedicationController extends GetxController {
         medicationOrderId: medicationOrderId,
         medicationName: targetOrder.medicationName,
         actionType: logType,
-        performedBy: activeUser?.name ?? 'Nurse',
         performedById: effectiveAdministeredById,
         performedAt: eventTime,
         reason: logReason,
@@ -904,6 +922,137 @@ class MedicationController extends GetxController {
     return adminId;
   }
 
+  /// Validates, deduplicates, and resolves conflicts when staging a medication change.
+  /// Prevents multiple conflicting or redundant actions on the same medication order.
+  void _applyStagedChange(StagedMedicationChange change) {
+    final targetOrderId = change.originalOrder?.id;
+
+    // 1. Newly staged START orders (not yet in DB)
+    if (change.changeType == StagedMedicationChangeType.start) {
+      final newMedName = change.newOrder?.medicationName.trim().toLowerCase() ?? '';
+      final newMedId = change.newOrder?.medicationId;
+
+      final existingStartIdx = stagedChanges.indexWhere(
+        (c) =>
+            c.changeType == StagedMedicationChangeType.start &&
+            ((newMedName.isNotEmpty && c.newOrder?.medicationName.trim().toLowerCase() == newMedName) ||
+             (newMedId != null && newMedId.isNotEmpty && c.newOrder?.medicationId == newMedId)),
+      );
+
+      if (existingStartIdx != -1) {
+        stagedChanges[existingStartIdx] = change;
+        _showSnackbar(
+          'Staged Order Updated',
+          'Updated staged START for ${change.medicationName}',
+          backgroundColor: const Color(0xFF059669),
+        );
+        return;
+      }
+
+      stagedChanges.add(change);
+      _showSnackbar(
+        'Action Staged',
+        'START: ${change.medicationName} added to staged changes tray',
+        backgroundColor: const Color(0xFF059669),
+      );
+      return;
+    }
+
+    // 2. Actions targeting existing orders
+    if (targetOrderId != null && targetOrderId.isNotEmpty) {
+      final prevChangeIdx = stagedChanges.indexWhere((c) => c.originalOrder?.id == targetOrderId);
+
+      if (prevChangeIdx != -1) {
+        final prevChange = stagedChanges[prevChangeIdx];
+
+        // Case A: Identical action type (update in-place)
+        if (prevChange.changeType == change.changeType) {
+          stagedChanges[prevChangeIdx] = change;
+          _showSnackbar(
+            'Staged Action Updated',
+            'Updated existing ${change.changeType.displayName} for ${change.medicationName}',
+            backgroundColor: change.changeType.color,
+          );
+          return;
+        }
+
+        // Case B: STOP supersedes any previous HOLD, RESUME, or ADJUST on the same order
+        if (change.changeType == StagedMedicationChangeType.stop) {
+          stagedChanges.removeWhere((c) => c.originalOrder?.id == targetOrderId);
+          stagedChanges.add(change);
+          _showSnackbar(
+            'Action Staged (Superseded)',
+            'STOP: ${change.medicationName} staged (replaced previous ${prevChange.changeType.displayName})',
+            backgroundColor: const Color(0xFFDC2626),
+          );
+          return;
+        }
+
+        // Case C: New action while already staged for STOP (replaces STOP)
+        if (prevChange.changeType == StagedMedicationChangeType.stop) {
+          stagedChanges.removeWhere((c) => c.originalOrder?.id == targetOrderId);
+          stagedChanges.add(change);
+          _showSnackbar(
+            'Action Staged',
+            '${change.changeType.displayName}: ${change.medicationName} staged (replaced previous STOP)',
+            backgroundColor: change.changeType.color,
+          );
+          return;
+        }
+
+        // Case D: Staging RESUME when already staged for HOLD (or vice versa)
+        if ((prevChange.changeType == StagedMedicationChangeType.hold &&
+                change.changeType == StagedMedicationChangeType.resume) ||
+            (prevChange.changeType == StagedMedicationChangeType.resume &&
+                change.changeType == StagedMedicationChangeType.hold)) {
+          final dbOrder = orders.firstWhereOrNull((o) => o.id == targetOrderId);
+          final isNoOp =
+              (dbOrder?.status == MedicationOrderStatus.active &&
+                  change.changeType == StagedMedicationChangeType.resume) ||
+              (dbOrder?.status == MedicationOrderStatus.onHold &&
+                  change.changeType == StagedMedicationChangeType.hold);
+
+          stagedChanges.removeWhere((c) => c.originalOrder?.id == targetOrderId);
+
+          if (isNoOp) {
+            _showSnackbar(
+              'Staged Action Cancelled',
+              'Cancelled staged ${prevChange.changeType.displayName} for ${change.medicationName} (remains ${dbOrder?.status.displayName})',
+              backgroundColor: const Color(0xFF64748B),
+            );
+            return;
+          } else {
+            stagedChanges.add(change);
+            _showSnackbar(
+              'Action Staged',
+              '${change.changeType.displayName}: ${change.medicationName} staged (replaced ${prevChange.changeType.displayName})',
+              backgroundColor: change.changeType.color,
+            );
+            return;
+          }
+        }
+
+        // Case E: Staging ADJUST when already staged for HOLD or RESUME (or vice versa)
+        stagedChanges.removeWhere((c) => c.originalOrder?.id == targetOrderId);
+        stagedChanges.add(change);
+        _showSnackbar(
+          'Action Staged',
+          '${change.changeType.displayName}: ${change.medicationName} staged (replaced ${prevChange.changeType.displayName})',
+          backgroundColor: change.changeType.color,
+        );
+        return;
+      }
+    }
+
+    // Default: Add change to tray
+    stagedChanges.add(change);
+    _showSnackbar(
+      'Action Staged',
+      '${change.changeType.displayName}: ${change.medicationName} added to staged changes tray',
+      backgroundColor: change.changeType.color,
+    );
+  }
+
   /// Stage a new prescription (START).
   void stageStart(MedicationOrder order) {
     final activeUser = Get.isRegistered<AuthController>() ? Get.find<AuthController>().user.value : null;
@@ -914,12 +1063,7 @@ class MedicationController extends GetxController {
       clinicianName: activeUser?.name ?? 'Clinician',
       clinicianId: activeUser?.uid,
     );
-    stagedChanges.add(change);
-    _showSnackbar(
-      'Action Staged',
-      'START: ${order.medicationName} added to staged changes tray',
-      backgroundColor: const Color(0xFF059669),
-    );
+    _applyStagedChange(change);
   }
 
   /// Stage a regimen adjustment (ADJUST).
@@ -944,12 +1088,7 @@ class MedicationController extends GetxController {
       clinicianName: activeUser?.name ?? 'Clinician',
       clinicianId: activeUser?.uid,
     );
-    stagedChanges.add(change);
-    _showSnackbar(
-      'Action Staged',
-      'ADJUST: ${newOrder.medicationName} added to staged changes tray',
-      backgroundColor: const Color(0xFF2563EB),
-    );
+    _applyStagedChange(change);
   }
 
   /// Stage placing an order on hold (HOLD).
@@ -969,12 +1108,7 @@ class MedicationController extends GetxController {
       clinicianName: clinicianName,
       clinicianId: clinicianId,
     );
-    stagedChanges.add(change);
-    _showSnackbar(
-      'Action Staged',
-      'HOLD: ${order.medicationName} added to staged changes tray',
-      backgroundColor: const Color(0xFFD97706),
-    );
+    _applyStagedChange(change);
   }
 
   /// Stage resuming a held order (RESUME).
@@ -992,12 +1126,7 @@ class MedicationController extends GetxController {
       clinicianName: clinicianName,
       clinicianId: clinicianId,
     );
-    stagedChanges.add(change);
-    _showSnackbar(
-      'Action Staged',
-      'RESUME: ${order.medicationName} added to staged changes tray',
-      backgroundColor: const Color(0xFF10B981),
-    );
+    _applyStagedChange(change);
   }
 
   /// Stage stopping / discontinuing an order (STOP).
@@ -1015,12 +1144,7 @@ class MedicationController extends GetxController {
       clinicianName: clinicianName,
       clinicianId: clinicianId,
     );
-    stagedChanges.add(change);
-    _showSnackbar(
-      'Action Staged',
-      'STOP: ${order.medicationName} added to staged changes tray',
-      backgroundColor: const Color(0xFFDC2626),
-    );
+    _applyStagedChange(change);
   }
 
   /// Remove an individual item from staged changes.
@@ -1101,12 +1225,10 @@ class MedicationController extends GetxController {
                   medicationOrderId: id,
                   medicationName: orderWithPlan.medicationName,
                   actionType: MedicationOrderActionType.start,
-                  performedBy: change.clinicianName,
                   performedById: change.clinicianId,
                   performedAt: now,
                   reason: orderWithPlan.indication ?? 'Prescription started via clinical plan',
                   planId: planId,
-                  planTitle: newPlan.title,
                 ),
               );
             }
@@ -1121,7 +1243,6 @@ class MedicationController extends GetxController {
                 effectiveDate: change.effectiveDate,
                 adjustmentReason: change.reason ?? 'Regimen adjusted via clinical plan',
                 changes: change.changes,
-                planTitle: newPlan.title,
               );
             }
             break;
@@ -1142,13 +1263,11 @@ class MedicationController extends GetxController {
                   medicationOrderId: change.originalOrder!.id,
                   medicationName: change.originalOrder!.medicationName,
                   actionType: MedicationOrderActionType.hold,
-                  performedBy: change.clinicianName,
                   performedById: change.clinicianId,
                   performedAt: now,
                   reason: change.reason ?? 'Placed on hold',
                   notes: change.instructions,
                   planId: planId,
-                  planTitle: newPlan.title,
                 ),
               );
             }
@@ -1170,13 +1289,11 @@ class MedicationController extends GetxController {
                   medicationOrderId: change.originalOrder!.id,
                   medicationName: change.originalOrder!.medicationName,
                   actionType: MedicationOrderActionType.resume,
-                  performedBy: change.clinicianName,
                   performedById: change.clinicianId,
                   performedAt: now,
                   reason: 'Order resumed',
                   notes: change.instructions,
                   planId: planId,
-                  planTitle: newPlan.title,
                 ),
               );
             }
@@ -1208,12 +1325,10 @@ class MedicationController extends GetxController {
                   medicationOrderId: change.originalOrder!.id,
                   medicationName: change.originalOrder!.medicationName,
                   actionType: MedicationOrderActionType.stop,
-                  performedBy: change.clinicianName,
                   performedById: change.clinicianId,
                   performedAt: now,
                   reason: change.reason ?? 'Discontinued',
                   planId: planId,
-                  planTitle: newPlan.title,
                 ),
               );
             }

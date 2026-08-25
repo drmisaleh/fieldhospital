@@ -125,14 +125,24 @@ class ClinicalPlanTemplates {
         case StagedMedicationChangeType.start:
           final o = c.newOrder;
           if (o != null) {
-            final details = [o.dose, o.unit, o.route, o.frequency].where((s) => s.isNotEmpty).join(' ');
+            final isPrn = o.schedule.kind == ScheduleKind.prn;
+            final freqOrPrn = isPrn ? 'PRN' : o.frequency;
+            final ind = (isPrn && o.schedule.prnIndication != null && o.schedule.prnIndication!.isNotEmpty)
+                ? 'for ${o.schedule.prnIndication}'
+                : (o.indication != null && o.indication!.isNotEmpty ? 'for ${o.indication}' : '');
+            final details = [o.dose, o.unit, o.route, freqOrPrn, ind].where((s) => s.isNotEmpty).join(' ');
             return 'START ${o.medicationName} $details'.replaceAll(RegExp(r'\s+'), ' ').trim();
           }
           return 'START ${c.medicationName}';
         case StagedMedicationChangeType.adjust:
           final o = c.newOrder;
           if (o != null) {
-            final details = [o.dose, o.unit, o.route, o.frequency].where((s) => s.isNotEmpty).join(' ');
+            final isPrn = o.schedule.kind == ScheduleKind.prn;
+            final freqOrPrn = isPrn ? 'PRN' : o.frequency;
+            final ind = (isPrn && o.schedule.prnIndication != null && o.schedule.prnIndication!.isNotEmpty)
+                ? 'for ${o.schedule.prnIndication}'
+                : (o.indication != null && o.indication!.isNotEmpty ? 'for ${o.indication}' : '');
+            final details = [o.dose, o.unit, o.route, freqOrPrn, ind].where((s) => s.isNotEmpty).join(' ');
             return 'ADJUST ${o.medicationName} to $details'.replaceAll(RegExp(r'\s+'), ' ').trim();
           }
           return 'ADJUST ${c.medicationName}';

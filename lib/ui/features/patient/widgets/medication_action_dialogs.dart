@@ -4,7 +4,6 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:intl/intl.dart';
 import '../../../../data/models/medication_models.dart';
 import '../../auth/controllers/auth_controller.dart';
-import 'unified_medication_form_dialog.dart';
 
 /// Modal for STOP action: Select active medication -> Detail preview -> Reason & Clinician input -> Confirm STOP.
 class StopMedicationDialog extends StatefulWidget {
@@ -28,7 +27,6 @@ class _StopMedicationDialogState extends State<StopMedicationDialog> {
   final _formKey = GlobalKey<FormState>();
   MedicationOrder? _selectedOrder;
   final _reasonController = TextEditingController();
-  final _clinicianController = TextEditingController(text: 'Dr. Clinician');
 
   @override
   void initState() {
@@ -48,7 +46,6 @@ class _StopMedicationDialogState extends State<StopMedicationDialog> {
   @override
   void dispose() {
     _reasonController.dispose();
-    _clinicianController.dispose();
     super.dispose();
   }
 
@@ -137,7 +134,6 @@ class _StopMedicationDialogState extends State<StopMedicationDialog> {
                     separatorBuilder: (_, __) => const Divider(height: 1),
                     itemBuilder: (ctx, idx) {
                       final order = widget.activeOrders[idx];
-                      final isSelected = _selectedOrder?.id == order.id;
                       return RadioListTile<MedicationOrder>(
                         value: order,
                         groupValue: _selectedOrder,
@@ -215,19 +211,6 @@ class _StopMedicationDialogState extends State<StopMedicationDialog> {
                     prefixIcon: Icon(LucideIcons.fileText, size: 18),
                   ),
                 ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: _clinicianController,
-                  validator: (v) => (v == null || v.trim().isEmpty)
-                      ? 'Clinician name required'
-                      : null,
-                  decoration: const InputDecoration(
-                    labelText: 'Clinician Name *',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                    prefixIcon: Icon(LucideIcons.user, size: 18),
-                  ),
-                ),
               ],
 
               const SizedBox(height: 20),
@@ -255,10 +238,16 @@ class _StopMedicationDialogState extends State<StopMedicationDialog> {
                         if (!_formKey.currentState!.validate() ||
                             _selectedOrder == null)
                           return;
+                        final authCtrl = Get.isRegistered<AuthController>()
+                            ? Get.find<AuthController>()
+                            : null;
+                        final clinicianId = authCtrl?.user.value?.uid;
+                        final clinicianName =
+                            authCtrl?.user.value?.name ?? 'Clinician';
                         widget.onStopConfirmed(
                           _selectedOrder!,
-                          _clinicianController.text.trim(),
-                          Get.isRegistered<AuthController>() ? Get.find<AuthController>().user.value?.uid : null,
+                          clinicianName,
+                          clinicianId,
                           _reasonController.text.trim(),
                         );
                         Navigator.of(context).pop();
@@ -304,7 +293,6 @@ class _HoldMedicationDialogState extends State<HoldMedicationDialog> {
   MedicationOrder? _selectedOrder;
   final _reasonController = TextEditingController();
   final _instructionsController = TextEditingController();
-  final _clinicianController = TextEditingController(text: 'Dr. Clinician');
 
   @override
   void initState() {
@@ -325,7 +313,6 @@ class _HoldMedicationDialogState extends State<HoldMedicationDialog> {
   void dispose() {
     _reasonController.dispose();
     _instructionsController.dispose();
-    _clinicianController.dispose();
     super.dispose();
   }
 
@@ -413,7 +400,6 @@ class _HoldMedicationDialogState extends State<HoldMedicationDialog> {
                     separatorBuilder: (_, __) => const Divider(height: 1),
                     itemBuilder: (ctx, idx) {
                       final order = widget.activeOrders[idx];
-                      final isSelected = _selectedOrder?.id == order.id;
                       return RadioListTile<MedicationOrder>(
                         value: order,
                         groupValue: _selectedOrder,
@@ -461,19 +447,6 @@ class _HoldMedicationDialogState extends State<HoldMedicationDialog> {
                     prefixIcon: Icon(LucideIcons.clock, size: 18),
                   ),
                 ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: _clinicianController,
-                  validator: (v) => (v == null || v.trim().isEmpty)
-                      ? 'Clinician name required'
-                      : null,
-                  decoration: const InputDecoration(
-                    labelText: 'Clinician Name *',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                    prefixIcon: Icon(LucideIcons.user, size: 18),
-                  ),
-                ),
               ],
 
               const SizedBox(height: 20),
@@ -501,10 +474,16 @@ class _HoldMedicationDialogState extends State<HoldMedicationDialog> {
                         if (!_formKey.currentState!.validate() ||
                             _selectedOrder == null)
                           return;
+                        final authCtrl = Get.isRegistered<AuthController>()
+                            ? Get.find<AuthController>()
+                            : null;
+                        final clinicianId = authCtrl?.user.value?.uid;
+                        final clinicianName =
+                            authCtrl?.user.value?.name ?? 'Clinician';
                         widget.onHoldConfirmed(
                           _selectedOrder!,
-                          _clinicianController.text.trim(),
-                          Get.isRegistered<AuthController>() ? Get.find<AuthController>().user.value?.uid : null,
+                          clinicianName,
+                          clinicianId,
                           _reasonController.text.trim(),
                           _instructionsController.text.trim(),
                         );
@@ -544,7 +523,6 @@ class _ResumeMedicationDialogState extends State<ResumeMedicationDialog> {
   final _formKey = GlobalKey<FormState>();
   MedicationOrder? _selectedOrder;
   final _notesController = TextEditingController();
-  final _clinicianController = TextEditingController(text: 'Dr. Clinician');
 
   @override
   void initState() {
@@ -564,7 +542,6 @@ class _ResumeMedicationDialogState extends State<ResumeMedicationDialog> {
   @override
   void dispose() {
     _notesController.dispose();
-    _clinicianController.dispose();
     super.dispose();
   }
 
@@ -717,19 +694,6 @@ class _ResumeMedicationDialogState extends State<ResumeMedicationDialog> {
                     prefixIcon: Icon(LucideIcons.messageSquare, size: 18),
                   ),
                 ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: _clinicianController,
-                  validator: (v) => (v == null || v.trim().isEmpty)
-                      ? 'Clinician name required'
-                      : null,
-                  decoration: const InputDecoration(
-                    labelText: 'Clinician Name *',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                    prefixIcon: Icon(LucideIcons.user, size: 18),
-                  ),
-                ),
               ],
 
               const SizedBox(height: 20),
@@ -757,10 +721,16 @@ class _ResumeMedicationDialogState extends State<ResumeMedicationDialog> {
                         if (!_formKey.currentState!.validate() ||
                             _selectedOrder == null)
                           return;
+                        final authCtrl = Get.isRegistered<AuthController>()
+                            ? Get.find<AuthController>()
+                            : null;
+                        final clinicianId = authCtrl?.user.value?.uid;
+                        final clinicianName =
+                            authCtrl?.user.value?.name ?? 'Clinician';
                         widget.onResumeConfirmed(
                           _selectedOrder!,
-                          _clinicianController.text.trim(),
-                          Get.isRegistered<AuthController>() ? Get.find<AuthController>().user.value?.uid : null,
+                          clinicianName,
+                          clinicianId,
                           _notesController.text.trim(),
                         );
                         Navigator.of(context).pop();

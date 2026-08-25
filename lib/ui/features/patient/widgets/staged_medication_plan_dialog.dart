@@ -438,11 +438,81 @@ class _StagedMedicationPlanDialogState extends State<StagedMedicationPlanDialog>
                     color: isDark ? Colors.grey[300] : const Color(0xFF334155),
                   ),
                 ),
-                if (item.reason != null && item.reason!.isNotEmpty && item.changeType != StagedMedicationChangeType.hold && item.changeType != StagedMedicationChangeType.stop) ...[
-                  const SizedBox(height: 2),
+                if (item.changeType == StagedMedicationChangeType.adjust &&
+                    item.changes != null &&
+                    item.changes!.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: item.changes!.entries.map((e) {
+                      final from = e.value['from'] ?? '';
+                      final to = e.value['to'] ?? '';
+                      return Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isDark
+                              ? const Color(0xFF334155)
+                              : const Color(0xFFF8FAFC),
+                          borderRadius: BorderRadius.circular(4),
+                          border: Border.all(
+                            color: isDark
+                                ? const Color(0xFF475569)
+                                : const Color(0xFFCBD5E1),
+                          ),
+                        ),
+                        child: RichText(
+                          text: TextSpan(
+                            style: TextStyle(
+                              fontSize: 10,
+                              color: isDark
+                                  ? Colors.grey[300]
+                                  : const Color(0xFF1E293B),
+                            ),
+                            children: [
+                              TextSpan(
+                                text: '${e.key}: ',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              TextSpan(
+                                text: '$from ',
+                                style: const TextStyle(
+                                  decoration: TextDecoration.lineThrough,
+                                  color: Color(0xFFDC2626),
+                                ),
+                              ),
+                              const TextSpan(text: '→ '),
+                              TextSpan(
+                                text: to,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF059669),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ],
+                if (item.reason != null &&
+                    item.reason!.isNotEmpty &&
+                    item.changeType != StagedMedicationChangeType.hold &&
+                    item.changeType != StagedMedicationChangeType.stop) ...[
+                  const SizedBox(height: 4),
                   Text(
-                    'Indication/Reason: ${item.reason}',
-                    style: TextStyle(fontSize: 11, fontStyle: FontStyle.italic, color: isDark ? Colors.grey[400] : Colors.grey[600]),
+                    'Reason: ${item.reason}',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontStyle: FontStyle.italic,
+                      color: isDark ? Colors.grey[400] : const Color(0xFF2563EB),
+                    ),
                   ),
                 ],
               ],

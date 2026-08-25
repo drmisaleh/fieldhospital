@@ -3,6 +3,8 @@ import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:intl/intl.dart';
 import '../../../../data/models/clinical_action_models.dart';
+import '../../../../data/services/medication_scheduler_service.dart';
+import '../controllers/medication_controller.dart';
 
 enum UnifiedMedicationFormMode {
   start,
@@ -643,6 +645,36 @@ class _UnifiedMedicationFormDialogState
     Navigator.of(context).pop();
   }
 
+  Widget _buildReasonChip(String label, String defaultText) {
+    final isSelected = _adjustmentReasonController.text.trim() == defaultText;
+    return InkWell(
+      onTap: () {
+        setState(() {
+          _adjustmentReasonController.text = defaultText;
+        });
+      },
+      borderRadius: BorderRadius.circular(16),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: isSelected ? const Color(0xFF2563EB) : const Color(0xFFF1F5F9),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: isSelected ? const Color(0xFF1D4ED8) : const Color(0xFFCBD5E1),
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+            color: isSelected ? Colors.white : const Color(0xFF334155),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final isAdjust = widget.mode == UnifiedMedicationFormMode.adjust;
@@ -650,6 +682,26 @@ class _UnifiedMedicationFormDialogState
     final diff = (isAdjust && widget.originalOrder != null)
         ? widget.originalOrder!.computeDiff(candidateOrder)
         : <String, Map<String, String>>{};
+
+    final medCtrl = Get.isRegistered<MedicationController>() ? Get.find<MedicationController>() : null;
+    final lastMar = isAdjust && widget.originalOrder != null && medCtrl != null
+        ? medCtrl.administrations
+            .where((m) =>
+                m.medicationOrderId == widget.originalOrder!.id &&
+                m.status.countsAsAdministered &&
+                m.administeredTime != null)
+            .fold<MedicationAdministrationRecord?>(null, (latest, m) {
+              if (latest == null) return m;
+              return m.administeredTime!.isAfter(latest.administeredTime!) ? m : latest;
+            })
+        : null;
+
+    final recommendedTransition = isAdjust && widget.originalOrder != null
+        ? MedicationSchedulerService.calculateRecommendedNextDoseTime(
+            order: widget.originalOrder!,
+            lastAdministeredTime: lastMar?.administeredTime,
+          )
+        : null;
 
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -807,6 +859,29 @@ class _UnifiedMedicationFormDialogState
                           ),
                         ),
                         const SizedBox(height: 16),
+                        // Fast-Pick Clinical Reason Chips
+                        const Text(
+                          'Common Clinical Reasons:',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFF475569),
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            _buildReasonChip('🎯 Titration', 'Dose titrated for clinical response'),
+                            _buildReasonChip('🫘 Renal Adjustment', 'Dose adjusted for renal function (eGFR/CrCl)'),
+                            _buildReasonChip('💊 IV-to-PO Switch', 'Step-down transition from IV to Oral formulation'),
+                            _buildReasonChip('⚠️ Intolerance', 'Dose reduced due to patient tolerance / adverse effect'),
+                            _buildReasonChip('🧫 Culture / Sensitivity', 'Adjusted based on microbiology sensitivities'),
+                            _buildReasonChip('📉 Weaning / Taper', 'Tapering step-down protocol'),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
                         TextFormField(
                           controller: _adjustmentReasonController,
                           validator: (v) => (v == null || v.trim().isEmpty)
@@ -827,38 +902,42 @@ class _UnifiedMedicationFormDialogState
                         const SizedBox(height: 16),
                       ],
 
-                      // Presets Catalog
-                      const Text(
-                        'Select from Medication Catalog',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.bold,
+                      // Presets Catalog — adjust mode never allows switching
+                      // the drug (that's a new prescription, not an
+                      // adjustment); see the locked Medication Name field below.
+                      if (!isAdjust) ...[
+                        const Text(
+                          'Select from Medication Catalog',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 8),
-                      SizedBox(
-                        height: 36,
-                        child: ListView.separated(
-                          scrollDirection: Axis.horizontal,
-                          itemCount: _medicationCatalog.length,
-                          separatorBuilder: (_, __) => const SizedBox(width: 8),
-                          itemBuilder: (ctx, idx) {
-                            final item = _medicationCatalog[idx];
-                            final isSelected =
-                                _medNameController.text == item['name'];
-                            return ChoiceChip(
-                              label: Text(
-                                item['name']!,
-                                style: const TextStyle(fontSize: 12),
-                              ),
-                              selected: isSelected,
-                              selectedColor: const Color(0xFFD1FAE5),
-                              onSelected: (_) => _applyCatalogItem(item),
-                            );
-                          },
+                        const SizedBox(height: 8),
+                        SizedBox(
+                          height: 36,
+                          child: ListView.separated(
+                            scrollDirection: Axis.horizontal,
+                            itemCount: _medicationCatalog.length,
+                            separatorBuilder: (_, __) => const SizedBox(width: 8),
+                            itemBuilder: (ctx, idx) {
+                              final item = _medicationCatalog[idx];
+                              final isSelected =
+                                  _medNameController.text == item['name'];
+                              return ChoiceChip(
+                                label: Text(
+                                  item['name']!,
+                                  style: const TextStyle(fontSize: 12),
+                                ),
+                                selected: isSelected,
+                                selectedColor: const Color(0xFFD1FAE5),
+                                onSelected: (_) => _applyCatalogItem(item),
+                              );
+                            },
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 16),
+                        const SizedBox(height: 16),
+                      ],
 
                       // Medication Name & Dose
                       Row(
@@ -867,13 +946,19 @@ class _UnifiedMedicationFormDialogState
                             flex: 3,
                             child: TextFormField(
                               controller: _medNameController,
+                              readOnly: isAdjust,
+                              enabled: !isAdjust,
                               validator: (v) => (v == null || v.trim().isEmpty)
                                   ? 'Medication name required'
                                   : null,
-                              decoration: const InputDecoration(
+                              decoration: InputDecoration(
                                 labelText: 'Medication Name *',
-                                border: OutlineInputBorder(),
+                                border: const OutlineInputBorder(),
                                 isDense: true,
+                                helperText: isAdjust
+                                    ? 'Locked — discontinue and start a new order to change the drug'
+                                    : null,
+                                helperMaxLines: 2,
                               ),
                             ),
                           ),
@@ -1200,44 +1285,92 @@ class _UnifiedMedicationFormDialogState
                             borderRadius: BorderRadius.circular(8),
                             border: Border.all(color: const Color(0xFFCBD5E1)),
                           ),
-                          child: Row(
+                          child: Column(
                             children: [
-                              const Icon(LucideIcons.clock, size: 18, color: Color(0xFF0F172A)),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    const Text(
-                                      'First Dose Date & Time (Anchor for Future Doses) *',
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.bold,
-                                        color: Color(0xFF64748B),
-                                      ),
+                              Row(
+                                children: [
+                                  const Icon(LucideIcons.clock, size: 18, color: Color(0xFF0F172A)),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          isAdjust
+                                              ? 'Regimen Transition / First Dose Time *'
+                                              : 'First Dose Date & Time (Anchor for Future Doses) *',
+                                          style: const TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.bold,
+                                            color: Color(0xFF64748B),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          DateFormat('EEE, dd MMM yyyy • HH:mm').format(_startAt),
+                                          style: const TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.bold,
+                                            color: Color(0xFF0F172A),
+                                          ),
+                                        ),
+                                      ],
                                     ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      DateFormat('EEE, dd MMM yyyy • HH:mm').format(_startAt),
-                                      style: const TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.bold,
-                                        color: Color(0xFF0F172A),
-                                      ),
+                                  ),
+                                  OutlinedButton.icon(
+                                    onPressed: _selectFirstDoseTime,
+                                    icon: const Icon(LucideIcons.calendar, size: 14),
+                                    label: const Text('Set First Dose Time', style: TextStyle(fontSize: 12)),
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: const Color(0xFF2563EB),
+                                      side: const BorderSide(color: Color(0xFF93C5FD)),
+                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                                     ),
-                                  ],
-                                ),
+                                  ),
+                                ],
                               ),
-                              OutlinedButton.icon(
-                                onPressed: _selectFirstDoseTime,
-                                icon: const Icon(LucideIcons.calendar, size: 14),
-                                label: const Text('Set First Dose Time', style: TextStyle(fontSize: 12)),
-                                style: OutlinedButton.styleFrom(
-                                  foregroundColor: const Color(0xFF2563EB),
-                                  side: const BorderSide(color: Color(0xFF93C5FD)),
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              if (recommendedTransition != null) ...[
+                                const SizedBox(height: 10),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFEFF6FF),
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(color: const Color(0xFFBFDBFE)),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      const Icon(LucideIcons.zap, size: 14, color: Color(0xFF2563EB)),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          'Suggested: ${recommendedTransition.explanation}',
+                                          style: const TextStyle(fontSize: 11, color: Color(0xFF1E40AF), fontWeight: FontWeight.w500),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      InkWell(
+                                        onTap: () {
+                                          setState(() {
+                                            _startAt = recommendedTransition.recommendedTime;
+                                          });
+                                        },
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFF2563EB),
+                                            borderRadius: BorderRadius.circular(4),
+                                          ),
+                                          child: const Text(
+                                            'Use Slot',
+                                            style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.white),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
-                              ),
+                              ],
                             ],
                           ),
                         ),

@@ -154,6 +154,7 @@ abstract class DatabaseService {
   });
   Future<void> updateClinicalPlan(ClinicalPlan plan);
   Future<void> deleteClinicalPlan(String planId);
+  Future<ClinicalPlan?> getClinicalPlan(String planId);
   Future<ClinicalPlan> ensureActivePlanForEncounter({
     required String patientId,
     required String encounterId,
@@ -2066,8 +2067,7 @@ class MockDatabaseService implements DatabaseService {
         await _processMockMedicationAction(
           act,
           planId,
-          user?.name ?? 'Clinician',
-          createdPlan.title,
+          user?.uid,
         );
         continue;
       }
@@ -2093,9 +2093,8 @@ class MockDatabaseService implements DatabaseService {
 
   Future<void> _processMockMedicationAction(
     MedicationActionOrder action,
-    String planId,
-    String clinicianName, [
-    String? planTitle,
+    String planId, [
+    String? clinicianId,
   ]) async {
     final orderType = action.orderType.toLowerCase();
     final targetOrderId = action.toMedicationOrder().id.isNotEmpty
@@ -2125,11 +2124,10 @@ class MockDatabaseService implements DatabaseService {
           medicationOrderId: newId,
           medicationName: savedOrder.medicationName,
           actionType: MedicationOrderActionType.start,
-          performedBy: clinicianName,
+          performedById: clinicianId ?? action.requestedById,
           performedAt: DateTime.now(),
           reason: 'Prescription started via clinical plan',
           planId: planId,
-          planTitle: planTitle,
         ),
       );
     } else if (orderType == 'adjust') {
@@ -2177,11 +2175,10 @@ class MockDatabaseService implements DatabaseService {
           medicationOrderId: newId,
           medicationName: savedOrder.medicationName,
           actionType: MedicationOrderActionType.adjust,
-          performedBy: clinicianName,
+          performedById: clinicianId ?? action.requestedById,
           performedAt: DateTime.now(),
           reason: action.indication ?? 'Regimen adjusted in clinical plan',
           planId: planId,
-          planTitle: planTitle,
         ),
       );
     } else if (orderType == 'hold') {
@@ -2198,11 +2195,10 @@ class MockDatabaseService implements DatabaseService {
             medicationOrderId: targetOrderId,
             medicationName: action.medication,
             actionType: MedicationOrderActionType.hold,
-            performedBy: clinicianName,
+            performedById: clinicianId ?? action.requestedById,
             performedAt: DateTime.now(),
             reason: action.indication ?? 'Placed on hold via clinical plan',
             planId: planId,
-            planTitle: planTitle,
           ),
         );
       }
@@ -2220,11 +2216,10 @@ class MockDatabaseService implements DatabaseService {
             medicationOrderId: targetOrderId,
             medicationName: action.medication,
             actionType: MedicationOrderActionType.resume,
-            performedBy: clinicianName,
+            performedById: clinicianId ?? action.requestedById,
             performedAt: DateTime.now(),
             reason: action.indication ?? 'Resumed via clinical plan',
             planId: planId,
-            planTitle: planTitle,
           ),
         );
       }
@@ -2255,11 +2250,10 @@ class MockDatabaseService implements DatabaseService {
             medicationOrderId: targetOrderId,
             medicationName: action.medication,
             actionType: MedicationOrderActionType.stop,
-            performedBy: clinicianName,
+            performedById: clinicianId ?? action.requestedById,
             performedAt: DateTime.now(),
             reason: action.indication ?? 'Discontinued via clinical plan',
             planId: planId,
-            planTitle: planTitle,
           ),
         );
       }
@@ -2276,10 +2270,15 @@ class MockDatabaseService implements DatabaseService {
   }
 
   @override
-  Future<void> deleteClinicalPlan(String planId) async {
+  Future<void> deleteClinicalPlan(String id) async {
     await Future.delayed(const Duration(milliseconds: 200));
-    _clinicalPlans.removeWhere((p) => p.id == planId);
-    _clinicalActions.removeWhere((a) => a.planId == planId);
+    _clinicalPlans.removeWhere((p) => p.id == id);
+    _clinicalActions.removeWhere((a) => a.planId == id);
+  }
+
+  @override
+  Future<ClinicalPlan?> getClinicalPlan(String planId) async {
+    return _clinicalPlans.firstWhereOrNull((p) => p.id == planId);
   }
 
   @override
@@ -2337,19 +2336,41 @@ class MockDatabaseService implements DatabaseService {
     late StreamController<List<ClinicalAction>> controller;
     StreamSubscription? sub1;
     StreamSubscription? sub2;
+    StreamSubscription? sub3;
 
     void emitLatest() {
       if (controller.isClosed) return;
       final planActions = _clinicalActions
-          .where((a) => a.planId == planId)
+          .where((a) => a.planId == planId && a is! MedicationActionOrder)
           .toList();
-      final medOrders = _medicationOrders.where((m) => m.planId == planId);
+      final medOrders = _medicationOrders.where((m) => m.planId == planId).toList();
+      final orderActions = _medicationOrderActions.where((oa) => oa.planId == planId).toList();
       final combined = <ClinicalAction>[...planActions];
+      final seenOrderIdsWithActions = <String>{};
+
+      for (final oa in orderActions) {
+        seenOrderIdsWithActions.add(oa.medicationOrderId);
+        final originOrder = _medicationOrders.firstWhereOrNull((m) => m.id == oa.medicationOrderId);
+        final originPlan = originOrder != null
+            ? _clinicalPlans.firstWhereOrNull((p) => p.id == originOrder.planId)
+            : null;
+        combined.add(MedicationActionOrder.fromOrderActionLog(
+          oa,
+          originOrder: originOrder,
+          originPlanTitle: originPlan?.title,
+        ));
+      }
+
       for (final m in medOrders) {
-        if (!combined.any((a) => a.id == m.id)) {
-          combined.add(MedicationActionOrder.fromMedicationOrder(m));
+        if (!seenOrderIdsWithActions.contains(m.id) && !combined.any((a) => a.id == m.id)) {
+          final originPlan = _clinicalPlans.firstWhereOrNull((p) => p.id == m.planId);
+          combined.add(MedicationActionOrder.fromMedicationOrder(
+            m,
+            originPlanTitle: originPlan?.title,
+          ));
         }
       }
+
       combined.sort((a, b) => b.createdAt.compareTo(a.createdAt));
       controller.add(combined);
     }
@@ -2358,11 +2379,13 @@ class MockDatabaseService implements DatabaseService {
       onListen: () {
         sub1 = _clinicalActions.stream.listen((_) => emitLatest());
         sub2 = _medicationOrders.stream.listen((_) => emitLatest());
+        sub3 = _medicationOrderActions.stream.listen((_) => emitLatest());
         emitLatest();
       },
       onCancel: () {
         sub1?.cancel();
         sub2?.cancel();
+        sub3?.cancel();
       },
     );
 
@@ -2676,14 +2699,12 @@ class MockDatabaseService implements DatabaseService {
     );
     final origMedName = origOrder?.medicationName ?? newOrder.medicationName;
     String planId = newOrder.planId;
-    String? resolvedPlanTitle = planTitle;
     if (planId.isEmpty) {
       final plan = await ensureActivePlanForEncounter(
         patientId: newOrder.patientId,
         encounterId: newOrder.encounterId,
       );
       planId = plan.id;
-      resolvedPlanTitle = plan.title;
     }
 
     await updateMedicationOrderStatus(
@@ -2730,18 +2751,21 @@ class MockDatabaseService implements DatabaseService {
       }
     }
 
+    final user = Get.isRegistered<AuthService>()
+        ? Get.find<AuthService>().currentUser
+        : null;
+
     await logMedicationOrderAction(
       MedicationOrderActionLog(
         id: '',
         medicationOrderId: newId,
         medicationName: origMedName,
         actionType: MedicationOrderActionType.adjust,
-        performedBy: 'Clinician',
+        performedById: user?.uid,
         performedAt: now,
         reason: adjustmentReason,
         changes: changes,
         planId: planId.isNotEmpty ? planId : null,
-        planTitle: planId.isNotEmpty ? resolvedPlanTitle : null,
       ),
     );
 
@@ -2842,11 +2866,12 @@ class MockDatabaseService implements DatabaseService {
       medicationOrderId: actionLog.medicationOrderId,
       medicationName: actionLog.medicationName,
       actionType: actionLog.actionType,
-      performedBy: actionLog.performedBy,
+      performedById: actionLog.performedById,
       performedAt: actionLog.performedAt,
       reason: actionLog.reason,
       changes: actionLog.changes,
       notes: actionLog.notes,
+      planId: actionLog.planId,
     );
     _medicationOrderActions.add(log);
     return id;

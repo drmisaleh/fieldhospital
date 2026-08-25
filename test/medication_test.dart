@@ -117,11 +117,6 @@ void main() {
 
     test('ER Encounter enforces STAT scheduleType and priority for emergency orders', () {
       final now = DateTime.now();
-      final isErEncounter = true;
-
-      final finalSchedule = isErEncounter ? MedicationScheduleType.stat : MedicationScheduleType.scheduled;
-      final finalFreq = isErEncounter ? 'STAT' : 'QD';
-      final finalPriority = isErEncounter ? ActionPriority.stat : ActionPriority.routine;
 
       final erOrder = MedicationOrder(
         id: 'er_stat_1',
@@ -133,8 +128,8 @@ void main() {
         dose: '5',
         unit: 'mg',
         route: 'IV',
-        schedule: isErEncounter ? const MedicationSchedule(kind: ScheduleKind.oneTime) : const MedicationSchedule(kind: ScheduleKind.fixedInterval, intervalHours: 24),
-        priority: finalPriority,
+        schedule: const MedicationSchedule(kind: ScheduleKind.oneTime),
+        priority: ActionPriority.stat,
         startAt: now,
         createdAt: now,
         updatedAt: now,
@@ -313,9 +308,14 @@ void main() {
         adjustmentReason: 'Dose titration for glycemic control',
       );
 
-      // 3. Stage a STOP action
+      // 3. Stage a STOP action on a second distinct medication order
+      final existingOrder2 = existingOrder.copyWith(
+        id: 'ord_exist_2',
+        medicationId: 'Ciprofloxacin',
+        medicationName: 'Ciprofloxacin',
+      );
       medCtrl.stageStop(
-        order: existingOrder,
+        order: existingOrder2,
         clinicianName: 'Dr. Physician',
         reason: 'Switching therapy',
       );
@@ -457,6 +457,130 @@ void main() {
       expect(plan.summary, contains('Plan: Medication orders:'));
       expect(plan.summary, contains('START Ceftriaxone 2 g IV Q24H'));
       expect(plan.summary, contains('ADJUST Metformin to 1000 mg PO BID'));
+    });
+
+    test('Staged medication workflow supports PRN medications and generates proper narrative', () async {
+      Get.reset();
+      Get.testMode = true;
+      final db = MockDatabaseService();
+      Get.put<DatabaseService>(db);
+
+      final medCtrl = Get.put<MedicationController>(MedicationController());
+      medCtrl.bindEncounter(patientId: 'p_prn_stage', encounterId: 'e_prn_stage');
+
+      final now = DateTime.now();
+
+      // 1. Stage a PRN START order
+      final prnOrder = MedicationOrder(
+        id: '',
+        patientId: 'p_prn_stage',
+        encounterId: 'e_prn_stage',
+        planId: '',
+        medicationId: 'Paracetamol',
+        medicationName: 'Paracetamol',
+        dose: '1000',
+        unit: 'mg',
+        route: 'Oral',
+        schedule: const MedicationSchedule(
+          kind: ScheduleKind.prn,
+          minIntervalMinutes: 240,
+          prnIndication: 'Severe pain / fever',
+        ),
+        indication: 'Severe pain / fever',
+        startAt: now,
+        createdAt: now,
+        updatedAt: now,
+      );
+      medCtrl.stageStart(prnOrder);
+
+      // Verify StagedMedicationChange summaryDescription formats PRN correctly
+      final stagedItem = medCtrl.stagedChanges.first;
+      expect(stagedItem.summaryDescription, contains('PRN'));
+      expect(stagedItem.summaryDescription, contains('Severe pain / fever'));
+
+      // 2. Commit the staged PRN plan
+      final planId = await medCtrl.commitStagedMedicationPlan(
+        planTitle: 'Pain Management Plan',
+      );
+
+      expect(planId, isNotEmpty);
+      expect(medCtrl.stagedChanges.isEmpty, isTrue);
+
+      final plans = await db.getPlansForEncounterStream('e_prn_stage').first;
+      expect(plans.length, equals(1));
+      final plan = plans.first;
+      expect(plan.summary, contains('START Paracetamol 1000 mg Oral PRN for Severe pain / fever'));
+
+      final actions = await db.getActionsForPlanStream(planId).first;
+      expect(actions.length, equals(1));
+      expect(actions.first, isA<MedicationActionOrder>());
+      final medAction = actions.first as MedicationActionOrder;
+      expect(medAction.medication, equals('Paracetamol'));
+      expect(medAction.orderType, equals('start'));
+    });
+
+    test('Deduplicates and prevents conflicting actions on the same medication', () async {
+      Get.reset();
+      Get.testMode = true;
+      final db = MockDatabaseService();
+      Get.put<DatabaseService>(db);
+
+      final medCtrl = Get.put<MedicationController>(MedicationController());
+      medCtrl.bindEncounter(patientId: 'p_conflict', encounterId: 'e_conflict');
+
+      final now = DateTime.now();
+
+      final activeOrder = MedicationOrder(
+        id: 'ord_active_1',
+        patientId: 'p_conflict',
+        encounterId: 'e_conflict',
+        planId: '',
+        medicationId: 'Ceftriaxone',
+        medicationName: 'Ceftriaxone',
+        dose: '1',
+        unit: 'g',
+        route: 'IV',
+        status: MedicationOrderStatus.active,
+        startAt: now,
+        createdAt: now,
+        updatedAt: now,
+      );
+      medCtrl.orders.assignAll([activeOrder]);
+
+      // 1. Deduplicate START on same medication name
+      final startOrder1 = activeOrder.copyWith(id: '', medicationName: 'Ibuprofen', dose: '400');
+      final startOrder2 = activeOrder.copyWith(id: '', medicationName: 'Ibuprofen', dose: '600');
+      medCtrl.stageStart(startOrder1);
+      expect(medCtrl.stagedChanges.length, equals(1));
+      expect(medCtrl.stagedChanges.first.newOrder?.dose, equals('400'));
+
+      medCtrl.stageStart(startOrder2);
+      expect(medCtrl.stagedChanges.length, equals(1)); // Updated in place
+      expect(medCtrl.stagedChanges.first.newOrder?.dose, equals('600'));
+
+      // 2. Deduplicate exact same action on existing order
+      medCtrl.stageHold(order: activeOrder, clinicianName: 'Dr. A', reason: 'Hold reason 1');
+      expect(medCtrl.stagedChanges.length, equals(2)); // Ibuprofen + Ceftriaxone HOLD
+
+      medCtrl.stageHold(order: activeOrder, clinicianName: 'Dr. A', reason: 'Hold reason 2');
+      expect(medCtrl.stagedChanges.length, equals(2)); // Ceftriaxone HOLD updated in place
+      final holdItem = medCtrl.stagedChanges.firstWhere((c) => c.originalOrder?.id == activeOrder.id);
+      expect(holdItem.reason, equals('Hold reason 2'));
+
+      // 3. Staging RESUME on active order staged for HOLD cancels the HOLD
+      medCtrl.stageResume(order: activeOrder, clinicianName: 'Dr. A');
+      expect(medCtrl.stagedChanges.any((c) => c.originalOrder?.id == activeOrder.id), isFalse);
+      expect(medCtrl.stagedChanges.length, equals(1)); // Only Ibuprofen remains
+
+      // 4. Staging STOP supersedes any previous HOLD or ADJUST
+      medCtrl.stageHold(order: activeOrder, clinicianName: 'Dr. A');
+      expect(medCtrl.stagedChanges.length, equals(2));
+
+      medCtrl.stageStop(order: activeOrder, clinicianName: 'Dr. A', reason: 'Allergy developed');
+      expect(medCtrl.stagedChanges.length, equals(2));
+      final stopItem = medCtrl.stagedChanges.firstWhere((c) => c.originalOrder?.id == activeOrder.id);
+      expect(stopItem.changeType, equals(StagedMedicationChangeType.stop));
+      expect(stopItem.reason, equals('Allergy developed'));
     });
   });
 }

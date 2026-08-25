@@ -13,6 +13,7 @@ import '../../auth/controllers/auth_controller.dart';
 import '../controllers/medication_controller.dart';
 import 'medication_action_dialogs.dart';
 import 'unified_medication_form_dialog.dart';
+import 'medication_action_trail_widget.dart';
 
 
 class ClinicalPlanDialog extends StatefulWidget {
@@ -329,6 +330,11 @@ class _ClinicalPlanDialogState extends State<ClinicalPlanDialog> {
                     frequency: newOrder.frequency,
                     duration: newOrder.duration,
                     indication: adjustmentReason ?? 'Adjusted regimen',
+                    originPlanId: selectedOrder.planId,
+                    originStartedAt: selectedOrder.startAt,
+                    originStartedBy: 'Clinician',
+                    actionReason: adjustmentReason,
+                    actionChanges: changes,
                     underlyingOrder: newOrder,
                   );
                   _stagedActions.add(action);
@@ -378,6 +384,10 @@ class _ClinicalPlanDialogState extends State<ClinicalPlanDialog> {
               frequency: order.frequency,
               duration: order.duration,
               indication: 'Hold Reason: ${reason ?? "Placed on hold"} ${instructions ?? ""}'.trim(),
+              originPlanId: order.planId,
+              originStartedAt: order.startAt,
+              originStartedBy: clinicianName,
+              actionReason: reason,
               underlyingOrder: order,
             );
             _stagedActions.add(action);
@@ -424,6 +434,10 @@ class _ClinicalPlanDialogState extends State<ClinicalPlanDialog> {
               frequency: order.frequency,
               duration: order.duration,
               indication: 'Resume Notes: ${notes ?? "Resumed"}'.trim(),
+              originPlanId: order.planId,
+              originStartedAt: order.startAt,
+              originStartedBy: clinicianName,
+              actionReason: notes,
               underlyingOrder: order,
             );
             _stagedActions.add(action);
@@ -470,6 +484,10 @@ class _ClinicalPlanDialogState extends State<ClinicalPlanDialog> {
               frequency: order.frequency,
               duration: order.duration,
               indication: 'Stop Reason: ${reason ?? "Discontinued"}'.trim(),
+              originPlanId: order.planId,
+              originStartedAt: order.startAt,
+              originStartedBy: clinicianName,
+              actionReason: reason,
               underlyingOrder: order,
             );
 
@@ -1139,6 +1157,7 @@ class _ClinicalPlanDialogState extends State<ClinicalPlanDialog> {
                     separatorBuilder: (_, __) => const SizedBox(height: 8),
                     itemBuilder: (context, idx) {
                       final act = _stagedActions[idx];
+                      final isMedAction = act is MedicationActionOrder;
                       return Container(
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
@@ -1146,50 +1165,60 @@ class _ClinicalPlanDialogState extends State<ClinicalPlanDialog> {
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0)),
                         ),
-                        child: Row(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Container(
-                              padding: const EdgeInsets.all(8),
-                              decoration: BoxDecoration(
-                                color: act.actionCategory.color.withValues(alpha: 0.15),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Icon(act.actionCategory.icon, color: act.actionCategory.color, size: 18),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(act.title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                                  if (act.description != null)
-                                    Text(act.description!, style: TextStyle(fontSize: 11, color: isDark ? Colors.grey[400] : Colors.grey[600])),
+                            Row(
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.all(8),
+                                  decoration: BoxDecoration(
+                                    color: act.actionCategory.color.withValues(alpha: 0.15),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Icon(act.actionCategory.icon, color: act.actionCategory.color, size: 18),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(act.title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                                      if (act.description != null)
+                                        Text(act.description!, style: TextStyle(fontSize: 11, color: isDark ? Colors.grey[400] : Colors.grey[600])),
+                                    ],
+                                  ),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: act.priority.color.withValues(alpha: 0.15),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(act.priority.displayName, style: TextStyle(color: act.priority.color, fontSize: 10, fontWeight: FontWeight.bold)),
+                                ),
+                                if (act is SurgeryActionOrder) ...[
+                                  const SizedBox(width: 4),
+                                  IconButton(
+                                    icon: const Icon(LucideIcons.pencil, size: 15, color: Color(0xFF7C3AED)),
+                                    tooltip: 'Edit Surgery Schedule',
+                                    onPressed: () => _editStagedSurgery(act),
+                                  ),
                                 ],
-                              ),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                              decoration: BoxDecoration(
-                                color: act.priority.color.withValues(alpha: 0.15),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(act.priority.displayName, style: TextStyle(color: act.priority.color, fontSize: 10, fontWeight: FontWeight.bold)),
-                            ),
-                              if (act is SurgeryActionOrder) ...[
-                                const SizedBox(width: 4),
                                 IconButton(
-                                  icon: const Icon(LucideIcons.pencil, size: 15, color: Color(0xFF7C3AED)),
-                                  tooltip: 'Edit Surgery Schedule',
-                                  onPressed: () => _editStagedSurgery(act),
+                                  icon: const Icon(LucideIcons.x, size: 16, color: Colors.grey),
+                                  onPressed: () => setState(() {
+                                    _stagedActions.removeAt(idx);
+                                    _updateGeneratedNarrative();
+                                  }),
                                 ),
                               ],
-                            IconButton(
-                              icon: const Icon(LucideIcons.x, size: 16, color: Colors.grey),
-                              onPressed: () => setState(() {
-                                _stagedActions.removeAt(idx);
-                                _updateGeneratedNarrative();
-                              }),
                             ),
+                            if (isMedAction)
+                              Padding(
+                                padding: const EdgeInsets.only(left: 44),
+                                child: MedicationActionTrailWidget(action: act, compact: true),
+                              ),
                           ],
                         ),
                       );

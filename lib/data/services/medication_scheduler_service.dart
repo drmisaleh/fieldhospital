@@ -174,6 +174,63 @@ class MedicationSchedulerService {
     }).toList();
   }
 
+  /// How close to the end of an order's already-generated occurrence
+  /// horizon triggers extending it further, and how far to extend it by.
+  /// [calculateDoseOccurrences] only ever runs once, at order start/adjust
+  /// time, with a 14-day default horizon — nothing else in this app
+  /// regenerates occurrences afterward, so an untilDiscontinued/long-duration
+  /// order silently stops showing due doses once that initial window is
+  /// exhausted unless something calls this to extend it.
+  static const Duration occurrenceTopUpThreshold = Duration(days: 3);
+  static const Duration occurrenceHorizonExtension = Duration(days: 14);
+
+  /// Computes any newly-due occurrences needed to keep [order]'s generated
+  /// horizon at least [occurrenceTopUpThreshold] ahead of [now]. Returns an
+  /// empty list when nothing needs topping up: non-scheduled orders (PRN,
+  /// STAT, continuous, or not currently active), orders that were never
+  /// generated in the first place (start/adjust already cover that — this
+  /// only extends an existing horizon, never creates the first one), orders
+  /// with plenty of runway left, or orders whose course has already ended
+  /// (the underlying generator naturally returns nothing past courseEnd).
+  ///
+  /// Always resumes from the start of the calendar day *after* the latest
+  /// existing occurrence, never a same-day time. The fixed-times/daily/
+  /// weekly generators walk whole calendar days from their start window, so
+  /// resuming mid-day would re-walk a day that already has rows — and since
+  /// [saveDoseOccurrences] upserts on (medicationOrderId, scheduledDateTime),
+  /// that would silently overwrite the status of a dose already
+  /// administered/held/missed earlier that day back to "scheduled".
+  static List<DoseOccurrence> topUpDoseOccurrences(
+    MedicationOrder order,
+    List<DoseOccurrence> existingOccurrences, {
+    DateTime? now,
+  }) {
+    if (order.status != MedicationOrderStatus.active) return const [];
+    if (order.scheduleType != MedicationScheduleType.scheduled) return const [];
+
+    final orderOccurrences =
+        existingOccurrences.where((o) => o.medicationOrderId == order.id);
+    if (orderOccurrences.isEmpty) return const [];
+
+    final effectiveNow = now ?? DateTime.now();
+    final lastScheduled = orderOccurrences
+        .map((o) => o.scheduledDateTime)
+        .reduce((a, b) => a.isAfter(b) ? a : b);
+    if (lastScheduled.difference(effectiveNow) > occurrenceTopUpThreshold) {
+      return const [];
+    }
+
+    final resumeFrom =
+        DateTime(lastScheduled.year, lastScheduled.month, lastScheduled.day)
+            .add(const Duration(days: 1));
+
+    return calculateDoseOccurrences(
+      order,
+      startWindow: resumeFrom,
+      endWindow: effectiveNow.add(occurrenceHorizonExtension),
+    );
+  }
+
   static DoseOccurrenceStatus _determineOccurrenceInitialStatus(MedicationOrder order, DateTime slotTime) {
     if (order.status == MedicationOrderStatus.cancelled) {
       return DoseOccurrenceStatus.cancelled;
@@ -604,8 +661,6 @@ class MedicationSchedulerService {
     eveningSlots.sort((a, b) => a.scheduledTime.compareTo(b.scheduledTime));
     dueNowSlots.sort((a, b) => a.scheduledTime.compareTo(b.scheduledTime));
     upcomingSlots.sort((a, b) => a.scheduledTime.compareTo(b.scheduledTime));
-    marRecords.sort((a, b) => b.createdAt.compareTo(a.createdAt));
-
     return MedicationChartProjection(
       activeOrders: activeOrders,
       allOccurrences: allOccurrences,
@@ -619,6 +674,70 @@ class MedicationSchedulerService {
       continuousOrders: continuousOrders,
       marHistory: marRecords,
     );
+  }
+
+  /// Calculates the clinically recommended next-dose transition time when adjusting an active order.
+  /// Uses the order's frequency and the timestamp of the last administered dose to prevent interval violations.
+  static ({DateTime recommendedTime, String explanation, bool isOverlapWarning}) calculateRecommendedNextDoseTime({
+    required MedicationOrder order,
+    DateTime? lastAdministeredTime,
+    DateTime? now,
+  }) {
+    final referenceNow = now ?? DateTime.now();
+
+    // 1. Determine nominal interval in minutes
+    int intervalMinutes = 480; // 8 hours default
+    final kind = order.schedule.kind;
+
+    if (kind == ScheduleKind.fixedInterval && order.schedule.intervalHours != null) {
+      intervalMinutes = order.schedule.intervalHours! * 60;
+    } else if (kind == ScheduleKind.daily && order.schedule.timesPerDay != null && order.schedule.timesPerDay! > 0) {
+      intervalMinutes = (1440 / order.schedule.timesPerDay!).round();
+    } else if (kind == ScheduleKind.prn && order.schedule.minIntervalMinutes != null) {
+      intervalMinutes = order.schedule.minIntervalMinutes!;
+    } else {
+      final freq = order.frequency.toUpperCase();
+      if (freq.contains('BID') || freq.contains('Q12H')) {
+        intervalMinutes = 720;
+      } else if (freq.contains('TID') || freq.contains('Q8H')) {
+        intervalMinutes = 480;
+      } else if (freq.contains('QID') || freq.contains('Q6H')) {
+        intervalMinutes = 360;
+      } else if (freq.contains('QD') || freq.contains('Q24H') || freq.contains('DAILY')) {
+        intervalMinutes = 1440;
+      }
+    }
+
+    if (lastAdministeredTime == null) {
+      // No doses administered yet today: default to top of current or next hour
+      final roundedNow = DateTime(referenceNow.year, referenceNow.month, referenceNow.day, referenceNow.hour + 1);
+      return (
+        recommendedTime: roundedNow,
+        explanation: 'No prior doses logged. Start from next hour.',
+        isOverlapWarning: false,
+      );
+    }
+
+    final idealNext = lastAdministeredTime.add(Duration(minutes: intervalMinutes));
+    final hours = (intervalMinutes / 60).toStringAsFixed(intervalMinutes % 60 == 0 ? 0 : 1);
+    final lastTimeStr = '${lastAdministeredTime.hour.toString().padLeft(2, "0")}:${lastAdministeredTime.minute.toString().padLeft(2, "0")}';
+
+    if (idealNext.isAfter(referenceNow)) {
+      final nextTimeStr = '${idealNext.hour.toString().padLeft(2, "0")}:${idealNext.minute.toString().padLeft(2, "0")}';
+      return (
+        recommendedTime: idealNext,
+        explanation: '${hours}h interval from last dose ($lastTimeStr) → $nextTimeStr',
+        isOverlapWarning: false,
+      );
+    } else {
+      // The ideal time has already passed; recommend the nearest upcoming safe boundary
+      final roundedNow = DateTime(referenceNow.year, referenceNow.month, referenceNow.day, referenceNow.hour, (referenceNow.minute >= 30 ? 30 : 0));
+      return (
+        recommendedTime: roundedNow,
+        explanation: 'Due now (${hours}h elapsed since $lastTimeStr)',
+        isOverlapWarning: false,
+      );
+    }
   }
 }
 

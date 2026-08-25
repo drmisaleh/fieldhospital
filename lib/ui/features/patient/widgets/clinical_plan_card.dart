@@ -7,6 +7,8 @@ import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/services/database_service.dart';
 import '../../auth/controllers/auth_controller.dart';
 
+import 'medication_action_trail_widget.dart';
+
 class ClinicalPlanCard extends StatefulWidget {
   final ClinicalPlan plan;
   final bool initiallyExpanded;
@@ -68,7 +70,6 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
   Widget build(BuildContext context) {
     _ensureActionsStream();
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final db = Get.find<DatabaseService>();
     final plan = widget.plan;
 
     return Container(
@@ -255,99 +256,117 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
   }
 
   Widget _buildActionRow(ClinicalAction action, bool isDark) {
+    final isMedAction = action is MedicationActionOrder;
+
     return Padding(
       padding: const EdgeInsets.all(12),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: action.actionCategory.color.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Icon(action.actionCategory.icon, color: action.actionCategory.color, size: 18),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Text(
-                      action.actionCategory.displayName.toUpperCase(),
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.bold,
-                        color: action.actionCategory.color,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                      decoration: BoxDecoration(
-                        color: action.priority.color.withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: Text(
-                        action.priority.displayName,
-                        style: TextStyle(
-                          fontSize: 9,
-                          fontWeight: FontWeight.bold,
-                          color: action.priority.color,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  action.title,
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 13,
-                    decoration: action.isCompleted ? TextDecoration.lineThrough : null,
-                  ),
-                ),
-                if (action.description != null && action.description!.isNotEmpty)
-                  Text(
-                    action.description!,
-                    style: TextStyle(fontSize: 11, color: isDark ? Colors.grey[400] : Colors.grey[600]),
-                  ),
-              ],
-            ),
-          ),
-
-          // Status Badge and Lifecycle Quick Actions
           Row(
             children: [
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: action.isCompleted
-                      ? const Color(0xFF10B981).withValues(alpha: 0.15)
-                      : const Color(0xFFF59E0B).withValues(alpha: 0.15),
+                  color: action.actionCategory.color.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(8),
                 ),
-                child: Text(
-                  action.status.toUpperCase(),
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.bold,
-                    color: action.isCompleted ? const Color(0xFF10B981) : const Color(0xFFD97706),
-                  ),
+                child: Icon(action.actionCategory.icon, color: action.actionCategory.color, size: 18),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Text(
+                          action.actionCategory.displayName.toUpperCase(),
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                            color: action.actionCategory.color,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                          decoration: BoxDecoration(
+                            color: action.priority.color.withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Text(
+                            action.priority.displayName,
+                            style: TextStyle(
+                              fontSize: 9,
+                              fontWeight: FontWeight.bold,
+                              color: action.priority.color,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      action.title,
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                        decoration: action.isCompleted ? TextDecoration.lineThrough : null,
+                      ),
+                    ),
+                    if (action.description != null && action.description!.isNotEmpty)
+                      Text(
+                        action.description!,
+                        style: TextStyle(fontSize: 11, color: isDark ? Colors.grey[400] : Colors.grey[600]),
+                      ),
+                  ],
                 ),
               ),
-              const SizedBox(width: 6),
-              _buildLifecycleButton(action),
+
+              // Status Badge and Lifecycle Quick Actions
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: action.isCompleted
+                          ? const Color(0xFF10B981).withValues(alpha: 0.15)
+                          : const Color(0xFFF59E0B).withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      action.status.toUpperCase(),
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                        color: action.isCompleted ? const Color(0xFF10B981) : const Color(0xFFD97706),
+                      ),
+                    ),
+                  ),
+                  if (!isMedAction && action.actionCategory != ActionCategory.medication) ...[
+                    const SizedBox(width: 6),
+                    _buildLifecycleButton(action),
+                  ],
+                ],
+              ),
             ],
           ),
+          if (isMedAction)
+            Padding(
+              padding: const EdgeInsets.only(left: 44),
+              child: MedicationActionTrailWidget(action: action),
+            ),
         ],
       ),
     );
   }
 
   Widget _buildLifecycleButton(ClinicalAction action) {
+    if (action.actionCategory == ActionCategory.medication || action is MedicationActionOrder) {
+      return const SizedBox.shrink();
+    }
+
     if (action.isCompleted) {
       return const Icon(LucideIcons.circleCheck, color: Color(0xFF10B981), size: 18);
     }
@@ -378,14 +397,7 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
         }
         break;
       case ActionCategory.medication:
-        if (action.status == 'ordered') {
-          nextState = 'administered';
-          label = 'Administer';
-        } else {
-          nextState = 'completed';
-          label = 'Complete';
-        }
-        break;
+        return const SizedBox.shrink();
       case ActionCategory.procedure:
         nextState = 'performed';
         label = 'Perform';

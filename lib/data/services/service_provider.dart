@@ -443,6 +443,10 @@ class DelegatingDatabaseService implements DatabaseService {
       _sp.db.deleteClinicalPlan(planId);
 
   @override
+  Future<ClinicalPlan?> getClinicalPlan(String planId) =>
+      _sp.db.getClinicalPlan(planId);
+
+  @override
   Future<ClinicalPlan> ensureActivePlanForEncounter({
     required String patientId,
     required String encounterId,

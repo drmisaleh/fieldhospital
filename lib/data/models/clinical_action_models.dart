@@ -567,8 +567,19 @@ class MedicationActionOrder extends ClinicalAction {
   final String? duration;
   final String? indication;
 
+  // Origin & lifecycle trail metadata
+  final String? actionLogId;
+  final String? originPlanId;
+  final String? originPlanTitle;
+  final DateTime? originStartedAt;
+  final String? originStartedBy;
+  final String? originStartedById;
+  final String? actionReason;
+  final Map<String, Map<String, String>>? actionChanges;
+
   // Embedded MedicationOrder reference or fields
   final MedicationOrder? _underlyingOrder;
+  MedicationOrder? get underlyingOrder => _underlyingOrder;
 
   MedicationActionOrder({
     required super.id,
@@ -589,12 +600,24 @@ class MedicationActionOrder extends ClinicalAction {
     required this.frequency,
     this.duration,
     this.indication,
+    this.actionLogId,
+    this.originPlanId,
+    this.originPlanTitle,
+    this.originStartedAt,
+    this.originStartedBy,
+    this.originStartedById,
+    this.actionReason,
+    this.actionChanges,
     MedicationOrder? underlyingOrder,
   })  : _underlyingOrder = underlyingOrder,
         super(
           actionCategory: ActionCategory.medication,
-          title:
-              '${orderType.toUpperCase()}: $medication $dose $route $frequency',
+          title: [
+            '${orderType.toUpperCase()}: $medication',
+            if (dose.isNotEmpty) dose,
+            if (route.isNotEmpty) route,
+            if (frequency.isNotEmpty) frequency,
+          ].join(' ').trim(),
           description: indication != null ? 'Indication: $indication' : duration,
         );
 
@@ -644,24 +667,29 @@ class MedicationActionOrder extends ClinicalAction {
       route: route,
       schedule: schedule,
       course: course,
-      startAt: createdAt,
       indication: indication,
       priority: priority,
+      status: MedicationOrderStatus.fromString(status),
       createdAt: createdAt,
       updatedAt: updatedAt,
-      status: MedicationOrderStatus.fromString(status),
+      startAt: createdAt,
     );
   }
 
-  factory MedicationActionOrder.fromMedicationOrder(MedicationOrder order) {
+  factory MedicationActionOrder.fromMedicationOrder(
+    MedicationOrder order, {
+    String? originPlanTitle,
+    String requestedBy = 'Clinician',
+    String? requestedById,
+  }) {
     return MedicationActionOrder(
       id: order.id,
       patientId: order.patientId,
       encounterId: order.encounterId,
       planId: order.planId,
       diagnosisId: order.diagnosisId,
-      requestedBy: 'Clinician',
-      requestedById: null,
+      requestedBy: requestedBy,
+      requestedById: requestedById,
       createdAt: order.createdAt,
       updatedAt: order.updatedAt,
       priority: order.priority,
@@ -677,6 +705,56 @@ class MedicationActionOrder extends ClinicalAction {
       duration: order.duration,
       indication: order.indication,
       underlyingOrder: order,
+      originPlanId: order.planId,
+      originPlanTitle: originPlanTitle,
+      originStartedAt: order.startAt,
+      originStartedBy: requestedBy,
+      originStartedById: requestedById,
+    );
+  }
+
+  factory MedicationActionOrder.fromOrderActionLog(
+    MedicationOrderActionLog log, {
+    MedicationOrder? originOrder,
+    String? originPlanTitle,
+  }) {
+    final order = originOrder;
+    return MedicationActionOrder(
+      id: log.medicationOrderId.isNotEmpty
+          ? log.medicationOrderId
+          : (log.id.isNotEmpty
+              ? log.id
+              : 'act_${DateTime.now().millisecondsSinceEpoch}'),
+      patientId: order?.patientId ?? '',
+      encounterId: order?.encounterId ?? '',
+      planId: log.planId ?? order?.planId ?? '',
+      diagnosisId: order?.diagnosisId,
+      requestedBy: 'Clinician',
+      requestedById: log.performedById,
+      createdAt: log.performedAt,
+      updatedAt: log.performedAt,
+      priority: order?.priority ?? ActionPriority.routine,
+      status: log.actionType == MedicationOrderActionType.stop
+          ? 'discontinued'
+          : (log.actionType == MedicationOrderActionType.hold
+              ? 'on_hold'
+              : (order?.status.name ?? 'active')),
+      orderType: log.actionType.name,
+      medication: log.medicationName,
+      dose: order != null ? '${order.dose} ${order.unit}'.trim() : '',
+      route: order?.route ?? '',
+      frequency: order?.frequency ?? '',
+      duration: order?.duration,
+      indication: log.reason ?? order?.indication,
+      underlyingOrder: order,
+      actionLogId: log.id,
+      originPlanId: order?.planId,
+      originPlanTitle: originPlanTitle,
+      originStartedAt: order?.startAt ?? order?.createdAt,
+      originStartedBy: null,
+      originStartedById: log.performedById,
+      actionReason: log.reason,
+      actionChanges: log.changes,
     );
   }
 
@@ -689,6 +767,13 @@ class MedicationActionOrder extends ClinicalAction {
       map['medication'] = medication;
       map['requestedBy'] = requestedBy;
       map['requestedById'] = requestedById;
+      map['originPlanId'] = originPlanId;
+      map['originPlanTitle'] = originPlanTitle;
+      map['originStartedAt'] = originStartedAt != null
+          ? AppDateTimeUtils.toUtcIsoRequired(originStartedAt!)
+          : null;
+      map['originStartedBy'] = originStartedBy;
+      map['actionReason'] = actionReason;
       return map;
     }
     return {
@@ -711,6 +796,13 @@ class MedicationActionOrder extends ClinicalAction {
       'frequency': frequency,
       'duration': duration,
       'indication': indication,
+      'originPlanId': originPlanId,
+      'originPlanTitle': originPlanTitle,
+      'originStartedAt': originStartedAt != null
+          ? AppDateTimeUtils.toUtcIsoRequired(originStartedAt!)
+          : null,
+      'originStartedBy': originStartedBy,
+      'actionReason': actionReason,
     };
   }
 
@@ -742,6 +834,11 @@ class MedicationActionOrder extends ClinicalAction {
       frequency: medOrder.frequency,
       duration: medOrder.duration,
       indication: medOrder.indication,
+      originPlanId: map['originPlanId'],
+      originPlanTitle: map['originPlanTitle'],
+      originStartedAt: AppDateTimeUtils.parseToLocal(map['originStartedAt']),
+      originStartedBy: map['originStartedBy'],
+      actionReason: map['actionReason'],
       underlyingOrder: medOrder,
     );
   }

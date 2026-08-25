@@ -87,9 +87,14 @@ class StagedMedicationChange {
   String get summaryDescription {
     switch (changeType) {
       case StagedMedicationChangeType.start:
-        return newOrder != null
-            ? '${newOrder!.dose} ${newOrder!.unit} ${newOrder!.route} ${newOrder!.frequency}'
-            : 'New order';
+        if (newOrder != null) {
+          if (newOrder!.schedule.kind == ScheduleKind.prn) {
+            final ind = newOrder!.schedule.prnIndication ?? newOrder!.indication ?? "As Needed";
+            return '${newOrder!.dose} ${newOrder!.unit} ${newOrder!.route} PRN ($ind)';
+          }
+          return '${newOrder!.dose} ${newOrder!.unit} ${newOrder!.route} ${newOrder!.frequency}'.trim();
+        }
+        return 'New order';
       case StagedMedicationChangeType.adjust:
         if (newOrder != null && originalOrder != null) {
           final diffParts = <String>[];
@@ -101,6 +106,15 @@ class StagedMedicationChange {
           }
           if (originalOrder!.frequency != newOrder!.frequency) {
             diffParts.add('Freq: ${originalOrder!.frequency} → ${newOrder!.frequency}');
+          }
+          if (originalOrder!.indication != newOrder!.indication && newOrder!.indication != null) {
+            diffParts.add('Indication: ${originalOrder!.indication ?? "None"} → ${newOrder!.indication}');
+          }
+          if (originalOrder!.minimumIntervalMinutes != newOrder!.minimumIntervalMinutes) {
+            diffParts.add('Interval: ${originalOrder!.minimumIntervalMinutes ?? 0}m → ${newOrder!.minimumIntervalMinutes ?? 0}m');
+          }
+          if (originalOrder!.maxDailyDose != newOrder!.maxDailyDose) {
+            diffParts.add('Max 24h: ${originalOrder!.maxDailyDose ?? "None"} → ${newOrder!.maxDailyDose ?? "None"}');
           }
           if (diffParts.isNotEmpty) {
             return diffParts.join(' • ');

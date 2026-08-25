@@ -280,8 +280,47 @@ class MedicationSchedule {
     if (upper == 'QWEEKLY' || upper == 'WEEKLY') return const MedicationSchedule(kind: ScheduleKind.weekly, daysOfWeek: [1], clockTimes: ['08:00']);
     if (upper == 'BIW') return const MedicationSchedule(kind: ScheduleKind.weekly, daysOfWeek: [1, 4], clockTimes: ['08:00']);
     if (upper == 'TIW') return const MedicationSchedule(kind: ScheduleKind.weekly, daysOfWeek: [1, 3, 5], clockTimes: ['08:00']);
-
     return const MedicationSchedule(kind: ScheduleKind.fixedInterval, intervalHours: 24);
+  }
+
+  MedicationSchedule copyWith({
+    ScheduleKind? kind,
+    int? intervalHours,
+    List<String>? clockTimes,
+    int? timesPerDay,
+    List<int>? daysOfWeek,
+    int? minIntervalMinutes,
+    int? maxDosesPer24h,
+    num? maxDoseAmountPer24h,
+    String? maxDoseUnit,
+    String? prnIndication,
+    String? infusionRate,
+    String? concentration,
+    String? carrierFluid,
+    String? dosingUnit,
+    String? titrationTarget,
+    String? minInfusionRate,
+    String? maxInfusionRate,
+  }) {
+    return MedicationSchedule(
+      kind: kind ?? this.kind,
+      intervalHours: intervalHours ?? this.intervalHours,
+      clockTimes: clockTimes ?? this.clockTimes,
+      timesPerDay: timesPerDay ?? this.timesPerDay,
+      daysOfWeek: daysOfWeek ?? this.daysOfWeek,
+      minIntervalMinutes: minIntervalMinutes ?? this.minIntervalMinutes,
+      maxDosesPer24h: maxDosesPer24h ?? this.maxDosesPer24h,
+      maxDoseAmountPer24h: maxDoseAmountPer24h ?? this.maxDoseAmountPer24h,
+      maxDoseUnit: maxDoseUnit ?? this.maxDoseUnit,
+      prnIndication: prnIndication ?? this.prnIndication,
+      infusionRate: infusionRate ?? this.infusionRate,
+      concentration: concentration ?? this.concentration,
+      carrierFluid: carrierFluid ?? this.carrierFluid,
+      dosingUnit: dosingUnit ?? this.dosingUnit,
+      titrationTarget: titrationTarget ?? this.titrationTarget,
+      minInfusionRate: minInfusionRate ?? this.minInfusionRate,
+      maxInfusionRate: maxInfusionRate ?? this.maxInfusionRate,
+    );
   }
 }
 
@@ -1192,28 +1231,24 @@ class MedicationOrderActionLog {
   final String medicationOrderId;
   final String medicationName;
   final MedicationOrderActionType actionType;
-  final String performedBy;
   final String? performedById;
   final DateTime performedAt;
   final String? reason;
   final Map<String, Map<String, String>>? changes;
   final String? notes;
   final String? planId;
-  final String? planTitle;
 
   MedicationOrderActionLog({
     required this.id,
     required this.medicationOrderId,
     required this.medicationName,
     required this.actionType,
-    required this.performedBy,
     this.performedById,
     required this.performedAt,
     this.reason,
     this.changes,
     this.notes,
     this.planId,
-    this.planTitle,
   });
 
   Map<String, dynamic> toMap() {
@@ -1222,14 +1257,12 @@ class MedicationOrderActionLog {
       'medicationOrderId': medicationOrderId,
       'medicationName': medicationName,
       'actionType': actionType.name,
-      'performedBy': performedBy,
       'performedById': performedById,
       'performedAt': AppDateTimeUtils.toUtcIsoRequired(performedAt),
       'reason': reason,
       'changes': changes,
       'notes': notes,
       'planId': planId,
-      'planTitle': planTitle,
     };
   }
 
@@ -1250,17 +1283,15 @@ class MedicationOrderActionLog {
 
     return MedicationOrderActionLog(
       id: docId ?? map['id'] ?? '',
-      medicationOrderId: map['medicationOrderId'] ?? '',
-      medicationName: map['medicationName'] ?? 'Medication',
-      actionType: MedicationOrderActionType.fromString(map['actionType']),
-      performedBy: map['performedBy'] ?? 'Clinician',
-      performedById: map['performedById'],
-      performedAt: AppDateTimeUtils.parseToLocalRequired(map['performedAt']),
+      medicationOrderId: map['medicationOrderId'] ?? map['medication_order_id'] ?? '',
+      medicationName: map['medicationName'] ?? map['medication_name'] ?? 'Medication',
+      actionType: MedicationOrderActionType.fromString(map['actionType'] ?? map['action_type']),
+      performedById: map['performedById'] ?? map['performed_by_id'],
+      performedAt: AppDateTimeUtils.parseToLocalRequired(map['performedAt'] ?? map['performed_at']),
       reason: map['reason']?.toString(),
       changes: parsedChanges,
       notes: map['notes']?.toString(),
-      planId: map['planId']?.toString(),
-      planTitle: map['planTitle']?.toString(),
+      planId: map['planId']?.toString() ?? map['plan_id']?.toString(),
     );
   }
 }

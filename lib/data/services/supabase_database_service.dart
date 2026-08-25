@@ -263,9 +263,16 @@ class SupabaseDatabaseService implements DatabaseService {
               scheduleMicrotask(() {
                 scheduled = false;
                 if (!controller.isClosed) {
-                  final all = latest.expand((l) => l).toList()
-                    ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
-                  controller.add(all);
+                  final allRaw = latest.expand((l) => l).toList();
+                  final deduplicated = <ClinicalAction>[];
+                  final seenIds = <String>{};
+                  for (final a in allRaw) {
+                    if (seenIds.add(a.id)) {
+                      deduplicated.add(a);
+                    }
+                  }
+                  deduplicated.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+                  controller.add(deduplicated);
                 }
               });
             }
@@ -1249,7 +1256,6 @@ class SupabaseDatabaseService implements DatabaseService {
           planId,
           user?.name ?? 'Clinician',
           user?.uid,
-          planWithId.title,
         );
         continue;
       }
@@ -1286,7 +1292,6 @@ class SupabaseDatabaseService implements DatabaseService {
     String planId,
     String clinicianName, [
     String? clinicianId,
-    String? planTitle,
   ]) async {
     final orderType = action.orderType.toLowerCase();
     final targetOrderId =
@@ -1305,12 +1310,10 @@ class SupabaseDatabaseService implements DatabaseService {
         medicationOrderId: newId,
         medicationName: order.medicationName,
         actionType: MedicationOrderActionType.start,
-        performedBy: clinicianName,
         performedById: clinicianId,
         performedAt: DateTime.now(),
         reason: 'Prescription started via clinical plan',
         planId: planId,
-        planTitle: planTitle,
       ));
     } else if (orderType == 'adjust') {
       final newOrder = action.toMedicationOrder().copyWith(planId: planId);
@@ -1336,12 +1339,10 @@ class SupabaseDatabaseService implements DatabaseService {
         medicationOrderId: newId,
         medicationName: newOrder.medicationName,
         actionType: MedicationOrderActionType.adjust,
-        performedBy: clinicianName,
         performedById: clinicianId,
         performedAt: DateTime.now(),
         reason: action.indication ?? 'Regimen adjusted in clinical plan',
         planId: planId,
-        planTitle: planTitle,
       ));
     } else if (orderType == 'hold') {
       if (targetOrderId.isNotEmpty) {
@@ -1358,12 +1359,10 @@ class SupabaseDatabaseService implements DatabaseService {
           medicationOrderId: targetOrderId,
           medicationName: action.medication,
           actionType: MedicationOrderActionType.hold,
-          performedBy: clinicianName,
           performedById: clinicianId,
           performedAt: DateTime.now(),
           reason: action.indication ?? 'Placed on hold via clinical plan',
           planId: planId,
-          planTitle: planTitle,
         ));
       }
     } else if (orderType == 'resume') {
@@ -1381,12 +1380,10 @@ class SupabaseDatabaseService implements DatabaseService {
           medicationOrderId: targetOrderId,
           medicationName: action.medication,
           actionType: MedicationOrderActionType.resume,
-          performedBy: clinicianName,
           performedById: clinicianId,
           performedAt: DateTime.now(),
           reason: action.indication ?? 'Resumed via clinical plan',
           planId: planId,
-          planTitle: planTitle,
         ));
       }
     } else if (orderType == 'stop') {
@@ -1405,12 +1402,10 @@ class SupabaseDatabaseService implements DatabaseService {
           medicationOrderId: targetOrderId,
           medicationName: action.medication,
           actionType: MedicationOrderActionType.stop,
-          performedBy: clinicianName,
           performedById: clinicianId,
           performedAt: DateTime.now(),
           reason: action.indication ?? 'Discontinued via clinical plan',
           planId: planId,
-          planTitle: planTitle,
         ));
       }
     }
@@ -1428,6 +1423,13 @@ class SupabaseDatabaseService implements DatabaseService {
   @override
   Future<void> deleteClinicalPlan(String planId) async {
     await _db.from('plans').delete().eq('id', planId);
+  }
+
+  @override
+  Future<ClinicalPlan?> getClinicalPlan(String planId) async {
+    final res = await _db.from('plans').select().eq('id', planId).maybeSingle();
+    if (res == null) return null;
+    return ClinicalPlan.fromMap(_toModelMap(res), docId: res['id'] as String);
   }
 
   @override
@@ -1482,8 +1484,109 @@ class SupabaseDatabaseService implements DatabaseService {
         .stream(primaryKey: ['id'])
         .eq('plan_id', planId)
         .map((rows) => rows.map(_actionFromRow).toList());
+    final medOrderActionsStream = _medicationOrderActionsAsClinicalActionsStream(planId);
     final medStream = _medicationOrdersAsActionsStream(eqColumn: 'plan_id', eqValue: planId);
-    return _combineActionStreams([actionsStream, medStream]);
+    return _combinePlanActionStreams(actionsStream, medOrderActionsStream, medStream);
+  }
+
+  Stream<List<ClinicalAction>> _combinePlanActionStreams(
+    Stream<List<ClinicalAction>> actionsStream,
+    Stream<List<ClinicalAction>> medOrderActionsStream,
+    Stream<List<ClinicalAction>> medOrdersStream,
+  ) {
+    late StreamController<List<ClinicalAction>> controller;
+    List<ClinicalAction> latestActions = [];
+    List<ClinicalAction> latestMedOrderActions = [];
+    List<ClinicalAction> latestMedOrders = [];
+    final subs = <StreamSubscription<List<ClinicalAction>>>[];
+    var scheduled = false;
+
+    void emitLatest() {
+      if (controller.isClosed) return;
+      final combined = <ClinicalAction>[...latestActions];
+      final seenOrderIdsWithActions = <String>{};
+
+      for (final a in latestMedOrderActions) {
+        if (a is MedicationActionOrder && a.underlyingOrder != null) {
+          seenOrderIdsWithActions.add(a.underlyingOrder!.id);
+        } else {
+          seenOrderIdsWithActions.add(a.id);
+        }
+        combined.add(a);
+      }
+
+      for (final m in latestMedOrders) {
+        if (!seenOrderIdsWithActions.contains(m.id)) {
+          combined.add(m);
+        }
+      }
+
+      combined.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      controller.add(combined);
+    }
+
+    controller = StreamController<List<ClinicalAction>>.broadcast(
+      onListen: () {
+        subs.add(actionsStream.listen((list) {
+          latestActions = list;
+          if (!scheduled) {
+            scheduled = true;
+            scheduleMicrotask(() {
+              scheduled = false;
+              emitLatest();
+            });
+          }
+        }, onError: controller.addError));
+
+        subs.add(medOrderActionsStream.listen((list) {
+          latestMedOrderActions = list;
+          if (!scheduled) {
+            scheduled = true;
+            scheduleMicrotask(() {
+              scheduled = false;
+              emitLatest();
+            });
+          }
+        }, onError: controller.addError));
+
+        subs.add(medOrdersStream.listen((list) {
+          latestMedOrders = list;
+          if (!scheduled) {
+            scheduled = true;
+            scheduleMicrotask(() {
+              scheduled = false;
+              emitLatest();
+            });
+          }
+        }, onError: controller.addError));
+      },
+      onCancel: () async {
+        for (final s in subs) {
+          await s.cancel();
+        }
+        subs.clear();
+      },
+    );
+
+    return controller.stream;
+  }
+
+  Stream<List<ClinicalAction>> _medicationOrderActionsAsClinicalActionsStream(String planId) {
+    return _db
+        .from('medication_order_actions')
+        .stream(primaryKey: ['id'])
+        .eq('plan_id', planId)
+        .map((rows) => rows
+            .map((r) {
+              final log = MedicationOrderActionLog.fromMap(
+                _toModelMap(r),
+                docId: r['id'] as String,
+              );
+              return MedicationActionOrder.fromOrderActionLog(
+                log,
+              ) as ClinicalAction;
+            })
+            .toList());
   }
 
   @override
@@ -1742,7 +1845,6 @@ class SupabaseDatabaseService implements DatabaseService {
       'p_changes': changes,
       'p_new_occurrences': occurrenceRows,
       'p_prescribing_clinician_id': null,
-      'p_plan_title': planTitle,
     });
     return result as String;
   }
