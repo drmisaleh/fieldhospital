@@ -3,7 +3,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'medication_models.dart';
 
 enum StagedMedicationChangeType {
-  start,
+  add,
   adjust,
   hold,
   resume,
@@ -11,8 +11,8 @@ enum StagedMedicationChangeType {
 
   String get displayName {
     switch (this) {
-      case StagedMedicationChangeType.start:
-        return 'START';
+      case StagedMedicationChangeType.add:
+        return 'ADD';
       case StagedMedicationChangeType.adjust:
         return 'ADJUST';
       case StagedMedicationChangeType.hold:
@@ -26,7 +26,7 @@ enum StagedMedicationChangeType {
 
   Color get color {
     switch (this) {
-      case StagedMedicationChangeType.start:
+      case StagedMedicationChangeType.add:
         return const Color(0xFF059669); // Emerald Green
       case StagedMedicationChangeType.adjust:
         return const Color(0xFF2563EB); // Royal Blue
@@ -41,7 +41,7 @@ enum StagedMedicationChangeType {
 
   IconData get icon {
     switch (this) {
-      case StagedMedicationChangeType.start:
+      case StagedMedicationChangeType.add:
         return LucideIcons.plusCircle;
       case StagedMedicationChangeType.adjust:
         return LucideIcons.sliders;
@@ -86,11 +86,16 @@ class StagedMedicationChange {
 
   String get summaryDescription {
     switch (changeType) {
-      case StagedMedicationChangeType.start:
+      case StagedMedicationChangeType.add:
         if (newOrder != null) {
           if (newOrder!.schedule.kind == ScheduleKind.prn) {
             final ind = newOrder!.schedule.prnIndication ?? newOrder!.indication ?? "As Needed";
             return '${newOrder!.dose} ${newOrder!.unit} ${newOrder!.route} PRN ($ind)';
+          }
+          if (newOrder!.schedule.kind == ScheduleKind.continuous) {
+            final rate = newOrder!.currentInfusionRate ?? newOrder!.infusionRate ?? newOrder!.schedule.infusionRate ?? 'Continuous';
+            final carrier = (newOrder!.carrierFluid != null && newOrder!.carrierFluid!.isNotEmpty) ? ' in ${newOrder!.carrierFluid}' : '';
+            return '${newOrder!.dose} ${newOrder!.unit}$carrier ${newOrder!.route} Continuous @ $rate';
           }
           return '${newOrder!.dose} ${newOrder!.unit} ${newOrder!.route} ${newOrder!.frequency}'.trim();
         }

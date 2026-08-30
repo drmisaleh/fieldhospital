@@ -697,7 +697,7 @@ class MedicationActionOrder extends ClinicalAction {
       orderType: (order.parentOrderId != null && order.parentOrderId!.isNotEmpty) ||
               order.version > 1
           ? 'adjust'
-          : 'start',
+          : 'add',
       medication: order.medicationName,
       dose: '${order.dose} ${order.unit}'.trim(),
       route: order.route,

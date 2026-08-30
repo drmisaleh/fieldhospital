@@ -17,6 +17,8 @@ class AdministerMedicationDialog extends StatefulWidget {
     DateTime? actualTime,
     String? reasonNotGiven,
     String? notes,
+    bool overrideHold,
+    String? overrideReason,
   }) onDocumented;
 
   const AdministerMedicationDialog({
@@ -38,10 +40,11 @@ class _AdministerMedicationDialogState
   late TextEditingController _routeUsedController;
   final _reasonNotGivenController = TextEditingController();
   final _notesController = TextEditingController();
+  final _holdOverrideReasonController = TextEditingController();
   String? _administeredById;
   String? _selectedWitnessId;
 
-  AdministrationStatus _selectedStatus = AdministrationStatus.given;
+  late AdministrationStatus _selectedStatus;
   DateTime _actualTime = DateTime.now();
 
   @override
@@ -49,6 +52,15 @@ class _AdministerMedicationDialogState
     super.initState();
     _doseGivenController = TextEditingController(text: widget.order.dose);
     _routeUsedController = TextEditingController(text: widget.order.route);
+    _selectedStatus = widget.order.isOnHold
+        ? AdministrationStatus.held
+        : AdministrationStatus.given;
+    if (widget.order.isOnHold) {
+      _reasonNotGivenController.text =
+          widget.order.instructions != null && widget.order.instructions!.isNotEmpty
+              ? 'Order is on hold: ${widget.order.instructions}'
+              : 'Medication order is on hold';
+    }
     final currentUser = Get.isRegistered<AuthController>() ? Get.find<AuthController>().user.value : null;
     _administeredById = currentUser?.uid;
   }
@@ -59,6 +71,7 @@ class _AdministerMedicationDialogState
     _routeUsedController.dispose();
     _reasonNotGivenController.dispose();
     _notesController.dispose();
+    _holdOverrideReasonController.dispose();
     super.dispose();
   }
 
@@ -112,6 +125,55 @@ class _AdministerMedicationDialogState
                 const SizedBox(height: 16),
                 const Divider(),
                 const SizedBox(height: 12),
+
+                // On-Hold Warning Banner
+                if (widget.order.isOnHold)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 16),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFFBEB),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: const Color(0xFFF59E0B)),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Icon(
+                          LucideIcons.circlePause,
+                          color: Color(0xFFD97706),
+                          size: 22,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'MEDICATION ORDER IS ON HOLD',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 13,
+                                  color: Color(0xFF92400E),
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                widget.order.instructions != null &&
+                                        widget.order.instructions!.isNotEmpty
+                                    ? 'Hold Instructions: ${widget.order.instructions}'
+                                    : 'Routine administrations are suspended per clinician order. Marking as Given requires a mandatory clinical override reason.',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: Color(0xFFB45309),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
 
                 // Scheduled Slot Info Banner
                 if (widget.slot != null)
@@ -184,12 +246,104 @@ class _AdministerMedicationDialogState
                       backgroundColor: color.shade50,
                       onSelected: (selected) {
                         if (selected) {
-                          setState(() => _selectedStatus = status);
+                          setState(() {
+                            _selectedStatus = status;
+                            if (status == AdministrationStatus.held &&
+                                widget.order.isOnHold &&
+                                _reasonNotGivenController.text.isEmpty) {
+                              _reasonNotGivenController.text =
+                                  widget.order.instructions != null &&
+                                          widget.order.instructions!.isNotEmpty
+                                      ? 'Order is on hold: ${widget.order.instructions}'
+                                      : 'Medication order is on hold';
+                            }
+                          });
                         }
                       },
                     );
                   }).toList(),
                 ),
+
+                // Hold Override Justification Card (when Given is selected for an On-Hold order)
+                if (widget.order.isOnHold && _selectedStatus == AdministrationStatus.given) ...[
+                  const SizedBox(height: 16),
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFEF2F2),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: const Color(0xFFEF4444)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: const [
+                            Icon(LucideIcons.shieldAlert, size: 18, color: Color(0xFFDC2626)),
+                            SizedBox(width: 8),
+                            Text(
+                              'Clinical Override Required for Held Order',
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 13,
+                                color: Color(0xFF991B1B),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        const Text(
+                          'You are administering a medication that is currently ON HOLD. Provide a mandatory clinical justification for the audit trail:',
+                          style: TextStyle(fontSize: 12, color: Color(0xFF7F1D1D)),
+                        ),
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            'Attending Verbal Order',
+                            'Emergency Breakthrough Dose',
+                            'Authorized Pre-Resume Dose',
+                            'Patient Condition Stabilized',
+                          ].map((chipReason) {
+                            return ActionChip(
+                              backgroundColor: Colors.white,
+                              side: const BorderSide(color: Color(0xFFFCA5A5)),
+                              label: Text(
+                                chipReason,
+                                style: const TextStyle(fontSize: 11, color: Color(0xFF991B1B)),
+                              ),
+                              onPressed: () {
+                                setState(() {
+                                  _holdOverrideReasonController.text = chipReason;
+                                });
+                              },
+                            );
+                          }).toList(),
+                        ),
+                        const SizedBox(height: 10),
+                        TextFormField(
+                          controller: _holdOverrideReasonController,
+                          decoration: const InputDecoration(
+                            labelText: 'Override Reason & Authorizing Clinician *',
+                            hintText: 'e.g. Verbal order by Dr. Smith for breakthrough pain',
+                            border: OutlineInputBorder(),
+                            filled: true,
+                            fillColor: Colors.white,
+                          ),
+                          validator: (v) {
+                            if (widget.order.isOnHold &&
+                                _selectedStatus == AdministrationStatus.given &&
+                                (v == null || v.trim().isEmpty)) {
+                              return 'Clinical override reason is required';
+                            }
+                            return null;
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
 
                 const SizedBox(height: 16),
 
@@ -368,6 +522,7 @@ class _AdministerMedicationDialogState
                         if (_formKey.currentState!.validate()) {
                           final authCtrl = Get.isRegistered<AuthController>() ? Get.find<AuthController>() : null;
                           final effectiveAdministeredById = _administeredById ?? authCtrl?.user.value?.uid;
+                          final isHoldOverride = widget.order.isOnHold && _selectedStatus == AdministrationStatus.given;
                           widget.onDocumented(
                             status: _selectedStatus,
                             doseGiven: _doseGivenController.text.trim(),
@@ -377,6 +532,10 @@ class _AdministerMedicationDialogState
                             actualTime: _actualTime,
                             reasonNotGiven: _reasonNotGivenController.text.trim(),
                             notes: _notesController.text.trim(),
+                            overrideHold: isHoldOverride,
+                            overrideReason: isHoldOverride
+                                ? _holdOverrideReasonController.text.trim()
+                                : null,
                           );
                           Navigator.of(context).pop();
                         }

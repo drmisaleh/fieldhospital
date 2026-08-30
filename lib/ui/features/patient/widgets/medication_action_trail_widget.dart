@@ -325,9 +325,13 @@ class _MedicationActionTrailWidgetState extends State<MedicationActionTrailWidge
     Color bg;
     Color fg;
     switch (type) {
-      case MedicationOrderActionType.start:
+      case MedicationOrderActionType.add:
         bg = const Color(0xFFD1FAE5);
         fg = const Color(0xFF065F46);
+        break;
+      case MedicationOrderActionType.start:
+        bg = const Color(0xFFE0F2FE);
+        fg = const Color(0xFF0369A1);
         break;
       case MedicationOrderActionType.hold:
         bg = const Color(0xFFFEF3C7);

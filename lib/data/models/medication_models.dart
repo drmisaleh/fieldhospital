@@ -1186,16 +1186,20 @@ class MedicationChartProjection {
 }
 
 enum MedicationOrderActionType {
+  add,
   start,
   adjust,
   hold,
   resume,
   stop,
   autoComplete,
-  prnOverride;
+  prnOverride,
+  holdOverride;
 
   String get displayName {
     switch (this) {
+      case MedicationOrderActionType.add:
+        return 'ADD';
       case MedicationOrderActionType.start:
         return 'START';
       case MedicationOrderActionType.adjust:
@@ -1210,18 +1214,20 @@ enum MedicationOrderActionType {
         return 'AUTO-COMPLETE';
       case MedicationOrderActionType.prnOverride:
         return 'PRN LIMIT OVERRIDE';
+      case MedicationOrderActionType.holdOverride:
+        return 'HOLD OVERRIDE';
     }
   }
 
   static MedicationOrderActionType fromString(String? value) {
-    if (value == null) return MedicationOrderActionType.start;
+    if (value == null) return MedicationOrderActionType.add;
     final lower = value.toLowerCase().trim();
     for (final type in MedicationOrderActionType.values) {
       if (type.name.toLowerCase() == lower || type.displayName.toLowerCase() == lower) {
         return type;
       }
     }
-    return MedicationOrderActionType.start;
+    return MedicationOrderActionType.add;
   }
 }
 

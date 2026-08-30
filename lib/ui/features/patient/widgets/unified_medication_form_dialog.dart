@@ -593,7 +593,20 @@ class _UnifiedMedicationFormDialogState
       instructions: instructions.isNotEmpty ? instructions : null,
       createdAt: DateTime.now(),
       updatedAt: DateTime.now(),
-      status: MedicationOrderStatus.active,
+      status: (_scheduleType == MedicationScheduleType.continuous)
+          ? (isAdjusting ? (orig?.status ?? MedicationOrderStatus.onHold) : MedicationOrderStatus.onHold)
+          : MedicationOrderStatus.active,
+      infusionState: (_scheduleType == MedicationScheduleType.continuous)
+          ? (isAdjusting
+              ? orig?.infusionState?.copyWith(
+                  pausedAtRate: orig.status == MedicationOrderStatus.onHold ? combinedRate : orig.infusionState?.pausedAtRate,
+                  currentRate: orig.status == MedicationOrderStatus.active ? combinedRate : null,
+                )
+              : MedicationInfusionState(
+                  status: 'paused',
+                  pausedAtRate: combinedRate,
+                ))
+          : null,
       adjustments: _adjustmentsController.text.trim().isNotEmpty ? _adjustmentsController.text.trim() : null,
       monitoringRequirements: _monitoringController.text.trim().isNotEmpty ? _monitoringController.text.trim() : null,
       parentOrderId: parentId,

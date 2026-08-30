@@ -12,6 +12,7 @@ import 'medication_action_dialogs.dart';
 import 'infusion_action_dialog.dart';
 import 'staged_medication_plan_dialog.dart';
 import 'medication_plan_history_badge.dart';
+import 'medication_version_badge.dart';
 import 'quick_adjust_medication_dialog.dart';
 import 'quick_titrate_medication_dialog.dart';
 
@@ -303,6 +304,8 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
               actualTime,
               reasonNotGiven,
               notes,
+              bool overrideHold = false,
+              String? overrideReason,
             }) => _recordAdministrationWithPrnGuard(
               order: order,
               slot: slot,
@@ -314,6 +317,8 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
               actualTime: actualTime,
               reasonNotGiven: reasonNotGiven,
               notes: notes,
+              overrideHold: overrideHold,
+              overrideReason: overrideReason,
             ),
       ),
     );
@@ -337,6 +342,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
     String? reasonNotGiven,
     String? notes,
     bool overridePrnLimit = false,
+    bool overrideHold = false,
     String? overrideReason,
   }) async {
     try {
@@ -356,6 +362,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
         reasonNotGiven: reasonNotGiven,
         notes: notes,
         overridePrnLimit: overridePrnLimit,
+        overrideHold: overrideHold,
         overrideReason: overrideReason,
       );
       Get.snackbar(
@@ -390,7 +397,17 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
         reasonNotGiven: reasonNotGiven,
         notes: notes,
         overridePrnLimit: true,
+        overrideHold: overrideHold,
         overrideReason: reason,
+      );
+    } on MedicationOnHoldException catch (e) {
+      if (!mounted) return;
+      Get.snackbar(
+        'Medication On Hold',
+        e.message,
+        backgroundColor: const Color(0xFFD97706),
+        colorText: Colors.white,
+        icon: const Icon(LucideIcons.circlePause, color: Colors.white),
       );
     }
   }
@@ -595,7 +612,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                       ),
                       icon: const Icon(LucideIcons.plusCircle, size: 15),
                       label: const Text(
-                        'START',
+                        'ADD',
                         style: TextStyle(
                           fontWeight: FontWeight.bold,
                           fontSize: 12,
@@ -1187,6 +1204,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ),
+                              MedicationVersionBadge(order: order),
                               MedicationPlanHistoryBadge(orderId: order.id),
                             ],
                           ),
@@ -1622,7 +1640,12 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
     Color textColor;
     IconData icon;
 
-    if (isPast) {
+    if (order.isOnHold) {
+      bgColor = const Color(0xFFFEF3C7);
+      borderColor = const Color(0xFFF59E0B);
+      textColor = const Color(0xFFB45309);
+      icon = LucideIcons.circlePause;
+    } else if (isPast) {
       bgColor = const Color(0xFFFEF2F2);
       borderColor = const Color(0xFFF87171);
       textColor = const Color(0xFF991B1B);
@@ -1644,40 +1667,49 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
       occurrence: _findOrCreateOccurrence(
         order,
         slotTime,
-        status: isPast
-            ? DoseOccurrenceStatus.omitted
-            : DoseOccurrenceStatus.scheduled,
+        status: order.isOnHold
+            ? DoseOccurrenceStatus.held
+            : (isPast
+                ? DoseOccurrenceStatus.omitted
+                : DoseOccurrenceStatus.scheduled),
       ),
       scheduledTime: slotTime,
       shiftName: MedicationSchedulerService.getShiftName(slotTime),
-      displayStatus: isPast
-          ? AdministrationStatus.missed
-          : AdministrationStatus.scheduled,
-      isDueNow: isDueNow,
-      isOverdue: isPast,
+      displayStatus: order.isOnHold
+          ? AdministrationStatus.held
+          : (isPast
+              ? AdministrationStatus.missed
+              : AdministrationStatus.scheduled),
+      isDueNow: !order.isOnHold && isDueNow,
+      isOverdue: !order.isOnHold && isPast,
     );
 
-    return InkWell(
-      onTap: () => _openAdministerDialog(order, slotObj),
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        decoration: BoxDecoration(
-          color: bgColor,
-          borderRadius: BorderRadius.circular(6),
-          border: Border.all(color: borderColor),
-        ),
-        child: Column(
-          children: [
-            Icon(icon, size: 11, color: textColor),
-            Text(
-              timeLabel,
-              style: TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.bold,
-                color: textColor,
+    return Tooltip(
+      message: order.isOnHold
+          ? 'Medication is ON HOLD ($timeLabel). Click to document held state or clinical override.'
+          : 'Scheduled: $timeLabel',
+      child: InkWell(
+        onTap: () => _openAdministerDialog(order, slotObj),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          decoration: BoxDecoration(
+            color: bgColor,
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(color: borderColor),
+          ),
+          child: Column(
+            children: [
+              Icon(icon, size: 11, color: textColor),
+              Text(
+                order.isOnHold ? 'HELD' : timeLabel,
+                style: TextStyle(
+                  fontSize: order.isOnHold ? 9 : 10,
+                  fontWeight: FontWeight.bold,
+                  color: textColor,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -1725,6 +1757,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                         style: const TextStyle(fontWeight: FontWeight.bold),
                       ),
                     ),
+                    MedicationVersionBadge(order: order),
                     MedicationPlanHistoryBadge(orderId: order.id),
                   ],
                 ),
@@ -1857,6 +1890,30 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                                       overflow: TextOverflow.ellipsis,
                                     ),
                                   ),
+                                  if (order.isOnHold)
+                                    Container(
+                                      margin: const EdgeInsets.only(left: 4),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 5,
+                                        vertical: 1,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFFEF3C7),
+                                        borderRadius: BorderRadius.circular(4),
+                                        border: Border.all(
+                                          color: const Color(0xFFF59E0B),
+                                        ),
+                                      ),
+                                      child: const Text(
+                                        'ON HOLD',
+                                        style: TextStyle(
+                                          fontSize: 8,
+                                          fontWeight: FontWeight.bold,
+                                          color: Color(0xFF92400E),
+                                        ),
+                                      ),
+                                    ),
+                                  MedicationVersionBadge(order: order),
                                   MedicationPlanHistoryBadge(orderId: order.id),
                                 ],
                               ),
@@ -2167,8 +2224,9 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                                     ),
                                   ),
                                   child: Tooltip(
-                                    message:
-                                        'Click to record PRN dose for ${DateFormat('HH:00').format(slotTime)}',
+                                    message: order.isOnHold
+                                        ? 'PRN order is ON HOLD (${DateFormat('HH:00').format(slotTime)}). Tap to document held state or clinical override.'
+                                        : 'Click to record PRN dose for ${DateFormat('HH:00').format(slotTime)}',
                                     child: InkWell(
                                       onTap: () =>
                                           _openAdministerDialog(order, slotObj),
@@ -2178,16 +2236,20 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                                           horizontal: 10,
                                         ),
                                         decoration: BoxDecoration(
-                                          color: isCurrentHour
+                                          color: order.isOnHold
                                               ? const Color(0xFFFEF3C7)
-                                              : const Color(0xFFFFFBEB),
+                                              : (isCurrentHour
+                                                  ? const Color(0xFFFEF3C7)
+                                                  : const Color(0xFFFFFBEB)),
                                           borderRadius: BorderRadius.circular(
                                             6,
                                           ),
                                           border: Border.all(
-                                            color: isCurrentHour
+                                            color: order.isOnHold
                                                 ? const Color(0xFFF59E0B)
-                                                : const Color(0xFFFDE68A),
+                                                : (isCurrentHour
+                                                    ? const Color(0xFFF59E0B)
+                                                    : const Color(0xFFFDE68A)),
                                           ),
                                         ),
                                         child: Column(
@@ -2195,11 +2257,15 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                                               MainAxisAlignment.center,
                                           children: [
                                             Icon(
-                                              LucideIcons.plus,
+                                              order.isOnHold
+                                                  ? LucideIcons.circlePause
+                                                  : LucideIcons.plus,
                                               size: 11,
-                                              color: isCurrentHour
+                                              color: order.isOnHold
                                                   ? const Color(0xFFD97706)
-                                                  : const Color(0xFFB45309),
+                                                  : (isCurrentHour
+                                                      ? const Color(0xFFD97706)
+                                                      : const Color(0xFFB45309)),
                                             ),
                                           ],
                                         ),
@@ -2327,17 +2393,40 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
           itemCount: continuousOrders.length,
           itemBuilder: (ctx, idx) {
             final order = continuousOrders[idx];
-            final statusStr = order.currentInfusionStatus ?? 'running';
-            final isPaused = statusStr == 'paused';
-            final isStopped =
-                statusStr == 'stopped' ||
-                order.status != MedicationOrderStatus.active;
+            final statusStr = order.currentInfusionStatus ?? 'paused';
 
-            // currentInfusionRate is only ever populated while actually
-            // running (null when paused/stopped) — prefer pausedAtRate when
-            // paused so the card shows the rate it was paused at, not the
-            // originally-prescribed rate.
-            final runningRate = isPaused
+            // Find MAR history for this infusion order
+            final orderMars =
+                _medController.administrations
+                    .where((m) => m.medicationOrderId == order.id)
+                    .toList()
+                  ..sort(
+                    (a, b) =>
+                        b.administeredTime!.compareTo(a.administeredTime!),
+                  );
+            final lastMar = orderMars.isNotEmpty ? orderMars.first : null;
+
+            final hasBeenStarted = orderMars.any((m) {
+              final d = (m.doseGiven ?? '').toLowerCase();
+              return d.contains('start') ||
+                  (m.status == AdministrationStatus.given &&
+                      !d.contains('pause') &&
+                      !d.contains('hold'));
+            });
+            final isNeverStarted = !hasBeenStarted &&
+                (order.status == MedicationOrderStatus.onHold ||
+                    order.currentInfusionRate == null);
+            final isPaused = !isNeverStarted &&
+                (statusStr == 'paused' ||
+                    order.status == MedicationOrderStatus.onHold);
+            final isStopped = statusStr == 'stopped' ||
+                order.status == MedicationOrderStatus.discontinued;
+            final isRunning = !isNeverStarted &&
+                !isPaused &&
+                !isStopped &&
+                order.status == MedicationOrderStatus.active;
+
+            final runningRate = isPaused || isNeverStarted
                 ? (order.pausedAtRate ??
                       order.infusionRate ??
                       order.schedule.infusionRate ??
@@ -2357,20 +2446,12 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                 ? order.carrierFluid!
                 : 'None (Neat)';
 
-            // Find MAR history for this infusion order
-            final orderMars =
-                _medController.administrations
-                    .where((m) => m.medicationOrderId == order.id)
-                    .toList()
-                  ..sort(
-                    (a, b) =>
-                        b.administeredTime!.compareTo(a.administeredTime!),
-                  );
-            final lastMar = orderMars.isNotEmpty ? orderMars.first : null;
-
-            Color statusColor = const Color(0xFF059669);
+            Color statusColor = const Color(0xFF2563EB);
             String statusLabel = 'RUNNING';
-            if (isPaused) {
+            if (isNeverStarted) {
+              statusColor = const Color(0xFF0D9488);
+              statusLabel = 'ON HOLD (READY TO START)';
+            } else if (isPaused) {
               statusColor = const Color(0xFFD97706);
               statusLabel = 'PAUSED / ON HOLD';
             } else if (isStopped) {
@@ -2463,6 +2544,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                                       ),
                                     ),
                                   ),
+                                  MedicationVersionBadge(order: order),
                                   MedicationPlanHistoryBadge(orderId: order.id),
                                 ],
                               ),
@@ -2675,6 +2757,48 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                           spacing: 8,
                           runSpacing: 8,
                           children: [
+                            if (isNeverStarted)
+                              ElevatedButton.icon(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFF059669),
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 8,
+                                  ),
+                                  textStyle: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                icon: const Icon(LucideIcons.play, size: 14),
+                                label: const Text('Start Infusion'),
+                                onPressed: () => _openInfusionActionDialog(
+                                  order,
+                                  InfusionActionMode.start,
+                                ),
+                              ),
+                            if (isPaused)
+                              ElevatedButton.icon(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFF059669),
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 8,
+                                  ),
+                                  textStyle: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                icon: const Icon(LucideIcons.playCircle, size: 14),
+                                label: const Text('Resume Infusion'),
+                                onPressed: () => _openInfusionActionDialog(
+                                  order,
+                                  InfusionActionMode.resume,
+                                ),
+                              ),
                             ElevatedButton.icon(
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: const Color(0xFF2563EB),
@@ -2715,41 +2839,29 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                                 InfusionActionMode.changeBag,
                               ),
                             ),
-                            OutlinedButton.icon(
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: isPaused
-                                    ? const Color(0xFF059669)
-                                    : const Color(0xFFD97706),
-                                side: BorderSide(
-                                  color: isPaused
-                                      ? const Color(0xFF059669)
-                                      : const Color(0xFFD97706),
+                            if (isRunning)
+                              OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: const Color(0xFFD97706),
+                                  side: const BorderSide(
+                                    color: Color(0xFFD97706),
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 8,
+                                  ),
+                                  textStyle: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold,
+                                  ),
                                 ),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 8,
-                                ),
-                                textStyle: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.bold,
+                                icon: const Icon(LucideIcons.pause, size: 14),
+                                label: const Text('Pause / Hold'),
+                                onPressed: () => _openInfusionActionDialog(
+                                  order,
+                                  InfusionActionMode.pause,
                                 ),
                               ),
-                              icon: Icon(
-                                isPaused
-                                    ? LucideIcons.playCircle
-                                    : LucideIcons.pause,
-                                size: 14,
-                              ),
-                              label: Text(
-                                isPaused ? 'Resume Infusion' : 'Pause / Hold',
-                              ),
-                              onPressed: () => _openInfusionActionDialog(
-                                order,
-                                isPaused
-                                    ? InfusionActionMode.resume
-                                    : InfusionActionMode.pause,
-                              ),
-                            ),
                             OutlinedButton.icon(
                               style: OutlinedButton.styleFrom(
                                 foregroundColor: const Color(0xFFDC2626),
@@ -2840,13 +2952,13 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
             ),
             const Spacer(),
             // Compact Status Legend
-            _buildRibbonLegendChip(const Color(0xFF3B82F6), 'Running'),
+            _buildRibbonLegendChip(const Color(0xFF2563EB), 'Active'),
             const SizedBox(width: 8),
-            _buildRibbonLegendChip(const Color(0xFFD97706), 'Paused'),
+            _buildRibbonLegendChip(const Color(0xFFF59E0B), 'Paused'),
             const SizedBox(width: 8),
-            _buildRibbonLegendChip(const Color(0xFF93C5FD), 'Scheduled'),
+            _buildRibbonLegendChip(const Color(0xFFCBD5E1), 'Inactive'),
             const SizedBox(width: 8),
-            _buildRibbonLegendChip(const Color(0xFF94A3B8), 'Inactive'),
+            _buildRibbonLegendChip(const Color(0xFF64748B), 'Stopped'),
           ],
         ),
         const SizedBox(height: 5),
@@ -2930,24 +3042,35 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
     Color textColor;
     String statusDesc;
 
-    // 1. Check if before order start
-    if (order.startAt.isAfter(slotEnd)) {
-      segmentBg = const Color(0xFFF8FAFC);
-      textColor = const Color(0xFF94A3B8);
-      statusDesc =
-          'Not started (Prescribed to start ${DateFormat('MMM d, HH:mm').format(order.startAt)})';
-    }
-    // 2. Check if after order stop / discontinue
-    else if ((order.stopAt != null && order.stopAt!.isBefore(slotStart)) ||
+    // Find the first start MAR record
+    final startMars = sortedMars.where((m) {
+      final d = (m.doseGiven ?? '').toLowerCase();
+      return d.contains('start') ||
+          (m.status == AdministrationStatus.given &&
+              !d.contains('pause') &&
+              !d.contains('hold'));
+    }).toList();
+    final firstStartMar = startMars.isNotEmpty ? startMars.first : null;
+
+    // 1. Check if after order stop / discontinue
+    if ((order.stopAt != null && order.stopAt!.isBefore(slotStart)) ||
         (order.discontinuedAt != null &&
             order.discontinuedAt!.isBefore(slotStart))) {
       final stopTime = order.stopAt ?? order.discontinuedAt!;
       segmentBg = const Color(0xFFE2E8F0);
       textColor = const Color(0xFF64748B);
       statusDesc =
-          'Discontinued / Stopped at ${DateFormat('HH:mm').format(stopTime)}';
+          'Stopped / Discontinued at ${DateFormat('HH:mm').format(stopTime)}';
     }
-    // 3. During active course: determine status from MAR actions up to slotEnd
+    // 2. Inactive: Before order creation OR between when drug was added and first start
+    else if (firstStartMar == null || slotEnd.isBefore(firstStartMar.administeredTime!)) {
+      segmentBg = const Color(0xFFE2E8F0);
+      textColor = const Color(0xFF64748B);
+      final addedTimeStr = DateFormat('HH:mm').format(order.createdAt);
+      statusDesc =
+          'Inactive – Awaiting initial start by nurse (Prescribed at $addedTimeStr)';
+    }
+    // 3. After first start: evaluate MAR action timeline strictly up to slotEnd
     else {
       final marsUpToSlot = sortedMars
           .where(
@@ -2969,47 +3092,35 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
         if (isStopEvent) {
           segmentBg = const Color(0xFFE2E8F0);
           textColor = const Color(0xFF64748B);
-          statusDesc = 'Stopped (${lastMar.doseGiven ?? ""})';
+          statusDesc =
+              'Stopped / Weaned at ${DateFormat('HH:mm').format(lastMar.administeredTime!)}';
         } else if (isPauseEvent) {
+          // Paused interval
           segmentBg = isFutureHour
               ? const Color(0xFFFEF3C7)
-              : const Color(0xFFFDE68A);
-          textColor = const Color(0xFF92400E);
-          statusDesc = isFutureHour
-              ? 'Scheduled on Hold / Paused'
-              : 'Paused / Held (${lastMar.notes ?? "Infusion on hold"})';
+              : const Color(0xFFF59E0B);
+          textColor = isFutureHour ? const Color(0xFF92400E) : Colors.white;
+          final pauseTimeStr = DateFormat('HH:mm').format(lastMar.administeredTime!);
+          final reasonStr = lastMar.reasonNotGiven ?? lastMar.notes ?? 'Paused';
+          statusDesc = 'Paused / On Hold (Paused at $pauseTimeStr • $reasonStr)';
         } else {
+          // Active interval: Rich continuous infusion information
           segmentBg = isFutureHour
-              ? const Color(0xFFDBEAFE)
-              : const Color(0xFF93C5FD);
-          textColor = const Color(0xFF1E3A8A);
+              ? const Color(0xFF93C5FD)
+              : const Color(0xFF2563EB);
+          textColor = Colors.white;
+          final currentRate = lastMar.doseGiven ?? order.currentInfusionRate ?? order.infusionRate ?? order.schedule.infusionRate ?? 'Active rate';
+          final targetStr = order.titrationTarget ?? order.schedule.titrationTarget ?? 'None';
+          final carrier = (order.carrierFluid != null && order.carrierFluid!.isNotEmpty) ? ' in ${order.carrierFluid}' : '';
+          final concentration = order.schedule.concentration != null ? ' (${order.schedule.concentration})' : '';
           statusDesc = isFutureHour
-              ? 'Scheduled Infusion @ ${order.currentInfusionRate ?? order.infusionRate ?? "Active rate"}'
-              : 'Running @ ${lastMar.doseGiven ?? order.currentInfusionRate ?? order.infusionRate ?? ""}';
+              ? 'Active (Scheduled Infusion @ $currentRate)'
+              : 'Active Running: ${order.medicationName}$concentration$carrier @ $currentRate | Target: $targetStr';
         }
       } else {
-        // No MAR action recorded yet, evaluate order status
-        if (order.currentInfusionStatus == 'paused') {
-          segmentBg = isFutureHour
-              ? const Color(0xFFFEF3C7)
-              : const Color(0xFFFDE68A);
-          textColor = const Color(0xFF92400E);
-          statusDesc = isFutureHour
-              ? 'Scheduled on Hold / Paused'
-              : 'Paused / On Hold';
-        } else if (order.currentInfusionStatus == 'stopped') {
-          segmentBg = const Color(0xFFE2E8F0);
-          textColor = const Color(0xFF64748B);
-          statusDesc = 'Stopped';
-        } else {
-          segmentBg = isFutureHour
-              ? const Color(0xFFDBEAFE)
-              : const Color(0xFF93C5FD);
-          textColor = const Color(0xFF1E3A8A);
-          statusDesc = isFutureHour
-              ? 'Scheduled Infusion @ ${order.currentInfusionRate ?? order.infusionRate ?? "Active rate"}'
-              : 'Running @ ${order.currentInfusionRate ?? order.infusionRate ?? ""}';
-        }
+        segmentBg = const Color(0xFFE2E8F0);
+        textColor = const Color(0xFF64748B);
+        statusDesc = 'Inactive – Awaiting start';
       }
     }
 
@@ -3136,15 +3247,9 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                   ? 'Prescribed course completed successfully'
                   : 'Discontinued by clinician');
 
-        final replacementOrder =
-            _medController.orders.firstWhereOrNull(
-              (o) => o.parentOrderId == order.id,
-            ) ??
-            _medController.orders.firstWhereOrNull(
-              (o) =>
-                  o.medicationName == order.medicationName &&
-                  o.version == order.version + 1,
-            );
+        final replacementOrder = _medController.orders.firstWhereOrNull(
+          (o) => o.parentOrderId == order.id,
+        );
 
         final isAdjusted =
             isDiscontinued &&

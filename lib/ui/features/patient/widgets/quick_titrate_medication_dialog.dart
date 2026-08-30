@@ -78,10 +78,26 @@ class _QuickTitrateMedicationDialogState extends State<QuickTitrateMedicationDia
       final unit = widget.order.schedule.dosingUnit ?? 'mL/hr';
       final combinedRate = '$newVal $unit';
       final newSchedule = widget.order.schedule.copyWith(infusionRate: combinedRate);
+      final isCurrentlyPaused = widget.order.status == MedicationOrderStatus.onHold ||
+          widget.order.currentInfusionStatus == 'paused';
       updatedOrder = widget.order.copyWith(
         schedule: newSchedule,
         version: widget.order.version + 1,
         parentOrderId: widget.order.id,
+        status: isCurrentlyPaused ? MedicationOrderStatus.onHold : MedicationOrderStatus.active,
+        infusionState: isCurrentlyPaused
+            ? MedicationInfusionState(
+                status: 'paused',
+                pausedAtRate: combinedRate,
+                currentRate: null,
+                totalVolumeInfusedMl: widget.order.infusionState?.totalVolumeInfusedMl,
+              )
+            : MedicationInfusionState(
+                status: 'running',
+                currentRate: combinedRate,
+                pausedAtRate: null,
+                totalVolumeInfusedMl: widget.order.infusionState?.totalVolumeInfusedMl,
+              ),
       );
     } else {
       updatedOrder = widget.order.copyWith(

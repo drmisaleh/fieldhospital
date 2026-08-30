@@ -1,11 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
 import 'package:icrc_fieldhospital/data/models/medication_models.dart';
+import 'package:icrc_fieldhospital/data/models/staged_medication_change.dart';
+import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/data/services/medication_scheduler_service.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/controllers/medication_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/unified_medication_form_dialog.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/infusion_action_dialog.dart';
-import 'package:get/get.dart';
+import 'medkeep_test.dart';
 
 void main() {
   setUp(() {
@@ -242,6 +246,179 @@ void main() {
       expect(proj.continuousOrders.first.id, equals('ord_active_infusion'));
       expect(proj.activeOrders.length, equals(1));
       expect(proj.activeOrders.first.id, equals('ord_active_infusion'));
+    });
+
+    test('Continuous Infusion Prescription is ON HOLD by default, supports smart titration while paused/running, and staged plan commit', () async {
+      final db = MockDatabaseService();
+      Get.put<DatabaseService>(db);
+      final medCtrl = Get.put<MedicationController>(MedicationController());
+      medCtrl.bindEncounter(patientId: 'p_ci', encounterId: 'e_ci');
+
+      final now = DateTime.now();
+
+      // 1. Prescribe a Continuous Infusion (ADD) -> must be ON HOLD by default
+      final infusionOrder = MedicationOrder(
+        id: '',
+        patientId: 'p_ci',
+        encounterId: 'e_ci',
+        planId: '',
+        medicationId: 'heparin',
+        medicationName: 'Heparin Infusion',
+        dose: '25000',
+        unit: 'units',
+        route: 'IV',
+        schedule: const MedicationSchedule(
+          kind: ScheduleKind.continuous,
+          infusionRate: '1000 units/hr',
+          dosingUnit: 'units/hr',
+        ),
+        startAt: now,
+        createdAt: now,
+        updatedAt: now,
+      );
+
+      final orderId = await medCtrl.prescribeMedication(infusionOrder);
+      expect(orderId, isNotEmpty);
+
+      // Verify the order is created ON HOLD and paused by default
+      final savedOrder = (await db.getMedicationOrdersForEncounterOnce('e_ci')).firstWhere((o) => o.id == orderId);
+      expect(savedOrder.status, equals(MedicationOrderStatus.onHold));
+      expect(savedOrder.currentInfusionStatus, equals('paused'));
+
+      // Verify the initial prescription action is ADD
+      final initialActions = await db.getMedicationOrderActionsStream(orderId).first;
+      expect(initialActions.length, equals(1));
+      expect(initialActions.first.actionType, equals(MedicationOrderActionType.add));
+      expect(initialActions.first.actionType.displayName, equals('ADD'));
+
+      // 2. Titrate while paused -> updates rate and REMAINS on hold
+      await medCtrl.recordContinuousInfusionAction(
+        medicationOrderId: orderId,
+        patientId: 'p_ci',
+        encounterId: 'e_ci',
+        actionType: 'titrate',
+        rate: '1100 units/hr',
+        rationale: 'Pre-titrated target based on morning PTT',
+      );
+
+      final titratedOrderWhilePaused = (await db.getMedicationOrdersForEncounterOnce('e_ci')).firstWhere((o) => o.id == orderId);
+      expect(titratedOrderWhilePaused.status, equals(MedicationOrderStatus.onHold));
+      expect(titratedOrderWhilePaused.currentInfusionStatus, equals('paused'));
+      expect(titratedOrderWhilePaused.pausedAtRate, equals('1100 units/hr'));
+
+      // 3. Nurse starts the infusion at bedside (START)
+      await medCtrl.recordContinuousInfusionAction(
+        medicationOrderId: orderId,
+        patientId: 'p_ci',
+        encounterId: 'e_ci',
+        actionType: 'start',
+        rate: '1100 units/hr',
+      );
+
+      final startedOrder = (await db.getMedicationOrdersForEncounterOnce('e_ci')).firstWhere((o) => o.id == orderId);
+      expect(startedOrder.status, equals(MedicationOrderStatus.active));
+      expect(startedOrder.currentInfusionStatus, equals('running'));
+      expect(startedOrder.currentInfusionRate, equals('1100 units/hr'));
+
+      // 4. Titrate while running -> updates running rate
+      await medCtrl.recordContinuousInfusionAction(
+        medicationOrderId: orderId,
+        patientId: 'p_ci',
+        encounterId: 'e_ci',
+        actionType: 'titrate',
+        rate: '1250 units/hr',
+        rationale: 'PTT 45s, titrate up',
+      );
+
+      final titratedRunningOrder = (await db.getMedicationOrdersForEncounterOnce('e_ci')).firstWhere((o) => o.id == orderId);
+      expect(titratedRunningOrder.status, equals(MedicationOrderStatus.active));
+      expect(titratedRunningOrder.currentInfusionStatus, equals('running'));
+      expect(titratedRunningOrder.currentInfusionRate, equals('1250 units/hr'));
+
+      // 5. Nurse pauses the infusion (HOLD)
+      await medCtrl.recordContinuousInfusionAction(
+        medicationOrderId: orderId,
+        patientId: 'p_ci',
+        encounterId: 'e_ci',
+        actionType: 'pause',
+        rate: '1250 units/hr',
+        rationale: 'Holding for bedside line placement',
+      );
+
+      final pausedOrder = (await db.getMedicationOrdersForEncounterOnce('e_ci')).firstWhere((o) => o.id == orderId);
+      expect(pausedOrder.status, equals(MedicationOrderStatus.onHold));
+      expect(pausedOrder.currentInfusionStatus, equals('paused'));
+
+      // 6. Nurse resumes the infusion (RESUME)
+      await medCtrl.recordContinuousInfusionAction(
+        medicationOrderId: orderId,
+        patientId: 'p_ci',
+        encounterId: 'e_ci',
+        actionType: 'resume',
+        rate: '1250 units/hr',
+      );
+
+      final resumedOrder = (await db.getMedicationOrdersForEncounterOnce('e_ci')).firstWhere((o) => o.id == orderId);
+      expect(resumedOrder.status, equals(MedicationOrderStatus.active));
+      expect(resumedOrder.currentInfusionStatus, equals('running'));
+    });
+
+    test('Staged plan supports continuous infusions with default onHold upon plan confirmation', () async {
+      final db = MockDatabaseService();
+      Get.put<DatabaseService>(db);
+      final medCtrl = Get.put<MedicationController>(MedicationController());
+      medCtrl.bindEncounter(patientId: 'p_stage_ci', encounterId: 'e_stage_ci');
+
+      final now = DateTime.now();
+
+      final noradOrder = MedicationOrder(
+        id: '',
+        patientId: 'p_stage_ci',
+        encounterId: 'e_stage_ci',
+        planId: '',
+        medicationId: 'norad',
+        medicationName: 'Noradrenaline Infusion',
+        dose: '4',
+        unit: 'mg',
+        route: 'IV',
+        schedule: const MedicationSchedule(
+          kind: ScheduleKind.continuous,
+          infusionRate: '0.05 mcg/kg/min',
+          carrierFluid: '50 mL D5W',
+          dosingUnit: 'mcg/kg/min',
+          titrationTarget: 'Maintain MAP > 65 mmHg',
+        ),
+        startAt: now,
+        createdAt: now,
+        updatedAt: now,
+      );
+
+      // Stage the continuous infusion
+      medCtrl.stageAdd(noradOrder);
+      expect(medCtrl.stagedChanges.length, equals(1));
+      expect(medCtrl.stagedChanges.first.changeType, equals(StagedMedicationChangeType.add));
+      expect(medCtrl.stagedChanges.first.medicationName, equals('Noradrenaline Infusion'));
+      expect(medCtrl.stagedChanges.first.summaryDescription, contains('Continuous @ 0.05 mcg/kg/min'));
+
+      // Commit the staged plan
+      final planId = await medCtrl.commitStagedMedicationPlan(
+        planTitle: 'ICU Day 1 Plan',
+      );
+      expect(planId, isNotEmpty);
+      expect(medCtrl.stagedChanges.isEmpty, isTrue);
+
+      // Verify the order was created in DB with onHold status by default
+      final orders = await db.getMedicationOrdersForEncounterOnce('e_stage_ci');
+      expect(orders.length, equals(1));
+      final savedNorad = orders.first;
+      expect(savedNorad.status, equals(MedicationOrderStatus.onHold));
+      expect(savedNorad.currentInfusionStatus, equals('paused'));
+      expect(savedNorad.planId, equals(planId));
+
+      // Verify plan actions stream has ADD action
+      final actions = await db.getActionsForPlanStream(planId).first;
+      expect(actions.length, equals(1));
+      expect((actions.first as MedicationActionOrder).orderType, equals('add'));
     });
   });
 }

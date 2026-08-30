@@ -23,6 +23,16 @@ class PrnLimitExceededException implements Exception {
   String toString() => reason;
 }
 
+/// Thrown by [MedicationController.recordAdministration] when an administration
+/// is attempted on a medication order that is currently ON HOLD without an explicit
+/// clinical override justification.
+class MedicationOnHoldException implements Exception {
+  final String message;
+  MedicationOnHoldException(this.message);
+  @override
+  String toString() => message;
+}
+
 class MedicationController extends GetxController {
   final DatabaseService _db = Get.find<DatabaseService>();
 
@@ -275,7 +285,19 @@ class MedicationController extends GetxController {
         planId = await ensureSessionPlanId();
       }
 
-      final orderWithPlan = order.copyWith(planId: planId);
+      final isContinuous = order.scheduleType == MedicationScheduleType.continuous ||
+          order.schedule.kind == ScheduleKind.continuous;
+      final orderWithPlan = isContinuous
+          ? order.copyWith(
+              planId: planId,
+              status: MedicationOrderStatus.onHold,
+              infusionState: order.infusionState ??
+                  MedicationInfusionState(
+                    status: 'paused',
+                    pausedAtRate: order.schedule.infusionRate,
+                  ),
+            )
+          : order.copyWith(planId: planId);
       final id = await _db.createMedicationOrder(orderWithPlan);
 
       // Pre-calculate initial occurrences for the new order
@@ -288,13 +310,13 @@ class MedicationController extends GetxController {
 
       final activeUser = Get.isRegistered<AuthController>() ? Get.find<AuthController>().user.value : null;
 
-      // Log START action
+      // Log ADD action
       await _db.logMedicationOrderAction(
         MedicationOrderActionLog(
           id: '',
           medicationOrderId: id,
           medicationName: order.medicationName,
-          actionType: MedicationOrderActionType.start,
+          actionType: MedicationOrderActionType.add,
           performedById: activeUser?.uid,
           performedAt: DateTime.now(),
           reason: 'Initial prescription activated',
@@ -304,7 +326,7 @@ class MedicationController extends GetxController {
 
       _showSnackbar(
         'Action Plan Synchronized',
-        'START: ${order.medicationName} activated and linked to Action Center',
+        'ADD: ${order.medicationName} activated and linked to Action Center',
         backgroundColor: const Color(0xFF059669),
         colorText: Colors.white,
         duration: const Duration(seconds: 3),
@@ -406,6 +428,17 @@ class MedicationController extends GetxController {
         planId: planId.isNotEmpty ? planId : null,
       );
 
+      // Backfill past scheduled occurrences during hold duration to HELD with automated MAR
+      if (order != null) {
+        await _backfillHeldOccurrencesOnResume(
+          orderId: orderId,
+          order: order,
+          patientId: order.patientId,
+          encounterId: order.encounterId,
+          clinicianId: clinicianId,
+        );
+      }
+
       // Log RESUME action
       await _db.logMedicationOrderAction(
         MedicationOrderActionLog(
@@ -437,6 +470,66 @@ class MedicationController extends GetxController {
         duration: const Duration(seconds: 6),
       );
       rethrow;
+    }
+  }
+
+  /// When resuming a held medication order, automatically mark all occurrences
+  /// scheduled during the hold period up to [resumeTime] that have not yet been documented
+  /// as Held, creating automated MAR records.
+  Future<void> _backfillHeldOccurrencesOnResume({
+    required String orderId,
+    required MedicationOrder order,
+    required String patientId,
+    required String encounterId,
+    String? clinicianId,
+    DateTime? resumeTime,
+  }) async {
+    final now = resumeTime ?? DateTime.now();
+    final pastOccurrences = occurrences.where((o) =>
+        o.medicationOrderId == orderId &&
+        !o.scheduledDateTime.isAfter(now) &&
+        (o.status == DoseOccurrenceStatus.scheduled || o.status == DoseOccurrenceStatus.due)
+    ).toList();
+
+    final List<DoseOccurrence> updatedOccs = [];
+    for (final occ in pastOccurrences) {
+      final existingMar = administrations.firstWhereOrNull((m) =>
+          m.medicationOrderId == orderId &&
+          (m.doseOccurrenceId == occ.id ||
+              (m.scheduledTime != null &&
+                  m.scheduledTime!.difference(occ.scheduledDateTime).abs().inMinutes < 5)));
+
+      if (existingMar == null) {
+        final autoMar = MedicationAdministrationRecord(
+          id: '',
+          medicationOrderId: orderId,
+          doseOccurrenceId: occ.id,
+          patientId: patientId,
+          encounterId: encounterId,
+          scheduledTime: occ.scheduledDateTime,
+          administeredTime: occ.scheduledDateTime,
+          administeredById: clinicianId,
+          doseGiven: '0',
+          administeredDoseUnit: order.unit,
+          routeUsed: order.route,
+          status: AdministrationStatus.held,
+          reasonNotGiven: 'Medication was on hold by clinician',
+          notes: 'Automatically documented as held upon order resumption.',
+          createdAt: now,
+        );
+        try {
+          await _db.recordMedicationAdministration(autoMar);
+        } catch (_) {}
+        updatedOccs.add(occ.copyWith(status: DoseOccurrenceStatus.held));
+      } else if (existingMar.status == AdministrationStatus.scheduled) {
+        updatedOccs.add(occ.copyWith(status: DoseOccurrenceStatus.held));
+      }
+    }
+
+    if (updatedOccs.isNotEmpty) {
+      try {
+        await _db.saveDoseOccurrences(updatedOccs);
+      } catch (_) {}
     }
   }
 
@@ -528,7 +621,7 @@ class MedicationController extends GetxController {
     try {
       final origOrder = orders.firstWhereOrNull((o) => o.id == originalOrderId);
       final medName = origOrder?.medicationName ?? newOrder.medicationName;
-      final computedChanges = changes ?? (origOrder != null ? origOrder.computeDiff(newOrder) : null);
+      final computedChanges = changes ?? origOrder?.computeDiff(newOrder);
       final reason = adjustmentReason ?? 'Modified to version ${newOrder.version}: ${newOrder.formattedRegimen}';
 
       // Ensure valid planId for Action Center integration (single plan for user & session)
@@ -597,6 +690,8 @@ class MedicationController extends GetxController {
     String? notes,
     bool overridePrnLimit = false,
     String? overrideReason,
+    bool overrideHold = false,
+    String? overrideHoldReason,
   }) async {
     final targetOrder = orders.firstWhereOrNull((o) => o.id == medicationOrderId);
     final actualTime = administeredTime ?? DateTime.now();
@@ -604,6 +699,40 @@ class MedicationController extends GetxController {
     final effectiveAdministeredById = administeredById ?? activeUser?.uid;
 
     String? effectiveNotes = notes;
+    final effectiveOverrideReason = (overrideHoldReason != null && overrideHoldReason.trim().isNotEmpty)
+        ? overrideHoldReason.trim()
+        : overrideReason?.trim();
+
+    // Guard: Medication order is currently on hold
+    if (targetOrder != null &&
+        targetOrder.isOnHold &&
+        status.countsAsAdministered) {
+      if (!overrideHold) {
+        throw MedicationOnHoldException(
+          'Medication "${targetOrder.medicationName}" is currently ON HOLD. Routine administration is suspended.',
+        );
+      }
+      if (effectiveOverrideReason == null || effectiveOverrideReason.isEmpty) {
+        throw ArgumentError('overrideReason is required when overrideHold is true.');
+      }
+      effectiveNotes = [
+        'HOLD OVERRIDDEN ($effectiveOverrideReason)',
+        if (effectiveNotes != null && effectiveNotes.isNotEmpty) effectiveNotes,
+      ].join(' • ');
+      await _db.logMedicationOrderAction(
+        MedicationOrderActionLog(
+          id: '',
+          medicationOrderId: medicationOrderId,
+          medicationName: targetOrder.medicationName,
+          actionType: MedicationOrderActionType.holdOverride,
+          performedById: effectiveAdministeredById,
+          performedAt: DateTime.now(),
+          reason: effectiveOverrideReason,
+          notes: 'Administered while order status was onHold',
+        ),
+      );
+    }
+
     if (targetOrder != null &&
         targetOrder.scheduleType == MedicationScheduleType.prn &&
         status.countsAsAdministered) {
@@ -767,15 +896,14 @@ class MedicationController extends GetxController {
     final activeUser = Get.isRegistered<AuthController>() ? Get.find<AuthController>().user.value : null;
     final effectiveAdministeredById = administeredById ?? activeUser?.uid;
 
-    if ((actionType == 'titrate' || actionType == 'changeBag') &&
-        targetOrder.status != MedicationOrderStatus.active) {
-      throw StateError(
-        'Cannot $actionType — this infusion order is currently ${targetOrder.status.displayName}, '
-        'not active. Resume the order first if it is on hold.',
-      );
+    if (actionType == 'changeBag' && targetOrder.status == MedicationOrderStatus.discontinued) {
+      throw StateError('Cannot changeBag — this infusion order is discontinued.');
     }
     if (actionType == 'resume' && targetOrder.status != MedicationOrderStatus.onHold) {
       throw StateError('Cannot resume — this infusion order is not currently on hold.');
+    }
+    if (actionType == 'start' && targetOrder.status == MedicationOrderStatus.active && targetOrder.currentInfusionStatus == 'running') {
+      throw StateError('Cannot start — this infusion is already running.');
     }
 
     AdministrationStatus adminStatus = AdministrationStatus.given;
@@ -827,12 +955,12 @@ class MedicationController extends GetxController {
 
     switch (actionType) {
       case 'start':
-      case 'titrate':
       case 'resume':
       case 'changeBag':
         statusStr = 'running';
         orderStatus = MedicationOrderStatus.active;
         nextPausedAtRate = null;
+        nextCurrentInfusionRate = rate;
         logType = actionType == 'start'
             ? MedicationOrderActionType.start
             : (actionType == 'resume' ? MedicationOrderActionType.resume : MedicationOrderActionType.adjust);
@@ -842,6 +970,30 @@ class MedicationController extends GetxController {
           'changeBag' => 'Infusion bag changed, running @ $rate',
           _ => 'Infusion rate titrated to $rate',
         };
+        break;
+      case 'titrate':
+        if (targetOrder.status == MedicationOrderStatus.onHold ||
+            targetOrder.currentInfusionStatus == 'paused') {
+          // If paused, keep it paused with the updated rate
+          statusStr = 'paused';
+          orderStatus = MedicationOrderStatus.onHold;
+          nextCurrentInfusionRate = null;
+          nextPausedAtRate = rate;
+          logType = MedicationOrderActionType.adjust;
+          logReason = rationale != null && rationale.isNotEmpty
+              ? 'Infusion rate adjusted to $rate while paused: $rationale'
+              : 'Infusion rate adjusted to $rate (remains paused)';
+        } else {
+          // If running, stop current segment & start new running rate
+          statusStr = 'running';
+          orderStatus = MedicationOrderStatus.active;
+          nextPausedAtRate = null;
+          nextCurrentInfusionRate = rate;
+          logType = MedicationOrderActionType.adjust;
+          logReason = rationale != null && rationale.isNotEmpty
+              ? 'Infusion rate titrated to $rate: $rationale'
+              : 'Infusion rate titrated to $rate';
+        }
         break;
       case 'pause':
         statusStr = 'paused';
@@ -870,8 +1022,10 @@ class MedicationController extends GetxController {
     // unrelated fields or silently apply over a status another clinician
     // changed in the meantime.
     final requiredStatuses = switch (actionType) {
-      'titrate' || 'changeBag' => [MedicationOrderStatus.active],
+      'changeBag' => [MedicationOrderStatus.active],
+      'titrate' => [MedicationOrderStatus.active, MedicationOrderStatus.onHold],
       'resume' => [MedicationOrderStatus.onHold],
+      'start' => [MedicationOrderStatus.onHold, MedicationOrderStatus.active],
       _ => <MedicationOrderStatus>[],
     };
 
@@ -927,23 +1081,23 @@ class MedicationController extends GetxController {
   void _applyStagedChange(StagedMedicationChange change) {
     final targetOrderId = change.originalOrder?.id;
 
-    // 1. Newly staged START orders (not yet in DB)
-    if (change.changeType == StagedMedicationChangeType.start) {
+    // 1. Newly staged ADD orders (not yet in DB)
+    if (change.changeType == StagedMedicationChangeType.add) {
       final newMedName = change.newOrder?.medicationName.trim().toLowerCase() ?? '';
       final newMedId = change.newOrder?.medicationId;
 
-      final existingStartIdx = stagedChanges.indexWhere(
+      final existingAddIdx = stagedChanges.indexWhere(
         (c) =>
-            c.changeType == StagedMedicationChangeType.start &&
+            c.changeType == StagedMedicationChangeType.add &&
             ((newMedName.isNotEmpty && c.newOrder?.medicationName.trim().toLowerCase() == newMedName) ||
              (newMedId != null && newMedId.isNotEmpty && c.newOrder?.medicationId == newMedId)),
       );
 
-      if (existingStartIdx != -1) {
-        stagedChanges[existingStartIdx] = change;
+      if (existingAddIdx != -1) {
+        stagedChanges[existingAddIdx] = change;
         _showSnackbar(
           'Staged Order Updated',
-          'Updated staged START for ${change.medicationName}',
+          'Updated staged ADD for ${change.medicationName}',
           backgroundColor: const Color(0xFF059669),
         );
         return;
@@ -952,7 +1106,7 @@ class MedicationController extends GetxController {
       stagedChanges.add(change);
       _showSnackbar(
         'Action Staged',
-        'START: ${change.medicationName} added to staged changes tray',
+        'ADD: ${change.medicationName} added to staged changes tray',
         backgroundColor: const Color(0xFF059669),
       );
       return;
@@ -1053,18 +1207,21 @@ class MedicationController extends GetxController {
     );
   }
 
-  /// Stage a new prescription (START).
-  void stageStart(MedicationOrder order) {
+  /// Stage a new prescription (ADD).
+  void stageAdd(MedicationOrder order) {
     final activeUser = Get.isRegistered<AuthController>() ? Get.find<AuthController>().user.value : null;
     final change = StagedMedicationChange(
-      id: 'staged_start_${DateTime.now().millisecondsSinceEpoch}_${stagedChanges.length}',
-      changeType: StagedMedicationChangeType.start,
+      id: 'staged_add_${DateTime.now().millisecondsSinceEpoch}_${stagedChanges.length}',
+      changeType: StagedMedicationChangeType.add,
       newOrder: order,
       clinicianName: activeUser?.name ?? 'Clinician',
       clinicianId: activeUser?.uid,
     );
     _applyStagedChange(change);
   }
+
+  /// Backward-compatible alias for stageAdd.
+  void stageStart(MedicationOrder order) => stageAdd(order);
 
   /// Stage a regimen adjustment (ADJUST).
   void stageAdjust({
@@ -1209,9 +1366,21 @@ class MedicationController extends GetxController {
       final changesToApply = List<StagedMedicationChange>.from(stagedChanges);
       for (final change in changesToApply) {
         switch (change.changeType) {
-          case StagedMedicationChangeType.start:
+          case StagedMedicationChangeType.add:
             if (change.newOrder != null) {
-              final orderWithPlan = change.newOrder!.copyWith(planId: planId);
+              final isCont = change.newOrder!.scheduleType == MedicationScheduleType.continuous ||
+                  change.newOrder!.schedule.kind == ScheduleKind.continuous;
+              final orderWithPlan = isCont
+                  ? change.newOrder!.copyWith(
+                      planId: planId,
+                      status: MedicationOrderStatus.onHold,
+                      infusionState: change.newOrder!.infusionState ??
+                          MedicationInfusionState(
+                            status: 'paused',
+                            pausedAtRate: change.newOrder!.schedule.infusionRate,
+                          ),
+                    )
+                  : change.newOrder!.copyWith(planId: planId);
               final id = await _db.createMedicationOrder(orderWithPlan);
               final initialOccurrences = MedicationSchedulerService.calculateDoseOccurrences(
                 orderWithPlan.copyWith(id: id),
@@ -1224,10 +1393,10 @@ class MedicationController extends GetxController {
                   id: '',
                   medicationOrderId: id,
                   medicationName: orderWithPlan.medicationName,
-                  actionType: MedicationOrderActionType.start,
+                  actionType: MedicationOrderActionType.add,
                   performedById: change.clinicianId,
                   performedAt: now,
-                  reason: orderWithPlan.indication ?? 'Prescription started via clinical plan',
+                  reason: orderWithPlan.indication ?? 'Prescription added via clinical plan',
                   planId: planId,
                 ),
               );
@@ -1275,18 +1444,28 @@ class MedicationController extends GetxController {
 
           case StagedMedicationChangeType.resume:
             if (change.originalOrder != null) {
+              final orderId = change.originalOrder!.id;
               await _db.updateMedicationOrderStatus(
-                change.originalOrder!.id,
+                orderId,
                 MedicationOrderStatus.active,
                 clinicianName: change.clinicianName,
                 clinicianId: change.clinicianId,
                 reason: 'Resumed via clinical plan',
                 planId: planId,
               );
+              // Backfill past scheduled occurrences during hold duration to HELD with automated MAR
+              await _backfillHeldOccurrencesOnResume(
+                orderId: orderId,
+                order: change.originalOrder!,
+                patientId: patientId,
+                encounterId: encounterId,
+                clinicianId: change.clinicianId,
+                resumeTime: now,
+              );
               await _db.logMedicationOrderAction(
                 MedicationOrderActionLog(
                   id: '',
-                  medicationOrderId: change.originalOrder!.id,
+                  medicationOrderId: orderId,
                   medicationName: change.originalOrder!.medicationName,
                   actionType: MedicationOrderActionType.resume,
                   performedById: change.clinicianId,

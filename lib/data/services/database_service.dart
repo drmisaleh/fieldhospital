@@ -2123,10 +2123,10 @@ class MockDatabaseService implements DatabaseService {
           id: 'log_${DateTime.now().millisecondsSinceEpoch}',
           medicationOrderId: newId,
           medicationName: savedOrder.medicationName,
-          actionType: MedicationOrderActionType.start,
+          actionType: MedicationOrderActionType.add,
           performedById: clinicianId ?? action.requestedById,
           performedAt: DateTime.now(),
-          reason: 'Prescription started via clinical plan',
+          reason: 'Prescription added via clinical plan',
           planId: planId,
         ),
       );
@@ -2772,10 +2772,33 @@ class MockDatabaseService implements DatabaseService {
     return newId;
   }
 
+  Stream<List<T>> _createMockStream<T>(
+    RxList<T> source,
+    List<T> Function(List<T>) transform,
+  ) {
+    late StreamController<List<T>> controller;
+    StreamSubscription? sub;
+    controller = StreamController<List<T>>.broadcast(
+      onListen: () {
+        controller.add(transform(source.toList()));
+        sub = source.stream.listen((list) {
+          if (!controller.isClosed) {
+            controller.add(transform(list));
+          }
+        });
+      },
+      onCancel: () {
+        sub?.cancel();
+      },
+    );
+    return controller.stream;
+  }
+
   @override
   Stream<List<MedicationAdministrationRecord>>
   getMedicationAdministrationsForEncounterStream(String encounterId) {
-    return _medicationAdministrations.stream.map(
+    return _createMockStream(
+      _medicationAdministrations,
       (list) =>
           list.where((m) => m.encounterId == encounterId).toList()
             ..sort((a, b) => b.createdAt.compareTo(a.createdAt)),
@@ -2785,7 +2808,8 @@ class MockDatabaseService implements DatabaseService {
   @override
   Stream<List<MedicationAdministrationRecord>>
   getMedicationAdministrationsForPatientStream(String patientId) {
-    return _medicationAdministrations.stream.map(
+    return _createMockStream(
+      _medicationAdministrations,
       (list) =>
           list.where((m) => m.patientId == patientId).toList()
             ..sort((a, b) => b.createdAt.compareTo(a.createdAt)),
@@ -2881,7 +2905,8 @@ class MockDatabaseService implements DatabaseService {
   Stream<List<MedicationOrderActionLog>> getMedicationOrderActionsStream(
     String medicationOrderId,
   ) {
-    return _medicationOrderActions.stream.map(
+    return _createMockStream(
+      _medicationOrderActions,
       (list) =>
           list.where((a) => a.medicationOrderId == medicationOrderId).toList()
             ..sort((a, b) => b.performedAt.compareTo(a.performedAt)),
@@ -2892,7 +2917,8 @@ class MockDatabaseService implements DatabaseService {
   Stream<List<DoseOccurrence>> getDoseOccurrencesForEncounterStream(
     String encounterId,
   ) {
-    return _doseOccurrences.stream.map(
+    return _createMockStream(
+      _doseOccurrences,
       (list) => list.where((o) => o.encounterId == encounterId).toList(),
     );
   }

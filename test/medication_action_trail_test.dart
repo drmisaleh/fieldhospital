@@ -90,7 +90,7 @@ void main() {
       expect(plan1Actions.first, isA<MedicationActionOrder>());
       final plan1MedAction = plan1Actions.first as MedicationActionOrder;
       expect(plan1MedAction.medication, equals('Ceftriaxone'));
-      expect(plan1MedAction.orderType, equals('start'));
+      expect(plan1MedAction.orderType, equals('add'));
 
       // Create Plan 2 (Ward Round Plan)
       final plan2 = ClinicalPlan(
@@ -164,10 +164,10 @@ void main() {
       expect(plan3MedAction.orderType, equals('resume'));
       expect(plan3MedAction.originPlanTitle, equals('Initial Admission Plan'));
 
-      // Crucial: Verify Plan 1 STILL shows START and Plan 2 STILL shows HOLD
+      // Crucial: Verify Plan 1 STILL shows ADD and Plan 2 STILL shows HOLD
       final plan1Recheck = await db.getActionsForPlanStream(plan1.id).first;
       expect(plan1Recheck.length, equals(1));
-      expect((plan1Recheck.first as MedicationActionOrder).orderType, equals('start'));
+      expect((plan1Recheck.first as MedicationActionOrder).orderType, equals('add'));
 
       final plan2Recheck = await db.getActionsForPlanStream(plan2.id).first;
       expect(plan2Recheck.length, equals(1));

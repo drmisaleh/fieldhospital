@@ -282,7 +282,7 @@ class _ClinicalPlanDialogState extends State<ClinicalPlanDialog> {
           });
           Get.snackbar(
             'Medication Action Staged',
-            'START: ${order.formattedRegimen} staged in clinical plan.',
+            'ADD: ${order.formattedRegimen} staged in clinical plan.',
             backgroundColor: const Color(0xFF065F46),
             colorText: Colors.white,
           );
@@ -597,7 +597,7 @@ class _ClinicalPlanDialogState extends State<ClinicalPlanDialog> {
       case ActionCategory.medication:
         Get.snackbar(
           'Select Order Action',
-          'Please click one of the Order Action buttons (START, ADJUST, HOLD, RESUME, STOP) above to add a medication action.',
+          'Please click one of the Order Action buttons (ADD, ADJUST, HOLD, RESUME, STOP) above to add a medication action.',
           snackPosition: SnackPosition.BOTTOM,
           backgroundColor: const Color(0xFF1E293B),
           colorText: Colors.white,
@@ -1684,7 +1684,7 @@ class _ClinicalPlanDialogState extends State<ClinicalPlanDialog> {
                     runSpacing: 10,
                     children: [
                       _buildPlanOrderActionCard(
-                        title: 'START',
+                        title: 'ADD',
                         subtitle: 'Prescribe new regimen',
                         icon: LucideIcons.plusCircle,
                         color: const Color(0xFF059669),

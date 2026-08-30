@@ -23,6 +23,29 @@ class MedicationPlanHistoryBadge extends StatefulWidget {
 
 class _MedicationPlanHistoryBadgeState extends State<MedicationPlanHistoryBadge> {
   final Map<String, String> _planTitles = {};
+  Stream<List<MedicationOrderActionLog>>? _actionsStream;
+
+  @override
+  void initState() {
+    super.initState();
+    _initStream();
+  }
+
+  @override
+  void didUpdateWidget(covariant MedicationPlanHistoryBadge oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.orderId != widget.orderId) {
+      _initStream();
+    }
+  }
+
+  void _initStream() {
+    if (Get.isRegistered<DatabaseService>()) {
+      _actionsStream = Get.find<DatabaseService>().getMedicationOrderActionsStream(widget.orderId);
+    } else {
+      _actionsStream = null;
+    }
+  }
 
   Future<void> _fetchPlanTitles(List<String> planIds) async {
     if (!Get.isRegistered<DatabaseService>()) return;
@@ -212,9 +235,13 @@ class _MedicationPlanHistoryBadgeState extends State<MedicationPlanHistoryBadge>
     Color bg;
     Color fg;
     switch (type) {
-      case MedicationOrderActionType.start:
+      case MedicationOrderActionType.add:
         bg = const Color(0xFFD1FAE5);
         fg = const Color(0xFF065F46);
+        break;
+      case MedicationOrderActionType.start:
+        bg = const Color(0xFFE0F2FE);
+        fg = const Color(0xFF0369A1);
         break;
       case MedicationOrderActionType.hold:
         bg = const Color(0xFFFEF3C7);
@@ -240,6 +267,10 @@ class _MedicationPlanHistoryBadgeState extends State<MedicationPlanHistoryBadge>
         bg = const Color(0xFFF3E8FF);
         fg = const Color(0xFF7E22CE);
         break;
+      case MedicationOrderActionType.holdOverride:
+        bg = const Color(0xFFFFEDD5);
+        fg = const Color(0xFFC2410C);
+        break;
     }
 
     return Container(
@@ -257,11 +288,10 @@ class _MedicationPlanHistoryBadgeState extends State<MedicationPlanHistoryBadge>
 
   @override
   Widget build(BuildContext context) {
-    if (!Get.isRegistered<DatabaseService>()) return const SizedBox.shrink();
-    final db = Get.find<DatabaseService>();
+    if (_actionsStream == null) return const SizedBox.shrink();
 
     return StreamBuilder<List<MedicationOrderActionLog>>(
-      stream: db.getMedicationOrderActionsStream(widget.orderId),
+      stream: _actionsStream,
       builder: (context, snapshot) {
         final entries = snapshot.data ?? const <MedicationOrderActionLog>[];
         final planEntries =

@@ -1309,10 +1309,10 @@ class SupabaseDatabaseService implements DatabaseService {
         id: '',
         medicationOrderId: newId,
         medicationName: order.medicationName,
-        actionType: MedicationOrderActionType.start,
+        actionType: MedicationOrderActionType.add,
         performedById: clinicianId,
         performedAt: DateTime.now(),
-        reason: 'Prescription started via clinical plan',
+        reason: 'Prescription added via clinical plan',
         planId: planId,
       ));
     } else if (orderType == 'adjust') {

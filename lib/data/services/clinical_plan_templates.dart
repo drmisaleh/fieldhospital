@@ -122,18 +122,26 @@ class ClinicalPlanTemplates {
 
     final medList = changes.map((c) {
       switch (c.changeType) {
-        case StagedMedicationChangeType.start:
+        case StagedMedicationChangeType.add:
           final o = c.newOrder;
           if (o != null) {
             final isPrn = o.schedule.kind == ScheduleKind.prn;
-            final freqOrPrn = isPrn ? 'PRN' : o.frequency;
+            final isCont = o.schedule.kind == ScheduleKind.continuous;
+            final freqOrPrn = isPrn
+                ? 'PRN'
+                : (isCont
+                    ? 'Continuous @ ${o.currentInfusionRate ?? o.infusionRate ?? o.schedule.infusionRate ?? "Rate TBD"}'
+                    : o.frequency);
             final ind = (isPrn && o.schedule.prnIndication != null && o.schedule.prnIndication!.isNotEmpty)
                 ? 'for ${o.schedule.prnIndication}'
                 : (o.indication != null && o.indication!.isNotEmpty ? 'for ${o.indication}' : '');
-            final details = [o.dose, o.unit, o.route, freqOrPrn, ind].where((s) => s.isNotEmpty).join(' ');
-            return 'START ${o.medicationName} $details'.replaceAll(RegExp(r'\s+'), ' ').trim();
+            final carrier = (isCont && o.carrierFluid != null && o.carrierFluid!.isNotEmpty)
+                ? 'in ${o.carrierFluid}'
+                : '';
+            final details = [o.dose, o.unit, carrier, o.route, freqOrPrn, ind].where((s) => s.isNotEmpty).join(' ');
+            return 'ADD ${o.medicationName} $details'.replaceAll(RegExp(r'\s+'), ' ').trim();
           }
-          return 'START ${c.medicationName}';
+          return 'ADD ${c.medicationName}';
         case StagedMedicationChangeType.adjust:
           final o = c.newOrder;
           if (o != null) {

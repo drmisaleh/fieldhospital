@@ -244,9 +244,9 @@ void main() {
       // Verify actions stream for that plan yields all 3 actions grouped together
       final actions = await db.getActionsForPlanStream(sessionPlanId).first;
       expect(actions.length, equals(3));
-      expect(actions.any((a) => a.id == id1 && a is MedicationActionOrder && a.orderType == 'start'), isTrue);
+      expect(actions.any((a) => a.id == id1 && a is MedicationActionOrder && a.orderType == 'add'), isTrue);
       expect(actions.any((a) => a.id == id2 && a is MedicationActionOrder && a.orderType == 'adjust'), isTrue);
-      expect(actions.any((a) => a.id == id3 && a is MedicationActionOrder && a.orderType == 'start'), isTrue);
+      expect(actions.any((a) => a.id == id3 && a is MedicationActionOrder && a.orderType == 'add'), isTrue);
     });
 
     test('Staged medication workflow allows staging multiple changes, removing items, and confirming into a unified ClinicalPlan', () async {
@@ -345,7 +345,7 @@ void main() {
       // Verify that all committed actions are linked to the unified plan
       final actions = await db.getActionsForPlanStream(planId).first;
       expect(actions.length, equals(2));
-      expect(actions.any((a) => a is MedicationActionOrder && a.orderType == 'start' && a.medication == 'Amoxicillin'), isTrue);
+      expect(actions.any((a) => a is MedicationActionOrder && a.orderType == 'add' && a.medication == 'Amoxicillin'), isTrue);
       expect(actions.any((a) => a is MedicationActionOrder && a.orderType == 'adjust' && a.medication == 'Metformin'), isTrue);
     });
 
@@ -455,7 +455,7 @@ void main() {
       expect(plans.length, equals(1));
       final plan = plans.first;
       expect(plan.summary, contains('Plan: Medication orders:'));
-      expect(plan.summary, contains('START Ceftriaxone 2 g IV Q24H'));
+      expect(plan.summary, contains('ADD Ceftriaxone 2 g IV Q24H'));
       expect(plan.summary, contains('ADJUST Metformin to 1000 mg PO BID'));
     });
 
@@ -509,14 +509,14 @@ void main() {
       final plans = await db.getPlansForEncounterStream('e_prn_stage').first;
       expect(plans.length, equals(1));
       final plan = plans.first;
-      expect(plan.summary, contains('START Paracetamol 1000 mg Oral PRN for Severe pain / fever'));
+      expect(plan.summary, contains('ADD Paracetamol 1000 mg Oral PRN for Severe pain / fever'));
 
       final actions = await db.getActionsForPlanStream(planId).first;
       expect(actions.length, equals(1));
       expect(actions.first, isA<MedicationActionOrder>());
       final medAction = actions.first as MedicationActionOrder;
       expect(medAction.medication, equals('Paracetamol'));
-      expect(medAction.orderType, equals('start'));
+      expect(medAction.orderType, equals('add'));
     });
 
     test('Deduplicates and prevents conflicting actions on the same medication', () async {
