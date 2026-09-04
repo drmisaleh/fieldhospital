@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../models/audit_event.dart';
 import '../models/role_definition.dart';
 import '../models/user_profile.dart';
 import 'auth_service.dart';
@@ -258,6 +259,21 @@ class SupabaseAuthService implements AuthService {
   Future<void> logout() async {
     await _db.auth.signOut();
     _currentUser.value = null;
+  }
+
+  @override
+  Future<List<AuditEvent>> getAuditEvents({
+    String? entityType,
+    String? entityId,
+    int limit = 200,
+  }) async {
+    var query = _db.from('audit_events').select();
+    if (entityType != null) query = query.eq('entity_type', entityType);
+    if (entityId != null) query = query.eq('entity_id', entityId);
+    final rows = await query.order('occurred_at', ascending: false).limit(limit);
+    return (rows as List)
+        .map((r) => AuditEvent.fromMap(Map<String, dynamic>.from(r)))
+        .toList();
   }
 
   // --- Dynamic Role Management ---

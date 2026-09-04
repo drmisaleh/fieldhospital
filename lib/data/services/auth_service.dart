@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:get/get.dart';
 import '../models/app_permissions.dart';
+import '../models/audit_event.dart';
 import '../models/master_data_audit_event.dart';
 import '../models/role_definition.dart';
 import '../models/user_profile.dart';
@@ -22,6 +23,14 @@ abstract class AuthService {
   Future<void> toggleUserActiveStatus(String uid, bool isActive);
   Future<void> deleteUser(String uid);
   Future<void> logout();
+
+  /// Administrative audit trail. RLS returns nothing without view_audit_logs,
+  /// so an unauthorized caller sees an empty list rather than an error.
+  Future<List<AuditEvent>> getAuditEvents({
+    String? entityType,
+    String? entityId,
+    int limit = 200,
+  });
 
   // Dynamic Role Management
   Future<List<RoleDefinition>> getRoles();
@@ -350,6 +359,65 @@ class MockAuthService implements AuthService {
     await Future.delayed(const Duration(milliseconds: 300));
     _currentUser.value = null;
     _authController.add(null);
+  }
+
+  /// Synthetic trail so the admin screen is usable without a backend.
+  static final List<AuditEvent> mockAuditEvents = [
+    AuditEvent(
+      id: 'ae1',
+      entityType: 'profiles',
+      entityId: 'tech2',
+      eventId: 'audit_1',
+      occurredAt: DateTime.now().subtract(const Duration(hours: 3)),
+      userId: 'admin1',
+      userName: 'Dr. Sarah Carter (Admin)',
+      action: 'archive',
+      reason: 'Staff account disabled',
+      changes: {
+        'status': {'from': 'Active', 'to': 'Disabled'},
+      },
+    ),
+    AuditEvent(
+      id: 'ae2',
+      entityType: 'profiles',
+      entityId: 'nurse1',
+      eventId: 'audit_2',
+      occurredAt: DateTime.now().subtract(const Duration(days: 1)),
+      userId: 'admin1',
+      userName: 'Dr. Sarah Carter (Admin)',
+      action: 'update',
+      reason: 'Role corrected after handover',
+      changes: {
+        'role': {'from': 'Clinical Nurse', 'to': 'Medical Doctor'},
+      },
+    ),
+    AuditEvent(
+      id: 'ae3',
+      entityType: 'wards',
+      entityId: 'ward-a',
+      eventId: 'audit_3',
+      occurredAt: DateTime.now().subtract(const Duration(days: 2)),
+      userId: 'admin1',
+      userName: 'Dr. Sarah Carter (Admin)',
+      action: 'create',
+      reason: 'Ward created',
+    ),
+  ];
+
+  @override
+  Future<List<AuditEvent>> getAuditEvents({
+    String? entityType,
+    String? entityId,
+    int limit = 200,
+  }) async {
+    await Future.delayed(const Duration(milliseconds: 200));
+    return mockAuditEvents
+        .where((e) =>
+            (entityType == null || e.entityType == entityType) &&
+            (entityId == null || e.entityId == entityId))
+        .take(limit)
+        .toList()
+      ..sort((a, b) => b.occurredAt.compareTo(a.occurredAt));
   }
 
   @override

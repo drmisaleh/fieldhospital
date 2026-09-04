@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../app/utils/app_datetime_utils.dart';
 import '../../../../data/models/app_permissions.dart';
@@ -7,6 +8,7 @@ import '../../../../data/models/master_data_audit_event.dart';
 import '../../../../data/models/role_definition.dart';
 import '../../../../data/models/user_profile.dart';
 import '../../../../data/repositories/auth_repository.dart';
+import '../../../widgets/authorized.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../controllers/user_management_controller.dart';
 
@@ -29,7 +31,11 @@ class UserManagementView extends StatelessWidget {
 
     return Obx(() {
       final currentUser = authCtrl.user.value;
-      if (currentUser == null || !currentUser.isAdmin) {
+      // Gate on the permission, not on the literal admin role: the router
+      // admits anyone holding manage_users (_sectionPermissions), and the
+      // database lets them change staff roles, so demanding isAdmin here sent
+      // a legitimately-permissioned user to Access Denied.
+      if (currentUser == null || !authCtrl.can(AppPermissions.manageUsers)) {
         return _buildAccessDeniedView(context);
       }
 
@@ -127,6 +133,28 @@ class UserManagementView extends StatelessWidget {
                       badgeCount: controller.roles.length,
                       onTap: () => controller.selectedAdminTab.value = 1,
                     ),
+                    Authorized(
+                      permission: AppPermissions.viewAuditLogs,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const SizedBox(width: 4),
+                          _buildTabButton(
+                            context,
+                            title: 'Audit Log',
+                            icon: LucideIcons.scrollText,
+                            isSelected: controller.selectedAdminTab.value == 2,
+                            badgeCount: controller.auditEvents.length,
+                            onTap: () {
+                              controller.selectedAdminTab.value = 2;
+                              if (controller.auditEvents.isEmpty) {
+                                controller.fetchAuditEvents();
+                              }
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -188,9 +216,16 @@ class UserManagementView extends StatelessWidget {
 
                 // User Table View
                 _buildUsersTable(context, controller, isDark),
-              ] else ...[
+              ] else if (controller.selectedAdminTab.value == 1) ...[
                 // Roles & Permissions Tab View
                 _buildRolesManagementView(context, controller, isDark),
+              ] else ...[
+                // Audit Log Tab View. Gated again here, not only on the tab
+                // button: the tab index survives a permission change.
+                Authorized(
+                  permission: AppPermissions.viewAuditLogs,
+                  child: _buildAuditLogView(context, controller, isDark),
+                ),
               ],
             ],
           ),
@@ -572,6 +607,302 @@ class UserManagementView extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  // --- Audit Log Tab View ---
+
+  static const Map<String, Color> _auditActionColors = {
+    'create': Color(0xFF16A34A),
+    'update': Color(0xFF2563EB),
+    'archive': Color(0xFFEA580C),
+    'reactivate': Color(0xFF0D9488),
+    'delete': Color(0xFFDC2626),
+  };
+
+  Widget _buildAuditLogView(
+    BuildContext context,
+    UserManagementController controller,
+    bool isDark,
+  ) {
+    return Obx(() {
+      final list = controller.filteredAuditEvents;
+
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(LucideIcons.scrollText, color: Color(0xFF0D9488)),
+              const SizedBox(width: 10),
+              Text(
+                'Administrative Audit Trail',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                  color: isDark ? const Color(0xFFF1F5F9) : const Color(0xFF1E293B),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  'Staff accounts, wards, theaters and clinics. Recorded by the '
+                  'database and read-only.',
+                  style: TextStyle(fontSize: 12, color: Colors.grey.shade500),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              TextButton.icon(
+                onPressed: controller.fetchAuditEvents,
+                icon: const Icon(LucideIcons.refreshCw, size: 15),
+                label: const Text('Refresh'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          _buildAuditFilterBar(context, controller, isDark),
+          const SizedBox(height: 16),
+          if (controller.isAuditLoading.value)
+            const Center(
+              child: Padding(
+                padding: EdgeInsets.all(48.0),
+                child: CircularProgressIndicator(),
+              ),
+            )
+          else if (list.isEmpty)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(48),
+              decoration: BoxDecoration(
+                color: isDark ? const Color(0xFF1E293B) : Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: isDark ? const Color(0xFF334155) : Colors.grey.shade200,
+                ),
+              ),
+              child: Column(
+                children: [
+                  Icon(LucideIcons.fileSearch, size: 48, color: Colors.grey.shade400),
+                  const SizedBox(height: 12),
+                  Text(
+                    controller.auditEvents.isEmpty
+                        ? 'No audit events recorded yet'
+                        : 'No audit events match the selected filters',
+                    style: TextStyle(color: Colors.grey.shade600, fontSize: 16),
+                  ),
+                ],
+              ),
+            )
+          else
+            Container(
+              decoration: BoxDecoration(
+                color: isDark ? const Color(0xFF1E293B) : Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: isDark ? const Color(0xFF334155) : Colors.grey.shade200,
+                ),
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: DataTable(
+                    headingRowColor: WidgetStateProperty.all(
+                      isDark ? const Color(0xFF0F172A) : Colors.grey.shade50,
+                    ),
+                    columns: const [
+                      DataColumn(label: Text('When')),
+                      DataColumn(label: Text('Record')),
+                      DataColumn(label: Text('Action')),
+                      DataColumn(label: Text('By')),
+                      DataColumn(label: Text('Reason')),
+                      DataColumn(label: Text('Changes')),
+                    ],
+                    rows: list.map((event) {
+                      final color = _auditActionColors[event.action] ??
+                          Colors.grey.shade600;
+                      return DataRow(
+                        cells: [
+                          DataCell(
+                            Text(
+                              DateFormat('d MMM yyyy, HH:mm')
+                                  .format(event.occurredAt),
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                          ),
+                          DataCell(
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Text(
+                                  event.entityLabel,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                Text(
+                                  _resolveEntityName(event.entityType, event.entityId,
+                                      controller),
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: Colors.grey.shade500,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          DataCell(
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: color.withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(
+                                    color: color.withValues(alpha: 0.4)),
+                              ),
+                              child: Text(
+                                event.action,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: color,
+                                ),
+                              ),
+                            ),
+                          ),
+                          DataCell(
+                            Text(
+                              event.userName.isNotEmpty
+                                  ? event.userName
+                                  : (event.userId.isNotEmpty ? event.userId : 'System'),
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                          ),
+                          DataCell(
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 240),
+                              child: Text(
+                                event.reason ?? '—',
+                                style: const TextStyle(fontSize: 12),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ),
+                          DataCell(
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 300),
+                              child: Text(
+                                event.changeSummaries.isEmpty
+                                    ? '—'
+                                    : event.changeSummaries.join(',  '),
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: Colors.grey.shade600,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ),
+                        ],
+                      );
+                    }).toList(),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      );
+    });
+  }
+
+  /// Staff rows carry a profile id; show the person's name when we have it
+  /// cached, falling back to a shortened id for master-data rows.
+  String _resolveEntityName(
+    String entityType,
+    String entityId,
+    UserManagementController controller,
+  ) {
+    if (entityType == 'profiles') {
+      final match = controller.users.firstWhereOrNull((u) => u.uid == entityId);
+      if (match != null) return match.name;
+    }
+    return entityId.length > 12 ? '${entityId.substring(0, 8)}…' : entityId;
+  }
+
+  Widget _buildAuditFilterBar(
+    BuildContext context,
+    UserManagementController controller,
+    bool isDark,
+  ) {
+    return Row(
+      children: [
+        Expanded(
+          child: TextField(
+            onChanged: (v) => controller.auditSearch.value = v,
+            decoration: InputDecoration(
+              hintText: 'Search by staff member, action, or reason…',
+              prefixIcon: const Icon(LucideIcons.search, size: 18),
+              isDense: true,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 12),
+        DropdownButton<String?>(
+          value: controller.auditEntityFilter.value,
+          hint: const Text('All Records'),
+          underline: const SizedBox.shrink(),
+          items: [
+            const DropdownMenuItem<String?>(
+              value: null,
+              child: Text('All Records'),
+            ),
+            ...controller.auditEntityTypes.map(
+              (t) => DropdownMenuItem<String?>(
+                value: t,
+                child: Text(_entityTypeLabel(t)),
+              ),
+            ),
+          ],
+          onChanged: (v) => controller.auditEntityFilter.value = v,
+        ),
+        const SizedBox(width: 12),
+        DropdownButton<String?>(
+          value: controller.auditActionFilter.value,
+          hint: const Text('All Actions'),
+          underline: const SizedBox.shrink(),
+          items: [
+            const DropdownMenuItem<String?>(
+              value: null,
+              child: Text('All Actions'),
+            ),
+            ...controller.auditActions.map(
+              (a) => DropdownMenuItem<String?>(value: a, child: Text(a)),
+            ),
+          ],
+          onChanged: (v) => controller.auditActionFilter.value = v,
+        ),
+      ],
+    );
+  }
+
+  String _entityTypeLabel(String entityType) {
+    switch (entityType) {
+      case 'profiles':
+        return 'Staff Accounts';
+      case 'wards':
+        return 'Wards';
+      case 'operation_theaters':
+        return 'Operation Theaters';
+      case 'outpatient_clinics':
+        return 'Outpatient Clinics';
+      default:
+        return entityType;
+    }
   }
 
   // --- Roles & Permissions Tab View ---

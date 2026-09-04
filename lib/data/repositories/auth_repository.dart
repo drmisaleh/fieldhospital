@@ -1,3 +1,4 @@
+import '../models/audit_event.dart';
 import '../models/role_definition.dart';
 import '../models/user_profile.dart';
 import '../services/auth_service.dart';
@@ -45,6 +46,18 @@ class AuthRepository {
 
   Future<void> logout() {
     return _authService.logout();
+  }
+
+  Future<List<AuditEvent>> getAuditEvents({
+    String? entityType,
+    String? entityId,
+    int limit = 200,
+  }) {
+    return _authService.getAuditEvents(
+      entityType: entityType,
+      entityId: entityId,
+      limit: limit,
+    );
   }
 
   // Dynamic Role Management

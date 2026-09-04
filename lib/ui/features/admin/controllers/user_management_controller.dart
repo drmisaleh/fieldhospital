@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import '../../../../data/models/app_permissions.dart';
+import '../../../../data/models/audit_event.dart';
 import '../../../../data/models/master_data_audit_event.dart';
 import '../../../../data/models/role_definition.dart';
 import '../../../../data/models/user_profile.dart';
@@ -17,7 +19,14 @@ class UserManagementController extends GetxController {
   final RxString searchQuery = ''.obs;
   final RxnString roleFilter = RxnString();
   final RxnBool statusFilter = RxnBool(); // null = all, true = active, false = disabled
-  final RxInt selectedAdminTab = 0.obs; // 0 = Staff, 1 = Roles & Permissions
+  final RxInt selectedAdminTab = 0.obs; // 0 = Staff, 1 = Roles, 2 = Audit Log
+
+  // --- Audit log ---
+  final RxList<AuditEvent> auditEvents = <AuditEvent>[].obs;
+  final RxBool isAuditLoading = false.obs;
+  final RxnString auditEntityFilter = RxnString();
+  final RxnString auditActionFilter = RxnString();
+  final RxString auditSearch = ''.obs;
 
   UserManagementController(this._authRepo);
 
@@ -26,6 +35,52 @@ class UserManagementController extends GetxController {
     super.onInit();
     fetchUsers();
     fetchRoles();
+    // RLS returns an empty set without view_audit_logs, so skipping the call
+    // for unauthorized users is a courtesy to the network, not the guard.
+    if (_canViewAudit) fetchAuditEvents();
+  }
+
+  bool get _canViewAudit =>
+      Get.isRegistered<AuthController>() &&
+      Get.find<AuthController>().can(AppPermissions.viewAuditLogs);
+
+  Future<void> fetchAuditEvents() async {
+    try {
+      isAuditLoading.value = true;
+      auditEvents.assignAll(await _authRepo.getAuditEvents());
+    } catch (e) {
+      Get.snackbar(
+        'Error Loading Audit Log',
+        e.toString().replaceAll('Exception: ', ''),
+        snackPosition: SnackPosition.BOTTOM,
+      );
+    } finally {
+      isAuditLoading.value = false;
+    }
+  }
+
+  /// Entity types actually present in the loaded trail, for the filter chips.
+  List<String> get auditEntityTypes =>
+      auditEvents.map((e) => e.entityType).toSet().toList()..sort();
+
+  List<String> get auditActions =>
+      auditEvents.map((e) => e.action).toSet().toList()..sort();
+
+  List<AuditEvent> get filteredAuditEvents {
+    final q = auditSearch.value.toLowerCase().trim();
+    return auditEvents.where((e) {
+      final matchesEntity =
+          auditEntityFilter.value == null || e.entityType == auditEntityFilter.value;
+      final matchesAction =
+          auditActionFilter.value == null || e.action == auditActionFilter.value;
+      final matchesSearch = q.isEmpty ||
+          e.userName.toLowerCase().contains(q) ||
+          (e.reason ?? '').toLowerCase().contains(q) ||
+          e.entityLabel.toLowerCase().contains(q) ||
+          e.action.toLowerCase().contains(q);
+      return matchesEntity && matchesAction && matchesSearch;
+    }).toList()
+      ..sort((a, b) => b.occurredAt.compareTo(a.occurredAt));
   }
 
   Future<void> fetchUsers() async {

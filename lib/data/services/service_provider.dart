@@ -7,6 +7,7 @@ import 'supabase_auth_service.dart';
 import 'supabase_database_service.dart';
 import 'supabase_storage_service.dart';
 import '../models/user_profile.dart';
+import '../models/audit_event.dart';
 import '../models/role_definition.dart';
 import '../models/patient.dart';
 import '../models/clinical_service.dart';
@@ -108,6 +109,17 @@ class DelegatingAuthService implements AuthService {
 
   @override
   Future<void> logout() => _sp.auth.logout();
+
+  @override
+  Future<List<AuditEvent>> getAuditEvents({
+    String? entityType,
+    String? entityId,
+    int limit = 200,
+  }) => _sp.auth.getAuditEvents(
+        entityType: entityType,
+        entityId: entityId,
+        limit: limit,
+      );
 
   @override
   Future<List<RoleDefinition>> getRoles() => _sp.auth.getRoles();
