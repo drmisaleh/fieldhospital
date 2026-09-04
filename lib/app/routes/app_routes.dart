@@ -7,6 +7,7 @@ abstract class Routes {
   static const ENCOUNTER_FORM = '/encounter-form';
   static const ENCOUNTER_DETAILS = '/encounter-details';
   static const OT_PORTAL = '/ot-portal';
+  static const DOSSIER = '/dossier';
   static const OPD_PORTAL = '/opd-portal';
   static const ER_PORTAL = '/er-portal';
   static const INPATIENT_PORTAL = '/inpatient-portal';

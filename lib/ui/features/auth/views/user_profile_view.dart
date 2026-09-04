@@ -271,7 +271,7 @@ class _UserProfileViewState extends State<UserProfileView> {
                   borderRadius: BorderRadius.circular(16),
                 ),
                 child: Text(
-                  user.role.displayName,
+                  authCtrl.getRoleDisplayName(user.role),
                   style: const TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.bold,
@@ -440,7 +440,7 @@ class _UserProfileViewState extends State<UserProfileView> {
                                         children: [
                                           const Text('Medical Staff Role', style: TextStyle(fontSize: 11, color: Colors.grey)),
                                           Text(
-                                            user.role.displayName,
+                                            authCtrl.getRoleDisplayName(user.role),
                                             style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
                                           ),
                                         ],
@@ -453,7 +453,7 @@ class _UserProfileViewState extends State<UserProfileView> {
                                         borderRadius: BorderRadius.circular(8),
                                       ),
                                       child: Text(
-                                        user.role.name.toUpperCase(),
+                                        user.role.toUpperCase(),
                                         style: const TextStyle(
                                           fontSize: 11,
                                           fontWeight: FontWeight.bold,

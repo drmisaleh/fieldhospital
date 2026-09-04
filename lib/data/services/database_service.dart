@@ -11,6 +11,7 @@ import '../models/clinical_entry.dart';
 import '../models/diagnosis_model.dart' hide DiagnosisPriority;
 import '../models/clinical_plan_model.dart';
 import '../models/clinical_action_models.dart';
+import '../models/surgical_dossier_models.dart';
 import '../models/fluid_record.dart';
 import '../models/master_data_audit_event.dart';
 import 'medication_scheduler_service.dart';
@@ -44,8 +45,13 @@ abstract class DatabaseService {
   Stream<List<SurgeryActionOrder>> getSurgicalRecordsForEncounter(
     String encounterId,
   );
+  Stream<List<SurgicalProcedure>> getSurgeryProceduresStream(String surgeryId);
+  Stream<List<SurgicalProcedure>> getEncounterProceduresStream(String encounterId);
   Future<String> addSurgicalRecord(SurgeryActionOrder record);
   Future<void> updateSurgicalRecord(SurgeryActionOrder record);
+  Future<String> addSurgeryProcedure(SurgicalProcedure procedure);
+  Future<void> updateSurgeryProcedure(SurgicalProcedure procedure);
+  Future<void> deleteSurgeryProcedure(String procedureId);
   Future<void> updateSurgeryAnesthesia(
     String surgeryId,
     AnesthesiaRecord record,
@@ -53,6 +59,16 @@ abstract class DatabaseService {
   Future<void> updateSurgeryNursing(String surgeryId, NursingRecord record);
   Future<void> updateSurgeryOpReport(String surgeryId, OperativeReport report);
   Future<void> deleteSurgicalRecord(String recordId);
+
+  // Perioperative Dossier Records
+  Stream<WhoSurgicalChecklist?> getWhoChecklistStream(String surgeryId);
+  Future<void> saveWhoChecklist(WhoSurgicalChecklist checklist);
+  Stream<SurgicalAnesthesiaRecord?> getSurgicalAnesthesiaRecordStream(String surgeryId);
+  Future<void> saveSurgicalAnesthesiaRecord(SurgicalAnesthesiaRecord record);
+  Stream<PerioperativeNurseRecord?> getPerioperativeNurseRecordStream(String surgeryId);
+  Future<void> savePerioperativeNurseRecord(PerioperativeNurseRecord record);
+  Stream<PacuRecoveryRecord?> getPacuRecoveryRecordStream(String surgeryId);
+  Future<void> savePacuRecoveryRecord(PacuRecoveryRecord record);
   Stream<List<ClinicalService>> getAllEncountersStream();
 
   Stream<List<Ward>> getWardsStream();
@@ -269,6 +285,8 @@ class MockDatabaseService implements DatabaseService {
   final RxList<VitalEntry> _vitals = <VitalEntry>[].obs;
   final RxList<SurgeryActionOrder> _surgicalRecords =
       <SurgeryActionOrder>[].obs;
+  final RxList<SurgicalProcedure> _surgicalProcedures =
+      <SurgicalProcedure>[].obs;
   final RxList<Ward> _wards = <Ward>[].obs;
   final RxList<OperationTheater> _operationTheaters = <OperationTheater>[].obs;
   final RxList<OutpatientClinic> _outpatientClinics = <OutpatientClinic>[].obs;
@@ -285,6 +303,13 @@ class MockDatabaseService implements DatabaseService {
   final RxList<MedicationOrderActionLog> _medicationOrderActions =
       <MedicationOrderActionLog>[].obs;
   final RxList<FluidRecord> _fluidRecords = <FluidRecord>[].obs;
+  final RxList<WhoSurgicalChecklist> _whoChecklists =
+      <WhoSurgicalChecklist>[].obs;
+  final RxList<SurgicalAnesthesiaRecord> _anesthesiaRecords =
+      <SurgicalAnesthesiaRecord>[].obs;
+  final RxList<PerioperativeNurseRecord> _nurseRecords =
+      <PerioperativeNurseRecord>[].obs;
+  final RxList<PacuRecoveryRecord> _pacuRecords = <PacuRecoveryRecord>[].obs;
 
   MockDatabaseService() {
     _initializeMockData();
@@ -524,7 +549,7 @@ class MockDatabaseService implements DatabaseService {
         waistCircumference: 84,
         hipCircumference: 98,
         notes: 'Baseline admission physical assessment.',
-        recordedBy: 'Nurse Clara Barton',
+        recordedById: 'Nurse Clara Barton',
       ),
       AnthropometricMeasurement(
         id: 'anth_2',
@@ -536,7 +561,7 @@ class MockDatabaseService implements DatabaseService {
         waistCircumference: 83,
         hipCircumference: 97,
         notes: 'Pre-operative check.',
-        recordedBy: 'Dr. Emily Watson',
+        recordedById: 'Dr. Emily Watson',
       ),
       AnthropometricMeasurement(
         id: 'anth_3',
@@ -547,7 +572,7 @@ class MockDatabaseService implements DatabaseService {
         muac: 14.1,
         headCircumference: 51.5,
         notes: 'Pediatric triage assessment - well nourished.',
-        recordedBy: 'Triage Nurse',
+        recordedById: 'Triage Nurse',
       ),
     ]);
 
@@ -834,7 +859,7 @@ class MockDatabaseService implements DatabaseService {
         heartRate: 78,
         temperature: 37.1,
         weight: 82.5,
-        takenBy: 'Nurse Clara Barton',
+        createdBy: 'Nurse Clara Barton',
       ),
       VitalEntry(
         id: 'vital_2_1',
@@ -845,7 +870,7 @@ class MockDatabaseService implements DatabaseService {
         heartRate: 110,
         temperature: 38.9,
         weight: 61.2,
-        takenBy: 'Nurse Alice',
+        createdBy: 'Nurse Alice',
       ),
       VitalEntry(
         id: 'vital_3_1',
@@ -856,7 +881,7 @@ class MockDatabaseService implements DatabaseService {
         heartRate: 85,
         temperature: 36.6,
         weight: 77.0,
-        takenBy: 'Nurse Clara Barton',
+        createdBy: 'Nurse Clara Barton',
       ),
       VitalEntry(
         id: 'vital_4_1',
@@ -867,7 +892,7 @@ class MockDatabaseService implements DatabaseService {
         heartRate: 72,
         temperature: 36.8,
         weight: 69.4,
-        takenBy: 'Nurse Alice',
+        createdBy: 'Nurse Alice',
       ),
     ]);
 
@@ -1325,9 +1350,184 @@ class MockDatabaseService implements DatabaseService {
   }
 
   @override
+  Stream<List<SurgicalProcedure>> getSurgeryProceduresStream(String surgeryId) async* {
+    List<SurgicalProcedure> filter() =>
+        _surgicalProcedures.where((p) => p.surgeryId == surgeryId).toList();
+    yield filter();
+    await for (final _ in _surgicalProcedures.stream) {
+      yield filter();
+    }
+  }
+
+  @override
+  Stream<List<SurgicalProcedure>> getEncounterProceduresStream(String encounterId) async* {
+    List<SurgicalProcedure> filter() =>
+        _surgicalProcedures.where((p) => p.encounterId == encounterId).toList();
+    yield filter();
+    await for (final _ in _surgicalProcedures.stream) {
+      yield filter();
+    }
+  }
+
+  @override
+  Future<String> addSurgeryProcedure(SurgicalProcedure procedure) async {
+    await Future.delayed(const Duration(milliseconds: 200));
+    final id = procedure.id.isEmpty
+        ? 'proc_${DateTime.now().millisecondsSinceEpoch}'
+        : procedure.id;
+    final created = procedure.copyWith(id: id);
+    _surgicalProcedures.add(created);
+    return id;
+  }
+
+  @override
+  Future<void> updateSurgeryProcedure(SurgicalProcedure procedure) async {
+    await Future.delayed(const Duration(milliseconds: 200));
+    final idx = _surgicalProcedures.indexWhere((p) => p.id == procedure.id);
+    if (idx != -1) {
+      _surgicalProcedures[idx] = procedure;
+    }
+  }
+
+  @override
+  Future<void> deleteSurgeryProcedure(String procedureId) async {
+    await Future.delayed(const Duration(milliseconds: 200));
+    _surgicalProcedures.removeWhere((p) => p.id == procedureId);
+  }
+
+  @override
   Future<void> deleteSurgicalRecord(String recordId) async {
     await Future.delayed(const Duration(milliseconds: 300));
     _surgicalRecords.removeWhere((s) => s.id == recordId);
+    _surgicalProcedures.removeWhere((p) => p.surgeryId == recordId);
+    _whoChecklists.removeWhere((w) => w.surgeryId == recordId);
+    _anesthesiaRecords.removeWhere((a) => a.surgeryId == recordId);
+    _nurseRecords.removeWhere((n) => n.surgeryId == recordId);
+    _pacuRecords.removeWhere((p) => p.surgeryId == recordId);
+  }
+
+  // --- Mock Surgical Dossier Records ---
+
+  @override
+  Stream<WhoSurgicalChecklist?> getWhoChecklistStream(String surgeryId) async* {
+    WhoSurgicalChecklist? find() {
+      final matches = _whoChecklists.where((w) => w.surgeryId == surgeryId);
+      return matches.isEmpty ? null : matches.first;
+    }
+    yield find();
+    await for (final _ in _whoChecklists.stream) {
+      yield find();
+    }
+  }
+
+  @override
+  Future<void> saveWhoChecklist(WhoSurgicalChecklist checklist) async {
+    await Future.delayed(const Duration(milliseconds: 200));
+    final idx = _whoChecklists.indexWhere(
+      (w) => w.id == checklist.id || w.surgeryId == checklist.surgeryId,
+    );
+    if (idx != -1) {
+      _whoChecklists[idx] = checklist;
+    } else {
+      final id = checklist.id.isEmpty
+          ? 'who_${DateTime.now().millisecondsSinceEpoch}'
+          : checklist.id;
+      _whoChecklists.add(checklist.copyWith(id: id));
+    }
+  }
+
+  @override
+  Stream<SurgicalAnesthesiaRecord?> getSurgicalAnesthesiaRecordStream(
+    String surgeryId,
+  ) async* {
+    SurgicalAnesthesiaRecord? find() {
+      final matches = _anesthesiaRecords.where((a) => a.surgeryId == surgeryId);
+      return matches.isEmpty ? null : matches.first;
+    }
+    yield find();
+    await for (final _ in _anesthesiaRecords.stream) {
+      yield find();
+    }
+  }
+
+  @override
+  Future<void> saveSurgicalAnesthesiaRecord(
+    SurgicalAnesthesiaRecord record,
+  ) async {
+    await Future.delayed(const Duration(milliseconds: 200));
+    final idx = _anesthesiaRecords.indexWhere(
+      (a) => a.id == record.id || a.surgeryId == record.surgeryId,
+    );
+    if (idx != -1) {
+      _anesthesiaRecords[idx] = record;
+    } else {
+      final id = record.id.isEmpty
+          ? 'anes_${DateTime.now().millisecondsSinceEpoch}'
+          : record.id;
+      _anesthesiaRecords.add(record.copyWith(id: id));
+    }
+  }
+
+  @override
+  Stream<PerioperativeNurseRecord?> getPerioperativeNurseRecordStream(
+    String surgeryId,
+  ) async* {
+    PerioperativeNurseRecord? find() {
+      final matches = _nurseRecords.where((n) => n.surgeryId == surgeryId);
+      return matches.isEmpty ? null : matches.first;
+    }
+    yield find();
+    await for (final _ in _nurseRecords.stream) {
+      yield find();
+    }
+  }
+
+  @override
+  Future<void> savePerioperativeNurseRecord(
+    PerioperativeNurseRecord record,
+  ) async {
+    await Future.delayed(const Duration(milliseconds: 200));
+    final idx = _nurseRecords.indexWhere(
+      (n) => n.id == record.id || n.surgeryId == record.surgeryId,
+    );
+    if (idx != -1) {
+      _nurseRecords[idx] = record;
+    } else {
+      final id = record.id.isEmpty
+          ? 'nurse_${DateTime.now().millisecondsSinceEpoch}'
+          : record.id;
+      _nurseRecords.add(record.copyWith(id: id));
+    }
+  }
+
+  @override
+  Stream<PacuRecoveryRecord?> getPacuRecoveryRecordStream(
+    String surgeryId,
+  ) async* {
+    PacuRecoveryRecord? find() {
+      final matches = _pacuRecords.where((p) => p.surgeryId == surgeryId);
+      return matches.isEmpty ? null : matches.first;
+    }
+    yield find();
+    await for (final _ in _pacuRecords.stream) {
+      yield find();
+    }
+  }
+
+  @override
+  Future<void> savePacuRecoveryRecord(PacuRecoveryRecord record) async {
+    await Future.delayed(const Duration(milliseconds: 200));
+    final idx = _pacuRecords.indexWhere(
+      (p) => p.id == record.id || p.surgeryId == record.surgeryId,
+    );
+    if (idx != -1) {
+      _pacuRecords[idx] = record;
+    } else {
+      final id = record.id.isEmpty
+          ? 'pacu_${DateTime.now().millisecondsSinceEpoch}'
+          : record.id;
+      _pacuRecords.add(record.copyWith(id: id));
+    }
   }
 
   @override
@@ -2086,6 +2286,15 @@ class MockDatabaseService implements DatabaseService {
       map['updatedAt'] = AppDateTimeUtils.toUtcIsoRequired(now);
       final parsedAction = parseClinicalActionFromMap(map);
       _clinicalActions.add(parsedAction);
+
+      if (act is DispositionActionOrder) {
+        await _processMockDispositionAction(
+          act,
+          planId,
+          user?.uid,
+          user?.name,
+        );
+      }
     }
 
     return planId;
@@ -2257,6 +2466,126 @@ class MockDatabaseService implements DatabaseService {
           ),
         );
       }
+    }
+  }
+
+  Future<void> _processMockDispositionAction(
+    DispositionActionOrder action,
+    String planId, [
+    String? clinicianId,
+    String? clinicianName,
+  ]) async {
+    final now = DateTime.now();
+    final dType = action.resolvedDischargeType;
+    String? followUpEncId;
+
+    // Find parent encounter
+    final encIdx = _encounters.indexWhere((e) => e.id == action.encounterId);
+    final parentEnc = encIdx >= 0 ? _encounters[encIdx] : null;
+
+    if (dType == DischargeType.scheduleOpd) {
+      final opdEncounter = ClinicalService(
+        id: 'enc_opd_${DateTime.now().millisecondsSinceEpoch}',
+        patientId: action.patientId,
+        type: ServiceType.opd,
+        timestamp: now,
+        createdBy: clinicianId,
+        admissionDateTime:
+            action.followUpDate ?? now.add(const Duration(days: 3)),
+        parentEncounterId: action.encounterId,
+        isAdmissionScheduled: true,
+        clinicId: action.clinicId,
+        clinicName: action.clinicName,
+      );
+      _encounters.insert(0, opdEncounter);
+      followUpEncId = opdEncounter.id;
+
+      final reason = (action.dischargeInstructions ?? '').trim();
+      if (reason.isNotEmpty) {
+        final entry = ClinicalEntry(
+          id: 'entry_${now.millisecondsSinceEpoch}',
+          encounterId: followUpEncId,
+          patientId: action.patientId,
+          type: ClinicalEntryType.initialAssessment,
+          authorId: clinicianId ?? '',
+          authorName: clinicianName ?? 'Clinician',
+          authorRole: 'Provider',
+          createdAt: now,
+          initialAssessment: InitialAssessmentData(
+            chiefComplaint: reason,
+            hpi: '',
+            pastMedicalHistory: '',
+            physicalExam: PhysicalExamData(generalAppearance: ''),
+          ),
+        );
+        _clinicalEntries.insert(0, entry);
+      }
+    } else if (dType == DischargeType.proceededToAdmission) {
+      final admEncounter = ClinicalService(
+        id: 'enc_adm_${DateTime.now().millisecondsSinceEpoch}',
+        patientId: action.patientId,
+        type: ServiceType.admission,
+        timestamp: now,
+        createdBy: clinicianId,
+        icrcId: parentEnc?.icrcId,
+        admissionDateTime: now,
+        wardNumber: action.wardNumber ?? action.destination,
+        bedNumber: action.bedNumber,
+        parentEncounterId: action.encounterId,
+      );
+      _encounters.insert(0, admEncounter);
+      followUpEncId = admEncounter.id;
+    } else if (dType == DischargeType.scheduledAdmission) {
+      final schedEncounter = ClinicalService(
+        id: 'enc_sched_${DateTime.now().millisecondsSinceEpoch}',
+        patientId: action.patientId,
+        type: ServiceType.admission,
+        isDaycare: action.isDaycare ?? false,
+        timestamp: now,
+        createdBy: clinicianId,
+        icrcId: parentEnc?.icrcId,
+        admissionDateTime:
+            action.followUpDate ?? now.add(const Duration(days: 7)),
+        parentEncounterId: action.encounterId,
+        isAdmissionScheduled: true,
+      );
+      _encounters.insert(0, schedEncounter);
+      followUpEncId = schedEncounter.id;
+    }
+
+    // Save discharge summary clinical entry
+    final summaryText = action.dischargeSummary ?? action.dischargeInstructions;
+    if (summaryText != null && summaryText.trim().isNotEmpty) {
+      final summaryEntry = ClinicalEntry(
+        id: 'entry_${DateTime.now().millisecondsSinceEpoch}_sum',
+        encounterId: action.encounterId,
+        patientId: action.patientId,
+        type: ClinicalEntryType.genericNote,
+        authorId: clinicianId ?? '',
+        authorName: clinicianName ?? 'Clinician',
+        authorRole: 'Provider',
+        createdAt: now,
+        genericNote: GenericNoteData(
+          title: 'Discharge Summary',
+          content: summaryText.trim(),
+          category: 'Discharge Summary',
+        ),
+      );
+      _clinicalEntries.insert(0, summaryEntry);
+    }
+
+    // Update parent encounter
+    if (encIdx >= 0) {
+      _encounters[encIdx] = _encounters[encIdx].copyWith(
+        dischargeDateTime: action.dischargeDateTime ?? now,
+        referredHospitalName:
+            dType == DischargeType.referToHospital ? action.destination : null,
+        clearReferredHospitalName: dType != DischargeType.referToHospital,
+        dischargeType: dType,
+        followUpEncounterId:
+            followUpEncId ?? _encounters[encIdx].followUpEncounterId,
+      );
+      _encounters.refresh();
     }
   }
 

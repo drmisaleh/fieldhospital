@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'package:get/get.dart';
+import '../models/app_permissions.dart';
 import '../models/master_data_audit_event.dart';
+import '../models/role_definition.dart';
 import '../models/user_profile.dart';
 
 abstract class AuthService {
@@ -11,7 +13,7 @@ abstract class AuthService {
     String email,
     String password,
     String name,
-    UserRole role,
+    String role,
   );
   Future<UserProfile> updateProfile({String? name, String? photoUrl});
   Future<List<UserProfile>> getAllUsers();
@@ -20,11 +22,119 @@ abstract class AuthService {
   Future<void> toggleUserActiveStatus(String uid, bool isActive);
   Future<void> deleteUser(String uid);
   Future<void> logout();
+
+  // Dynamic Role Management
+  Future<List<RoleDefinition>> getRoles();
+  Future<RoleDefinition> createRole(RoleDefinition role);
+  Future<RoleDefinition> updateRole(RoleDefinition role);
+  Future<void> deleteRole(String roleId);
 }
 
 class MockAuthService implements AuthService {
   final _currentUser = Rxn<UserProfile>();
   final _authController = StreamController<UserProfile?>.broadcast();
+
+  static final List<RoleDefinition> mockRoles = [
+    RoleDefinition(
+      id: AppRoles.admin,
+      name: 'Administrator',
+      description: 'Full system access and user/role administration',
+      isSystem: true,
+      permissions: AppPermissions.all.map((p) => p.code).toList(),
+    ),
+    const RoleDefinition(
+      id: 'doctor',
+      name: 'Medical Doctor',
+      description: 'Clinical evaluation, diagnosis, prescribing, and ordering',
+      isSystem: true,
+      permissions: [
+        AppPermissions.createEncounter,
+        AppPermissions.editEncounter,
+        AppPermissions.closeEncounter,
+        AppPermissions.triagePatient,
+        AppPermissions.recordVitals,
+        AppPermissions.recordAnthropometrics,
+        AppPermissions.recordFluids,
+        AppPermissions.addDiagnosis,
+        AppPermissions.createClinicalPlan,
+        AppPermissions.enterProgressNote,
+        AppPermissions.prescribeMedication,
+        AppPermissions.modifyMedicationOrder,
+        AppPermissions.administerMedication,
+        AppPermissions.accessErPortal,
+        AppPermissions.accessOpdPortal,
+        AppPermissions.accessInpatientPortal,
+        AppPermissions.accessOtPortal,
+        AppPermissions.scheduleSurgery,
+        AppPermissions.editSurgicalChecklist,
+        AppPermissions.editOperativeNote,
+        AppPermissions.managePacu,
+      ],
+    ),
+    const RoleDefinition(
+      id: 'surgeon',
+      name: 'Surgeon',
+      description: 'Surgical procedures, operative notes, and OT management',
+      isSystem: false,
+      permissions: [
+        AppPermissions.createEncounter,
+        AppPermissions.editEncounter,
+        AppPermissions.closeEncounter,
+        AppPermissions.addDiagnosis,
+        AppPermissions.createClinicalPlan,
+        AppPermissions.enterProgressNote,
+        AppPermissions.prescribeMedication,
+        AppPermissions.modifyMedicationOrder,
+        AppPermissions.accessOtPortal,
+        AppPermissions.accessInpatientPortal,
+        AppPermissions.scheduleSurgery,
+        AppPermissions.editSurgicalChecklist,
+        AppPermissions.editOperativeNote,
+        AppPermissions.managePacu,
+      ],
+    ),
+    const RoleDefinition(
+      id: 'nurse',
+      name: 'Clinical Nurse',
+      description: 'Vitals, bedside interventions, MAR medication administration, and intake',
+      isSystem: true,
+      permissions: [
+        AppPermissions.createEncounter,
+        AppPermissions.editEncounter,
+        AppPermissions.triagePatient,
+        AppPermissions.recordVitals,
+        AppPermissions.recordAnthropometrics,
+        AppPermissions.recordFluids,
+        AppPermissions.nursingCarePlans,
+        AppPermissions.enterProgressNote,
+        AppPermissions.administerMedication,
+        AppPermissions.accessErPortal,
+        AppPermissions.accessOpdPortal,
+        AppPermissions.accessInpatientPortal,
+        AppPermissions.managePacu,
+      ],
+    ),
+    const RoleDefinition(
+      id: 'labTech',
+      name: 'Laboratory Technician',
+      description: 'Lab queue, specimen management, and test results entry',
+      isSystem: true,
+      permissions: [
+        AppPermissions.accessLabPortal,
+        AppPermissions.enterLabResults,
+      ],
+    ),
+    const RoleDefinition(
+      id: 'xrayTech',
+      name: 'Radiology Technician',
+      description: 'Radiology queue and imaging completion',
+      isSystem: true,
+      permissions: [
+        AppPermissions.accessRadiologyPortal,
+        AppPermissions.uploadImaging,
+      ],
+    ),
+  ];
 
   // Prepopulated staff roles for testing
   static final List<UserProfile> mockStaff = [
@@ -32,42 +142,48 @@ class MockAuthService implements AuthService {
       uid: 'admin1',
       name: 'Dr. Sarah Carter (Admin)',
       email: 'admin@icrc-hospital.org',
-      role: UserRole.admin,
+      role: AppRoles.admin,
+      roleDisplayName: 'Administrator',
       isActive: true,
     ),
     UserProfile(
       uid: 'doctor1',
       name: 'Dr. James Smith',
       email: 'doctor@icrc-hospital.org',
-      role: UserRole.doctor,
+      role: 'doctor',
+      roleDisplayName: 'Medical Doctor',
       isActive: true,
     ),
     UserProfile(
       uid: 'doctor2',
       name: 'Dr. Emily Watson',
       email: 'surgeon@icrc-hospital.org',
-      role: UserRole.doctor,
+      role: 'surgeon',
+      roleDisplayName: 'Surgeon',
       isActive: true,
     ),
     UserProfile(
       uid: 'nurse1',
       name: 'Nurse Clara Barton',
       email: 'nurse@icrc-hospital.org',
-      role: UserRole.nurse,
+      role: 'nurse',
+      roleDisplayName: 'Clinical Nurse',
       isActive: true,
     ),
     UserProfile(
       uid: 'tech1',
       name: 'Alex Rivera (X-Ray)',
       email: 'xray@icrc-hospital.org',
-      role: UserRole.xrayTech,
+      role: 'xrayTech',
+      roleDisplayName: 'Radiology Technician',
       isActive: true,
     ),
     UserProfile(
       uid: 'tech2',
       name: 'Dana Vance (Lab)',
       email: 'lab@icrc-hospital.org',
-      role: UserRole.labTech,
+      role: 'labTech',
+      roleDisplayName: 'Laboratory Technician',
       isActive: false,
     ),
   ];
@@ -86,12 +202,12 @@ class MockAuthService implements AuthService {
 
   @override
   Future<UserProfile> login(String email, String password) async {
-    await Future.delayed(const Duration(milliseconds: 600)); // Simulate delay
+    await Future.delayed(const Duration(milliseconds: 600));
 
     final found = mockStaff.firstWhere(
       (u) => u.email.toLowerCase() == email.toLowerCase().trim(),
       orElse: () => throw Exception(
-        'User not found. Use a valid mock email (doctor@icrc-hospital.org, nurse@icrc-hospital.org, etc.)',
+        'User not found. Use a valid email (admin@icrc-hospital.org, doctor@icrc-hospital.org, etc.)',
       ),
     );
 
@@ -105,7 +221,7 @@ class MockAuthService implements AuthService {
     String email,
     String password,
     String name,
-    UserRole role,
+    String role,
   ) async {
     await Future.delayed(const Duration(milliseconds: 800));
 
@@ -136,7 +252,6 @@ class MockAuthService implements AuthService {
       _currentUser.value = updated;
       _authController.add(updated);
 
-      // Update in mockStaff array too
       final idx = mockStaff.indexWhere((u) => u.uid == updated.uid);
       if (idx != -1) {
         mockStaff[idx] = updated;
@@ -231,9 +346,45 @@ class MockAuthService implements AuthService {
     _authController.add(null);
   }
 
-  void switchRole(UserRole role) {
+  @override
+  Future<List<RoleDefinition>> getRoles() async {
+    await Future.delayed(const Duration(milliseconds: 150));
+    return List<RoleDefinition>.from(mockRoles);
+  }
+
+  @override
+  Future<RoleDefinition> createRole(RoleDefinition role) async {
+    await Future.delayed(const Duration(milliseconds: 200));
+    mockRoles.add(role);
+    return role;
+  }
+
+  @override
+  Future<RoleDefinition> updateRole(RoleDefinition role) async {
+    await Future.delayed(const Duration(milliseconds: 200));
+    final idx = mockRoles.indexWhere((r) => r.id == role.id);
+    if (idx != -1) {
+      mockRoles[idx] = role;
+    } else {
+      mockRoles.add(role);
+    }
+    return role;
+  }
+
+  @override
+  Future<void> deleteRole(String roleId) async {
+    await Future.delayed(const Duration(milliseconds: 200));
+    final target = mockRoles.firstWhereOrNull((r) => r.id == roleId);
+    if (target?.isSystem == true) {
+      throw Exception('System roles cannot be deleted');
+    }
+    mockRoles.removeWhere((r) => r.id == roleId);
+  }
+
+  void switchRole(String roleId) {
     final staffWithRole = mockStaff.firstWhere(
-      (element) => element.role == role,
+      (element) => element.role == roleId,
+      orElse: () => mockStaff.first,
     );
     _currentUser.value = staffWithRole;
     _authController.add(staffWithRole);

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:get/get.dart';
 import '../../../../data/models/diagnosis_model.dart';
+import '../../../../data/models/user_profile.dart';
 import '../../../../data/services/database_service.dart';
 import '../../../../data/services/service_provider.dart';
 import '../../auth/controllers/auth_controller.dart';
@@ -24,6 +25,7 @@ class DiagnosisController extends GetxController {
   StreamSubscription? _patientSub;
 
   void initEncounter(String encounterId, String patientId) {
+    if (currentEncounterId == encounterId && currentPatientId == patientId) return;
     currentEncounterId = encounterId;
     currentPatientId = patientId;
 

@@ -1,4 +1,5 @@
 import '../models/clinical_action_models.dart';
+import '../models/surgical_dossier_models.dart';
 import '../models/operation_theater.dart';
 import '../services/database_service.dart';
 
@@ -40,6 +41,26 @@ class SurgeryRepository {
     return _db.updateSurgeryOpReport(surgeryId, report);
   }
 
+  Stream<List<SurgicalProcedure>> getSurgeryProcedures(String surgeryId) {
+    return _db.getSurgeryProceduresStream(surgeryId);
+  }
+
+  Stream<List<SurgicalProcedure>> getEncounterProcedures(String encounterId) {
+    return _db.getEncounterProceduresStream(encounterId);
+  }
+
+  Future<String> addProcedure(SurgicalProcedure procedure) {
+    return _db.addSurgeryProcedure(procedure);
+  }
+
+  Future<void> updateProcedure(SurgicalProcedure procedure) {
+    return _db.updateSurgeryProcedure(procedure);
+  }
+
+  Future<void> deleteProcedure(String procedureId) {
+    return _db.deleteSurgeryProcedure(procedureId);
+  }
+
   Stream<List<OperationTheater>> getOTsStream() {
     return _db.getOTsStream();
   }
@@ -54,5 +75,43 @@ class SurgeryRepository {
 
   Future<void> deleteOT(String otId) {
     return _db.deleteOT(otId);
+  }
+
+  // --- Surgical Case Dossier Methods ---
+
+  Stream<WhoSurgicalChecklist?> getWhoChecklist(String surgeryId) {
+    return _db.getWhoChecklistStream(surgeryId);
+  }
+
+  Future<void> saveWhoChecklist(WhoSurgicalChecklist checklist) {
+    return _db.saveWhoChecklist(checklist);
+  }
+
+  Stream<SurgicalAnesthesiaRecord?> getSurgicalAnesthesiaRecord(
+    String surgeryId,
+  ) {
+    return _db.getSurgicalAnesthesiaRecordStream(surgeryId);
+  }
+
+  Future<void> saveSurgicalAnesthesiaRecord(SurgicalAnesthesiaRecord record) {
+    return _db.saveSurgicalAnesthesiaRecord(record);
+  }
+
+  Stream<PerioperativeNurseRecord?> getPerioperativeNurseRecord(
+    String surgeryId,
+  ) {
+    return _db.getPerioperativeNurseRecordStream(surgeryId);
+  }
+
+  Future<void> savePerioperativeNurseRecord(PerioperativeNurseRecord record) {
+    return _db.savePerioperativeNurseRecord(record);
+  }
+
+  Stream<PacuRecoveryRecord?> getPacuRecoveryRecord(String surgeryId) {
+    return _db.getPacuRecoveryRecordStream(surgeryId);
+  }
+
+  Future<void> savePacuRecoveryRecord(PacuRecoveryRecord record) {
+    return _db.savePacuRecoveryRecord(record);
   }
 }

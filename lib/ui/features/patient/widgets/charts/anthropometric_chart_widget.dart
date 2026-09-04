@@ -212,10 +212,10 @@ class _AnthropometricChartWidgetState extends State<AnthropometricChartWidget> {
               );
             },
           ),
-          if (m.recordedBy != null || m.recordedById != null) ...[
+          if (m.recordedById != null) ...[
             const SizedBox(height: 8),
             Text(
-              'Recorded by ${Get.find<AuthController>().getUserName(m.recordedById ?? m.recordedBy)}',
+              'Recorded by ${Get.find<AuthController>().getUserName(m.recordedById)}',
               style: TextStyle(
                 fontSize: 10,
                 color: isDark ? Colors.white38 : Colors.grey,
@@ -297,9 +297,9 @@ class _AnthropometricChartWidgetState extends State<AnthropometricChartWidget> {
                         ),
                       ),
                     ),
-                    if (m.recordedBy != null || m.recordedById != null)
+                    if (m.recordedById != null)
                       Text(
-                        Get.find<AuthController>().getUserName(m.recordedById ?? m.recordedBy),
+                        Get.find<AuthController>().getUserName(m.recordedById),
                         style: TextStyle(
                           fontSize: 10,
                           color: isDark ? Colors.white38 : Colors.grey,

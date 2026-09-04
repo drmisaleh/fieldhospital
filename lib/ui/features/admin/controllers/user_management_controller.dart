@@ -1,18 +1,23 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import '../../../../data/models/master_data_audit_event.dart';
+import '../../../../data/models/role_definition.dart';
 import '../../../../data/models/user_profile.dart';
 import '../../../../data/repositories/auth_repository.dart';
 import '../../../../data/services/auth_service.dart';
+import '../../auth/controllers/auth_controller.dart';
 
 class UserManagementController extends GetxController {
   final AuthRepository _authRepo;
 
   final RxList<UserProfile> users = <UserProfile>[].obs;
+  final RxList<RoleDefinition> roles = <RoleDefinition>[].obs;
   final RxBool isLoading = false.obs;
+  final RxBool isRolesLoading = false.obs;
   final RxString searchQuery = ''.obs;
-  final Rxn<UserRole> roleFilter = Rxn<UserRole>();
+  final RxnString roleFilter = RxnString();
   final RxnBool statusFilter = RxnBool(); // null = all, true = active, false = disabled
+  final RxInt selectedAdminTab = 0.obs; // 0 = Staff, 1 = Roles & Permissions
 
   UserManagementController(this._authRepo);
 
@@ -20,6 +25,7 @@ class UserManagementController extends GetxController {
   void onInit() {
     super.onInit();
     fetchUsers();
+    fetchRoles();
   }
 
   Future<void> fetchUsers() async {
@@ -35,6 +41,25 @@ class UserManagementController extends GetxController {
       );
     } finally {
       isLoading.value = false;
+    }
+  }
+
+  Future<void> fetchRoles() async {
+    try {
+      isRolesLoading.value = true;
+      final result = await _authRepo.getRoles();
+      roles.assignAll(result);
+      if (Get.isRegistered<AuthController>()) {
+        Get.find<AuthController>().loadRolesCache();
+      }
+    } catch (e) {
+      Get.snackbar(
+        'Error Loading Roles',
+        e.toString().replaceAll('Exception: ', ''),
+        snackPosition: SnackPosition.BOTTOM,
+      );
+    } finally {
+      isRolesLoading.value = false;
     }
   }
 
@@ -55,16 +80,22 @@ class UserManagementController extends GetxController {
   int get totalUsersCount => users.length;
   int get activeUsersCount => users.where((u) => u.isActive).length;
   int get disabledUsersCount => users.where((u) => !u.isActive).length;
-  int get doctorsCount => users.where((u) => u.role == UserRole.doctor).length;
+  int get doctorsCount => users.where((u) => u.isDoctor).length;
 
   UserProfile? get _currentActor =>
       Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
+
+  String getRoleDisplayName(String roleId) {
+    final r = roles.firstWhereOrNull((element) => element.id == roleId);
+    if (r != null) return r.name;
+    return roleId.substring(0, 1).toUpperCase() + roleId.substring(1);
+  }
 
   Future<void> createUser({
     required String name,
     required String email,
     required String password,
-    required UserRole role,
+    required String role,
     bool isActive = true,
   }) async {
     try {
@@ -92,7 +123,7 @@ class UserManagementController extends GetxController {
       users.add(created);
       Get.snackbar(
         'User Created',
-        'Staff user ${created.name} (${created.role.displayName}) created successfully.',
+        'Staff user ${created.name} (${getRoleDisplayName(created.role)}) created successfully.',
         backgroundColor: const Color(0xFF0D9488),
         colorText: Colors.white,
         snackPosition: SnackPosition.TOP,
@@ -129,8 +160,8 @@ class UserManagementController extends GetxController {
         }
         if (oldUser.role != updatedUser.role) {
           changes['role'] = {
-            'from': oldUser.role.displayName,
-            'to': updatedUser.role.displayName,
+            'from': getRoleDisplayName(oldUser.role),
+            'to': getRoleDisplayName(updatedUser.role),
           };
         }
         if (oldUser.isActive != updatedUser.isActive) {
@@ -241,6 +272,107 @@ class UserManagementController extends GetxController {
       Get.snackbar(
         'User Deleted',
         'Staff profile deleted successfully.',
+        backgroundColor: Colors.red.shade700,
+        colorText: Colors.white,
+        snackPosition: SnackPosition.TOP,
+      );
+    } catch (e) {
+      Get.snackbar(
+        'Delete Failed',
+        e.toString().replaceAll('Exception: ', ''),
+        snackPosition: SnackPosition.BOTTOM,
+      );
+    }
+  }
+
+  // --- Dynamic Role Management Methods ---
+
+  Future<void> createRole(RoleDefinition role) async {
+    try {
+      isLoading.value = true;
+      final created = await _authRepo.createRole(role);
+      roles.add(created);
+      if (Get.isRegistered<AuthController>()) {
+        await Get.find<AuthController>().loadRolesCache();
+      }
+      Get.snackbar(
+        'Role Created',
+        'Role "${created.name}" created with ${created.permissions.length} permissions.',
+        backgroundColor: const Color(0xFF0D9488),
+        colorText: Colors.white,
+        snackPosition: SnackPosition.TOP,
+      );
+    } catch (e) {
+      Get.snackbar(
+        'Failed to Create Role',
+        e.toString().replaceAll('Exception: ', ''),
+        snackPosition: SnackPosition.BOTTOM,
+      );
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
+  Future<void> updateRole(RoleDefinition role) async {
+    try {
+      isLoading.value = true;
+      final updated = await _authRepo.updateRole(role);
+      final idx = roles.indexWhere((r) => r.id == role.id);
+      if (idx != -1) {
+        roles[idx] = updated;
+      }
+      if (Get.isRegistered<AuthController>()) {
+        await Get.find<AuthController>().loadRolesCache();
+      }
+      Get.snackbar(
+        'Role Updated',
+        'Role "${updated.name}" updated successfully.',
+        backgroundColor: const Color(0xFF0D9488),
+        colorText: Colors.white,
+        snackPosition: SnackPosition.TOP,
+      );
+    } catch (e) {
+      Get.snackbar(
+        'Failed to Update Role',
+        e.toString().replaceAll('Exception: ', ''),
+        snackPosition: SnackPosition.BOTTOM,
+      );
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
+  Future<void> deleteRole(String roleId) async {
+    try {
+      final target = roles.firstWhereOrNull((r) => r.id == roleId);
+      if (target?.isSystem == true) {
+        Get.snackbar(
+          'Protected System Role',
+          'System roles cannot be deleted.',
+          snackPosition: SnackPosition.BOTTOM,
+        );
+        return;
+      }
+
+      // Check if any user is currently assigned to this role
+      final assignedCount = users.where((u) => u.role == roleId).length;
+      if (assignedCount > 0) {
+        Get.snackbar(
+          'Role In Use',
+          'Cannot delete role: $assignedCount staff member(s) are currently assigned to it.',
+          snackPosition: SnackPosition.BOTTOM,
+        );
+        return;
+      }
+
+      await _authRepo.deleteRole(roleId);
+      roles.removeWhere((r) => r.id == roleId);
+      if (Get.isRegistered<AuthController>()) {
+        await Get.find<AuthController>().loadRolesCache();
+      }
+      Get.snackbar(
+        'Role Deleted',
+        'Custom role deleted.',
         backgroundColor: Colors.red.shade700,
         colorText: Colors.white,
         snackPosition: SnackPosition.TOP,

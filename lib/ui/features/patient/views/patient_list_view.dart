@@ -8,6 +8,7 @@ import '../controllers/patient_controller.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/models/user_profile.dart';
+import '../../../../data/models/app_permissions.dart';
 import '../../../../app/routes/app_routes.dart';
 
 class PatientListView extends StatefulWidget {
@@ -95,9 +96,8 @@ class _PatientListViewState extends State<PatientListView> {
         title: const Text('Patient Registry'),
         actions: [
           Obx(() {
-            final role = authCtrl.user.value?.role;
-            // Admin and Doctor roles only can register patients
-            if (role == UserRole.admin || role == UserRole.doctor) {
+            // Check permission to register patients
+            if (authCtrl.can(AppPermissions.createEncounter)) {
               return Padding(
                 padding: const EdgeInsets.only(right: 16.0),
                 child: ElevatedButton.icon(
@@ -119,8 +119,7 @@ class _PatientListViewState extends State<PatientListView> {
         ],
       ),
       floatingActionButton: Obx(() {
-        final role = authCtrl.user.value?.role;
-        if (role == UserRole.admin || role == UserRole.doctor) {
+        if (authCtrl.can(AppPermissions.createEncounter)) {
           return FloatingActionButton(
             onPressed: () => _showRegisterPatientDialog(context, patientCtrl),
             tooltip: 'Register New Patient',

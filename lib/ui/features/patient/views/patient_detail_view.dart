@@ -4,6 +4,7 @@ import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:intl/intl.dart';
 import '../controllers/patient_controller.dart';
+import '../controllers/diagnosis_controller.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../surgery/controllers/surgery_controller.dart';
 import '../../../../data/models/patient.dart';
@@ -12,7 +13,9 @@ import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/anthropometric_measurement.dart';
 import '../../../../data/models/surgical_record.dart';
 import '../../../../data/models/clinical_action_models.dart';
+import '../../../../data/models/clinical_plan_model.dart';
 import '../../../../data/models/user_profile.dart';
+import '../../../../data/models/app_permissions.dart';
 import '../../dashboard/controllers/dashboard_controller.dart';
 import '../../../widgets/attachment_section.dart';
 import '../../../widgets/anthropometric_trend_chart.dart';
@@ -21,6 +24,30 @@ import '../../../widgets/edit_allergies_dialog.dart';
 import '../../../widgets/edit_triage_dialog.dart';
 import '../../../widgets/edit_anthropometrics_dialog.dart';
 import '../widgets/clinical_plan_dialog.dart';
+
+List<String> _resolveActiveDiagnoses(PatientController patientCtrl) {
+  final Set<String> result = {};
+  if (Get.isRegistered<DiagnosisController>()) {
+    final dxCtrl = Get.find<DiagnosisController>();
+    for (final d in dxCtrl.activeDiagnoses) {
+      if (d.diagnosisName.trim().isNotEmpty) result.add(d.diagnosisName.trim());
+    }
+    for (final d in dxCtrl.encounterDiagnoses) {
+      if (d.diagnosisName.trim().isNotEmpty) result.add(d.diagnosisName.trim());
+    }
+    for (final d in dxCtrl.patientChronicProblems) {
+      if (d.diagnosisName.trim().isNotEmpty) result.add(d.diagnosisName.trim());
+    }
+  }
+  for (final e in patientCtrl.selectedEncounterClinicalEntries) {
+    if (e.type == ClinicalEntryType.diagnosis && e.diagnosis != null) {
+      if (e.diagnosis!.diagnosisName.trim().isNotEmpty) {
+        result.add(e.diagnosis!.diagnosisName.trim());
+      }
+    }
+  }
+  return result.toList();
+}
 
 class TimelineEvent {
   final String id;
@@ -600,7 +627,7 @@ class PatientDetailView extends StatelessWidget {
       final role = authCtrl.user.value?.role;
       final List<Map<String, dynamic>> actions = [];
 
-      if (role == UserRole.admin || role == UserRole.doctor) {
+      if (authCtrl.can(AppPermissions.createEncounter)) {
         actions.addAll([
           {
             'label': 'Log OPD Visit',
@@ -642,30 +669,24 @@ class PatientDetailView extends StatelessWidget {
               },
             ),
           },
-          {
-            'label': 'Log Anthropometrics',
-            'icon': LucideIcons.scale,
-            'color': const Color(0xFF059669),
-            'action': () =>
-                _showLogAnthropometricsDialog(context, patient, patientCtrl),
-          },
         ]);
-      } else if (role == UserRole.nurse) {
-        actions.addAll([
-          {
-            'label': 'Record Vitals',
-            'icon': LucideIcons.thermometer,
-            'color': const Color(0xFF0D9488),
-            'action': () => _showVitalsForm(context, patientCtrl, patient.id),
-          },
-          {
-            'label': 'Log Anthropometrics',
-            'icon': LucideIcons.scale,
-            'color': const Color(0xFF059669),
-            'action': () =>
-                _showLogAnthropometricsDialog(context, patient, patientCtrl),
-          },
-        ]);
+      }
+      if (authCtrl.can(AppPermissions.recordVitals)) {
+        actions.add({
+          'label': 'Record Vitals',
+          'icon': LucideIcons.thermometer,
+          'color': const Color(0xFF0D9488),
+          'action': () => _showVitalsForm(context, patientCtrl, patient.id),
+        });
+      }
+      if (authCtrl.can(AppPermissions.recordAnthropometrics)) {
+        actions.add({
+          'label': 'Log Anthropometrics',
+          'icon': LucideIcons.scale,
+          'color': const Color(0xFF059669),
+          'action': () =>
+              _showLogAnthropometricsDialog(context, patient, patientCtrl),
+        });
       }
 
       if (actions.isEmpty) return const SizedBox.shrink();
@@ -1185,8 +1206,7 @@ class PatientDetailView extends StatelessWidget {
                                   fontWeight: FontWeight.w500,
                                 ),
                               ),
-                              if (role == UserRole.admin ||
-                                  role == UserRole.doctor)
+                              if (authCtrl.can(AppPermissions.createClinicalPlan))
                                 PopupMenuButton<String>(
                                   icon: const Icon(
                                     LucideIcons.moreVertical,
@@ -1203,6 +1223,7 @@ class PatientDetailView extends StatelessWidget {
                                         encounterId: enc.id,
                                         patient: patient,
                                         encounter: enc,
+                                        activeDiagnoses: _resolveActiveDiagnoses(patientCtrl),
                                         initialCategory: ActionCategory.surgery,
                                         isErEncounter:
                                             enc.type == ServiceType.er,
@@ -1214,6 +1235,7 @@ class PatientDetailView extends StatelessWidget {
                                         encounterId: enc.id,
                                         patient: patient,
                                         encounter: enc,
+                                        activeDiagnoses: _resolveActiveDiagnoses(patientCtrl),
                                         initialCategory:
                                             ActionCategory.laboratory,
                                         isErEncounter:
@@ -1226,6 +1248,7 @@ class PatientDetailView extends StatelessWidget {
                                         encounterId: enc.id,
                                         patient: patient,
                                         encounter: enc,
+                                        activeDiagnoses: _resolveActiveDiagnoses(patientCtrl),
                                         initialCategory:
                                             ActionCategory.radiology,
                                         isErEncounter:
@@ -1402,8 +1425,7 @@ class PatientDetailView extends StatelessWidget {
                                   (enc.type == ServiceType.admission ||
                                       enc.type == ServiceType.er ||
                                       enc.type == ServiceType.opd) &&
-                                  (role == UserRole.admin ||
-                                      role == UserRole.doctor)) ...[
+                                  authCtrl.can(AppPermissions.editEncounter)) ...[
                                 if (enc.isAdmissionScheduled == true &&
                                     enc.isNoShow != true) ...[
                                   ElevatedButton.icon(
@@ -1497,17 +1519,13 @@ class PatientDetailView extends StatelessWidget {
                                           ),
                                         ),
                                         onPressed: () {
-                                          final activeDiagNames = patientCtrl.selectedEncounterClinicalEntries
-                                              .where((e) => e.type == ClinicalEntryType.diagnosis && e.diagnosis != null)
-                                              .map((e) => e.diagnosis!.diagnosisName)
-                                              .toList();
                                           ClinicalPlanDialog.show(
                                             context,
                                             patientId: patient.id,
                                             encounterId: enc.id,
                                             patient: patient,
                                             encounter: enc,
-                                            activeDiagnoses: activeDiagNames,
+                                            activeDiagnoses: _resolveActiveDiagnoses(patientCtrl),
                                             isErEncounter: enc.type == ServiceType.er,
                                             initialCategory: ActionCategory.surgery,
                                           );
@@ -1778,7 +1796,7 @@ class PatientDetailView extends StatelessWidget {
                                           dispColor,
                                         ),
                                         const Spacer(),
-                                        if (role == UserRole.admin)
+                                        if (authCtrl.user.value?.isAdmin == true)
                                           Tooltip(
                                             message: 'Cancel Visit End (Admin)',
                                             child: TextButton.icon(
@@ -1808,8 +1826,9 @@ class PatientDetailView extends StatelessWidget {
                                               ),
                                             ),
                                           ),
-                                        if (role == UserRole.admin ||
-                                            role == UserRole.doctor)
+                                        if (authCtrl.can(
+                                          AppPermissions.closeEncounter,
+                                        ))
                                           TextButton.icon(
                                             icon: const Icon(
                                               LucideIcons.pencil,
@@ -1826,13 +1845,18 @@ class PatientDetailView extends StatelessWidget {
                                                     vertical: 4,
                                                   ),
                                             ),
-                                            onPressed: () => context.push(
-                                              '/er-end-visit/${enc.id}',
-                                              extra: {
-                                                'encounter': enc,
-                                                'patientId': patient.id,
-                                                'isEditing': true,
-                                              },
+                                            onPressed: () => ClinicalPlanDialog.show(
+                                              context,
+                                              patientId: patient.id,
+                                              encounterId: enc.id,
+                                              encounter: enc,
+                                              isErEncounter: enc.type ==
+                                                  ServiceType.er,
+                                              initialCategory:
+                                                  ActionCategory
+                                                      .disposition,
+                                              initialPlanType:
+                                                  PlanType.dischargePlan,
                                             ),
                                           ),
                                       ],
@@ -1988,8 +2012,7 @@ class PatientDetailView extends StatelessWidget {
                           ],
 
                           // Action triggers to spawn child encounters
-                          if (role == UserRole.admin ||
-                              role == UserRole.doctor) ...[
+                          if (authCtrl.can(AppPermissions.createEncounter)) ...[
                             const SizedBox(height: 12),
                             const Divider(height: 1),
                             const SizedBox(height: 8),
@@ -2077,12 +2100,17 @@ class PatientDetailView extends StatelessWidget {
                                           tapTargetSize:
                                               MaterialTapTargetSize.shrinkWrap,
                                         ),
-                                        onPressed: () => context.push(
-                                          '/er-end-visit/${enc.id}',
-                                          extra: {
-                                            'encounter': enc,
-                                            'patientId': patient.id,
-                                          },
+                                        onPressed: () => ClinicalPlanDialog.show(
+                                          context,
+                                          patientId: patient.id,
+                                          encounterId: enc.id,
+                                          encounter: enc,
+                                          isErEncounter: enc.type ==
+                                              ServiceType.er,
+                                          initialCategory:
+                                              ActionCategory.disposition,
+                                          initialPlanType:
+                                              PlanType.dischargePlan,
                                         ),
                                       ),
                                     ],
@@ -2389,141 +2417,15 @@ class PatientDetailView extends StatelessWidget {
     ClinicalService enc,
     String patientId,
   ) {
-    final formKey = GlobalKey<FormState>();
-    final summaryCtrl = TextEditingController();
-    bool shouldBookSurgery = false;
-    bool isSaving = false;
-
-    showDialog(
-      context: context,
-      builder: (context) {
-        return StatefulBuilder(
-          builder: (context, setState) {
-            return AlertDialog(
-              title: const Text('Discharge Patient'),
-              content: Form(
-                key: formKey,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextFormField(
-                      controller: summaryCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Discharge Summary & Instructions *',
-                        border: OutlineInputBorder(),
-                      ),
-                      maxLines: 4,
-                      validator: (val) =>
-                          val == null || val.isEmpty ? 'Required' : null,
-                    ),
-                    const SizedBox(height: 12),
-                    CheckboxListTile(
-                      title: const Text(
-                        'Book Daycare / Elective Surgery Admission',
-                      ),
-                      subtitle: const Text(
-                        'Creates a new Daycare/Admission encounter for surgery scheduling.',
-                      ),
-                      value: shouldBookSurgery,
-                      onChanged: isSaving
-                          ? null
-                          : (val) {
-                              setState(() {
-                                shouldBookSurgery = val ?? false;
-                              });
-                            },
-                      contentPadding: EdgeInsets.zero,
-                    ),
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: isSaving ? null : () => Navigator.pop(context),
-                  child: const Text('Cancel'),
-                ),
-                ElevatedButton(
-                  onPressed: isSaving
-                      ? null
-                      : () async {
-                          if (formKey.currentState!.validate()) {
-                            setState(() => isSaving = true);
-                            try {
-                              final updated = enc.copyWith(
-                                dischargeDateTime:
-                                    enc.dischargeDateTime ?? DateTime.now(),
-                              );
-                              await patientCtrl.updateEncounter(updated);
-                              if (summaryCtrl.text.trim().isNotEmpty) {
-                                final summaryEntry = ClinicalEntry(
-                                  id: '',
-                                  encounterId: enc.id,
-                                  patientId: patientId,
-                                  type: ClinicalEntryType.genericNote,
-                                  authorId: Get.isRegistered<AuthController>()
-                                      ? (Get.find<AuthController>()
-                                                .user
-                                                .value
-                                                ?.uid ??
-                                            '')
-                                      : '',
-                                  authorName: Get.isRegistered<AuthController>()
-                                      ? (Get.find<AuthController>()
-                                                .user
-                                                .value
-                                                ?.name ??
-                                            'Unknown')
-                                      : 'Unknown',
-                                  authorRole: 'Provider',
-                                  createdAt: DateTime.now(),
-                                  genericNote: GenericNoteData(
-                                    title: 'Discharge Summary',
-                                    content: summaryCtrl.text.trim(),
-                                    category: 'Discharge Summary',
-                                  ),
-                                );
-                                await patientCtrl.addClinicalEntry(
-                                  summaryEntry,
-                                );
-                              }
-                              if (context.mounted) {
-                                Navigator.pop(context);
-                              }
-
-                              if (shouldBookSurgery && context.mounted) {
-                                context.push(
-                                  '/patients/$patientId/encounters/new',
-                                  extra: {
-                                    'patientId': patientId,
-                                    'type': ServiceType.admission,
-                                    'isDaycare': true,
-                                    'parentEncounterId': null,
-                                  },
-                                );
-                              }
-                            } finally {
-                              if (context.mounted) {
-                                setState(() => isSaving = false);
-                              }
-                            }
-                          }
-                        },
-                  child: isSaving
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
-                        )
-                      : const Text('Discharge Patient'),
-                ),
-              ],
-            );
-          },
-        );
-      },
+    ClinicalPlanDialog.show(
+      context,
+      patientId: patientId,
+      encounterId: enc.id,
+      patient: patientCtrl.selectedPatient.value,
+      encounter: enc,
+      isErEncounter: enc.type == ServiceType.er,
+      initialCategory: ActionCategory.disposition,
+      initialPlanType: PlanType.dischargePlan,
     );
   }
 
@@ -2758,8 +2660,8 @@ class PatientDetailView extends StatelessWidget {
         .toList();
     for (final v in encVitals) {
       final List<String> parts = [];
-      final vitalTakenBy = (v.createdBy != null || v.takenBy != null)
-          ? authCtrl.getUserName(v.createdBy ?? v.takenBy)
+      final vitalTakenBy = v.createdBy != null
+          ? authCtrl.getUserName(v.createdBy)
           : null;
       if (vitalTakenBy != null && vitalTakenBy.isNotEmpty) {
         parts.add('By: $vitalTakenBy');
@@ -2853,17 +2755,13 @@ class PatientDetailView extends StatelessWidget {
                       onTap: () {
                         final p = patientCtrl.selectedPatient.value!;
                         if (ev.surgery != null) {
-                          final activeDiagNames = patientCtrl.selectedEncounterClinicalEntries
-                              .where((e) => e.type == ClinicalEntryType.diagnosis && e.diagnosis != null)
-                              .map((e) => e.diagnosis!.diagnosisName)
-                              .toList();
                           ClinicalPlanDialog.show(
                             context,
                             patientId: p.id,
                             encounterId: enc.id,
                             patient: p,
                             encounter: enc,
-                            activeDiagnoses: activeDiagNames,
+                            activeDiagnoses: _resolveActiveDiagnoses(patientCtrl),
                             isErEncounter: enc.type == ServiceType.er,
                             initialCategory: ActionCategory.surgery,
                           );
@@ -3619,9 +3517,9 @@ class PatientDetailView extends StatelessWidget {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    if (a.recordedBy != null || a.recordedById != null)
+                                    if (a.recordedById != null)
                                       Text(
-                                        Get.find<AuthController>().getUserName(a.recordedById ?? a.recordedBy),
+                                        Get.find<AuthController>().getUserName(a.recordedById),
                                         style: const TextStyle(
                                           fontSize: 11,
                                           fontWeight: FontWeight.bold,

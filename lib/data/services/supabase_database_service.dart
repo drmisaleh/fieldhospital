@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/anthropometric_measurement.dart';
 import '../models/clinical_action_models.dart';
+import '../models/surgical_dossier_models.dart';
 import '../models/clinical_entry.dart';
 import '../models/clinical_plan_model.dart';
 import '../models/clinical_service.dart';
@@ -116,39 +117,69 @@ class SupabaseDatabaseService implements DatabaseService {
   // ActionCategory kinds (medication stays in medication_orders; see
   // actions_and_fluids.sql). Splits/rebuilds around the 14 common
   // ClinicalAction fields; everything else lives in `details` jsonb.
-  // ===========================================================================
+  String? get _currentUserId {
+    if (Get.isRegistered<AuthService>()) {
+      final uid = Get.find<AuthService>().currentUser?.uid;
+      if (uid != null && uid.isNotEmpty) return uid;
+    }
+    return _db.auth.currentUser?.id;
+  }
 
   static const List<String> _actionCommonKeys = [
-    'id', 'patientId', 'encounterId', 'planId', 'diagnosisId', 'requestedBy',
+    'id', 'patientId', 'encounterId', 'planId', 'diagnosisId',
     'requestedById', 'createdAt', 'updatedAt', 'priority', 'status',
-    'actionCategory', 'title', 'description',
+    'actionCategory', 'title', 'description', 'urgency',
   ];
 
-  static Map<String, dynamic> _actionToRow(ClinicalAction action) {
+  static const List<String> _actionExcludedFromDetails = [
+    'requestedBy',
+    'procedures',
+    'operativeReport',
+    'anesthesiaRecord',
+    'nursingRecord',
+    'operatingSurgeon',
+    'assistantSurgeon',
+    'anesthesiaDoctor',
+    'anesthesiaTechnician',
+    'scrubNurse',
+    'circulatingNurse',
+    'preOpDiagnosis',
+    'postOpDiagnosis',
+    'patientPosition',
+    'procedureDescription',
+    'findings',
+    'surgicalNotes',
+    'postOpPlan',
+    'anesthesiaType',
+  ];
+
+  Map<String, dynamic> _actionToRow(ClinicalAction action) {
     final full = action.toMap();
     final details = <String, dynamic>{};
     full.forEach((key, value) {
-      if (!_actionCommonKeys.contains(key)) details[key] = value;
+      if (!_actionCommonKeys.contains(key) && !_actionExcludedFromDetails.contains(key)) {
+        details[key] = value;
+      }
     });
     return {
       'patient_id': action.patientId,
       'encounter_id': action.encounterId,
       'plan_id': action.planId,
       'diagnosis_id': action.diagnosisId,
-      'requested_by': action.requestedBy,
-      'requested_by_id': action.requestedById,
+      'requested_by_id': action.requestedById ?? _currentUserId,
       'created_at': AppDateTimeUtils.toUtcIsoRequired(action.createdAt),
       'updated_at': AppDateTimeUtils.toUtcIsoRequired(action.updatedAt),
-      'priority': action.priority.name,
+      'priority': action.actionCategory == ActionCategory.surgery ? null : action.priority.name,
       'status': action.status,
       'category': action.actionCategory.name,
       'title': action.title,
       'description': action.description,
+      'urgency': action is SurgeryActionOrder ? action.urgency : null,
       'details': details,
     };
   }
 
-  /// Merges the 14 common columns back with `details` into one flat map and
+  /// Merges the common columns back with `details` into one flat map and
   /// hands it to the existing [parseClinicalActionFromMap] dispatcher —
   /// per-category parsing is never reimplemented here.
   static ClinicalAction _actionFromRow(Map<String, dynamic> row) {
@@ -161,8 +192,8 @@ class SupabaseDatabaseService implements DatabaseService {
       'encounterId': row['encounter_id'],
       'planId': row['plan_id'],
       'diagnosisId': row['diagnosis_id'],
-      'requestedBy': row['requested_by'],
       'requestedById': row['requested_by_id'],
+      'requestedBy': row['requested_by_id'] ?? 'Clinician',
       'createdAt': row['created_at'],
       'updatedAt': row['updated_at'],
       'priority': row['priority'],
@@ -170,6 +201,7 @@ class SupabaseDatabaseService implements DatabaseService {
       'actionCategory': category,
       'title': row['title'],
       'description': row['description'],
+      'urgency': row['urgency'],
     };
     return parseClinicalActionFromMap(
       merged,
@@ -471,7 +503,16 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Future<String> addVitalEntry(VitalEntry entry) async {
-    final row = _toRow(entry.toMap(), drop: {'id'});
+    final user = Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
+    final row = _toRow(
+      entry
+          .copyWith(
+            createdBy: entry.createdBy ?? user?.uid,
+            takenBy: entry.takenBy ?? entry.createdBy ?? user?.uid,
+          )
+          .toMap(),
+      drop: {'id'},
+    );
     final inserted = await _db.from('vitals').insert(row).select('id').single();
     return inserted['id'] as String;
   }
@@ -516,10 +557,64 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
+  Stream<List<SurgicalProcedure>> getSurgeryProceduresStream(String surgeryId) {
+    return _db
+        .from('surgery_procedures')
+        .stream(primaryKey: ['id'])
+        .eq('surgery_id', surgeryId)
+        .map((rows) => rows.map((r) => SurgicalProcedure.fromMap(r)).toList());
+  }
+
+  @override
+  Stream<List<SurgicalProcedure>> getEncounterProceduresStream(String encounterId) {
+    return _db
+        .from('surgery_procedures')
+        .stream(primaryKey: ['id'])
+        .eq('encounter_id', encounterId)
+        .map((rows) => rows.map((r) => SurgicalProcedure.fromMap(r)).toList());
+  }
+
+  @override
   Future<String> addSurgicalRecord(SurgeryActionOrder record) async {
     final inserted =
         await _db.from('actions').insert(_actionToRow(record)).select('id').single();
-    return inserted['id'] as String;
+    final surgId = inserted['id'] as String;
+
+    if (record.procedures.isNotEmpty) {
+      final rows = record.procedures.map((p) {
+        final m = p.toMap();
+        m['surgery_id'] = surgId;
+        if (m['id'] == null || m['id'].toString().isEmpty) {
+          m.remove('id');
+        }
+        return m;
+      }).toList();
+      await _db.from('surgery_procedures').insert(rows);
+    } else {
+      final primaryProc = SurgicalProcedure(
+        id: '',
+        surgeryId: surgId,
+        patientId: record.patientId,
+        encounterId: record.encounterId,
+        procedureName: record.procedureName.isNotEmpty ? record.procedureName : 'Surgical Procedure',
+        isPrimary: true,
+        surgeonName: record.operatingSurgeon,
+        assistantName: record.assistantSurgeon,
+        preOpDiagnosis: record.preOpDiagnosis,
+        postOpDiagnosis: record.postOpDiagnosis,
+        patientPosition: record.patientPosition,
+        procedureDescription: record.procedureDescription,
+        findings: record.findings,
+        surgicalNotes: record.surgicalNotes,
+        postOpPlan: record.postOpPlan,
+        createdBy: record.requestedById ?? _currentUserId ?? 'System',
+        createdAt: DateTime.now(),
+        updatedAt: DateTime.now(),
+      );
+      final m = primaryProc.toMap()..remove('id');
+      await _db.from('surgery_procedures').insert(m);
+    }
+    return surgId;
   }
 
   @override
@@ -527,39 +622,202 @@ class SupabaseDatabaseService implements DatabaseService {
     await _db.from('actions').update(_actionToRow(record)).eq('id', record.id);
   }
 
-  // These three write only into the surgery row's `details` tail — the
-  // legacy Firestore "mirror" top-level fields (operatingSurgeon,
-  // anesthesiaDoctor, scrubNurse, etc., duplicated purely so Firestore
-  // could query into what was otherwise a nested map) are deliberately not
-  // reproduced: Postgres can query into `details` directly (see the GIN
-  // index in actions_and_fluids.sql), per field_inventory.md's recommendation.
+  @override
+  Future<String> addSurgeryProcedure(SurgicalProcedure procedure) async {
+    final map = procedure.toMap();
+    if (map['id'] == null || map['id'].toString().isEmpty) {
+      map.remove('id');
+    }
+    final inserted =
+        await _db.from('surgery_procedures').insert(map).select('id').single();
+    return inserted['id'] as String;
+  }
+
+  @override
+  Future<void> updateSurgeryProcedure(SurgicalProcedure procedure) async {
+    await _db
+        .from('surgery_procedures')
+        .update(procedure.toMap())
+        .eq('id', procedure.id);
+  }
+
+  @override
+  Future<void> deleteSurgeryProcedure(String procedureId) async {
+    await _db.from('surgery_procedures').delete().eq('id', procedureId);
+  }
+
   @override
   Future<void> updateSurgeryAnesthesia(String surgeryId, AnesthesiaRecord record) async {
-    await _db.rpc('merge_action_details', params: {
-      'p_action_id': surgeryId,
-      'p_patch': {'anesthesiaRecord': record.toMap()},
-    });
+    final existing = await _db
+        .from('anesthesia_records')
+        .select('id')
+        .eq('surgery_id', surgeryId)
+        .limit(1);
+
+    if (existing.isNotEmpty) {
+      await _db.from('anesthesia_records').update({
+        'anesthetist_name': record.providerName,
+        'primary_technique': record.anesthesiaType ?? 'General Anesthesia (ETT)',
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      }).eq('id', existing.first['id']);
+    }
   }
 
   @override
   Future<void> updateSurgeryNursing(String surgeryId, NursingRecord record) async {
-    await _db.rpc('merge_action_details', params: {
-      'p_action_id': surgeryId,
-      'p_patch': {'nursingRecord': record.toMap()},
-    });
+    final existing = await _db
+        .from('perioperative_nurse_records')
+        .select('id')
+        .eq('surgery_id', surgeryId)
+        .limit(1);
+
+    if (existing.isNotEmpty) {
+      await _db.from('perioperative_nurse_records').update({
+        'scrub_nurse_name': record.scrubNurse,
+        'circulating_nurse_name': record.circulatingNurse,
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      }).eq('id', existing.first['id']);
+    }
   }
 
   @override
   Future<void> updateSurgeryOpReport(String surgeryId, OperativeReport report) async {
-    await _db.rpc('merge_action_details', params: {
-      'p_action_id': surgeryId,
-      'p_patch': {'operativeReport': report.toMap()},
-    });
+    final existing = await _db
+        .from('surgery_procedures')
+        .select()
+        .eq('surgery_id', surgeryId)
+        .order('is_primary', ascending: false)
+        .limit(1);
+
+    final payload = <String, dynamic>{
+      'surgeon_name': report.primarySurgeon,
+      'assistant_name': report.assistantSurgeon,
+      'pre_op_diagnosis': report.preOpDiagnosis,
+      'post_op_diagnosis': report.postOpDiagnosis,
+      'patient_position': report.patientPosition,
+      'findings': report.findings,
+      'procedure_description': report.procedureDescription,
+      'surgical_notes': report.surgicalNotes,
+      'post_op_plan': report.postOpPlan,
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    };
+
+    if (existing.isNotEmpty) {
+      await _db.from('surgery_procedures').update(payload).eq('id', existing.first['id']);
+    } else {
+      final actionRow = await _db.from('actions').select('patient_id, encounter_id, requested_by_id').eq('id', surgeryId).single();
+      payload['surgery_id'] = surgeryId;
+      payload['patient_id'] = actionRow['patient_id'];
+      payload['encounter_id'] = actionRow['encounter_id'];
+      payload['procedure_name'] = 'Surgical Procedure';
+      payload['is_primary'] = true;
+      payload['created_by'] = actionRow['requested_by_id'] ?? _currentUserId ?? 'System';
+      payload['created_at'] = DateTime.now().toUtc().toIso8601String();
+      await _db.from('surgery_procedures').insert(payload);
+    }
   }
 
   @override
   Future<void> deleteSurgicalRecord(String recordId) async {
     await _db.from('actions').delete().eq('id', recordId);
+  }
+
+  // ===========================================================================
+  // Surgical Case Dossier (WHO Checklist, Anesthesia, Nurse, PACU)
+  // ===========================================================================
+
+  @override
+  Stream<WhoSurgicalChecklist?> getWhoChecklistStream(String surgeryId) {
+    return _db
+        .from('who_surgical_checklists')
+        .stream(primaryKey: ['id'])
+        .eq('surgery_id', surgeryId)
+        .map((rows) {
+          if (rows.isEmpty) return null;
+          return WhoSurgicalChecklist.fromMap(_toModelMap(rows.first));
+        });
+  }
+
+  @override
+  Future<void> saveWhoChecklist(WhoSurgicalChecklist checklist) async {
+    final map = checklist.toMap();
+    if (map['id'] == null || map['id'].toString().isEmpty) {
+      map.remove('id');
+    }
+    await _db.from('who_surgical_checklists').upsert(map, onConflict: 'id');
+  }
+
+  @override
+  Stream<SurgicalAnesthesiaRecord?> getSurgicalAnesthesiaRecordStream(
+    String surgeryId,
+  ) {
+    return _db
+        .from('anesthesia_records')
+        .stream(primaryKey: ['id'])
+        .eq('surgery_id', surgeryId)
+        .map((rows) {
+          if (rows.isEmpty) return null;
+          return SurgicalAnesthesiaRecord.fromMap(_toModelMap(rows.first));
+        });
+  }
+
+  @override
+  Future<void> saveSurgicalAnesthesiaRecord(
+    SurgicalAnesthesiaRecord record,
+  ) async {
+    final map = record.toMap();
+    if (map['id'] == null || map['id'].toString().isEmpty) {
+      map.remove('id');
+    }
+    await _db.from('anesthesia_records').upsert(map, onConflict: 'id');
+  }
+
+  @override
+  Stream<PerioperativeNurseRecord?> getPerioperativeNurseRecordStream(
+    String surgeryId,
+  ) {
+    return _db
+        .from('perioperative_nurse_records')
+        .stream(primaryKey: ['id'])
+        .eq('surgery_id', surgeryId)
+        .map((rows) {
+          if (rows.isEmpty) return null;
+          return PerioperativeNurseRecord.fromMap(_toModelMap(rows.first));
+        });
+  }
+
+  @override
+  Future<void> savePerioperativeNurseRecord(
+    PerioperativeNurseRecord record,
+  ) async {
+    final map = record.toMap();
+    if (map['id'] == null || map['id'].toString().isEmpty) {
+      map.remove('id');
+    }
+    await _db
+        .from('perioperative_nurse_records')
+        .upsert(map, onConflict: 'id');
+  }
+
+  @override
+  Stream<PacuRecoveryRecord?> getPacuRecoveryRecordStream(String surgeryId) {
+    return _db
+        .from('pacu_records')
+        .stream(primaryKey: ['id'])
+        .eq('surgery_id', surgeryId)
+        .map((rows) {
+          if (rows.isEmpty) return null;
+          return PacuRecoveryRecord.fromMap(_toModelMap(rows.first));
+        });
+  }
+
+  @override
+  Future<void> savePacuRecoveryRecord(PacuRecoveryRecord record) async {
+    final map = record.toMap();
+    if (map['id'] == null || map['id'].toString().isEmpty) {
+      map.remove('id');
+    }
+    await _db.from('pacu_records').upsert(map, onConflict: 'id');
   }
 
   // ===========================================================================
@@ -768,7 +1026,16 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Future<String> addAnthropometricMeasurement(AnthropometricMeasurement measurement) async {
-    final row = _toRow(measurement.toMap(), drop: {'id'});
+    final user = Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
+    final row = _toRow(
+      measurement
+          .copyWith(
+            createdBy: measurement.createdBy ?? user?.uid,
+            recordedById: measurement.recordedById ?? measurement.createdBy ?? user?.uid,
+          )
+          .toMap(),
+      drop: {'id'},
+    );
     final inserted = await _db.from('anthropometrics').insert(row).select('id').single();
     return inserted['id'] as String;
   }
@@ -1261,18 +1528,141 @@ class SupabaseDatabaseService implements DatabaseService {
       }
       final row = _actionToRow(action);
       row['plan_id'] = planId;
-      row['requested_by'] =
-          action.requestedBy.isNotEmpty ? action.requestedBy : (user?.name ?? 'Clinician');
-      row['requested_by_id'] = action.requestedById ?? user?.uid;
+      row['requested_by_id'] = action.requestedById ?? user?.uid ?? _currentUserId;
       row['created_at'] = AppDateTimeUtils.toUtcIsoRequired(now);
       row['updated_at'] = AppDateTimeUtils.toUtcIsoRequired(now);
       nonMedicationRows.add(row);
+
+      if (action is DispositionActionOrder) {
+        await _processDispositionAction(
+          action,
+          planId,
+          user?.name ?? 'Clinician',
+          user?.uid,
+        );
+      }
     }
     if (nonMedicationRows.isNotEmpty) {
       await _db.from('actions').insert(nonMedicationRows);
     }
 
     return planId;
+  }
+
+  Future<void> _processDispositionAction(
+    DispositionActionOrder action,
+    String planId,
+    String clinicianName,
+    String? clinicianId,
+  ) async {
+    final now = DateTime.now();
+    final dType = action.resolvedDischargeType;
+    String? followUpEncId;
+
+    Map<String, dynamic>? parentEnc;
+    try {
+      final res = await _db.from('encounters').select().eq('id', action.encounterId).maybeSingle();
+      if (res != null) parentEnc = res;
+    } catch (_) {}
+
+    if (dType == DischargeType.scheduleOpd) {
+      final opdRow = {
+        'patient_id': action.patientId,
+        'type': 'opd',
+        'timestamp': AppDateTimeUtils.toUtcIsoRequired(now),
+        'created_by': clinicianId,
+        'admission_date_time': AppDateTimeUtils.toUtcIsoRequired(
+          action.followUpDate ?? now.add(const Duration(days: 3)),
+        ),
+        'parent_encounter_id': action.encounterId,
+        'is_admission_scheduled': true,
+        'clinic_id': action.clinicId,
+        'clinic_name': action.clinicName,
+      };
+      final inserted = await _db.from('encounters').insert(opdRow).select('id').single();
+      followUpEncId = inserted['id'] as String?;
+
+      final reason = (action.dischargeInstructions ?? '').trim();
+      if (reason.isNotEmpty && followUpEncId != null) {
+        final entryRow = {
+          'encounter_id': followUpEncId,
+          'patient_id': action.patientId,
+          'type': 'initialAssessment',
+          'author_id': clinicianId ?? '',
+          'author_name': clinicianName,
+          'author_role': 'Provider',
+          'created_at': AppDateTimeUtils.toUtcIsoRequired(now),
+          'initial_assessment': {
+            'chiefComplaint': reason,
+            'hpi': '',
+            'pastMedicalHistory': '',
+            'physicalExam': {'generalAppearance': ''},
+          },
+        };
+        await _db.from('clinical_entries').insert(entryRow);
+      }
+    } else if (dType == DischargeType.proceededToAdmission) {
+      final admRow = {
+        'patient_id': action.patientId,
+        'type': 'admission',
+        'timestamp': AppDateTimeUtils.toUtcIsoRequired(now),
+        'created_by': clinicianId,
+        'icrc_id': parentEnc?['icrc_id'],
+        'admission_date_time': AppDateTimeUtils.toUtcIsoRequired(now),
+        'ward_number': action.wardNumber ?? action.destination,
+        'bed_number': action.bedNumber,
+        'parent_encounter_id': action.encounterId,
+      };
+      final inserted = await _db.from('encounters').insert(admRow).select('id').single();
+      followUpEncId = inserted['id'] as String?;
+    } else if (dType == DischargeType.scheduledAdmission) {
+      final schedRow = {
+        'patient_id': action.patientId,
+        'type': 'admission',
+        'is_daycare': action.isDaycare ?? false,
+        'timestamp': AppDateTimeUtils.toUtcIsoRequired(now),
+        'created_by': clinicianId,
+        'icrc_id': parentEnc?['icrc_id'],
+        'admission_date_time': AppDateTimeUtils.toUtcIsoRequired(
+          action.followUpDate ?? now.add(const Duration(days: 7)),
+        ),
+        'parent_encounter_id': action.encounterId,
+        'is_admission_scheduled': true,
+      };
+      final inserted = await _db.from('encounters').insert(schedRow).select('id').single();
+      followUpEncId = inserted['id'] as String?;
+    }
+
+    // Save discharge summary clinical entry
+    final summaryText = action.dischargeSummary ?? action.dischargeInstructions;
+    if (summaryText != null && summaryText.trim().isNotEmpty) {
+      final summaryRow = {
+        'encounter_id': action.encounterId,
+        'patient_id': action.patientId,
+        'type': 'genericNote',
+        'author_id': clinicianId ?? '',
+        'author_name': clinicianName,
+        'author_role': 'Provider',
+        'created_at': AppDateTimeUtils.toUtcIsoRequired(now),
+        'generic_note': {
+          'title': 'Discharge Summary',
+          'content': summaryText.trim(),
+          'category': 'Discharge Summary',
+        },
+      };
+      await _db.from('clinical_entries').insert(summaryRow);
+    }
+
+    // Update parent encounter
+    final updateEncRow = <String, dynamic>{
+      'discharge_date_time': AppDateTimeUtils.toUtcIsoRequired(action.dischargeDateTime ?? now),
+      'discharge_type': dType.name,
+      'referred_hospital_name': dType == DischargeType.referToHospital ? action.destination : null,
+    };
+    if (followUpEncId != null) {
+      updateEncRow['follow_up_encounter_id'] = followUpEncId;
+    }
+    await _db.from('encounters').update(updateEncRow).eq('id', action.encounterId);
   }
 
   /// Cancels every future 'scheduled' occurrence for a medication order in

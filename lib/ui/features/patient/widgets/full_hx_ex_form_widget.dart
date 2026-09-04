@@ -8,6 +8,7 @@ import '../../../../data/models/exam_models.dart';
 import '../../../../data/models/hpi_models.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/models/ros_models.dart';
+import '../../../../data/models/user_profile.dart';
 import '../../../../data/services/diagnosis_dictionary_service.dart';
 import '../../../../data/services/service_provider.dart';
 import '../../../widgets/allergy_selector_widget.dart';

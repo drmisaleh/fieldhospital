@@ -9,7 +9,7 @@ import '../../patient/controllers/patient_controller.dart';
 import '../../surgery/views/surgery_calendar_view.dart';
 import '../../surgery/controllers/surgery_controller.dart';
 import '../../../../data/services/service_provider.dart';
-import '../../../../data/models/user_profile.dart';
+import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/ward.dart';
 import '../../../../data/models/operation_theater.dart';
 import '../../../../data/models/outpatient_clinic.dart';
@@ -18,6 +18,7 @@ import 'opd_portal_view.dart';
 import 'er_portal_view.dart';
 import 'lab_portal_view.dart';
 import 'radiology_portal_view.dart';
+import '../../common/command_palette/command_palette.dart';
 import '../../admin/views/user_management_view.dart';
 import '../../../widgets/attachment_section.dart';
 import '../widgets/schedule_visit_dialog.dart';
@@ -61,7 +62,7 @@ class DashboardView extends StatelessWidget {
       const DashboardView(body: RadiologyPortalTab(), routeIndex: 8);
 
   factory DashboardView.userManagement() =>
-      const DashboardView(body: UserManagementTab(), routeIndex: 9);
+      const DashboardView(body: UserManagementView(), routeIndex: 9);
 
   @override
   Widget build(BuildContext context) {
@@ -69,8 +70,14 @@ class DashboardView extends StatelessWidget {
         ? Get.find<DashboardController>()
         : Get.put(DashboardController(), permanent: true);
 
-    // Sync active tab index with the current route's index
-    dashCtrl.currentTabIndex.value = routeIndex;
+    // Safely sync active tab index with the current route's index outside the build phase
+    if (dashCtrl.currentTabIndex.value != routeIndex) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (dashCtrl.currentTabIndex.value != routeIndex) {
+          dashCtrl.currentTabIndex.value = routeIndex;
+        }
+      });
+    }
 
     final authCtrl = Get.find<AuthController>();
     final sp = Get.find<ServiceProvider>();
@@ -81,45 +88,47 @@ class DashboardView extends StatelessWidget {
               child: _buildSidebar(context, authCtrl, false, isDrawer: true),
             )
           : null,
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          final isTablet = constraints.maxWidth > 768;
+      body: CommandPaletteShortcutScope(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final isTablet = constraints.maxWidth > 768;
 
-          if (isTablet) {
-            // Desktop/Tablet Grid: Sidebar + Main workspace
-            return Obx(() {
-              final isCollapsed = dashCtrl.isSidebarCollapsed.value;
-              return Row(
-                children: [
-                  // Sidebar navigation
-                  _buildSidebar(context, authCtrl, isCollapsed),
+            if (isTablet) {
+              // Desktop/Tablet Grid: Sidebar + Main workspace
+              return Obx(() {
+                final isCollapsed = dashCtrl.isSidebarCollapsed.value;
+                return Row(
+                  children: [
+                    // Sidebar navigation
+                    _buildSidebar(context, authCtrl, isCollapsed),
 
-                  // Main Workspace
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        // Header panel
-                        _buildHeader(context, authCtrl, sp),
+                    // Main Workspace
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          // Header panel
+                          _buildHeader(context, authCtrl, sp),
 
-                        // Screen body based on active route
-                        Expanded(child: body),
-                      ],
+                          // Screen body based on active route
+                          Expanded(child: body),
+                        ],
+                      ),
                     ),
-                  ),
+                  ],
+                );
+              });
+            } else {
+              // Mobile: Drawer + Main workspace
+              return Column(
+                children: [
+                  _buildHeader(context, authCtrl, sp),
+                  Expanded(child: body),
                 ],
               );
-            });
-          } else {
-            // Mobile: Drawer + Main workspace
-            return Column(
-              children: [
-                _buildHeader(context, authCtrl, sp),
-                Expanded(child: body),
-              ],
-            );
-          }
-        },
+            }
+          },
+        ),
       ),
       extendBodyBehindAppBar: true,
       extendBody: true,
@@ -240,47 +249,52 @@ class DashboardView extends StatelessWidget {
                     isCollapsed,
                     isDrawer: isDrawer,
                   ),
-                  _sidebarItem(
-                    context,
-                    3,
-                    LucideIcons.shieldAlert,
-                    'ER Portal',
-                    isCollapsed,
-                    isDrawer: isDrawer,
-                  ),
-                  _sidebarItem(
-                    context,
-                    4,
-                    LucideIcons.scissors,
-                    'OT Portal',
-                    isCollapsed,
-                    isDrawer: isDrawer,
-                  ),
-                  _sidebarItem(
-                    context,
-                    5,
-                    LucideIcons.hotel,
-                    'Inpatient Portal',
-                    isCollapsed,
-                    isDrawer: isDrawer,
-                  ),
-                  _sidebarItem(
-                    context,
-                    7,
-                    LucideIcons.beaker,
-                    'Laboratory Portal',
-                    isCollapsed,
-                    isDrawer: isDrawer,
-                  ),
-                  _sidebarItem(
-                    context,
-                    8,
-                    LucideIcons.eye,
-                    'Radiology Portal',
-                    isCollapsed,
-                    isDrawer: isDrawer,
-                  ),
-                  if (authCtrl.user.value?.role == UserRole.admin)
+                  if (authCtrl.can(AppPermissions.accessErPortal))
+                    _sidebarItem(
+                      context,
+                      3,
+                      LucideIcons.shieldAlert,
+                      'ER Portal',
+                      isCollapsed,
+                      isDrawer: isDrawer,
+                    ),
+                  if (authCtrl.can(AppPermissions.accessOtPortal))
+                    _sidebarItem(
+                      context,
+                      4,
+                      LucideIcons.scissors,
+                      'OT Portal',
+                      isCollapsed,
+                      isDrawer: isDrawer,
+                    ),
+                  if (authCtrl.can(AppPermissions.accessInpatientPortal))
+                    _sidebarItem(
+                      context,
+                      5,
+                      LucideIcons.hotel,
+                      'Inpatient Portal',
+                      isCollapsed,
+                      isDrawer: isDrawer,
+                    ),
+                  if (authCtrl.can(AppPermissions.accessLabPortal))
+                    _sidebarItem(
+                      context,
+                      7,
+                      LucideIcons.beaker,
+                      'Laboratory Portal',
+                      isCollapsed,
+                      isDrawer: isDrawer,
+                    ),
+                  if (authCtrl.can(AppPermissions.accessRadiologyPortal))
+                    _sidebarItem(
+                      context,
+                      8,
+                      LucideIcons.eye,
+                      'Radiology Portal',
+                      isCollapsed,
+                      isDrawer: isDrawer,
+                    ),
+                  if (authCtrl.can(AppPermissions.manageUsers))
                     _sidebarItem(
                       context,
                       9,
@@ -289,14 +303,15 @@ class DashboardView extends StatelessWidget {
                       isCollapsed,
                       isDrawer: isDrawer,
                     ),
-                  _sidebarItem(
-                    context,
-                    6,
-                    LucideIcons.settings,
-                    'Settings & Engine',
-                    isCollapsed,
-                    isDrawer: isDrawer,
-                  ),
+                  if (authCtrl.can(AppPermissions.configureFacility))
+                    _sidebarItem(
+                      context,
+                      6,
+                      LucideIcons.settings,
+                      'Settings & Engine',
+                      isCollapsed,
+                      isDrawer: isDrawer,
+                    ),
                 ],
               ),
             ),
@@ -322,57 +337,55 @@ class DashboardView extends StatelessWidget {
     bool isDrawer = false,
   }) {
     final dashCtrl = Get.find<DashboardController>();
-    return Obx(() {
-      final isSelected = dashCtrl.currentTabIndex.value == index;
-      final activeColor = const Color(0xFF14B8A6);
+    final isSelected = routeIndex == index;
+    final activeColor = const Color(0xFF14B8A6);
 
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-        child: InkWell(
-          onTap: () {
-            dashCtrl.changeTab(index, context);
-            if (isDrawer) {
-              Navigator.of(context).pop();
-            }
-          },
-          borderRadius: BorderRadius.circular(12),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: BoxDecoration(
-              color: isSelected
-                  ? Colors.white.withValues(alpha: 0.08)
-                  : Colors.transparent,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Row(
-              mainAxisAlignment: isCollapsed
-                  ? MainAxisAlignment.center
-                  : MainAxisAlignment.start,
-              children: [
-                Icon(
-                  icon,
-                  color: isSelected ? activeColor : Colors.white60,
-                  size: 22,
-                ),
-                if (!isCollapsed) ...[
-                  const SizedBox(width: 16),
-                  Text(
-                    label,
-                    style: TextStyle(
-                      color: isSelected ? Colors.white : Colors.white70,
-                      fontWeight: isSelected
-                          ? FontWeight.bold
-                          : FontWeight.normal,
-                      fontSize: 15,
-                    ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+      child: InkWell(
+        onTap: () {
+          dashCtrl.changeTab(index, context);
+          if (isDrawer) {
+            Navigator.of(context).pop();
+          }
+        },
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          decoration: BoxDecoration(
+            color: isSelected
+                ? Colors.white.withValues(alpha: 0.08)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Row(
+            mainAxisAlignment: isCollapsed
+                ? MainAxisAlignment.center
+                : MainAxisAlignment.start,
+            children: [
+              Icon(
+                icon,
+                color: isSelected ? activeColor : Colors.white60,
+                size: 22,
+              ),
+              if (!isCollapsed) ...[
+                const SizedBox(width: 16),
+                Text(
+                  label,
+                  style: TextStyle(
+                    color: isSelected ? Colors.white : Colors.white70,
+                    fontWeight: isSelected
+                        ? FontWeight.bold
+                        : FontWeight.normal,
+                    fontSize: 15,
                   ),
-                ],
+                ),
               ],
-            ),
+            ],
           ),
         ),
-      );
-    });
+      ),
+    );
   }
 
   Widget _buildSidebarProfile(
@@ -453,7 +466,7 @@ class DashboardView extends StatelessWidget {
                               overflow: TextOverflow.ellipsis,
                             ),
                             Text(
-                              user.role.displayName,
+                              authCtrl.getRoleDisplayName(user.role),
                               style: const TextStyle(
                                 color: Colors.white54,
                                 fontSize: 11,
@@ -533,7 +546,7 @@ class DashboardView extends StatelessWidget {
                         maxLines: 1,
                       ),
                       Text(
-                        'Clinician Workspace: ${user?.role.displayName ?? ''}',
+                        'Clinician Workspace: ${user == null ? '' : authCtrl.getRoleDisplayName(user.role)}',
                         style: theme.textTheme.bodyMedium,
                         overflow: TextOverflow.ellipsis,
                         maxLines: 1,
@@ -543,6 +556,8 @@ class DashboardView extends StatelessWidget {
                 }),
               ),
               const SizedBox(width: 16),
+              const CommandPaletteTriggerButton(),
+              const SizedBox(width: 12),
               ElevatedButton.icon(
                 onPressed: () => showScheduleVisitDialog(context),
                 icon: const Icon(LucideIcons.plusCircle, size: 16),
@@ -1240,7 +1255,7 @@ class _SettingsTab extends StatelessWidget {
   ) {
     final authCtrl = Get.find<AuthController>();
     final patientCtrl = Get.find<PatientController>();
-    final isAdmin = authCtrl.user.value?.role == UserRole.admin;
+    final isAdmin = authCtrl.user.value?.isAdmin == true;
 
     return Container(
       padding: const EdgeInsets.all(24),
@@ -1666,7 +1681,7 @@ class _SettingsTab extends StatelessWidget {
   ) {
     final authCtrl = Get.find<AuthController>();
     final surgeryCtrl = Get.find<SurgeryController>();
-    final isAdmin = authCtrl.user.value?.role == UserRole.admin;
+    final isAdmin = authCtrl.user.value?.isAdmin == true;
 
     return Container(
       padding: const EdgeInsets.all(24),
@@ -2071,7 +2086,7 @@ class _SettingsTab extends StatelessWidget {
   ) {
     final authCtrl = Get.find<AuthController>();
     final patientCtrl = Get.find<PatientController>();
-    final isAdmin = authCtrl.user.value?.role == UserRole.admin;
+    final isAdmin = authCtrl.user.value?.isAdmin == true;
 
     return Container(
       padding: const EdgeInsets.all(24),

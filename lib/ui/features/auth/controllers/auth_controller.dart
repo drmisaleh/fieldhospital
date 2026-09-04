@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../../data/models/app_permissions.dart';
+import '../../../../data/models/role_definition.dart';
+import '../../../../data/models/role_display.dart';
 import '../../../../data/models/user_profile.dart';
 import '../../../../data/repositories/auth_repository.dart';
 
@@ -10,6 +13,23 @@ class AuthController extends GetxController {
   final Rxn<UserProfile> user = Rxn<UserProfile>();
   final RxBool isLoading = false.obs;
   final RxMap<String, UserProfile> userCache = <String, UserProfile>{}.obs;
+  final RxList<RoleDefinition> roles = <RoleDefinition>[].obs;
+  final RxMap<String, RoleDefinition> rolesMap = <String, RoleDefinition>{}.obs;
+
+  /// Whether the permission matrix has been fetched successfully.
+  ///
+  /// [can] denies while this is false, which is the safe default for hiding UI
+  /// but the wrong basis for a route redirect — bouncing someone to the
+  /// dashboard because the cache had not loaded yet is a bug, not a denial.
+  /// Route guards should consult [permissionsReady] first.
+  final RxBool rolesLoaded = false.obs;
+
+  /// Set when the roles fetch failed, so the UI can say permissions are
+  /// unavailable rather than silently behaving as if everything is forbidden.
+  final RxnString rolesError = RxnString();
+
+  /// True once we know both who the user is and what their role may do.
+  bool get permissionsReady => user.value != null && rolesLoaded.value;
 
   AuthController(this._authRepo);
 
@@ -25,16 +45,58 @@ class AuthController extends GetxController {
         _applyTheme(current.themeMode);
       }
     }
+    loadRolesCache();
     loadUsersCache();
     _authRepo.onAuthStateChanged.listen((updatedUser) {
       user.value = updatedUser;
-      if (updatedUser != null) {
-        userCache[updatedUser.uid] = updatedUser;
-        if (updatedUser.themeMode != null) {
-          _applyTheme(updatedUser.themeMode);
-        }
+      if (updatedUser == null) {
+        // Permissions belong to the session that just ended.
+        roles.clear();
+        rolesMap.clear();
+        rolesLoaded.value = false;
+        rolesError.value = null;
+        RoleDisplay.resolver = null;
+        return;
+      }
+      userCache[updatedUser.uid] = updatedUser;
+      if (updatedUser.themeMode != null) {
+        _applyTheme(updatedUser.themeMode);
+      }
+      // A restored session (deep link, page refresh) reaches this listener
+      // without going through login(), so the matrix has to be (re)fetched here
+      // too — otherwise every can() call denies until something else triggers it.
+      if (!rolesLoaded.value) {
+        loadRolesCache();
       }
     });
+  }
+
+  Future<void> loadRolesCache() async {
+    try {
+      final loaded = await _authRepo.getRoles();
+      roles.assignAll(loaded);
+      rolesMap.clear();
+      for (final r in loaded) {
+        rolesMap[r.id] = r;
+      }
+      rolesLoaded.value = true;
+      rolesError.value = null;
+      // Let `someRoleId.displayName` read through the live table instead of a
+      // second hardcoded copy of the role list.
+      RoleDisplay.resolver = (id) => rolesMap[id]?.name;
+    } catch (e) {
+      // Do not fall back to a guessed matrix: leave rolesLoaded false so the
+      // UI hides privileged affordances, and tell the user why.
+      debugPrint('Error loading roles cache: $e');
+      rolesLoaded.value = false;
+      rolesError.value = e.toString().replaceAll('Exception: ', '');
+      _showSnackbar(
+        'Permissions Unavailable',
+        'Could not load role permissions. Some actions will be hidden until '
+            'this is retried.',
+        snackPosition: SnackPosition.BOTTOM,
+      );
+    }
   }
 
   bool _isRefreshingUserCache = false;
@@ -48,10 +110,45 @@ class AuthController extends GetxController {
     } catch (_) {}
   }
 
+  /// Permission checker: returns true if the current user has the given capability.
+  /// Administrators automatically bypass all permission checks.
+  bool can(String permissionCode) {
+    final current = user.value;
+    if (current == null) return false;
+    if (current.isAdmin) return true;
+    // Matrix not loaded (or failed to load) — deny. Callers that must
+    // distinguish "not yet known" from "forbidden" should check
+    // [permissionsReady].
+    if (!rolesLoaded.value) return false;
+    return rolesMap[current.role]?.hasPermission(permissionCode) ?? false;
+  }
+
+  /// Returns true if the current user has AT LEAST ONE of the specified permissions.
+  bool canAny(List<String> permissionCodes) {
+    final current = user.value;
+    if (current == null) return false;
+    if (current.isAdmin) return true;
+    return permissionCodes.any((p) => can(p));
+  }
+
+  /// Returns true if the current user has ALL of the specified permissions.
+  bool canAll(List<String> permissionCodes) {
+    final current = user.value;
+    if (current == null) return false;
+    if (current.isAdmin) return true;
+    return permissionCodes.every((p) => can(p));
+  }
+
+  /// Display name for a given role ID.
+  String getRoleDisplayName(String? roleId, {String fallback = 'Staff'}) {
+    if (roleId == null || roleId.isEmpty) return fallback;
+    final r = rolesMap[roleId];
+    if (r != null) return r.name;
+    if (roleId == AppRoles.admin) return 'Administrator';
+    return roleId.substring(0, 1).toUpperCase() + roleId.substring(1);
+  }
+
   /// Helper method to return the user's name given a user ID or display string.
-  /// If [idOrName] matches a known user ID, returns the user's name.
-  /// If [idOrName] is null or empty, returns [fallback].
-  /// Otherwise, returns [idOrName] as-is.
   String getUserName(String? idOrName, {String fallback = 'N/A'}) {
     if (idOrName == null || idOrName.trim().isEmpty) {
       return fallback;
@@ -65,27 +162,19 @@ class AuthController extends GetxController {
     if (currentUserVal != null && currentUserVal.uid == clean) {
       return currentUserVal.name;
     }
-    // Unresolved id not in this session's cache yet (e.g. a staff account
-    // created after the cache was loaded) — refresh once in the background
-    // so the next rebuild of any Obx watching userCache picks up the real
-    // name, instead of re-fetching per lookup.
     _refreshUserCacheOnMiss();
     return clean;
   }
 
   /// Returns the full cached [UserProfile] for [uid], or null if unknown.
-  /// Prefer [getUserName] for display; use this when the caller needs more
-  /// than the name (role, photo, active status, etc.).
   UserProfile? userById(String? uid) {
     if (uid == null || uid.trim().isEmpty) return null;
     return userCache[uid.trim()];
   }
 
-  /// Registered staff with the given [role], sourced entirely from the
-  /// session cache — used to populate staff-assignment pickers (surgeon,
-  /// scrub nurse, etc.) without an extra query.
-  List<UserProfile> usersByRole(UserRole role) =>
-      userCache.values.where((u) => u.role == role).toList()
+  /// Registered staff with the given dynamic [role], sourced from cache.
+  List<UserProfile> usersByRole(String role) =>
+      userCache.values.where((u) => u.role.toLowerCase() == role.toLowerCase()).toList()
         ..sort((a, b) => a.name.compareTo(b.name));
 
   void _refreshUserCacheOnMiss() {
@@ -120,9 +209,14 @@ class AuthController extends GetxController {
       isLoading.value = true;
       final profile = await _authRepo.login(email, password);
       user.value = profile;
+      await loadRolesCache();
+      if (!rolesLoaded.value) {
+        debugPrint('Logged in but permission matrix unavailable.');
+      }
+      final roleTitle = getRoleDisplayName(profile.role);
       _showSnackbar(
         'Success',
-        'Logged in as ${profile.name} (${profile.role.displayName})',
+        'Logged in as ${profile.name} ($roleTitle)',
         snackPosition: SnackPosition.BOTTOM,
       );
     } catch (e) {
@@ -141,12 +235,13 @@ class AuthController extends GetxController {
     String email,
     String password,
     String name,
-    UserRole role,
+    String role,
   ) async {
     try {
       isLoading.value = true;
       final profile = await _authRepo.register(email, password, name, role);
       user.value = profile;
+      await loadRolesCache();
       _showSnackbar(
         'Success',
         'Registered user ${profile.name}',

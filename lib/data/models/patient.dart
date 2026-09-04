@@ -16,6 +16,17 @@ enum Gender {
     }
   }
 
+  String get symbol {
+    switch (this) {
+      case Gender.male:
+        return 'M';
+      case Gender.female:
+        return 'F';
+      case Gender.other:
+        return 'O';
+    }
+  }
+
   static Gender fromString(String? value) {
     if (value == null) return Gender.other;
     return Gender.values.firstWhere(

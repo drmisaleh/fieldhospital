@@ -1,20 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:get/get.dart';
-import 'package:easy_date_timeline/easy_date_timeline.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:intl/intl.dart';
-import 'package:board_datetime_picker/board_datetime_picker.dart';
+import 'package:syncfusion_flutter_core/theme.dart';
+import 'package:syncfusion_flutter_datepicker/datepicker.dart';
 import '../controllers/surgery_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../../auth/controllers/auth_controller.dart';
-import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/patient.dart';
-import '../../../../data/models/user_profile.dart';
 import '../../../../data/models/operation_theater.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../app/routes/app_routes.dart';
-import '../../patient/widgets/clinical_plan_dialog.dart';
 import '../../dashboard/controllers/dashboard_controller.dart';
 
 class SurgeryCalendarView extends StatefulWidget {
@@ -27,10 +24,14 @@ class SurgeryCalendarView extends StatefulWidget {
 class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
   final SurgeryController _surgeryCtrl = Get.find<SurgeryController>();
   final PatientController _patientCtrl = Get.find<PatientController>();
-  final AuthController _authCtrl = Get.find<AuthController>();
 
   DateTime? _selectedDay = DateTime.now();
+  DateTime? _selectedEndDay;
   bool _urlSynced = false;
+
+  // Filter for Pipeline Column 1 (Scheduled & Queue)
+  String _scheduledQueueOtFilter =
+      'all'; // 'all', 'unassigned', or specific OT ID
 
   @override
   void didChangeDependencies() {
@@ -41,10 +42,34 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
         final queryParams = GoRouterState.of(context).uri.queryParameters;
         if (queryParams.containsKey('date')) {
           final parsed = DateTime.tryParse(queryParams['date']!);
+          final parsedEnd = queryParams.containsKey('endDate')
+              ? DateTime.tryParse(queryParams['endDate']!)
+              : null;
           if (parsed != null) {
             _selectedDay = parsed;
-            _surgeryCtrl.setDateFilter(parsed);
+            _selectedEndDay = parsedEnd;
+            final opStart = SurgeryController.getOperationalDayStart();
+            if (parsedEnd == null && DateUtils.isSameDay(parsed, opStart)) {
+              _primaryWorkspace = 0;
+              _surgeryCtrl.setLiveTodayFilter();
+            } else {
+              _primaryWorkspace = 1;
+              _surgeryCtrl.setDateRangeFilter(parsed, parsedEnd);
+            }
+          } else {
+            _selectedDay = null;
+            _selectedEndDay = null;
+            _surgeryCtrl.setDateRangeFilter(null, null);
+            _primaryWorkspace = 1;
           }
+        } else {
+          _selectedDay = SurgeryController.getOperationalDayStart();
+          _selectedEndDay = null;
+          _primaryWorkspace = 0;
+          if (Get.isRegistered<DashboardController>()) {
+            Get.find<DashboardController>().otSelectedDay = _selectedDay;
+          }
+          _surgeryCtrl.setLiveTodayFilter();
         }
       } catch (_) {}
     }
@@ -54,6 +79,9 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
     final params = <String, String>{};
     if (_selectedDay != null) {
       params['date'] = DateFormat('yyyy-MM-dd').format(_selectedDay!);
+      if (_selectedEndDay != null) {
+        params['endDate'] = DateFormat('yyyy-MM-dd').format(_selectedEndDay!);
+      }
     }
 
     final uri = Uri(
@@ -66,13 +94,18 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
   @override
   void initState() {
     super.initState();
+    _selectedDay = SurgeryController.getOperationalDayStart();
+    _selectedEndDay = null;
     if (Get.isRegistered<DashboardController>()) {
-      _selectedDay = Get.find<DashboardController>().otSelectedDay;
+      Get.find<DashboardController>().otSelectedDay = _selectedDay;
     }
-    _surgeryCtrl.setDateFilter(_selectedDay);
+    _surgeryCtrl.setLiveTodayFilter();
   }
 
-  int _viewMode = 0; // 0: Pipeline (Kanban), 1: Theater & PACU Matrix, 2: Schedule List
+  int _primaryWorkspace =
+      0; // 0: Live OR Operations (Today), 1: Schedule Registry & Archive
+  int _liveViewMode = 0; // 0: Pipeline (Kanban), 1: Theater & PACU Matrix
+  final TextEditingController _searchController = TextEditingController();
 
   @override
   Widget build(BuildContext context) {
@@ -80,243 +113,363 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
     final isDark = theme.brightness == Brightness.dark;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('OT Portal & Surgical Workflow'),
-        actions: [
-          IconButton(
-            icon: const Icon(LucideIcons.filterX),
-            tooltip: 'Clear Filters',
-            onPressed: () {
-              setState(() {
-                _selectedDay = null;
-                if (Get.isRegistered<DashboardController>()) {
-                  Get.find<DashboardController>().otSelectedDay = null;
-                }
-                _surgeryCtrl.clearFilters();
-              });
-              _updateUrl();
-            },
-          ),
-        ],
-      ),
+      appBar: AppBar(title: const Text('OT Portal & Surgical Workflow')),
       body: Column(
         children: [
-          // 1. EasyDateTimeLine at top
-          Container(
-            padding: const EdgeInsets.only(bottom: 16),
-            margin: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-            decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF1E293B) : Colors.white,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: isDark
-                    ? const Color(0xFF334155)
-                    : const Color(0xFFE2E8F0),
-              ),
-            ),
-            child: EasyDateTimeLine(
-              initialDate: _selectedDay ?? DateTime.now(),
-              onDateChange: (selectedDate) {
-                setState(() {
-                  _selectedDay = selectedDate;
-                  if (Get.isRegistered<DashboardController>()) {
-                    Get.find<DashboardController>().otSelectedDay =
-                        selectedDate;
-                  }
-                  _surgeryCtrl.setDateFilter(selectedDate);
-                });
-                _updateUrl();
-              },
-              activeColor: theme.colorScheme.primary,
-              locale: "en_US",
-              headerProps: const EasyHeaderProps(
-                monthPickerType: MonthPickerType.switcher,
-                dateFormatter: DateFormatter.fullDateDMonthAsStrY(),
-              ),
-              dayProps: EasyDayProps(
-                height: 72.0,
-                width: 60.0,
-                dayStructure: DayStructure.dayNumDayStr,
-                inactiveDayStyle: DayStyle(
-                  dayNumStyle: TextStyle(
-                    color: isDark ? Colors.white70 : Colors.black87,
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                  ),
-                  dayStrStyle: TextStyle(
-                    color: isDark ? Colors.white30 : Colors.black38,
-                    fontSize: 11,
-                  ),
-                  decoration: BoxDecoration(
-                    color: isDark
-                        ? const Color(0xFF0F172A)
-                        : const Color(0xFFF8FAFC),
-                    borderRadius: const BorderRadius.all(Radius.circular(12)),
-                  ),
-                ),
-                activeDayStyle: DayStyle(
-                  dayNumStyle: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                  ),
-                  dayStrStyle: const TextStyle(
-                    color: Colors.white70,
-                    fontSize: 11,
-                  ),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.primary,
-                    borderRadius: const BorderRadius.all(Radius.circular(12)),
-                    boxShadow: [
-                      BoxShadow(
-                        color: theme.colorScheme.primary.withValues(alpha: 0.4),
-                        blurRadius: 8,
-                        offset: const Offset(0, 4),
-                      ),
-                    ],
-                  ),
-                ),
-                todayStyle: DayStyle(
-                  dayNumStyle: TextStyle(
-                    color: theme.colorScheme.primary,
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                  ),
-                  dayStrStyle: TextStyle(
-                    color: theme.colorScheme.primary,
-                    fontSize: 11,
-                  ),
-                  decoration: BoxDecoration(
-                    color: isDark ? const Color(0xFF1E293B) : Colors.white,
-                    borderRadius: const BorderRadius.all(Radius.circular(12)),
-                    border: Border.all(
-                      color: theme.colorScheme.primary.withValues(alpha: 0.5),
-                      width: 1.5,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
+          // Top Primary Workspace Selector
+          _buildWorkspaceSwitcher(context, isDark),
 
-          // 2. Stats Overview Bar
-          _buildStatsOverview(context, isDark),
-
-          // 3. View Switcher & Filters Bar
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 6.0),
-            child: Row(
-              children: [
-                // View Mode Switcher
-                Container(
-                  padding: const EdgeInsets.all(4),
-                  decoration: BoxDecoration(
-                    color: isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _buildViewTabButton(0, LucideIcons.columns3, 'Pipeline', isDark),
-                      _buildViewTabButton(1, LucideIcons.layoutGrid, 'Theaters & PACU', isDark),
-                      _buildViewTabButton(2, LucideIcons.list, 'Schedule List', isDark),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 12),
-
-                // OT Selector Filter
-                Expanded(
-                  child: Obx(() {
-                    final ots = _surgeryCtrl.operationTheaters;
-                    final selectedRoomId = _surgeryCtrl.filterRoom.value;
-
-                    return Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14.0),
-                      decoration: BoxDecoration(
-                        color: isDark ? const Color(0xFF1E293B) : Colors.white,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: isDark
-                              ? const Color(0xFF334155)
-                              : const Color(0xFFE2E8F0),
-                        ),
-                      ),
-                      child: DropdownButtonHideUnderline(
-                        child: DropdownButton<String>(
-                          value: selectedRoomId.isEmpty ? null : selectedRoomId,
-                          hint: const Row(
-                            children: [
-                              Icon(LucideIcons.filter, size: 15, color: Colors.grey),
-                              SizedBox(width: 8),
-                              Text('All Operation Theaters', style: TextStyle(color: Colors.grey, fontSize: 13)),
-                            ],
-                          ),
-                          icon: const Icon(LucideIcons.chevronDown, size: 16),
-                          isExpanded: true,
-                          dropdownColor: isDark ? const Color(0xFF1E293B) : Colors.white,
-                          items: [
-                            DropdownMenuItem<String>(
-                              value: null,
-                              child: Row(
-                                children: [
-                                  Icon(LucideIcons.list, size: 15, color: theme.colorScheme.primary),
-                                  const SizedBox(width: 8),
-                                  const Text('All Operation Theaters', style: TextStyle(fontSize: 13)),
-                                ],
-                              ),
-                            ),
-                            ...ots.map(
-                              (ot) => DropdownMenuItem<String>(
-                                value: ot.id,
-                                child: Row(
-                                  children: [
-                                    Icon(LucideIcons.hotel, size: 15, color: theme.colorScheme.primary),
-                                    const SizedBox(width: 8),
-                                    Text('${ot.name} (${ot.code})', style: const TextStyle(fontSize: 13)),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ],
-                          onChanged: (val) {
-                            _surgeryCtrl.setRoomFilter(val ?? '');
-                          },
-                        ),
-                      ),
-                    );
-                  }),
-                ),
-              ],
-            ),
-          ),
-
-          // 4. Main Body Content (Pipeline / Matrix / List)
+          // Workspace Body
           Expanded(
-            child: Obx(() {
-              if (_viewMode == 0) {
-                return _buildPipelineView(context, isDark);
-              } else if (_viewMode == 1) {
-                return _buildTheatersAndPACUMatrixView(context, isDark);
-              } else {
-                return _buildListView(context, isDark);
-              }
-            }),
+            child: _primaryWorkspace == 0
+                ? _buildLiveOperationsWorkspace(context, isDark)
+                : _buildScheduleRegistryWorkspace(context, isDark),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildViewTabButton(int mode, IconData icon, String label, bool isDark) {
-    final isSelected = _viewMode == mode;
+  Widget _buildWorkspaceSwitcher(BuildContext context, bool isDark) {
+    final theme = Theme.of(context);
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+        ),
+      ),
+      child: Row(
+        children: [
+          // Tab 1: Live OR Operations (Today)
+          Expanded(
+            child: InkWell(
+              onTap: () {
+                setState(() {
+                  _primaryWorkspace = 0;
+                  _selectedDay = SurgeryController.getOperationalDayStart();
+                  _selectedEndDay = null;
+                  if (Get.isRegistered<DashboardController>()) {
+                    Get.find<DashboardController>().otSelectedDay =
+                        _selectedDay;
+                  }
+                  _surgeryCtrl.setLiveTodayFilter();
+                });
+                _updateUrl();
+              },
+              borderRadius: BorderRadius.circular(10),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 150),
+                padding: const EdgeInsets.symmetric(vertical: 9),
+                decoration: BoxDecoration(
+                  color: _primaryWorkspace == 0
+                      ? (isDark ? const Color(0xFF0F172A) : Colors.white)
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(10),
+                  boxShadow: _primaryWorkspace == 0 && !isDark
+                      ? [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.06),
+                            blurRadius: 4,
+                            offset: const Offset(0, 2),
+                          ),
+                        ]
+                      : null,
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Container(
+                      width: 8,
+                      height: 8,
+                      decoration: const BoxDecoration(
+                        color: Color(0xFF10B981),
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      'Live View (Today)',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: _primaryWorkspace == 0
+                            ? FontWeight.bold
+                            : FontWeight.w600,
+                        color: _primaryWorkspace == 0
+                            ? (isDark ? Colors.white : const Color(0xFF0F172A))
+                            : (isDark ? Colors.white60 : Colors.black54),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+
+          // Tab 2: Schedule Registry & Archive
+          Expanded(
+            child: InkWell(
+              onTap: () {
+                setState(() {
+                  _primaryWorkspace = 1;
+                  _surgeryCtrl.setDateRangeFilter(
+                    _selectedDay,
+                    _selectedEndDay,
+                  );
+                });
+              },
+              borderRadius: BorderRadius.circular(10),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 150),
+                padding: const EdgeInsets.symmetric(vertical: 9),
+                decoration: BoxDecoration(
+                  color: _primaryWorkspace == 1
+                      ? (isDark ? const Color(0xFF0F172A) : Colors.white)
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(10),
+                  boxShadow: _primaryWorkspace == 1 && !isDark
+                      ? [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.06),
+                            blurRadius: 4,
+                            offset: const Offset(0, 2),
+                          ),
+                        ]
+                      : null,
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      LucideIcons.search,
+                      size: 15,
+                      color: _primaryWorkspace == 1
+                          ? theme.colorScheme.primary
+                          : (isDark ? Colors.white60 : Colors.black54),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      'Schedule Registry & Archive',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: _primaryWorkspace == 1
+                            ? FontWeight.bold
+                            : FontWeight.w600,
+                        color: _primaryWorkspace == 1
+                            ? (isDark ? Colors.white : const Color(0xFF0F172A))
+                            : (isDark ? Colors.white60 : Colors.black54),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // -------------------------------------------------------------
+  // WORKSPACE 1: LIVE OR OPERATIONS (TODAY)
+  // -------------------------------------------------------------
+  Widget _buildLiveOperationsWorkspace(BuildContext context, bool isDark) {
+    final opStart = SurgeryController.getOperationalDayStart();
+
+    return Column(
+      children: [
+        // Live Control Bar
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 6.0),
+          child: Row(
+            children: [
+              // Live Today Badge
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: isDark ? const Color(0xFF1E293B) : Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: isDark
+                        ? const Color(0xFF334155)
+                        : const Color(0xFFE2E8F0),
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      LucideIcons.radio,
+                      size: 14,
+                      color: Color(0xFF10B981),
+                    ),
+                    const SizedBox(width: 8),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          DateFormat('EEEE, MMMM d, yyyy').format(opStart),
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: isDark
+                                ? Colors.white
+                                : const Color(0xFF0F172A),
+                          ),
+                        ),
+                        Text(
+                          'OT Shift: 08:00 AM – 08:00 AM (+1d)',
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w600,
+                            color: isDark
+                                ? const Color(0xFF10B981)
+                                : const Color(0xFF059669),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+
+              // Live View Switcher (Pipeline vs Theaters & PACU)
+              Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? const Color(0xFF1E293B)
+                      : const Color(0xFFF1F5F9),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: isDark
+                        ? const Color(0xFF334155)
+                        : const Color(0xFFE2E8F0),
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _buildLiveTabButton(
+                      0,
+                      LucideIcons.columns3,
+                      '1. Pipeline',
+                      isDark,
+                    ),
+                    _buildLiveTabButton(
+                      1,
+                      LucideIcons.layoutGrid,
+                      '2. Theaters & PACU',
+                      isDark,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+
+        // Live Real-Time Stats Overview Bar
+        _buildStatsOverview(context, isDark),
+
+        // Main Live Operational Content
+        Expanded(
+          child: _liveViewMode == 0
+              ? _buildPipelineView(context, isDark)
+              : Obx(() => _buildTheatersAndPACUMatrixView(context, isDark)),
+        ),
+      ],
+    );
+  }
+
+  // -------------------------------------------------------------
+  // WORKSPACE 2: SCHEDULE REGISTRY & ARCHIVE
+  // -------------------------------------------------------------
+  Widget _buildScheduleRegistryWorkspace(BuildContext context, bool isDark) {
+    return Column(
+      children: [
+        // Top Date Selector & Quick Range Presets
+        _buildDateSelector(context, isDark),
+
+        // Search & Room Filter Row
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 4.0),
+          child: Row(
+            children: [
+              // Free-Text Search Input
+              Expanded(
+                flex: 3,
+                child: Container(
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: isDark ? const Color(0xFF1E293B) : Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: isDark
+                          ? const Color(0xFF334155)
+                          : const Color(0xFFE2E8F0),
+                    ),
+                  ),
+                  child: TextField(
+                    controller: _searchController,
+                    onChanged: (val) => _surgeryCtrl.setSearchQuery(val),
+                    style: const TextStyle(fontSize: 13),
+                    decoration: InputDecoration(
+                      hintText: 'Search by patient, procedure, surgeon...',
+                      hintStyle: TextStyle(
+                        fontSize: 13,
+                        color: isDark ? Colors.white38 : Colors.black38,
+                      ),
+                      prefixIcon: const Icon(LucideIcons.search, size: 16),
+                      suffixIcon: _searchController.text.isNotEmpty
+                          ? IconButton(
+                              icon: const Icon(LucideIcons.x, size: 14),
+                              onPressed: () {
+                                _searchController.clear();
+                                _surgeryCtrl.setSearchQuery('');
+                              },
+                            )
+                          : null,
+                      border: InputBorder.none,
+                      contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+
+              // OT Room Dropdown Filter
+              Expanded(flex: 2, child: _buildRoomDropdown(context, isDark)),
+            ],
+          ),
+        ),
+
+        // Main Search / Grouped Registry Content
+        Expanded(child: Obx(() => _buildListView(context, isDark))),
+      ],
+    );
+  }
+
+  Widget _buildLiveTabButton(
+    int mode,
+    IconData icon,
+    String label,
+    bool isDark,
+  ) {
+    final isSelected = _liveViewMode == mode;
     final theme = Theme.of(context);
 
     return InkWell(
-      onTap: () => setState(() => _viewMode = mode),
+      onTap: () => setState(() => _liveViewMode = mode),
       borderRadius: BorderRadius.circular(8),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 150),
@@ -363,6 +516,86 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
     );
   }
 
+  Widget _buildRoomDropdown(BuildContext context, bool isDark) {
+    final theme = Theme.of(context);
+
+    return Obx(() {
+      final ots = _surgeryCtrl.operationTheaters;
+      final selectedRoomId = _surgeryCtrl.filterRoom.value;
+
+      return Container(
+        height: 42,
+        padding: const EdgeInsets.symmetric(horizontal: 14.0),
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF1E293B) : Colors.white,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+          ),
+        ),
+        child: DropdownButtonHideUnderline(
+          child: DropdownButton<String>(
+            value: selectedRoomId.isEmpty ? null : selectedRoomId,
+            hint: const Row(
+              children: [
+                Icon(LucideIcons.filter, size: 15, color: Colors.grey),
+                SizedBox(width: 8),
+                Text(
+                  'All Operation Theaters',
+                  style: TextStyle(color: Colors.grey, fontSize: 13),
+                ),
+              ],
+            ),
+            icon: const Icon(LucideIcons.chevronDown, size: 16),
+            isExpanded: true,
+            dropdownColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+            items: [
+              DropdownMenuItem<String>(
+                value: null,
+                child: Row(
+                  children: [
+                    Icon(
+                      LucideIcons.list,
+                      size: 15,
+                      color: theme.colorScheme.primary,
+                    ),
+                    const SizedBox(width: 8),
+                    const Text(
+                      'All Operation Theaters',
+                      style: TextStyle(fontSize: 13),
+                    ),
+                  ],
+                ),
+              ),
+              ...ots.map(
+                (ot) => DropdownMenuItem<String>(
+                  value: ot.id,
+                  child: Row(
+                    children: [
+                      Icon(
+                        LucideIcons.hotel,
+                        size: 15,
+                        color: theme.colorScheme.primary,
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        '${ot.name} (${ot.code})',
+                        style: const TextStyle(fontSize: 13),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+            onChanged: (val) {
+              _surgeryCtrl.setRoomFilter(val ?? '');
+            },
+          ),
+        ),
+      );
+    });
+  }
+
   Widget _buildStatsOverview(BuildContext context, bool isDark) {
     return Obx(() {
       final scheduled = _surgeryCtrl.scheduledSurgeries.length;
@@ -386,17 +619,55 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
           scrollDirection: Axis.horizontal,
           child: Row(
             children: [
-              _buildStatPill('Scheduled', scheduled, const Color(0xFF3B82F6), LucideIcons.calendar, isDark),
+              _buildStatPill(
+                'Scheduled',
+                scheduled,
+                const Color(0xFF3B82F6),
+                LucideIcons.calendar,
+                isDark,
+              ),
               const SizedBox(width: 8),
-              _buildStatPill('Called', called, const Color(0xFF2563EB), LucideIcons.bell, isDark),
+              _buildStatPill(
+                'Called',
+                called,
+                const Color(0xFF2563EB),
+                LucideIcons.bell,
+                isDark,
+              ),
               const SizedBox(width: 8),
-              _buildStatPill('Pre-Op Holding', preOp, const Color(0xFF0891B2), LucideIcons.bed, isDark),
+              _buildStatPill(
+                'Pre-Op Holding',
+                preOp,
+                const Color(0xFF0891B2),
+                LucideIcons.bed,
+                isDark,
+              ),
               const SizedBox(width: 8),
-              _buildStatPill('In OT Room', inOT, const Color(0xFF0D9488), LucideIcons.activity, isDark, isHighlight: inOT > 0),
+              _buildStatPill(
+                'In OT Room',
+                inOT,
+                const Color(0xFF0D9488),
+                LucideIcons.activity,
+                isDark,
+                isHighlight: inOT > 0,
+              ),
               const SizedBox(width: 8),
-              _buildStatPill('Post-Op PACU', pacu, const Color(0xFF8B5CF6), LucideIcons.heartPulse, isDark, isHighlight: pacu > 0),
+              _buildStatPill(
+                'Post-Op PACU',
+                pacu,
+                const Color(0xFF8B5CF6),
+                LucideIcons.heartPulse,
+                isDark,
+                isHighlight: pacu > 0,
+              ),
               const SizedBox(width: 8),
-              _buildStatPill('Completed', completed, const Color(0xFF10B981), LucideIcons.checkCircle2, isDark),
+              _buildStatPill(
+                'Completed',
+                completed,
+                const Color(0xFF10B981),
+                LucideIcons.checkCircle2,
+                isDark,
+              ),
             ],
           ),
         ),
@@ -404,7 +675,14 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
     });
   }
 
-  Widget _buildStatPill(String label, int count, Color color, IconData icon, bool isDark, {bool isHighlight = false}) {
+  Widget _buildStatPill(
+    String label,
+    int count,
+    Color color,
+    IconData icon,
+    bool isDark, {
+    bool isHighlight = false,
+  }) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
@@ -422,7 +700,11 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
           const SizedBox(width: 5),
           Text(
             label,
-            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: isDark ? Colors.white70 : Colors.black87),
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: isDark ? Colors.white70 : Colors.black87,
+            ),
           ),
           const SizedBox(width: 6),
           Container(
@@ -433,9 +715,556 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
             ),
             child: Text(
               '$count',
-              style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: Colors.white),
+              style: const TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w900,
+                color: Colors.white,
+              ),
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  void _onDateSelected(DateTime? selectedDate, {DateTime? endDate}) {
+    setState(() {
+      _selectedDay = selectedDate;
+      _selectedEndDay = endDate;
+      if (Get.isRegistered<DashboardController>()) {
+        Get.find<DashboardController>().otSelectedDay = selectedDate;
+      }
+      _surgeryCtrl.setDateRangeFilter(selectedDate, endDate);
+    });
+    _updateUrl();
+  }
+
+  void _showDateRangePickerModal(BuildContext context, bool isDark) {
+    DateRangePickerSelectionMode mode = _selectedEndDay != null
+        ? DateRangePickerSelectionMode.range
+        : DateRangePickerSelectionMode.single;
+    DateTime? tempSingleDate = _selectedDay ?? DateTime.now();
+    PickerDateRange? tempRange = PickerDateRange(
+      _selectedDay ?? DateTime.now(),
+      _selectedEndDay ??
+          (_selectedDay ?? DateTime.now()).add(const Duration(days: 6)),
+    );
+
+    showDialog(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setModalState) {
+            final theme = Theme.of(context);
+
+            return AlertDialog(
+              backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+              surfaceTintColor: Colors.transparent,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+              titlePadding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+              contentPadding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              actionsPadding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+              title: Row(
+                children: [
+                  Icon(
+                    LucideIcons.calendarRange,
+                    size: 20,
+                    color: theme.colorScheme.primary,
+                  ),
+                  const SizedBox(width: 8),
+                  const Text(
+                    'Select Date Filter',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  ),
+                  const Spacer(),
+                  // Single vs Range Mode Selector
+                  SegmentedButton<DateRangePickerSelectionMode>(
+                    segments: const [
+                      ButtonSegment(
+                        value: DateRangePickerSelectionMode.single,
+                        label: Text(
+                          'Single Date',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                        icon: Icon(LucideIcons.calendar, size: 14),
+                      ),
+                      ButtonSegment(
+                        value: DateRangePickerSelectionMode.range,
+                        label: Text(
+                          'Date Range',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                        icon: Icon(LucideIcons.calendarRange, size: 14),
+                      ),
+                    ],
+                    selected: {mode},
+                    onSelectionChanged:
+                        (Set<DateRangePickerSelectionMode> newSelection) {
+                          setModalState(() {
+                            mode = newSelection.first;
+                          });
+                        },
+                    style: const ButtonStyle(
+                      visualDensity: VisualDensity.compact,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                  ),
+                ],
+              ),
+              content: SizedBox(
+                width: 480,
+                height: 420,
+                child: Column(
+                  children: [
+                    const SizedBox(height: 8),
+                    // Quick Preset Chips
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          ActionChip(
+                            label: const Text(
+                              'Today',
+                              style: TextStyle(fontSize: 12),
+                            ),
+                            avatar: const Icon(
+                              LucideIcons.calendarCheck,
+                              size: 14,
+                            ),
+                            backgroundColor: isDark
+                                ? const Color(0xFF0F172A)
+                                : const Color(0xFFF1F5F9),
+                            surfaceTintColor: Colors.transparent,
+                            side: BorderSide(
+                              color: isDark
+                                  ? const Color(0xFF334155)
+                                  : const Color(0xFFE2E8F0),
+                            ),
+                            onPressed: () {
+                              _onDateSelected(DateTime.now());
+                              Navigator.pop(dialogContext);
+                            },
+                          ),
+                          const SizedBox(width: 6),
+                          ActionChip(
+                            label: const Text(
+                              'Tomorrow',
+                              style: TextStyle(fontSize: 12),
+                            ),
+                            backgroundColor: isDark
+                                ? const Color(0xFF0F172A)
+                                : const Color(0xFFF1F5F9),
+                            surfaceTintColor: Colors.transparent,
+                            side: BorderSide(
+                              color: isDark
+                                  ? const Color(0xFF334155)
+                                  : const Color(0xFFE2E8F0),
+                            ),
+                            onPressed: () {
+                              _onDateSelected(
+                                DateTime.now().add(const Duration(days: 1)),
+                              );
+                              Navigator.pop(dialogContext);
+                            },
+                          ),
+                          const SizedBox(width: 6),
+                          ActionChip(
+                            label: const Text(
+                              'Next 7 Days',
+                              style: TextStyle(fontSize: 12),
+                            ),
+                            backgroundColor: isDark
+                                ? const Color(0xFF0F172A)
+                                : const Color(0xFFF1F5F9),
+                            surfaceTintColor: Colors.transparent,
+                            side: BorderSide(
+                              color: isDark
+                                  ? const Color(0xFF334155)
+                                  : const Color(0xFFE2E8F0),
+                            ),
+                            onPressed: () {
+                              final now = DateTime.now();
+                              _onDateSelected(
+                                now,
+                                endDate: now.add(const Duration(days: 6)),
+                              );
+                              Navigator.pop(dialogContext);
+                            },
+                          ),
+                          const SizedBox(width: 6),
+                          ActionChip(
+                            label: const Text(
+                              'This Month',
+                              style: TextStyle(fontSize: 12),
+                            ),
+                            backgroundColor: isDark
+                                ? const Color(0xFF0F172A)
+                                : const Color(0xFFF1F5F9),
+                            surfaceTintColor: Colors.transparent,
+                            side: BorderSide(
+                              color: isDark
+                                  ? const Color(0xFF334155)
+                                  : const Color(0xFFE2E8F0),
+                            ),
+                            onPressed: () {
+                              final now = DateTime.now();
+                              final start = DateTime(now.year, now.month, 1);
+                              final end = DateTime(now.year, now.month + 1, 0);
+                              _onDateSelected(start, endDate: end);
+                              Navigator.pop(dialogContext);
+                            },
+                          ),
+                          const SizedBox(width: 6),
+                          ActionChip(
+                            label: const Text(
+                              'All Dates',
+                              style: TextStyle(fontSize: 12),
+                            ),
+                            avatar: const Icon(
+                              LucideIcons.listFilter,
+                              size: 14,
+                            ),
+                            backgroundColor: isDark
+                                ? const Color(0xFF0F172A)
+                                : const Color(0xFFF1F5F9),
+                            surfaceTintColor: Colors.transparent,
+                            side: BorderSide(
+                              color: isDark
+                                  ? const Color(0xFF334155)
+                                  : const Color(0xFFE2E8F0),
+                            ),
+                            onPressed: () {
+                              _onDateSelected(null);
+                              Navigator.pop(dialogContext);
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Expanded(
+                      child: SfDateRangePickerTheme(
+                        data: SfDateRangePickerThemeData(
+                          backgroundColor: isDark
+                              ? const Color(0xFF1E293B)
+                              : Colors.white,
+                          headerBackgroundColor: isDark
+                              ? const Color(0xFF1E293B)
+                              : Colors.white,
+                          viewHeaderBackgroundColor: isDark
+                              ? const Color(0xFF1E293B)
+                              : Colors.white,
+                        ),
+                        child: SfDateRangePicker(
+                          key: ValueKey(mode),
+                          backgroundColor: isDark
+                              ? const Color(0xFF1E293B)
+                              : Colors.white,
+                          view: DateRangePickerView.month,
+                          selectionMode: mode,
+                          selectionColor: const Color(0xFF2563EB),
+                          startRangeSelectionColor: const Color(0xFF2563EB),
+                          endRangeSelectionColor: const Color(0xFF2563EB),
+                          rangeSelectionColor: const Color(
+                            0xFF2563EB,
+                          ).withValues(alpha: 0.15),
+                          todayHighlightColor: const Color(0xFF2563EB),
+                          selectionTextStyle: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13,
+                          ),
+                          rangeTextStyle: TextStyle(
+                            color: isDark
+                                ? Colors.white
+                                : const Color(0xFF0F172A),
+                            fontWeight: FontWeight.w600,
+                            fontSize: 13,
+                          ),
+                          initialSelectedDate: tempSingleDate,
+                          initialSelectedRange: tempRange,
+                          showNavigationArrow: true,
+                          headerStyle: DateRangePickerHeaderStyle(
+                            backgroundColor: isDark
+                                ? const Color(0xFF1E293B)
+                                : Colors.white,
+                            textStyle: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.bold,
+                              color: isDark
+                                  ? Colors.white
+                                  : const Color(0xFF0F172A),
+                            ),
+                          ),
+                          monthViewSettings: DateRangePickerMonthViewSettings(
+                            firstDayOfWeek: 1,
+                            viewHeaderStyle: DateRangePickerViewHeaderStyle(
+                              backgroundColor: isDark
+                                  ? const Color(0xFF1E293B)
+                                  : Colors.white,
+                              textStyle: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: isDark ? Colors.white60 : Colors.black54,
+                              ),
+                            ),
+                          ),
+                          monthCellStyle: DateRangePickerMonthCellStyle(
+                            textStyle: TextStyle(
+                              color: isDark ? Colors.white70 : Colors.black87,
+                              fontSize: 13,
+                            ),
+                            todayTextStyle: const TextStyle(
+                              color: Color(0xFF2563EB),
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13,
+                            ),
+                          ),
+                          onSelectionChanged:
+                              (DateRangePickerSelectionChangedArgs args) {
+                                if (mode ==
+                                        DateRangePickerSelectionMode.single &&
+                                    args.value is DateTime) {
+                                  tempSingleDate = args.value as DateTime;
+                                } else if (mode ==
+                                        DateRangePickerSelectionMode.range &&
+                                    args.value is PickerDateRange) {
+                                  tempRange = args.value as PickerDateRange;
+                                }
+                              },
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('Cancel'),
+                ),
+                ElevatedButton.icon(
+                  onPressed: () {
+                    if (mode == DateRangePickerSelectionMode.single) {
+                      _onDateSelected(tempSingleDate ?? DateTime.now());
+                    } else {
+                      final start = tempRange?.startDate ?? DateTime.now();
+                      final end = tempRange?.endDate ?? start;
+                      _onDateSelected(start, endDate: end);
+                    }
+                    Navigator.pop(dialogContext);
+                  },
+                  icon: const Icon(LucideIcons.check, size: 16),
+                  label: const Text('Apply Filter'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _buildDateSelector(BuildContext context, bool isDark) {
+    final theme = Theme.of(context);
+    final now = DateTime.now();
+    final isRange = _selectedEndDay != null && _selectedDay != null;
+    final isToday =
+        !isRange &&
+        _selectedDay != null &&
+        _selectedDay!.year == now.year &&
+        _selectedDay!.month == now.month &&
+        _selectedDay!.day == now.day;
+    final isAllDates = _selectedDay == null;
+
+    String dateText;
+    if (_selectedDay == null) {
+      dateText = 'Showing All Dates';
+    } else if (isRange) {
+      dateText =
+          '${DateFormat("MMM d, yyyy").format(_selectedDay!)} - ${DateFormat("MMM d, yyyy").format(_selectedEndDay!)}';
+    } else {
+      dateText = DateFormat('EEEE, MMMM d, yyyy').format(_selectedDay!);
+    }
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF1E293B) : Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+        ),
+      ),
+      child: Row(
+        children: [
+          // Step Backward
+          IconButton(
+            tooltip: isRange ? 'Previous Period' : 'Previous Day',
+            icon: const Icon(LucideIcons.chevronLeft, size: 18),
+            visualDensity: VisualDensity.compact,
+            onPressed: () {
+              final current = _selectedDay ?? DateTime.now();
+              if (isRange) {
+                final days = _selectedEndDay!.difference(current).inDays + 1;
+                _onDateSelected(
+                  current.subtract(Duration(days: days)),
+                  endDate: _selectedEndDay!.subtract(Duration(days: days)),
+                );
+              } else {
+                _onDateSelected(current.subtract(const Duration(days: 1)));
+              }
+            },
+          ),
+          const SizedBox(width: 4),
+
+          // Interactive Syncfusion Date Picker Trigger Button
+          Expanded(
+            child: InkWell(
+              onTap: () => _showDateRangePickerModal(context, isDark),
+              borderRadius: BorderRadius.circular(10),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? const Color(0xFF0F172A)
+                      : const Color(0xFFF1F5F9),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: isDark
+                        ? const Color(0xFF334155)
+                        : const Color(0xFFE2E8F0),
+                  ),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      isRange
+                          ? LucideIcons.calendarRange
+                          : LucideIcons.calendar,
+                      size: 16,
+                      color: theme.colorScheme.primary,
+                    ),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        dateText,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.bold,
+                          color: isDark
+                              ? Colors.white
+                              : const Color(0xFF0F172A),
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if (isToday) ...[
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: theme.colorScheme.primary.withValues(
+                            alpha: 0.15,
+                          ),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          'TODAY',
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w900,
+                            color: theme.colorScheme.primary,
+                          ),
+                        ),
+                      ),
+                    ],
+                    if (isRange) ...[
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.purple.withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          '${_selectedEndDay!.difference(_selectedDay!).inDays + 1} DAYS',
+                          style: const TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w900,
+                            color: Colors.purple,
+                          ),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(width: 6),
+                    Icon(
+                      LucideIcons.chevronDown,
+                      size: 14,
+                      color: Colors.grey.shade500,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 4),
+
+          // Step Forward
+          IconButton(
+            tooltip: isRange ? 'Next Period' : 'Next Day',
+            icon: const Icon(LucideIcons.chevronRight, size: 18),
+            visualDensity: VisualDensity.compact,
+            onPressed: () {
+              final current = _selectedDay ?? DateTime.now();
+              if (isRange) {
+                final days = _selectedEndDay!.difference(current).inDays + 1;
+                _onDateSelected(
+                  current.add(Duration(days: days)),
+                  endDate: _selectedEndDay!.add(Duration(days: days)),
+                );
+              } else {
+                _onDateSelected(current.add(const Duration(days: 1)));
+              }
+            },
+          ),
+          const SizedBox(width: 8),
+
+          // Quick Action: Today
+          OutlinedButton.icon(
+            onPressed: isToday ? null : () => _onDateSelected(DateTime.now()),
+            icon: const Icon(LucideIcons.calendarCheck, size: 14),
+            label: const Text('Today', style: TextStyle(fontSize: 12)),
+            style: OutlinedButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            ),
+          ),
+          const SizedBox(width: 6),
+
+          // Quick Action: All Dates / Filter Reset
+          if (!isAllDates)
+            TextButton(
+              onPressed: () => _onDateSelected(null),
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+              ),
+              child: const Text('All Dates', style: TextStyle(fontSize: 12)),
+            ),
         ],
       ),
     );
@@ -444,77 +1273,448 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
   // -------------------------------------------------------------
   // VIEW MODE 0: WORKFLOW PIPELINE (KANBAN BOARD)
   // -------------------------------------------------------------
+  List<SurgeryActionOrder> _getFilteredScheduledQueue(
+    List<SurgeryActionOrder> rawScheduled,
+  ) {
+    var list = rawScheduled;
+
+    // OT Filter
+    if (_scheduledQueueOtFilter != 'all') {
+      if (_scheduledQueueOtFilter == 'unassigned') {
+        list = list
+            .where((s) => s.operatingRoom == null || s.operatingRoom!.isEmpty)
+            .toList();
+      } else {
+        list = list.where((s) {
+          if (s.operatingRoom == _scheduledQueueOtFilter) return true;
+          final matchedOT = _surgeryCtrl.operationTheaters.firstWhereOrNull(
+            (ot) => ot.id == s.operatingRoom,
+          );
+          return matchedOT?.id == _scheduledQueueOtFilter ||
+              matchedOT?.name == _scheduledQueueOtFilter ||
+              matchedOT?.code == _scheduledQueueOtFilter;
+        }).toList();
+      }
+    }
+
+    return list;
+  }
+
   Widget _buildPipelineView(BuildContext context, bool isDark) {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.all(16.0),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        return Obx(() {
+          final scheduledFiltered = _getFilteredScheduledQueue(
+            _surgeryCtrl.scheduledSurgeries,
+          );
+
+          return SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.all(16.0),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minHeight: constraints.maxHeight - 32,
+                maxHeight: constraints.maxHeight - 32,
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildScheduledKanbanColumn(
+                    title: '1. Scheduled & Queue',
+                    icon: LucideIcons.calendar,
+                    color: const Color(0xFF3B82F6),
+                    surgeries: scheduledFiltered,
+                    isDark: isDark,
+                    nextActionLabel: 'Call to Recovery',
+                    nextActionIcon: LucideIcons.bell,
+                    onNextAction: (s) => _surgeryCtrl.callPatientToRecovery(s),
+                  ),
+                  const SizedBox(width: 14),
+                  _buildKanbanColumn(
+                    title: '2. Called (En Route)',
+                    icon: LucideIcons.bell,
+                    color: const Color(0xFF2563EB),
+                    surgeries: _surgeryCtrl.calledSurgeries,
+                    isDark: isDark,
+                    nextActionLabel: 'Check In to Pre-Op',
+                    nextActionIcon: LucideIcons.bed,
+                    onNextAction: (s) => _surgeryCtrl.checkInToPreOp(s),
+                  ),
+                  const SizedBox(width: 14),
+                  _buildKanbanColumn(
+                    title: '3. Pre-Op Holding',
+                    icon: LucideIcons.bed,
+                    color: const Color(0xFF0891B2),
+                    surgeries: _surgeryCtrl.preOpSurgeries,
+                    isDark: isDark,
+                    nextActionLabel: 'Wheels In (OT)',
+                    nextActionIcon: LucideIcons.play,
+                    onNextAction: (s) => _sendPatientToOT(context, s),
+                  ),
+                  const SizedBox(width: 14),
+                  _buildKanbanColumn(
+                    title: '4. In Operation Theater',
+                    icon: LucideIcons.activity,
+                    color: const Color(0xFF0D9488),
+                    surgeries: _surgeryCtrl.inOTSurgeries,
+                    isDark: isDark,
+                    nextActionLabel: 'Transfer to PACU',
+                    nextActionIcon: LucideIcons.heartPulse,
+                    onNextAction: (s) => _surgeryCtrl.transferToPACU(s),
+                  ),
+                  const SizedBox(width: 14),
+                  _buildKanbanColumn(
+                    title: '5. Post-Op PACU',
+                    icon: LucideIcons.heartPulse,
+                    color: const Color(0xFF8B5CF6),
+                    surgeries: _surgeryCtrl.pacuSurgeries,
+                    isDark: isDark,
+                    nextActionLabel: 'Handover to Ward',
+                    nextActionIcon: LucideIcons.checkCircle2,
+                    onNextAction: (s) => _surgeryCtrl.dischargeFromPACU(s),
+                  ),
+                  const SizedBox(width: 14),
+                  _buildKanbanColumn(
+                    title: '6. Completed',
+                    icon: LucideIcons.checkCircle2,
+                    color: const Color(0xFF10B981),
+                    surgeries: _surgeryCtrl.completedSurgeries,
+                    isDark: isDark,
+                    nextActionLabel: null,
+                    nextActionIcon: null,
+                    onNextAction: null,
+                  ),
+                ],
+              ),
+            ),
+          );
+        });
+      },
+    );
+  }
+
+  Widget _buildScheduledKanbanColumn({
+    required String title,
+    required IconData icon,
+    required Color color,
+    required List<SurgeryActionOrder> surgeries,
+    required bool isDark,
+    String? nextActionLabel,
+    IconData? nextActionIcon,
+    void Function(SurgeryActionOrder)? onNextAction,
+  }) {
+    final ots = _surgeryCtrl.operationTheaters;
+    final isSpecificOtSelected =
+        _scheduledQueueOtFilter != 'all' &&
+        _scheduledQueueOtFilter != 'unassigned';
+
+    return Container(
+      width: 330,
+      decoration: BoxDecoration(
+        color: isDark
+            ? const Color(0xFF1E293B).withValues(alpha: 0.7)
+            : const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _buildKanbanColumn(
-            title: '1. Scheduled & Queue',
-            icon: LucideIcons.calendar,
-            color: const Color(0xFF3B82F6),
-            surgeries: _surgeryCtrl.scheduledSurgeries,
-            isDark: isDark,
-            nextActionLabel: 'Call to Recovery',
-            nextActionIcon: LucideIcons.bell,
-            onNextAction: (s) => _surgeryCtrl.callPatientToRecovery(s),
+          // Column Header
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: isDark ? 0.15 : 0.08),
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(16),
+              ),
+              border: Border(
+                bottom: BorderSide(color: color.withValues(alpha: 0.3)),
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(icon, size: 16, color: color),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      color: isDark ? Colors.white : const Color(0xFF0F172A),
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: color,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    '${surgeries.length}',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w900,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
-          const SizedBox(width: 14),
-          _buildKanbanColumn(
-            title: '2. Called (En Route)',
-            icon: LucideIcons.bell,
-            color: const Color(0xFF2563EB),
-            surgeries: _surgeryCtrl.calledSurgeries,
-            isDark: isDark,
-            nextActionLabel: 'Check In to Pre-Op',
-            nextActionIcon: LucideIcons.bed,
-            onNextAction: (s) => _surgeryCtrl.checkInToPreOp(s),
+
+          // Sub-bar Filter: Specific OT
+          Container(
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+            decoration: BoxDecoration(
+              color: isDark
+                  ? const Color(0xFF0F172A).withValues(alpha: 0.5)
+                  : const Color(0xFFF1F5F9).withValues(alpha: 0.8),
+              border: Border(
+                bottom: BorderSide(
+                  color: isDark
+                      ? const Color(0xFF334155)
+                      : const Color(0xFFE2E8F0),
+                  width: 1,
+                ),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // OT Selector
+                Row(
+                  children: [
+                    Text(
+                      'Theater:',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        color: isDark
+                            ? Colors.white60
+                            : const Color(0xFF64748B),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Container(
+                        height: 28,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        decoration: BoxDecoration(
+                          color: isDark
+                              ? const Color(0xFF1E293B)
+                              : Colors.white,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: isDark
+                                ? const Color(0xFF334155)
+                                : const Color(0xFFCBD5E1),
+                            width: 0.8,
+                          ),
+                        ),
+                        child: DropdownButtonHideUnderline(
+                          child: DropdownButton<String>(
+                            value: _scheduledQueueOtFilter,
+                            isDense: true,
+                            isExpanded: true,
+                            icon: Icon(
+                              LucideIcons.chevronDown,
+                              size: 13,
+                              color: isDark
+                                  ? Colors.white60
+                                  : const Color(0xFF64748B),
+                            ),
+                            dropdownColor: isDark
+                                ? const Color(0xFF1E293B)
+                                : Colors.white,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: isDark
+                                  ? Colors.white
+                                  : const Color(0xFF0F172A),
+                            ),
+                            items: [
+                              const DropdownMenuItem(
+                                value: 'all',
+                                child: Text('All Theaters (All OTs)'),
+                              ),
+                              ...ots.map(
+                                (ot) => DropdownMenuItem(
+                                  value: ot.id,
+                                  child: Text(
+                                    '${ot.name}${ot.code.isNotEmpty ? " (${ot.code})" : ""}',
+                                  ),
+                                ),
+                              ),
+                              const DropdownMenuItem(
+                                value: 'unassigned',
+                                child: Text('Unassigned OT'),
+                              ),
+                            ],
+                            onChanged: (val) {
+                              if (val != null) {
+                                setState(() {
+                                  _scheduledQueueOtFilter = val;
+                                });
+                              }
+                            },
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+
+                // 3. Drag-and-Drop Guidance Banner when specific OT is selected
+                if (isSpecificOtSelected) ...[
+                  const SizedBox(height: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(
+                        0xFF3B82F6,
+                      ).withValues(alpha: isDark ? 0.2 : 0.1),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(
+                        color: const Color(0xFF3B82F6).withValues(alpha: 0.35),
+                        width: 0.8,
+                      ),
+                    ),
+                    child: const Row(
+                      children: [
+                        Icon(
+                          LucideIcons.arrowUpDown,
+                          size: 11,
+                          color: Color(0xFF3B82F6),
+                        ),
+                        SizedBox(width: 5),
+                        Expanded(
+                          child: Text(
+                            'Drag handle to reorder queue priority',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF3B82F6),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            ),
           ),
-          const SizedBox(width: 14),
-          _buildKanbanColumn(
-            title: '3. Pre-Op Holding',
-            icon: LucideIcons.bed,
-            color: const Color(0xFF0891B2),
-            surgeries: _surgeryCtrl.preOpSurgeries,
-            isDark: isDark,
-            nextActionLabel: 'Wheels In (OT)',
-            nextActionIcon: LucideIcons.play,
-            onNextAction: (s) => _surgeryCtrl.transferToOT(s),
-          ),
-          const SizedBox(width: 14),
-          _buildKanbanColumn(
-            title: '4. In Operation Theater',
-            icon: LucideIcons.activity,
-            color: const Color(0xFF0D9488),
-            surgeries: _surgeryCtrl.inOTSurgeries,
-            isDark: isDark,
-            nextActionLabel: 'Transfer to PACU',
-            nextActionIcon: LucideIcons.heartPulse,
-            onNextAction: (s) => _surgeryCtrl.transferToPACU(s),
-          ),
-          const SizedBox(width: 14),
-          _buildKanbanColumn(
-            title: '5. Post-Op PACU',
-            icon: LucideIcons.heartPulse,
-            color: const Color(0xFF8B5CF6),
-            surgeries: _surgeryCtrl.pacuSurgeries,
-            isDark: isDark,
-            nextActionLabel: 'Handover to Ward',
-            nextActionIcon: LucideIcons.checkCircle2,
-            onNextAction: (s) => _surgeryCtrl.dischargeFromPACU(s),
-          ),
-          const SizedBox(width: 14),
-          _buildKanbanColumn(
-            title: '6. Completed',
-            icon: LucideIcons.checkCircle2,
-            color: const Color(0xFF10B981),
-            surgeries: _surgeryCtrl.completedSurgeries,
-            isDark: isDark,
-            nextActionLabel: null,
-            nextActionIcon: null,
-            onNextAction: null,
+
+          // Cards list / Empty State
+          Expanded(
+            child: surgeries.isEmpty
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(20.0),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            icon,
+                            size: 28,
+                            color: Colors.grey.withValues(alpha: 0.35),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            'No scheduled surgeries match filters',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: isDark ? Colors.white38 : Colors.black38,
+                            ),
+                            textAlign: TextAlign.center,
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                : isSpecificOtSelected
+                ? Theme(
+                    data: Theme.of(context).copyWith(
+                      canvasColor: Colors.transparent,
+                      shadowColor: Colors.transparent,
+                    ),
+                    child: ReorderableListView.builder(
+                      padding: const EdgeInsets.all(12),
+                      buildDefaultDragHandles: false,
+                      itemCount: surgeries.length,
+                      onReorder: (oldIndex, newIndex) {
+                        if (newIndex > oldIndex) newIndex -= 1;
+                        if (oldIndex == newIndex) return;
+
+                        final reordered = List<SurgeryActionOrder>.from(
+                          surgeries,
+                        );
+                        final item = reordered.removeAt(oldIndex);
+                        reordered.insert(newIndex, item);
+
+                        _surgeryCtrl.reorderOTSurgeries(reordered);
+                      },
+                      itemBuilder: (context, index) {
+                        final surgery = surgeries[index];
+                        final patient = _patientCtrl.patients.firstWhereOrNull(
+                          (p) => p.id == surgery.patientId,
+                        );
+
+                        return Container(
+                          key: ValueKey(surgery.id),
+                          margin: const EdgeInsets.only(bottom: 10),
+                          child: _buildKanbanCard(
+                            context,
+                            surgery,
+                            patient,
+                            color,
+                            isDark,
+                            nextActionLabel,
+                            nextActionIcon,
+                            onNextAction,
+                            isReorderable: true,
+                            queueIndex: index + 1,
+                          ),
+                        );
+                      },
+                    ),
+                  )
+                : ListView.separated(
+                    padding: const EdgeInsets.all(12),
+                    itemCount: surgeries.length,
+                    separatorBuilder: (c, i) => const SizedBox(height: 10),
+                    itemBuilder: (context, index) {
+                      final surgery = surgeries[index];
+                      final patient = _patientCtrl.patients.firstWhereOrNull(
+                        (p) => p.id == surgery.patientId,
+                      );
+
+                      return _buildKanbanCard(
+                        context,
+                        surgery,
+                        patient,
+                        color,
+                        isDark,
+                        nextActionLabel,
+                        nextActionIcon,
+                        onNextAction,
+                        queueIndex: index + 1,
+                      );
+                    },
+                  ),
           ),
         ],
       ),
@@ -534,7 +1734,9 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
     return Container(
       width: 320,
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B).withValues(alpha: 0.7) : const Color(0xFFF8FAFC),
+        color: isDark
+            ? const Color(0xFF1E293B).withValues(alpha: 0.7)
+            : const Color(0xFFF8FAFC),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
           color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
@@ -548,8 +1750,12 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             decoration: BoxDecoration(
               color: color.withValues(alpha: isDark ? 0.15 : 0.08),
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
-              border: Border(bottom: BorderSide(color: color.withValues(alpha: 0.3))),
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(16),
+              ),
+              border: Border(
+                bottom: BorderSide(color: color.withValues(alpha: 0.3)),
+              ),
             ),
             child: Row(
               children: [
@@ -567,7 +1773,10 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
                   ),
                 ),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
                   decoration: BoxDecoration(
                     color: color,
                     borderRadius: BorderRadius.circular(12),
@@ -585,21 +1794,28 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
             ),
           ),
 
-          // Cards list
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 620),
+          // Cards list / Empty State filling remaining vertical height
+          Expanded(
             child: surgeries.isEmpty
-                ? Padding(
-                    padding: const EdgeInsets.all(28.0),
-                    child: Center(
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(20.0),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(icon, size: 28, color: Colors.grey.withValues(alpha: 0.4)),
+                          Icon(
+                            icon,
+                            size: 28,
+                            color: Colors.grey.withValues(alpha: 0.35),
+                          ),
                           const SizedBox(height: 8),
                           Text(
                             'No patients in this stage',
-                            style: TextStyle(fontSize: 11, color: isDark ? Colors.white38 : Colors.black38),
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: isDark ? Colors.white38 : Colors.black38,
+                            ),
+                            textAlign: TextAlign.center,
                           ),
                         ],
                       ),
@@ -607,7 +1823,6 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
                   )
                 : ListView.separated(
                     padding: const EdgeInsets.all(12),
-                    shrinkWrap: true,
                     itemCount: surgeries.length,
                     separatorBuilder: (c, i) => const SizedBox(height: 10),
                     itemBuilder: (context, index) {
@@ -625,6 +1840,7 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
                         nextActionLabel,
                         nextActionIcon,
                         onNextAction,
+                        queueIndex: index + 1,
                       );
                     },
                   ),
@@ -632,6 +1848,75 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
         ],
       ),
     );
+  }
+
+  String _getStageDwellTime(SurgeryStatus status, SurgeryActionOrder surgery) {
+    final now = DateTime.now();
+    switch (status) {
+      case SurgeryStatus.pending:
+      case SurgeryStatus.scheduled:
+        if (surgery.isTimeTBD) return 'Queue (TBD)';
+        return 'Sched: ${DateFormat('HH:mm').format(surgery.scheduledDateTime)}';
+      case SurgeryStatus.called:
+        if (surgery.calledAt != null) {
+          final diff = now.difference(surgery.calledAt!);
+          return 'En Route: ${diff.inMinutes}m';
+        }
+        return 'Called: ${DateFormat('HH:mm').format(surgery.updatedAt)}';
+      case SurgeryStatus.preOpCheckedIn:
+        if (surgery.preOpCheckedInAt != null) {
+          final diff = now.difference(surgery.preOpCheckedInAt!);
+          final mins = diff.inMinutes;
+          return mins >= 60
+              ? 'Pre-Op: ${diff.inHours}h ${mins % 60}m'
+              : 'Pre-Op: ${mins}m';
+        }
+        return 'Pre-Op: ${DateFormat('HH:mm').format(surgery.updatedAt)}';
+      case SurgeryStatus.inProgress:
+        if (surgery.wheelsInAt != null) {
+          final diff = now.difference(surgery.wheelsInAt!);
+          final mins = diff.inMinutes;
+          return mins >= 60
+              ? 'In OT: ${diff.inHours}h ${mins % 60}m'
+              : 'In OT: ${mins}m';
+        }
+        return 'OT: ${DateFormat('HH:mm').format(surgery.updatedAt)}';
+      case SurgeryStatus.postOpRecovery:
+        if (surgery.pacuArrivedAt != null) {
+          final diff = now.difference(surgery.pacuArrivedAt!);
+          final mins = diff.inMinutes;
+          return mins >= 60
+              ? 'PACU: ${diff.inHours}h ${mins % 60}m'
+              : 'PACU: ${mins}m';
+        }
+        return 'PACU: ${DateFormat('HH:mm').format(surgery.updatedAt)}';
+      case SurgeryStatus.completed:
+        return 'Done: ${DateFormat('HH:mm').format(surgery.dischargedAt ?? surgery.updatedAt)}';
+      case SurgeryStatus.cancelled:
+        return 'Cancelled';
+      case SurgeryStatus.postponed:
+        return 'Postponed';
+    }
+  }
+
+  bool _isStageDwellOvertime(SurgeryStatus status, SurgeryActionOrder surgery) {
+    final now = DateTime.now();
+    switch (status) {
+      case SurgeryStatus.called:
+        return surgery.calledAt != null &&
+            now.difference(surgery.calledAt!).inMinutes > 30;
+      case SurgeryStatus.preOpCheckedIn:
+        return surgery.preOpCheckedInAt != null &&
+            now.difference(surgery.preOpCheckedInAt!).inMinutes > 90;
+      case SurgeryStatus.inProgress:
+        return surgery.wheelsInAt != null &&
+            now.difference(surgery.wheelsInAt!).inHours >= 3;
+      case SurgeryStatus.postOpRecovery:
+        return surgery.pacuArrivedAt != null &&
+            now.difference(surgery.pacuArrivedAt!).inMinutes > 120;
+      default:
+        return false;
+    }
   }
 
   Widget _buildKanbanCard(
@@ -642,128 +1927,801 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
     bool isDark,
     String? nextActionLabel,
     IconData? nextActionIcon,
-    void Function(SurgeryActionOrder)? onNextAction,
-  ) {
+    void Function(SurgeryActionOrder)? onNextAction, {
+    bool isReorderable = false,
+    int? queueIndex,
+  }) {
     final patientName = patient?.name ?? 'Unknown Patient';
     final roomName = _getRoomDisplayName(surgery.operatingRoom);
-    final timeStr = DateFormat('HH:mm').format(surgery.scheduledDateTime);
+    final statusEnum = SurgeryStatus.fromString(surgery.status);
+    final dwellTimeStr = _getStageDwellTime(statusEnum, surgery);
+    final isDwellOvertime = _isStageDwellOvertime(statusEnum, surgery);
+    final urgencyColor = surgery.urgencyColor;
+    final scheduledHour = surgery.scheduledDateTime.hour;
+    final isMorningShift = scheduledHour >= 8 && scheduledHour < 20;
+    final shiftName = isMorningShift ? 'Morning' : 'Evening';
 
-    return InkWell(
-      onTap: () => _showSurgeryDetailsDialog(context, surgery, patient),
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF0F172A) : Colors.white,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.04),
-              blurRadius: 6,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Top Row: Patient & Priority
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    patientName,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.bold,
-                    ),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(
-                      color: isDark ? const Color(0xFF475569) : const Color(0xFFCBD5E1),
-                    ),
-                  ),
-                  child: Text(
-                    '#${surgery.priority}',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w900,
-                      color: isDark ? Colors.white70 : Colors.black87,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
+    Color genderColor = const Color(0xFF64748B);
+    if (patient?.gender == Gender.male) {
+      genderColor = const Color(0xFF2563EB);
+    } else if (patient?.gender == Gender.female) {
+      genderColor = const Color(0xFFE11D48);
+    } else if (patient?.gender == Gender.other) {
+      genderColor = const Color(0xFF8B5CF6);
+    }
+    final genderSymbol = patient?.gender.symbol ?? '';
 
-            // Procedure Name
-            Text(
-              surgery.operationName ?? 'Unspecified Surgery',
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w800,
-                color: stageColor,
-              ),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () => _openSurgicalDossier(context, surgery),
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF1E293B) : Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+              width: 1,
             ),
-            const SizedBox(height: 6),
-
-            // Details info
-            Row(
-              children: [
-                Icon(LucideIcons.doorClosed, size: 12, color: Colors.grey),
-                const SizedBox(width: 4),
-                Text(roomName, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
-                const Spacer(),
-                Icon(LucideIcons.clock, size: 12, color: Colors.grey),
-                const SizedBox(width: 4),
-                Text(timeStr, style: const TextStyle(fontSize: 11, color: Colors.grey)),
-              ],
-            ),
-            const SizedBox(height: 4),
-            Row(
-              children: [
-                Icon(LucideIcons.user, size: 12, color: Colors.grey),
-                const SizedBox(width: 4),
-                Expanded(
-                  child: Text(
-                    surgery.surgeonName,
-                    style: const TextStyle(fontSize: 11, color: Colors.grey),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
-            ),
-
-            // One-Click Stage Progression Button
-            if (nextActionLabel != null && onNextAction != null) ...[
-              const SizedBox(height: 10),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton.icon(
-                  onPressed: () => onNextAction(surgery),
-                  icon: Icon(nextActionIcon ?? LucideIcons.arrowRight, size: 13),
-                  label: Text(nextActionLabel, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: stageColor,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                  ),
-                ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: isDark ? 0.3 : 0.05),
+                blurRadius: 8,
+                offset: const Offset(0, 2),
               ),
             ],
-          ],
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  width: 5,
+                  decoration: BoxDecoration(color: urgencyColor),
+                ),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            if (queueIndex != null || surgery.sequence > 0) ...[
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 5,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(
+                                    0xFF3B82F6,
+                                  ).withValues(alpha: isDark ? 0.25 : 0.12),
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(
+                                    color: const Color(
+                                      0xFF3B82F6,
+                                    ).withValues(alpha: 0.5),
+                                    width: 0.8,
+                                  ),
+                                ),
+                                child: Text(
+                                  '#${queueIndex ?? surgery.sequence}',
+                                  style: const TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w900,
+                                    color: Color(0xFF3B82F6),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                            ],
+                            Expanded(
+                              child: Text(
+                                patientName,
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: isDark
+                                      ? Colors.white
+                                      : const Color(0xFF0F172A),
+                                  letterSpacing: -0.2,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            if (genderSymbol.isNotEmpty) ...[
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 5,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: genderColor.withValues(
+                                    alpha: isDark ? 0.22 : 0.10,
+                                  ),
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(
+                                    color: genderColor.withValues(alpha: 0.4),
+                                    width: 0.8,
+                                  ),
+                                ),
+                                child: Text(
+                                  genderSymbol,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w900,
+                                    color: genderColor,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 3),
+                            ],
+                            if (patient?.age != null) ...[
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 5,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: isDark
+                                      ? const Color(
+                                          0xFF334155,
+                                        ).withValues(alpha: 0.5)
+                                      : const Color(0xFFF1F5F9),
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(
+                                    color: isDark
+                                        ? const Color(0xFF475569)
+                                        : const Color(0xFFCBD5E1),
+                                    width: 0.8,
+                                  ),
+                                ),
+                                child: Text(
+                                  '${patient!.age}y',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: isDark
+                                        ? Colors.white70
+                                        : const Color(0xFF475569),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                            ],
+                            if (patient?.bloodGroup != null &&
+                                patient!.bloodGroup!.trim().isNotEmpty) ...[
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 4.5,
+                                  vertical: 1.5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: isDark
+                                      ? Colors.red.shade900.withValues(
+                                          alpha: 0.3,
+                                        )
+                                      : Colors.red.shade50,
+                                  borderRadius: BorderRadius.circular(5),
+                                  border: Border.all(
+                                    color: Colors.red.shade400.withValues(
+                                      alpha: 0.5,
+                                    ),
+                                    width: 0.6,
+                                  ),
+                                ),
+                                child: Text(
+                                  patient.bloodGroup!.trim(),
+                                  style: TextStyle(
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: isDark
+                                        ? Colors.red.shade300
+                                        : Colors.red.shade700,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                            ],
+                            if (_surgeryCtrl.isShiftCarryover(surgery)) ...[
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 5,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.amber.withValues(
+                                    alpha: isDark ? 0.25 : 0.12,
+                                  ),
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(
+                                    color: Colors.amber.shade700.withValues(
+                                      alpha: 0.5,
+                                    ),
+                                    width: 0.8,
+                                  ),
+                                ),
+                                child: Icon(
+                                  LucideIcons.history,
+                                  size: 16,
+                                  color: isDark
+                                      ? Colors.amber.shade300
+                                      : Colors.amber.shade800,
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                            ],
+                            if (isReorderable && queueIndex != null) ...[
+                              ReorderableDragStartListener(
+                                index: queueIndex - 1,
+                                child: MouseRegion(
+                                  cursor: SystemMouseCursors.grab,
+                                  child: Container(
+                                    padding: const EdgeInsets.all(3),
+                                    decoration: BoxDecoration(
+                                      color: isDark
+                                          ? const Color(
+                                              0xFF334155,
+                                            ).withValues(alpha: 0.8)
+                                          : const Color(0xFFE2E8F0),
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: Icon(
+                                      LucideIcons.gripVertical,
+                                      size: 13,
+                                      color: isDark
+                                          ? Colors.white70
+                                          : const Color(0xFF475569),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          surgery.displayProcedureNames.isNotEmpty
+                              ? surgery.displayProcedureNames
+                              : 'Unspecified Surgery',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                            color: isDark
+                                ? Colors.blue.shade300
+                                : const Color(0xFF1E3A8A),
+                            height: 1.25,
+                          ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        const SizedBox(height: 7),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2.5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: urgencyColor.withValues(
+                                  alpha: isDark ? 0.22 : 0.12,
+                                ),
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(
+                                  color: urgencyColor.withValues(alpha: 0.4),
+                                  width: 0.8,
+                                ),
+                              ),
+                              child: Text(
+                                surgery.urgencyDisplay.toUpperCase(),
+                                style: TextStyle(
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: urgencyColor,
+                                  letterSpacing: 0.2,
+                                ),
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2.5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: isDark
+                                    ? const Color(
+                                        0xFF334155,
+                                      ).withValues(alpha: 0.5)
+                                    : const Color(0xFFF1F5F9),
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(
+                                  color: isDark
+                                      ? const Color(0xFF475569)
+                                      : const Color(0xFFCBD5E1),
+                                  width: 0.8,
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    LucideIcons.doorClosed,
+                                    size: 11,
+                                    color: isDark
+                                        ? Colors.white70
+                                        : const Color(0xFF475569),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    roomName,
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w700,
+                                      color: isDark
+                                          ? Colors.white70
+                                          : const Color(0xFF334155),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2.5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: isMorningShift
+                                    ? (isDark
+                                          ? Colors.amber.shade900.withValues(
+                                              alpha: 0.22,
+                                            )
+                                          : const Color(0xFFFFFBEB))
+                                    : (isDark
+                                          ? Colors.indigo.shade900.withValues(
+                                              alpha: 0.22,
+                                            )
+                                          : const Color(0xFFEEF2FF)),
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(
+                                  color: isMorningShift
+                                      ? (isDark
+                                            ? Colors.amber.shade700.withValues(
+                                                alpha: 0.5,
+                                              )
+                                            : Colors.amber.shade400.withValues(
+                                                alpha: 0.7,
+                                              ))
+                                      : (isDark
+                                            ? Colors.indigo.shade700.withValues(
+                                                alpha: 0.5,
+                                              )
+                                            : Colors.indigo.shade400.withValues(
+                                                alpha: 0.7,
+                                              )),
+                                  width: 0.8,
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    isMorningShift
+                                        ? LucideIcons.sun
+                                        : LucideIcons.moon,
+                                    size: 11,
+                                    color: isMorningShift
+                                        ? (isDark
+                                              ? Colors.amber.shade300
+                                              : Colors.amber.shade800)
+                                        : (isDark
+                                              ? Colors.indigo.shade300
+                                              : Colors.indigo.shade800),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    shiftName,
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w700,
+                                      color: isMorningShift
+                                          ? (isDark
+                                                ? Colors.amber.shade300
+                                                : Colors.amber.shade800)
+                                          : (isDark
+                                                ? Colors.indigo.shade300
+                                                : Colors.indigo.shade800),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (surgery.isDamageControl) ...[
+                          const SizedBox(height: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isDark
+                                  ? Colors.red.shade900.withValues(alpha: 0.25)
+                                  : const Color(0xFFFEF2F2),
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(
+                                color: Colors.red.shade400.withValues(
+                                  alpha: 0.6,
+                                ),
+                                width: 0.8,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  LucideIcons.shieldAlert,
+                                  size: 12,
+                                  color: Colors.red,
+                                ),
+                                const SizedBox(width: 5),
+                                Flexible(
+                                  child: Text(
+                                    'DCS: ${surgery.effectiveDamageControl.phase.replaceAll('_', ' ').toUpperCase()}'
+                                    '${surgery.effectiveDamageControl.packsRetained > 0 ? " • ${surgery.effectiveDamageControl.packsRetained} Packs" : ""}',
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: isDark
+                                          ? Colors.red.shade200
+                                          : Colors.red.shade900,
+                                    ),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                        // if (patient?.hasKnownAllergies == true) ...[
+                        //   const SizedBox(height: 4),
+                        //   Container(
+                        //     padding: const EdgeInsets.symmetric(
+                        //       horizontal: 6,
+                        //       vertical: 2,
+                        //     ),
+                        //     decoration: BoxDecoration(
+                        //       color: isDark
+                        //           ? Colors.orange.shade900.withValues(
+                        //               alpha: 0.22,
+                        //             )
+                        //           : const Color(0xFFFFFBEB),
+                        //       borderRadius: BorderRadius.circular(4),
+                        //       border: Border.all(
+                        //         color: Colors.orange.shade400.withValues(
+                        //           alpha: 0.5,
+                        //         ),
+                        //         width: 0.7,
+                        //       ),
+                        //     ),
+                        //     child: Row(
+                        //       mainAxisSize: MainAxisSize.min,
+                        //       children: [
+                        //         Icon(
+                        //           LucideIcons.triangleAlert,
+                        //           size: 10.5,
+                        //           color: Colors.orange.shade700,
+                        //         ),
+                        //         const SizedBox(width: 4),
+                        //         Flexible(
+                        //           child: Text(
+                        //             'Allergy: ${patient!.allergiesDisplay}',
+                        //             style: TextStyle(
+                        //               fontSize: 10,
+                        //               fontWeight: FontWeight.w700,
+                        //               color: isDark
+                        //                   ? Colors.orange.shade200
+                        //                   : Colors.orange.shade900,
+                        //             ),
+                        //             maxLines: 1,
+                        //             overflow: TextOverflow.ellipsis,
+                        //           ),
+                        //         ),
+                        //       ],
+                        //     ),
+                        //   ),
+                        // ],
+                        if (surgery.surgeonName.isNotEmpty ||
+                            dwellTimeStr.isNotEmpty ||
+                            (surgery.anesthesiaType != null &&
+                                surgery.anesthesiaType!.trim().isNotEmpty)) ...[
+                          const SizedBox(height: 6),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              if (surgery.surgeonName.isNotEmpty)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2.5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: isDark
+                                        ? const Color(
+                                            0xFF334155,
+                                          ).withValues(alpha: 0.35)
+                                        : const Color(0xFFF1F5F9),
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(
+                                      color: isDark
+                                          ? const Color(0xFF475569)
+                                          : const Color(0xFFE2E8F0),
+                                      width: 0.6,
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        LucideIcons.user,
+                                        size: 10.5,
+                                        color: isDark
+                                            ? Colors.white70
+                                            : const Color(0xFF475569),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      ConstrainedBox(
+                                        constraints: const BoxConstraints(
+                                          maxWidth: 120,
+                                        ),
+                                        child: Text(
+                                          surgery.surgeonName,
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w500,
+                                            color: isDark
+                                                ? Colors.white70
+                                                : const Color(0xFF334155),
+                                          ),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2.5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: isDwellOvertime
+                                      ? Colors.amber.withValues(
+                                          alpha: isDark ? 0.25 : 0.15,
+                                        )
+                                      : stageColor.withValues(
+                                          alpha: isDark ? 0.2 : 0.08,
+                                        ),
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(
+                                    color: isDwellOvertime
+                                        ? Colors.amber.shade700.withValues(
+                                            alpha: 0.5,
+                                          )
+                                        : stageColor.withValues(alpha: 0.35),
+                                    width: 0.8,
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      isDwellOvertime
+                                          ? LucideIcons.timerReset
+                                          : LucideIcons.clock,
+                                      size: 10.5,
+                                      color: isDwellOvertime
+                                          ? (isDark
+                                                ? Colors.amber.shade300
+                                                : Colors.amber.shade900)
+                                          : stageColor,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      dwellTimeStr,
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w700,
+                                        color: isDwellOvertime
+                                            ? (isDark
+                                                  ? Colors.amber.shade300
+                                                  : Colors.amber.shade900)
+                                            : (isDark
+                                                  ? stageColor.withValues(
+                                                      alpha: 0.9,
+                                                    )
+                                                  : stageColor),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+
+                              // Anesthesia Chip
+                              if (surgery.anesthesiaType != null &&
+                                  surgery.anesthesiaType!.trim().isNotEmpty)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2.5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: isDark
+                                        ? const Color(
+                                            0xFF334155,
+                                          ).withValues(alpha: 0.35)
+                                        : const Color(0xFFF1F5F9),
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(
+                                      color: isDark
+                                          ? const Color(0xFF475569)
+                                          : const Color(0xFFE2E8F0),
+                                      width: 0.6,
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        LucideIcons.stethoscope,
+                                        size: 10.5,
+                                        color: isDark
+                                            ? Colors.white70
+                                            : const Color(0xFF475569),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      ConstrainedBox(
+                                        constraints: const BoxConstraints(
+                                          maxWidth: 90,
+                                        ),
+                                        child: Text(
+                                          surgery.anesthesiaType!.trim(),
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w500,
+                                            color: isDark
+                                                ? Colors.white70
+                                                : const Color(0xFF334155),
+                                          ),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ],
+
+                        // Row 5: Action Footer (One-Click Progression + 3-Dots Action Menu)
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            if (nextActionLabel != null &&
+                                onNextAction != null) ...[
+                              Expanded(
+                                child: ElevatedButton.icon(
+                                  onPressed: () => onNextAction(surgery),
+                                  icon: Icon(
+                                    nextActionIcon ?? LucideIcons.arrowRight,
+                                    size: 13,
+                                  ),
+                                  label: Text(
+                                    nextActionLabel,
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: -0.1,
+                                    ),
+                                  ),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: stageColor,
+                                    foregroundColor: Colors.white,
+                                    elevation: 0,
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 8,
+                                      horizontal: 8,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                            ] else ...[
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  onPressed: () =>
+                                      _openSurgicalDossier(context, surgery),
+                                  icon: const Icon(
+                                    LucideIcons.fileText,
+                                    size: 13,
+                                  ),
+                                  label: const Text(
+                                    'Open Dossier',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: isDark
+                                        ? Colors.white70
+                                        : const Color(0xFF475569),
+                                    side: BorderSide(
+                                      color: isDark
+                                          ? const Color(0xFF334155)
+                                          : const Color(0xFFCBD5E1),
+                                      width: 1,
+                                    ),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 8,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                            ],
+                            Container(
+                              height: 32,
+                              width: 32,
+                              decoration: BoxDecoration(
+                                color: isDark
+                                    ? const Color(
+                                        0xFF334155,
+                                      ).withValues(alpha: 0.3)
+                                    : const Color(0xFFF8FAFC),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                  color: isDark
+                                      ? const Color(0xFF334155)
+                                      : const Color(0xFFCBD5E1),
+                                  width: 1,
+                                ),
+                              ),
+                              child: _buildCardActionMenu(
+                                context,
+                                surgery,
+                                isDark,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -802,7 +2760,9 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
                 color: isDark ? const Color(0xFF1E293B) : Colors.white,
                 borderRadius: BorderRadius.circular(16),
               ),
-              child: const Center(child: Text('No Operation Theaters configured.')),
+              child: const Center(
+                child: Text('No Operation Theaters configured.'),
+              ),
             )
           else
             GridView.builder(
@@ -820,7 +2780,13 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
                 final activeSurgery = _surgeryCtrl.getActiveSurgeryForOT(ot.id);
                 final upcoming = _surgeryCtrl.getUpcomingForOT(ot.id);
 
-                return _buildOTMatrixCard(context, ot, activeSurgery, upcoming, isDark);
+                return _buildOTMatrixCard(
+                  context,
+                  ot,
+                  activeSurgery,
+                  upcoming,
+                  isDark,
+                );
               },
             ),
 
@@ -829,7 +2795,11 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
           // Section Title: Recovery Unit (Pre-Op & Post-Op PACU)
           Row(
             children: [
-              const Icon(LucideIcons.heartPulse, size: 18, color: Color(0xFF8B5CF6)),
+              const Icon(
+                LucideIcons.heartPulse,
+                size: 18,
+                color: Color(0xFF8B5CF6),
+              ),
               const SizedBox(width: 8),
               const Text(
                 'Recovery Room Unit (Pre-Op Holding & PACU)',
@@ -853,7 +2823,7 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
                   isDark: isDark,
                   actionLabel: 'Wheels In (OT)',
                   actionIcon: LucideIcons.play,
-                  onAction: (s) => _surgeryCtrl.transferToOT(s),
+                  onAction: (s) => _sendPatientToOT(context, s),
                 ),
               ),
               const SizedBox(width: 14),
@@ -887,7 +2857,9 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
     bool isDark,
   ) {
     final isOccupied = activeSurgery != null;
-    final statusColor = isOccupied ? const Color(0xFF0D9488) : const Color(0xFF64748B);
+    final statusColor = isOccupied
+        ? const Color(0xFF0D9488)
+        : const Color(0xFF64748B);
 
     return Container(
       decoration: BoxDecoration(
@@ -917,8 +2889,12 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(
               color: statusColor.withValues(alpha: isDark ? 0.2 : 0.08),
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(14)),
-              border: Border(bottom: BorderSide(color: statusColor.withValues(alpha: 0.3))),
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(14),
+              ),
+              border: Border(
+                bottom: BorderSide(color: statusColor.withValues(alpha: 0.3)),
+              ),
             ),
             child: Row(
               children: [
@@ -927,18 +2903,28 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
                 Expanded(
                   child: Text(
                     '${ot.name} (${ot.code})',
-                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
                   decoration: BoxDecoration(
                     color: statusColor,
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Text(
                     isOccupied ? 'OCCUPIED • IN SURGERY' : 'AVAILABLE / READY',
-                    style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: Colors.white),
+                    style: const TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w900,
+                      color: Colors.white,
+                    ),
                   ),
                 ),
               ],
@@ -953,16 +2939,61 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
                   ? Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          activeSurgery.operationName ?? 'Active Surgery',
-                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: Color(0xFF0D9488)),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                activeSurgery.operationName ?? 'Active Surgery',
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w900,
+                                  color: Color(0xFF0D9488),
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            if (_surgeryCtrl.isShiftCarryover(
+                              activeSurgery,
+                            )) ...[
+                              const SizedBox(width: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.amber.withValues(
+                                    alpha: isDark ? 0.22 : 0.12,
+                                  ),
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(
+                                    color: Colors.amber.shade700.withValues(
+                                      alpha: 0.5,
+                                    ),
+                                  ),
+                                ),
+                                child: Text(
+                                  'CARRYOVER',
+                                  style: TextStyle(
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.w900,
+                                    color: isDark
+                                        ? Colors.amber.shade300
+                                        : Colors.amber.shade800,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
                         const SizedBox(height: 4),
                         Text(
                           'Surgeon: ${activeSurgery.surgeonName} • Anesthesia: ${activeSurgery.anesthesiaType ?? "General"}',
-                          style: const TextStyle(fontSize: 11, color: Colors.grey),
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: Colors.grey,
+                          ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -970,22 +3001,43 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
                         Row(
                           children: [
                             ElevatedButton.icon(
-                              onPressed: () => _surgeryCtrl.transferToPACU(activeSurgery),
-                              icon: const Icon(LucideIcons.heartPulse, size: 12),
-                              label: const Text('Transfer to PACU', style: TextStyle(fontSize: 11)),
+                              onPressed: () =>
+                                  _surgeryCtrl.transferToPACU(activeSurgery),
+                              icon: const Icon(
+                                LucideIcons.heartPulse,
+                                size: 12,
+                              ),
+                              label: const Text(
+                                'Transfer to PACU',
+                                style: TextStyle(fontSize: 11),
+                              ),
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: const Color(0xFF8B5CF6),
                                 foregroundColor: Colors.white,
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 6,
+                                ),
                               ),
                             ),
                             const SizedBox(width: 8),
-                            OutlinedButton(
-                              onPressed: () => _showSurgeryDetailsDialog(context, activeSurgery, null),
+                            OutlinedButton.icon(
+                              onPressed: () =>
+                                  _openSurgicalDossier(context, activeSurgery),
                               style: OutlinedButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 6,
+                                ),
                               ),
-                              child: const Text('Details', style: TextStyle(fontSize: 11)),
+                              icon: const Icon(
+                                LucideIcons.folderHeart,
+                                size: 12,
+                              ),
+                              label: const Text(
+                                'Dossier',
+                                style: TextStyle(fontSize: 11),
+                              ),
                             ),
                           ],
                         ),
@@ -993,7 +3045,11 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
                         if (upcoming.isNotEmpty)
                           Text(
                             'Up Next: ${upcoming.first.operationName}',
-                            style: const TextStyle(fontSize: 10, fontStyle: FontStyle.italic, color: Colors.grey),
+                            style: const TextStyle(
+                              fontSize: 10,
+                              fontStyle: FontStyle.italic,
+                              color: Colors.grey,
+                            ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -1002,7 +3058,11 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
                   : Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(LucideIcons.checkCircle, size: 28, color: Colors.grey.withValues(alpha: 0.4)),
+                        Icon(
+                          LucideIcons.checkCircle,
+                          size: 28,
+                          color: Colors.grey.withValues(alpha: 0.4),
+                        ),
                         const SizedBox(height: 6),
                         const Text(
                           'Theater is currently available',
@@ -1012,7 +3072,10 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
                           const SizedBox(height: 8),
                           Text(
                             'Next scheduled case: ${upcoming.first.operationName}',
-                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                            ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -1056,7 +3119,10 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
               Expanded(
                 child: Text(
                   title,
-                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
               Container(
@@ -1068,7 +3134,11 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
                 ),
                 child: Text(
                   badge,
-                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: color),
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w900,
+                    color: color,
+                  ),
                 ),
               ),
             ],
@@ -1080,7 +3150,10 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
               child: Center(
                 child: Text(
                   'No patients currently in this bay.',
-                  style: TextStyle(fontSize: 12, color: isDark ? Colors.white38 : Colors.black38),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: isDark ? Colors.white38 : Colors.black38,
+                  ),
                 ),
               ),
             )
@@ -1092,14 +3165,22 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
               separatorBuilder: (c, i) => const SizedBox(height: 8),
               itemBuilder: (context, index) {
                 final s = surgeries[index];
-                final p = _patientCtrl.patients.firstWhereOrNull((pat) => pat.id == s.patientId);
+                final p = _patientCtrl.patients.firstWhereOrNull(
+                  (pat) => pat.id == s.patientId,
+                );
 
                 return Container(
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+                    color: isDark
+                        ? const Color(0xFF0F172A)
+                        : const Color(0xFFF8FAFC),
                     borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0)),
+                    border: Border.all(
+                      color: isDark
+                          ? const Color(0xFF334155)
+                          : const Color(0xFFE2E8F0),
+                    ),
                   ),
                   child: Row(
                     children: [
@@ -1107,13 +3188,52 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              p?.name ?? 'Patient',
-                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                            Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    p?.name ?? 'Patient',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                if (_surgeryCtrl.isShiftCarryover(s)) ...[
+                                  const SizedBox(width: 6),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 5,
+                                      vertical: 1,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: Colors.amber.withValues(
+                                        alpha: isDark ? 0.22 : 0.12,
+                                      ),
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                    child: Text(
+                                      'Carryover',
+                                      style: TextStyle(
+                                        fontSize: 9,
+                                        fontWeight: FontWeight.w800,
+                                        color: isDark
+                                            ? Colors.amber.shade300
+                                            : Colors.amber.shade800,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
                             ),
                             Text(
                               s.operationName ?? 'Procedure',
-                              style: TextStyle(fontSize: 11, color: color, fontWeight: FontWeight.w600),
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: color,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
                           ],
                         ),
@@ -1121,11 +3241,20 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
                       ElevatedButton.icon(
                         onPressed: () => onAction(s),
                         icon: Icon(actionIcon, size: 11),
-                        label: Text(actionLabel, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold)),
+                        label: Text(
+                          actionLabel,
+                          style: const TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: color,
                           foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
                         ),
                       ),
                     ],
@@ -1142,7 +3271,7 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
   // VIEW MODE 2: SCHEDULE QUEUE LIST
   // -------------------------------------------------------------
   Widget _buildListView(BuildContext context, bool isDark) {
-    final list = _surgeryCtrl.filteredSurgeries;
+    final list = _surgeryCtrl.filteredSurgeries.toList();
     final theme = Theme.of(context);
 
     if (list.isEmpty) {
@@ -1172,848 +3301,160 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
       );
     }
 
-    return ListView.separated(
-      padding: const EdgeInsets.all(16),
-      itemCount: list.length,
-      separatorBuilder: (c, i) => const SizedBox(height: 12),
-      itemBuilder: (context, index) {
-        final surgery = list[index];
-        final patient = _patientCtrl.patients.firstWhereOrNull(
-          (p) => p.id == surgery.patientId,
-        );
+    // Sort all surgeries reverse-chronologically (most recent on top)
+    list.sort((a, b) => b.scheduledDateTime.compareTo(a.scheduledDateTime));
 
-        return _SurgeryQueueCard(
-          surgery: surgery,
-          onTap: () => _showSurgeryDetailsDialog(context, surgery, patient),
-        );
-      },
-    );
-  }
-
-  void _showSurgeryDetailsDialog(
-    BuildContext context,
-    SurgeryActionOrder surgery,
-    Patient? patient,
-  ) {
-    showDialog(
-      context: context,
-      builder: (context) {
-        final theme = Theme.of(context);
-
-        return Obx(() {
-          // Re-fetch surgery object to stay reactive
-          final currentSurgery =
-              _surgeryCtrl.surgeries.firstWhereOrNull(
-                (s) => s.id == surgery.id,
-              ) ??
-              surgery;
-          final role = _authCtrl.user.value?.role;
-          final isDoctorOrAdmin =
-              role == UserRole.admin || role == UserRole.doctor;
-          final timeStr = DateFormat(
-            'MMM dd, yyyy HH:mm',
-          ).format(currentSurgery.scheduledDateTime);
-          final patientName = patient?.name ?? 'Unknown Patient';
-
-          return AlertDialog(
-            title: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Expanded(
-                  child: Text(
-                    currentSurgery.operationName ?? 'Surgical Operation',
-                    style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 18,
-                    ),
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: _getStatusColor(
-                      SurgeryStatus.fromString(currentSurgery.status),
-                    ).withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(
-                      color: _getStatusColor(
-                        SurgeryStatus.fromString(currentSurgery.status),
-                      ).withValues(alpha: 0.3),
-                    ),
-                  ),
-                  child: Text(
-                    SurgeryStatus.fromString(
-                      currentSurgery.status,
-                    ).displayName.toUpperCase(),
-                    style: TextStyle(
-                      color: _getStatusColor(
-                        SurgeryStatus.fromString(currentSurgery.status),
-                      ),
-                      fontWeight: FontWeight.bold,
-                      fontSize: 11,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            content: SingleChildScrollView(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 600),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _detailRow('Patient Name', patientName),
-                    _detailRow(
-                      'OT Priority',
-                      'P${currentSurgery.priority} (Priority ${currentSurgery.priority})',
-                    ),
-                    _detailRow(
-                      'Admission Diagnosis',
-                      currentSurgery.preOpDiagnosis ?? 'N/A',
-                    ),
-                    _detailRow('Scheduled Date / Time', timeStr),
-                    _detailRow(
-                      'Operating Room',
-                      _getRoomDisplayName(currentSurgery.operatingRoom),
-                    ),
-                    _detailRow('Lead Surgeon', currentSurgery.surgeonName),
-
-                    const SizedBox(height: 12),
-                    const Divider(height: 24),
-
-                    // Section 1: Anesthesia
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF06B6D4).withValues(alpha: 0.06),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: const Color(0xFF06B6D4).withValues(alpha: 0.2)),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Row(
-                                children: [
-                                  const Icon(LucideIcons.syringe, size: 16, color: Color(0xFF06B6D4)),
-                                  const SizedBox(width: 6),
-                                  const Text(
-                                    'Anesthesia Record',
-                                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF0891B2)),
-                                  ),
-                                ],
-                              ),
-                              TextButton.icon(
-                                onPressed: () {
-                                  Navigator.pop(context);
-                                  _showAnesthesiaDialog(context, currentSurgery);
-                                },
-                                icon: const Icon(LucideIcons.edit, size: 13),
-                                label: const Text('Edit / Log', style: TextStyle(fontSize: 12)),
-                                style: TextButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                  visualDensity: VisualDensity.compact,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 4),
-                          _detailRow('Anesthesia Doctor', currentSurgery.effectiveAnesthesiaDoctor),
-                          if (currentSurgery.anesthesiaTechnician != null && currentSurgery.anesthesiaTechnician!.isNotEmpty)
-                            _detailRow('Technician', currentSurgery.anesthesiaTechnician!),
-                          if (currentSurgery.anesthesiaType != null && currentSurgery.anesthesiaType!.isNotEmpty)
-                            _detailRow('Anesthesia Type', currentSurgery.anesthesiaType!),
-                          if (currentSurgery.anesthesiaRecord?.asaScore != null && currentSurgery.anesthesiaRecord!.asaScore!.isNotEmpty)
-                            _detailRow('ASA Class', currentSurgery.anesthesiaRecord!.asaScore!),
-                          if (currentSurgery.anesthesiaRecord?.preOpNotes != null && currentSurgery.anesthesiaRecord!.preOpNotes!.isNotEmpty)
-                            _detailRow('Pre-Op Notes', currentSurgery.anesthesiaRecord!.preOpNotes!),
-                        ],
-                      ),
-                    ),
-
-                    const SizedBox(height: 12),
-
-                    // Section 2: Nursing & Safety Checklist
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF8B5CF6).withValues(alpha: 0.06),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: const Color(0xFF8B5CF6).withValues(alpha: 0.2)),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Row(
-                                children: [
-                                  const Icon(LucideIcons.clipboardCheck, size: 16, color: Color(0xFF8B5CF6)),
-                                  const SizedBox(width: 6),
-                                  const Text(
-                                    'Nursing & OR Safety Checklist',
-                                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF7C3AED)),
-                                  ),
-                                ],
-                              ),
-                              TextButton.icon(
-                                onPressed: () {
-                                  Navigator.pop(context);
-                                  _showNursingDialog(context, currentSurgery);
-                                },
-                                icon: const Icon(LucideIcons.edit, size: 13),
-                                label: const Text('Edit / Log', style: TextStyle(fontSize: 12)),
-                                style: TextButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                  visualDensity: VisualDensity.compact,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 4),
-                          _detailRow('Scrub Nurse', currentSurgery.scrubNurse ?? 'Unassigned'),
-                          _detailRow('Circulating Nurse', currentSurgery.circulatingNurse ?? 'Unassigned'),
-                          _detailRow(
-                            'WHO Safety Checklist',
-                            (currentSurgery.nursingRecord?.whoChecklistDone ?? false) ? 'Completed (Signed)' : 'Pending',
-                          ),
-                          _detailRow(
-                            'Counts Verified',
-                            (currentSurgery.nursingRecord?.countsCorrect ?? false) ? 'Correct (100%)' : 'Pending Verification',
-                          ),
-                          if (currentSurgery.nursingRecord?.nursingNotes != null && currentSurgery.nursingRecord!.nursingNotes!.isNotEmpty)
-                            _detailRow('Nursing Notes', currentSurgery.nursingRecord!.nursingNotes!),
-                        ],
-                      ),
-                    ),
-
-                    const SizedBox(height: 12),
-
-                    // Section 3: Surgeon Operative Report
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF10B981).withValues(alpha: 0.06),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: const Color(0xFF10B981).withValues(alpha: 0.2)),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Row(
-                                children: [
-                                  const Icon(LucideIcons.scissors, size: 16, color: Color(0xFF10B981)),
-                                  const SizedBox(width: 6),
-                                  const Text(
-                                    'Surgeon Operative Report',
-                                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF059669)),
-                                  ),
-                                ],
-                              ),
-                              TextButton.icon(
-                                onPressed: () {
-                                  Navigator.pop(context);
-                                  _showOpReportDialog(context, currentSurgery);
-                                },
-                                icon: const Icon(LucideIcons.edit, size: 13),
-                                label: const Text('Edit / Log', style: TextStyle(fontSize: 12)),
-                                style: TextButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                  visualDensity: VisualDensity.compact,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 4),
-                          _detailRow('Lead Surgeon', currentSurgery.surgeonName),
-                          if (currentSurgery.assistantSurgeon != null && currentSurgery.assistantSurgeon!.isNotEmpty)
-                            _detailRow('Assistant Surgeon', currentSurgery.assistantSurgeon!),
-                          if (currentSurgery.patientPosition != null && currentSurgery.patientPosition!.isNotEmpty)
-                            _detailRow('Patient Position', currentSurgery.patientPosition!),
-                          if (currentSurgery.postOpDiagnosis != null && currentSurgery.postOpDiagnosis!.isNotEmpty)
-                            _detailRow('Post-Op Diagnosis', currentSurgery.postOpDiagnosis!),
-                          if (currentSurgery.findings != null && currentSurgery.findings!.isNotEmpty)
-                            _detailRow('Findings', currentSurgery.findings!),
-                          if (currentSurgery.procedureDescription != null && currentSurgery.procedureDescription!.isNotEmpty)
-                            _detailRow('Procedure Notes', currentSurgery.procedureDescription!),
-                          if (currentSurgery.operativeReport?.estimatedBloodLossMl != null)
-                            _detailRow('Estimated Blood Loss', '${currentSurgery.operativeReport!.estimatedBloodLossMl} mL'),
-                          if (currentSurgery.postOpPlan != null && currentSurgery.postOpPlan!.isNotEmpty)
-                            _detailRow('Post-Op Plan', currentSurgery.postOpPlan!),
-                        ],
-                      ),
-                    ),
-
-                    // Postponement details
-                    if (SurgeryStatus.fromString(currentSurgery.status) ==
-                        SurgeryStatus.postponed) ...[
-                      const Divider(height: 24),
-                      Text(
-                        'Postponement Information',
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          color: Colors.orange,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      _detailRow(
-                        'Reason for Postponement',
-                        currentSurgery.postponementReason ?? 'N/A',
-                      ),
-                    ],
-
-                    // Cancellation details
-                    if (currentSurgery.status ==
-                        SurgeryStatus.cancelled.name) ...[
-                      const Divider(height: 24),
-                      Text(
-                        'Cancellation Details',
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          color: Colors.red,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      _detailRow(
-                        'Reason for Cancellation',
-                        currentSurgery.cancelReason ?? 'N/A',
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-            actions: [
-              // Book Second Operation button
-              ElevatedButton.icon(
-                onPressed: () {
-                  Navigator.pop(context);
-                  _bookSecondOperation(context, currentSurgery, patient);
-                },
-                icon: const Icon(LucideIcons.plusCircle, size: 16),
-                label: const Text('Book Second Operation'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF7C3AED),
-                  foregroundColor: Colors.white,
-                ),
-              ),
-
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('Close'),
-              ),
-
-              // Workflow Actions (Admin and Doctor only)
-              if (isDoctorOrAdmin &&
-                  SurgeryStatus.fromString(currentSurgery.status) !=
-                      SurgeryStatus.completed &&
-                  SurgeryStatus.fromString(currentSurgery.status) !=
-                      SurgeryStatus.cancelled &&
-                  SurgeryStatus.fromString(currentSurgery.status) !=
-                      SurgeryStatus.postponed) ...[
-                if (SurgeryStatus.fromString(currentSurgery.status) ==
-                        SurgeryStatus.pending ||
-                    SurgeryStatus.fromString(currentSurgery.status) ==
-                        SurgeryStatus.scheduled) ...[
-                  ElevatedButton.icon(
-                    onPressed: () {
-                      _surgeryCtrl.callPatientToRecovery(currentSurgery);
-                      Navigator.pop(context);
-                    },
-                    icon: const Icon(LucideIcons.bell, size: 16),
-                    label: const Text('Call Patient to Recovery'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF2563EB),
-                    ),
-                  ),
-                ],
-                if (SurgeryStatus.fromString(currentSurgery.status) ==
-                    SurgeryStatus.called) ...[
-                  ElevatedButton.icon(
-                    onPressed: () {
-                      _surgeryCtrl.checkInToPreOp(currentSurgery);
-                      Navigator.pop(context);
-                    },
-                    icon: const Icon(LucideIcons.bed, size: 16),
-                    label: const Text('Check-In to Pre-Op Holding'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF0891B2),
-                    ),
-                  ),
-                ],
-                if (SurgeryStatus.fromString(currentSurgery.status) ==
-                    SurgeryStatus.preOpCheckedIn) ...[
-                  ElevatedButton.icon(
-                    onPressed: () {
-                      _surgeryCtrl.transferToOT(
-                        currentSurgery,
-                        operatingRoom: currentSurgery.operatingRoom,
-                      );
-                      Navigator.pop(context);
-                    },
-                    icon: const Icon(LucideIcons.play, size: 16),
-                    label: const Text('Wheels In (Transfer to OT)'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF0D9488),
-                    ),
-                  ),
-                ],
-                if (SurgeryStatus.fromString(currentSurgery.status) ==
-                    SurgeryStatus.inProgress) ...[
-                  ElevatedButton.icon(
-                    onPressed: () {
-                      _surgeryCtrl.transferToPACU(currentSurgery);
-                      Navigator.pop(context);
-                    },
-                    icon: const Icon(LucideIcons.heartPulse, size: 16),
-                    label: const Text('Transfer to Recovery (PACU)'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF8B5CF6),
-                    ),
-                  ),
-                ],
-                if (SurgeryStatus.fromString(currentSurgery.status) ==
-                    SurgeryStatus.postOpRecovery) ...[
-                  ElevatedButton.icon(
-                    onPressed: () {
-                      _surgeryCtrl.dischargeFromPACU(currentSurgery);
-                      Navigator.pop(context);
-                    },
-                    icon: const Icon(LucideIcons.checkCircle2, size: 16),
-                    label: const Text('Handover to Ward (Complete)'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF10B981),
-                    ),
-                  ),
-                ],
-
-                // Postpone Surgery Button
-                OutlinedButton.icon(
-                  onPressed: () {
-                    Navigator.pop(context);
-                    _showPostponeDialog(context, currentSurgery);
-                  },
-                  icon: const Icon(LucideIcons.calendarClock, size: 16),
-                  label: const Text('Postpone'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: Colors.orange,
-                  ),
-                ),
-
-                // Cancel Surgery Button
-                OutlinedButton.icon(
-                  onPressed: () {
-                    Navigator.pop(context);
-                    _showCancelDialog(context, currentSurgery);
-                  },
-                  icon: const Icon(LucideIcons.xCircle, size: 16),
-                  label: const Text('Cancel'),
-                  style: OutlinedButton.styleFrom(foregroundColor: Colors.red),
-                ),
-
-                // Mark Completed
-                ElevatedButton.icon(
-                  onPressed: () {
-                    Navigator.pop(context);
-                    _showCompletionFormDialog(context, currentSurgery);
-                  },
-                  icon: const Icon(LucideIcons.checkCircle2, size: 16),
-                  label: const Text('Mark Completed'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF10B981),
-                  ),
-                ),
-              ],
-            ],
-          );
-        });
-      },
-    );
-  }
-
-  void _bookSecondOperation(
-    BuildContext context,
-    SurgeryActionOrder surgery,
-    Patient? patient,
-  ) {
-    if (patient == null) {
-      Get.snackbar(
-        'Error',
-        'Patient record unavailable',
-        snackPosition: SnackPosition.BOTTOM,
-      );
-      return;
+    // Group surgeries by date (ignoring time)
+    final Map<DateTime, List<SurgeryActionOrder>> grouped = {};
+    for (final s in list) {
+      final sched = s.scheduledDateTime;
+      final dayKey = DateTime(sched.year, sched.month, sched.day);
+      grouped.putIfAbsent(dayKey, () => []).add(s);
     }
 
-    final dummyEncounter = ClinicalService(
-      id: surgery.encounterId,
-      patientId: patient.id,
-      type: ServiceType.admission,
-      timestamp: DateTime.now(),
-      createdBy: _authCtrl.user.value?.uid,
-    );
+    // Most recent date groups on top
+    final sortedDates = grouped.keys.toList()..sort((a, b) => b.compareTo(a));
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final tomorrow = today.add(const Duration(days: 1));
 
-    ClinicalPlanDialog.show(
-      context,
-      patientId: patient.id,
-      encounterId: surgery.encounterId,
-      patient: patient,
-      encounter: dummyEncounter,
-      initialCategory: ActionCategory.surgery,
-    );
-  }
+    return ListView.builder(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      itemCount: sortedDates.length,
+      itemBuilder: (context, dateIndex) {
+        final dateKey = sortedDates[dateIndex];
+        final daySurgeries = grouped[dateKey]!
+          ..sort((a, b) => b.scheduledDateTime.compareTo(a.scheduledDateTime));
+        final isDayToday = dateKey.isAtSameMomentAs(today);
+        final isDayTomorrow = dateKey.isAtSameMomentAs(tomorrow);
 
-  void _showPostponeDialog(BuildContext context, SurgeryActionOrder surgery) {
-    final reasonCtrl = TextEditingController();
-    DateTime newDate = surgery.scheduledDateTime.add(const Duration(days: 1));
-
-    showDialog(
-      context: context,
-      builder: (context) {
-        return StatefulBuilder(
-          builder: (context, setModalState) {
-            return AlertDialog(
-              title: const Text('Postpone Surgery'),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Date Group Header
+            Container(
+              margin: EdgeInsets.only(top: dateIndex == 0 ? 0 : 16, bottom: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              decoration: BoxDecoration(
+                color: isDayToday
+                    ? theme.colorScheme.primary.withValues(
+                        alpha: isDark ? 0.2 : 0.08,
+                      )
+                    : (isDark
+                          ? const Color(0xFF1E293B)
+                          : const Color(0xFFF1F5F9)),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: isDayToday
+                      ? theme.colorScheme.primary.withValues(alpha: 0.3)
+                      : (isDark
+                            ? const Color(0xFF334155)
+                            : const Color(0xFFE2E8F0)),
+                ),
+              ),
+              child: Row(
                 children: [
-                  const Text(
-                    'Select new scheduled date and enter postponement reason:',
+                  Icon(
+                    LucideIcons.calendar,
+                    size: 16,
+                    color: isDayToday
+                        ? theme.colorScheme.primary
+                        : (isDark ? Colors.white70 : Colors.black87),
                   ),
-                  const SizedBox(height: 16),
-                  OutlinedButton.icon(
-                    icon: const Icon(LucideIcons.calendar),
-                    label: Text(
-                      DateFormat('EEE, MMM dd, yyyy  HH:mm').format(newDate),
+                  const SizedBox(width: 8),
+                  Text(
+                    DateFormat('EEEE, MMMM d, yyyy').format(dateKey),
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold,
+                      color: isDayToday
+                          ? theme.colorScheme.primary
+                          : (isDark ? Colors.white : const Color(0xFF0F172A)),
                     ),
-                    onPressed: () async {
-                      final picked = await showBoardDateTimePicker(
-                        context: context,
-                        pickerType: DateTimePickerType.datetime,
-                        initialDate: newDate,
-                        minimumDate: DateTime.now().subtract(
-                          const Duration(days: 1),
-                        ),
-                      );
-                      if (picked != null) {
-                        setModalState(() {
-                          newDate = picked;
-                        });
-                      }
-                    },
                   ),
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: reasonCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Postponement Reason',
-                      hintText:
-                          'e.g. Patient unstable, OT overrun, equipment maintenance',
-                      border: OutlineInputBorder(),
-                    ),
-                    maxLines: 2,
-                  ),
-                ],
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('Cancel'),
-                ),
-                ElevatedButton(
-                  onPressed: () async {
-                    if (reasonCtrl.text.trim().isEmpty) {
-                      Get.snackbar(
-                        'Required',
-                        'Please enter a postponement reason',
-                        snackPosition: SnackPosition.BOTTOM,
-                      );
-                      return;
-                    }
-                    final provider = _authCtrl.user.value?.name ?? 'Clinician';
-                    await _surgeryCtrl.postponeSurgery(
-                      surgery,
-                      newDate: newDate,
-                      reason: reasonCtrl.text.trim(),
-                      providerName: provider,
-                    );
-                    if (context.mounted) Navigator.pop(context);
-                  },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.orange,
-                  ),
-                  child: const Text('Confirm Postpone'),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
-  }
-
-  void _showCancelDialog(BuildContext context, SurgeryActionOrder surgery) {
-    final reasonCtrl = TextEditingController();
-
-    showDialog(
-      context: context,
-      builder: (context) {
-        return AlertDialog(
-          title: const Text('Cancel Surgery'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text(
-                'Are you sure you want to cancel this surgery? Enter reason below:',
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: reasonCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Cancellation Reason',
-                  border: OutlineInputBorder(),
-                ),
-                maxLines: 2,
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Close'),
-            ),
-            ElevatedButton(
-              onPressed: () async {
-                if (reasonCtrl.text.trim().isEmpty) {
-                  Get.snackbar(
-                    'Required',
-                    'Please enter a cancellation reason',
-                    snackPosition: SnackPosition.BOTTOM,
-                  );
-                  return;
-                }
-                await _surgeryCtrl.cancelSurgery(
-                  surgery,
-                  reason: reasonCtrl.text.trim(),
-                );
-                if (context.mounted) Navigator.pop(context);
-              },
-              style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-              child: const Text('Confirm Cancel'),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  /// Modal list-picker of registered staff (optionally filtered by [role])
-  /// used to attach a real user id to a perioperative staff-assignment
-  /// field instead of only ever capturing a free-typed name.
-  Future<UserProfile?> _pickStaff(BuildContext context, {UserRole? role}) {
-    final users = (role != null ? _authCtrl.usersByRole(role) : _authCtrl.userCache.values.toList())
-      ..sort((a, b) => a.name.compareTo(b.name));
-    return showDialog<UserProfile>(
-      context: context,
-      builder: (ctx) => SimpleDialog(
-        title: const Text('Select Staff Member'),
-        children: users.isEmpty
-            ? [const Padding(padding: EdgeInsets.all(16), child: Text('No registered staff found.'))]
-            : users
-                .map((u) => SimpleDialogOption(
-                      onPressed: () => Navigator.pop(ctx, u),
-                      child: Text('${u.name} — ${u.role.displayName}'),
-                    ))
-                .toList(),
-      ),
-    );
-  }
-
-  void _showAnesthesiaDialog(
-    BuildContext context,
-    SurgeryActionOrder surgery,
-  ) {
-    final formKey = GlobalKey<FormState>();
-    final current = surgery.anesthesiaRecord ?? const AnesthesiaRecord();
-    final docCtrl = TextEditingController(text: current.providerName ?? surgery.anesthesiaDoctor ?? '');
-    final techCtrl = TextEditingController(text: current.technicianName ?? surgery.anesthesiaTechnician ?? '');
-    String? docId = current.providerId;
-    String? techId = current.technicianId;
-    final typeCtrl = TextEditingController(text: current.anesthesiaType ?? surgery.anesthesiaType ?? 'General Anesthesia');
-    final asaCtrl = TextEditingController(text: current.asaScore ?? 'ASA II');
-    final airwayCtrl = TextEditingController(text: current.airwayAssessment ?? 'Mallampati I - Easy');
-    final preOpNotesCtrl = TextEditingController(text: current.preOpNotes ?? '');
-    final intraOpNotesCtrl = TextEditingController(text: current.intraOpNotes ?? '');
-
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) {
-        return AlertDialog(
-          title: const Row(
-            children: [
-              Icon(LucideIcons.syringe, size: 20, color: Color(0xFF06B6D4)),
-              SizedBox(width: 8),
-              Text('Anesthesia Record & Assessment'),
-            ],
-          ),
-          content: Form(
-            key: formKey,
-            child: SingleChildScrollView(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 600),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextFormField(
-                            controller: docCtrl,
-                            onChanged: (_) => docId = null,
-                            decoration: InputDecoration(
-                              labelText: 'Anesthesia Doctor / Anesthesiologist',
-                              prefixIcon: const Icon(LucideIcons.userCheck, size: 16),
-                              suffixIcon: IconButton(
-                                icon: const Icon(LucideIcons.users, size: 16),
-                                tooltip: 'Select from registered staff',
-                                onPressed: () async {
-                                  final picked = await _pickStaff(context, role: UserRole.doctor);
-                                  if (picked != null) {
-                                    docCtrl.text = picked.name;
-                                    docId = picked.uid;
-                                  }
-                                },
-                              ),
-                            ),
-                            validator: (val) => val == null || val.trim().isEmpty ? 'Required' : null,
-                          ),
+                  if (isDayToday) ...[
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.primary,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: const Text(
+                        'TODAY',
+                        style: TextStyle(
+                          fontSize: 9,
+                          fontWeight: FontWeight.w900,
+                          color: Colors.white,
                         ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: TextFormField(
-                            controller: techCtrl,
-                            onChanged: (_) => techId = null,
-                            decoration: InputDecoration(
-                              labelText: 'Anesthesia Technician',
-                              prefixIcon: const Icon(LucideIcons.wrench, size: 16),
-                              suffixIcon: IconButton(
-                                icon: const Icon(LucideIcons.users, size: 16),
-                                tooltip: 'Select from registered staff',
-                                onPressed: () async {
-                                  final picked = await _pickStaff(context);
-                                  if (picked != null) {
-                                    techCtrl.text = picked.name;
-                                    techId = picked.uid;
-                                  }
-                                },
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextFormField(
-                            controller: typeCtrl,
-                            decoration: const InputDecoration(
-                              labelText: 'Anesthesia Type (GA, Spinal, Local...)',
-                              prefixIcon: Icon(LucideIcons.activity, size: 16),
-                            ),
-                            validator: (val) => val == null || val.trim().isEmpty ? 'Required' : null,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: TextFormField(
-                            controller: asaCtrl,
-                            decoration: const InputDecoration(
-                              labelText: 'ASA Classification',
-                              prefixIcon: Icon(LucideIcons.shieldAlert, size: 16),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: airwayCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Airway Assessment',
-                        prefixIcon: Icon(LucideIcons.wind, size: 16),
                       ),
                     ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: preOpNotesCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Pre-Operative Assessment Notes & Allergies',
+                  ] else if (isDayTomorrow) ...[
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
                       ),
-                      maxLines: 2,
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: intraOpNotesCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Intra-Op Anesthesia Monitoring / Notes',
+                      decoration: BoxDecoration(
+                        color: Colors.purple.withValues(alpha: 0.2),
+                        borderRadius: BorderRadius.circular(6),
                       ),
-                      maxLines: 2,
+                      child: const Text(
+                        'TOMORROW',
+                        style: TextStyle(
+                          fontSize: 9,
+                          fontWeight: FontWeight.w900,
+                          color: Colors.purple,
+                        ),
+                      ),
                     ),
                   ],
-                ),
+                  const Spacer(),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: isDark ? const Color(0xFF0F172A) : Colors.white,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: isDark
+                            ? const Color(0xFF334155)
+                            : const Color(0xFFE2E8F0),
+                      ),
+                    ),
+                    child: Text(
+                      '${daySurgeries.length} ${daySurgeries.length == 1 ? "Operation" : "Operations"}',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: isDark
+                            ? Colors.white70
+                            : const Color(0xFF475569),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel'),
-            ),
-            ElevatedButton.icon(
-              onPressed: () async {
-                if (formKey.currentState!.validate()) {
-                  // A raw constructor (not copyWith) is used here because
-                  // copyWith's `field ?? this.field` idiom can't tell "the
-                  // id was cleared" apart from "the id wasn't passed" — it
-                  // would silently keep a stale id if the typed name no
-                  // longer matches who it was picked for. Re-verifying the
-                  // name/id pairing at save time avoids that.
-                  final resolvedDocId = (docId != null && _authCtrl.userById(docId)?.name == docCtrl.text.trim()) ? docId : null;
-                  final resolvedTechId = (techId != null && _authCtrl.userById(techId)?.name == techCtrl.text.trim()) ? techId : null;
-                  final record = AnesthesiaRecord(
-                    providerName: docCtrl.text.trim(),
-                    providerId: resolvedDocId,
-                    technicianName: techCtrl.text.trim(),
-                    technicianId: resolvedTechId,
-                    anesthesiaType: typeCtrl.text.trim(),
-                    asaScore: asaCtrl.text.trim(),
-                    airwayAssessment: airwayCtrl.text.trim(),
-                    preOpNotes: preOpNotesCtrl.text.trim(),
-                    intraOpNotes: intraOpNotesCtrl.text.trim(),
-                    completedAt: DateTime.now(),
-                    completedBy: _authCtrl.user.value?.uid,
-                  );
-                  await _surgeryCtrl.updateAnesthesiaRecord(surgery, record);
-                  if (context.mounted) Navigator.pop(context);
-                }
+            // Operations List for this Date
+            ListView.separated(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: daySurgeries.length,
+              separatorBuilder: (c, i) => const SizedBox(height: 10),
+              itemBuilder: (context, itemIndex) {
+                final surgery = daySurgeries[itemIndex];
+                return _SurgeryQueueCard(
+                  surgery: surgery,
+                  onTap: () => _openSurgicalDossier(context, surgery),
+                );
               },
-              icon: const Icon(LucideIcons.check, size: 16),
-              label: const Text('Save Anesthesia Record'),
-              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF06B6D4), foregroundColor: Colors.white),
             ),
           ],
         );
@@ -2021,473 +3462,25 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
     );
   }
 
-  void _showNursingDialog(
-    BuildContext context,
-    SurgeryActionOrder surgery,
-  ) {
-    final formKey = GlobalKey<FormState>();
-    final current = surgery.nursingRecord ?? const NursingRecord();
-    final scrubCtrl = TextEditingController(text: current.scrubNurse ?? surgery.scrubNurse ?? '');
-    final circulateCtrl = TextEditingController(text: current.circulatingNurse ?? surgery.circulatingNurse ?? '');
-    final notesCtrl = TextEditingController(text: current.nursingNotes ?? '');
-    bool whoChecklist = current.whoChecklistDone;
-    bool countsCorrect = current.countsCorrect;
-    String? scrubId = current.scrubNurseId;
-    String? circulateId = current.circulatingNurseId;
-
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) {
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            return AlertDialog(
-              title: const Row(
-                children: [
-                  Icon(LucideIcons.clipboardCheck, size: 20, color: Color(0xFF8B5CF6)),
-                  SizedBox(width: 8),
-                  Text('Nursing & Safety Checklist'),
-                ],
-              ),
-              content: Form(
-                key: formKey,
-                child: SingleChildScrollView(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 600),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: TextFormField(
-                                controller: scrubCtrl,
-                                onChanged: (_) => setDialogState(() => scrubId = null),
-                                decoration: InputDecoration(
-                                  labelText: 'Scrub Nurse',
-                                  prefixIcon: const Icon(LucideIcons.users, size: 16),
-                                  suffixIcon: IconButton(
-                                    icon: const Icon(LucideIcons.users, size: 16),
-                                    tooltip: 'Select from registered staff',
-                                    onPressed: () async {
-                                      final picked = await _pickStaff(context, role: UserRole.nurse);
-                                      if (picked != null) {
-                                        setDialogState(() {
-                                          scrubCtrl.text = picked.name;
-                                          scrubId = picked.uid;
-                                        });
-                                      }
-                                    },
-                                  ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: TextFormField(
-                                controller: circulateCtrl,
-                                onChanged: (_) => setDialogState(() => circulateId = null),
-                                decoration: InputDecoration(
-                                  labelText: 'Circulating Nurse',
-                                  prefixIcon: const Icon(LucideIcons.userCheck, size: 16),
-                                  suffixIcon: IconButton(
-                                    icon: const Icon(LucideIcons.users, size: 16),
-                                    tooltip: 'Select from registered staff',
-                                    onPressed: () async {
-                                      final picked = await _pickStaff(context, role: UserRole.nurse);
-                                      if (picked != null) {
-                                        setDialogState(() {
-                                          circulateCtrl.text = picked.name;
-                                          circulateId = picked.uid;
-                                        });
-                                      }
-                                    },
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 16),
-                        Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF8B5CF6).withValues(alpha: 0.08),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: const Color(0xFF8B5CF6).withValues(alpha: 0.2)),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                'Perioperative Safety Verifications',
-                                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF7C3AED)),
-                              ),
-                              const SizedBox(height: 8),
-                              CheckboxListTile(
-                                contentPadding: EdgeInsets.zero,
-                                dense: true,
-                                title: const Text('WHO Surgical Safety Checklist Completed (Sign-in, Timeout, Sign-out)'),
-                                value: whoChecklist,
-                                onChanged: (val) => setDialogState(() => whoChecklist = val ?? false),
-                              ),
-                              CheckboxListTile(
-                                contentPadding: EdgeInsets.zero,
-                                dense: true,
-                                title: const Text('Sponges, Sharps & Instruments Count Verified & Correct'),
-                                value: countsCorrect,
-                                onChanged: (val) => setDialogState(() => countsCorrect = val ?? true),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        TextFormField(
-                          controller: notesCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Nursing & Intra-Op Logistics Notes',
-                          ),
-                          maxLines: 2,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('Cancel'),
-                ),
-                ElevatedButton.icon(
-                  onPressed: () async {
-                    if (formKey.currentState!.validate()) {
-                      // See the AnesthesiaRecord save handler's comment: a
-                      // raw constructor avoids copyWith silently keeping a
-                      // stale id when the typed name no longer matches it.
-                      final resolvedScrubId = (scrubId != null && _authCtrl.userById(scrubId)?.name == scrubCtrl.text.trim()) ? scrubId : null;
-                      final resolvedCirculateId = (circulateId != null && _authCtrl.userById(circulateId)?.name == circulateCtrl.text.trim()) ? circulateId : null;
-                      final record = NursingRecord(
-                        scrubNurse: scrubCtrl.text.trim(),
-                        scrubNurseId: resolvedScrubId,
-                        circulatingNurse: circulateCtrl.text.trim(),
-                        circulatingNurseId: resolvedCirculateId,
-                        timeIn: current.timeIn,
-                        incisionTime: current.incisionTime,
-                        closureTime: current.closureTime,
-                        timeOut: current.timeOut,
-                        whoChecklistDone: whoChecklist,
-                        countsCorrect: countsCorrect,
-                        nursingNotes: notesCtrl.text.trim(),
-                        completedAt: DateTime.now(),
-                        completedBy: _authCtrl.user.value?.uid,
-                      );
-                      await _surgeryCtrl.updateNursingRecord(surgery, record);
-                      if (context.mounted) Navigator.pop(context);
-                    }
-                  },
-                  icon: const Icon(LucideIcons.check, size: 16),
-                  label: const Text('Save Nursing Record'),
-                  style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF8B5CF6), foregroundColor: Colors.white),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
-  }
-
-  void _showOpReportDialog(
+  void _openSurgicalDossier(
     BuildContext context,
     SurgeryActionOrder surgery, {
-    bool markCompleted = false,
+    int initialTabIndex = 0,
   }) {
-    final formKey = GlobalKey<FormState>();
-    final current = surgery.operativeReport ?? const OperativeReport();
-    final surgeonCtrl = TextEditingController(text: current.primarySurgeon ?? surgery.surgeonName);
-    final assistantCtrl = TextEditingController(text: current.assistantSurgeon ?? surgery.assistantSurgeon ?? '');
-    final positionCtrl = TextEditingController(text: current.patientPosition ?? surgery.patientPosition ?? 'Supine');
-    final preOpDiagCtrl = TextEditingController(text: current.preOpDiagnosis ?? surgery.preOpDiagnosis ?? '');
-    final postOpDiagCtrl = TextEditingController(text: current.postOpDiagnosis ?? surgery.postOpDiagnosis ?? preOpDiagCtrl.text);
-    final findingsCtrl = TextEditingController(text: current.findings ?? surgery.findings ?? '');
-    final descCtrl = TextEditingController(text: current.procedureDescription ?? surgery.procedureDescription ?? '');
-    final specimensCtrl = TextEditingController(text: current.specimens ?? '');
-    final eblCtrl = TextEditingController(text: current.estimatedBloodLossMl?.toString() ?? '50');
-    final planCtrl = TextEditingController(text: current.postOpPlan ?? surgery.postOpPlan ?? '');
-    final notesCtrl = TextEditingController(text: current.surgicalNotes ?? surgery.surgicalNotes ?? '');
-    bool isComplete = markCompleted;
-    String? surgeonId = current.primarySurgeonId;
-    String? assistantId = current.assistantSurgeonId;
+    final currentUri = GoRouterState.of(context).uri;
+    final queryParams = Map<String, String>.from(currentUri.queryParameters);
+    if (initialTabIndex > 0) {
+      queryParams['tab'] = initialTabIndex.toString();
+    } else {
+      queryParams.remove('tab');
+    }
 
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) {
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            return AlertDialog(
-              title: Row(
-                children: [
-                  const Icon(LucideIcons.scissors, size: 20, color: Color(0xFF10B981)),
-                  const SizedBox(width: 8),
-                  Text(markCompleted ? 'Complete Surgery & Operative Report' : 'Surgeon Operative Report'),
-                ],
-              ),
-              content: Form(
-                key: formKey,
-                child: SingleChildScrollView(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 650),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: TextFormField(
-                                controller: surgeonCtrl,
-                                onChanged: (_) => setDialogState(() => surgeonId = null),
-                                decoration: InputDecoration(
-                                  labelText: 'Lead Operating Surgeon',
-                                  prefixIcon: const Icon(LucideIcons.user, size: 16),
-                                  suffixIcon: IconButton(
-                                    icon: const Icon(LucideIcons.users, size: 16),
-                                    tooltip: 'Select from registered staff',
-                                    onPressed: () async {
-                                      final picked = await _pickStaff(context, role: UserRole.doctor);
-                                      if (picked != null) {
-                                        setDialogState(() {
-                                          surgeonCtrl.text = picked.name;
-                                          surgeonId = picked.uid;
-                                        });
-                                      }
-                                    },
-                                  ),
-                                ),
-                                validator: (val) => val == null || val.trim().isEmpty ? 'Required' : null,
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: TextFormField(
-                                controller: assistantCtrl,
-                                onChanged: (_) => setDialogState(() => assistantId = null),
-                                decoration: InputDecoration(
-                                  labelText: 'Assistant Surgeon (if any)',
-                                  prefixIcon: const Icon(LucideIcons.userPlus, size: 16),
-                                  suffixIcon: IconButton(
-                                    icon: const Icon(LucideIcons.users, size: 16),
-                                    tooltip: 'Select from registered staff',
-                                    onPressed: () async {
-                                      final picked = await _pickStaff(context, role: UserRole.doctor);
-                                      if (picked != null) {
-                                        setDialogState(() {
-                                          assistantCtrl.text = picked.name;
-                                          assistantId = picked.uid;
-                                        });
-                                      }
-                                    },
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: TextFormField(
-                                controller: positionCtrl,
-                                decoration: const InputDecoration(
-                                  labelText: 'Patient Position',
-                                  prefixIcon: Icon(LucideIcons.bed, size: 16),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: TextFormField(
-                                controller: eblCtrl,
-                                decoration: const InputDecoration(
-                                  labelText: 'Estimated Blood Loss (mL)',
-                                  prefixIcon: Icon(LucideIcons.droplets, size: 16),
-                                ),
-                                keyboardType: TextInputType.number,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: TextFormField(
-                                controller: preOpDiagCtrl,
-                                decoration: const InputDecoration(
-                                  labelText: 'Pre-Operative Diagnosis',
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: TextFormField(
-                                controller: postOpDiagCtrl,
-                                decoration: const InputDecoration(
-                                  labelText: 'Post-Operative Diagnosis',
-                                ),
-                                validator: (val) => val == null || val.trim().isEmpty ? 'Required' : null,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        TextFormField(
-                          controller: descCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Procedure Description & Surgical Steps',
-                          ),
-                          maxLines: 3,
-                          validator: (val) => val == null || val.trim().isEmpty ? 'Required' : null,
-                        ),
-                        const SizedBox(height: 12),
-                        TextFormField(
-                          controller: findingsCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Intraoperative Findings',
-                          ),
-                          maxLines: 2,
-                        ),
-                        const SizedBox(height: 12),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: TextFormField(
-                                controller: specimensCtrl,
-                                decoration: const InputDecoration(
-                                  labelText: 'Specimens Removed / Pathology',
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        TextFormField(
-                          controller: planCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Post-Op Orders & Care Plan',
-                          ),
-                          maxLines: 2,
-                        ),
-                        const SizedBox(height: 12),
-                        TextFormField(
-                          controller: notesCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Additional Surgical Notes / Complications',
-                          ),
-                          maxLines: 2,
-                        ),
-                        const SizedBox(height: 12),
-                        CheckboxListTile(
-                          contentPadding: EdgeInsets.zero,
-                          dense: true,
-                          title: const Text(
-                            'Mark Surgery as Completed & Ready for Recovery/PACU',
-                            style: TextStyle(fontWeight: FontWeight.bold),
-                          ),
-                          value: isComplete,
-                          onChanged: (val) => setDialogState(() => isComplete = val ?? false),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('Cancel'),
-                ),
-                ElevatedButton.icon(
-                  onPressed: () async {
-                    if (formKey.currentState!.validate()) {
-                      final ebl = int.tryParse(eblCtrl.text.trim()) ?? 0;
-                      // See the AnesthesiaRecord save handler's comment: a
-                      // raw constructor avoids copyWith silently keeping a
-                      // stale id when the typed name no longer matches it.
-                      final resolvedSurgeonId = (surgeonId != null && _authCtrl.userById(surgeonId)?.name == surgeonCtrl.text.trim()) ? surgeonId : null;
-                      final resolvedAssistantId = (assistantId != null && _authCtrl.userById(assistantId)?.name == assistantCtrl.text.trim()) ? assistantId : null;
-                      final report = OperativeReport(
-                        primarySurgeon: surgeonCtrl.text.trim(),
-                        primarySurgeonId: resolvedSurgeonId,
-                        assistantSurgeon: assistantCtrl.text.trim(),
-                        assistantSurgeonId: resolvedAssistantId,
-                        patientPosition: positionCtrl.text.trim(),
-                        preOpDiagnosis: preOpDiagCtrl.text.trim(),
-                        postOpDiagnosis: postOpDiagCtrl.text.trim(),
-                        procedureDescription: descCtrl.text.trim(),
-                        findings: findingsCtrl.text.trim(),
-                        specimens: specimensCtrl.text.trim(),
-                        estimatedBloodLossMl: ebl,
-                        postOpPlan: planCtrl.text.trim(),
-                        surgicalNotes: notesCtrl.text.trim(),
-                        completedAt: DateTime.now(),
-                        completedBy: _authCtrl.user.value?.uid,
-                      );
-                      await _surgeryCtrl.updateOperativeReport(
-                        surgery,
-                        report,
-                        markCompleted: isComplete,
-                      );
-                      if (context.mounted) Navigator.pop(context);
-                    }
-                  },
-                  icon: const Icon(LucideIcons.check, size: 16),
-                  label: Text(isComplete ? 'Complete Surgery' : 'Save Operative Report'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF10B981),
-                    foregroundColor: Colors.white,
-                  ),
-                ),
-              ],
-            );
-          },
-        );
-      },
+    final targetUri = Uri(
+      path: '${Routes.OT_PORTAL}/dossier/${surgery.id}',
+      queryParameters: queryParams.isEmpty ? null : queryParams,
     );
-  }
 
-  void _showCompletionFormDialog(
-    BuildContext context,
-    SurgeryActionOrder surgery,
-  ) {
-    _showOpReportDialog(context, surgery, markCompleted: true);
-  }
-
-  Widget _detailRow(String label, String value, {bool isStatus = false}) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8.0),
-      child: RichText(
-        text: TextSpan(
-          style: const TextStyle(fontSize: 14, color: Colors.grey),
-          children: [
-            TextSpan(
-              text: '$label: ',
-              style: const TextStyle(fontWeight: FontWeight.bold),
-            ),
-            TextSpan(
-              text: value,
-              style: TextStyle(
-                fontWeight: isStatus ? FontWeight.bold : FontWeight.normal,
-                color: isStatus ? const Color(0xFF14B8A6) : null,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
+    context.push(targetUri.toString(), extra: surgery);
   }
 }
 
@@ -2521,7 +3514,9 @@ class _SurgeryQueueCardState extends State<_SurgeryQueueCard> {
     final patientName = patient?.name ?? 'Unknown Patient';
     final patientAge = patient?.ageString;
     final bookingUser = surgery.requestedBy.isNotEmpty
-        ? Get.find<AuthController>().getUserName(surgery.requestedById ?? surgery.requestedBy)
+        ? Get.find<AuthController>().getUserName(
+            surgery.requestedById ?? surgery.requestedBy,
+          )
         : null;
 
     // Extract Ward Code and Bed directly from linked Encounter ID
@@ -2672,43 +3667,66 @@ class _SurgeryQueueCardState extends State<_SurgeryQueueCard> {
                             ),
                             const SizedBox(height: 8),
 
-                            // 2. Queue Order Priority Pill (#1, #2, #3...) - Neutral Style
+                            // 2. Queue Sequence Tag (#1, #2, ...)
                             Container(
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 7,
-                                vertical: 2.5,
+                                horizontal: 6,
+                                vertical: 2,
                               ),
                               decoration: BoxDecoration(
-                                color: isDark
-                                    ? Colors.white.withValues(alpha: 0.08)
-                                    : const Color(0xFFF1F5F9),
-                                borderRadius: BorderRadius.circular(12),
+                                color: const Color(
+                                  0xFF3B82F6,
+                                ).withValues(alpha: isDark ? 0.25 : 0.12),
+                                borderRadius: BorderRadius.circular(8),
                                 border: Border.all(
-                                  color: isDark
-                                      ? const Color(0xFF475569)
-                                      : const Color(0xFFCBD5E1),
+                                  color: const Color(
+                                    0xFF3B82F6,
+                                  ).withValues(alpha: 0.5),
+                                ),
+                              ),
+                              child: Text(
+                                '#${surgery.sequence > 0 ? surgery.sequence : 1}',
+                                style: const TextStyle(
+                                  color: Color(0xFF3B82F6),
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 10.5,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            // Urgency Pill (Elective, Urgent, Emergency)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: surgery.urgencyColor.withValues(
+                                  alpha: isDark ? 0.22 : 0.12,
+                                ),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: surgery.urgencyColor.withValues(
+                                    alpha: 0.4,
+                                  ),
                                 ),
                               ),
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   Text(
-                                    '#${surgery.priority}',
+                                    surgery.urgencyDisplay,
                                     style: TextStyle(
-                                      color: isDark
-                                          ? const Color(0xFFE2E8F0)
-                                          : const Color(0xFF334155),
-                                      fontWeight: FontWeight.w900,
-                                      fontSize: 13,
+                                      color: surgery.urgencyColor,
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 10.5,
                                     ),
                                   ),
                                   const SizedBox(width: 3),
                                   Icon(
                                     LucideIcons.pencil,
                                     size: 9,
-                                    color: isDark
-                                        ? const Color(0xFF94A3B8)
-                                        : const Color(0xFF64748B),
+                                    color: surgery.urgencyColor,
                                   ),
                                 ],
                               ),
@@ -2844,6 +3862,8 @@ class _SurgeryQueueCardState extends State<_SurgeryQueueCard> {
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
+                                const SizedBox(width: 4),
+                                _buildCardActionMenu(context, surgery, isDark),
                               ],
                             ),
                           ],
@@ -2920,13 +3940,17 @@ class _SurgeryQueueCardState extends State<_SurgeryQueueCard> {
                                 onPressed: () =>
                                     surgeryCtrl.callPatientToRecovery(surgery),
                                 icon: const Icon(LucideIcons.bell, size: 12),
-                                label: const Text('Call Patient to Recovery',
-                                    style: TextStyle(fontSize: 11)),
+                                label: const Text(
+                                  'Call Patient to Recovery',
+                                  style: TextStyle(fontSize: 11),
+                                ),
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: const Color(0xFF2563EB),
                                   foregroundColor: Colors.white,
                                   padding: const EdgeInsets.symmetric(
-                                      horizontal: 10, vertical: 6),
+                                    horizontal: 10,
+                                    vertical: 6,
+                                  ),
                                 ),
                               ),
                             ),
@@ -2938,69 +3962,92 @@ class _SurgeryQueueCardState extends State<_SurgeryQueueCard> {
                                 onPressed: () =>
                                     surgeryCtrl.checkInToPreOp(surgery),
                                 icon: const Icon(LucideIcons.bed, size: 12),
-                                label: const Text('Check-In to Pre-Op Holding',
-                                    style: TextStyle(fontSize: 11)),
+                                label: const Text(
+                                  'Check-In to Pre-Op Holding',
+                                  style: TextStyle(fontSize: 11),
+                                ),
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: const Color(0xFF0891B2),
                                   foregroundColor: Colors.white,
                                   padding: const EdgeInsets.symmetric(
-                                      horizontal: 10, vertical: 6),
+                                    horizontal: 10,
+                                    vertical: 6,
+                                  ),
                                 ),
                               ),
                             ),
-                          ] else if (statusEnum == SurgeryStatus.preOpCheckedIn) ...[
+                          ] else if (statusEnum ==
+                              SurgeryStatus.preOpCheckedIn) ...[
                             const SizedBox(height: 8),
                             Align(
                               alignment: Alignment.centerLeft,
                               child: ElevatedButton.icon(
-                                onPressed: () => surgeryCtrl.transferToOT(
-                                  surgery,
-                                  operatingRoom: surgery.operatingRoom,
-                                ),
+                                onPressed: () =>
+                                    _sendPatientToOT(context, surgery),
                                 icon: const Icon(LucideIcons.play, size: 12),
-                                label: const Text('Wheels In (Transfer to OT)',
-                                    style: TextStyle(fontSize: 11)),
+                                label: const Text(
+                                  'Wheels In (Transfer to OT)',
+                                  style: TextStyle(fontSize: 11),
+                                ),
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: const Color(0xFF0D9488),
                                   foregroundColor: Colors.white,
                                   padding: const EdgeInsets.symmetric(
-                                      horizontal: 10, vertical: 6),
+                                    horizontal: 10,
+                                    vertical: 6,
+                                  ),
                                 ),
                               ),
                             ),
-                          ] else if (statusEnum == SurgeryStatus.inProgress) ...[
+                          ] else if (statusEnum ==
+                              SurgeryStatus.inProgress) ...[
                             const SizedBox(height: 8),
                             Align(
                               alignment: Alignment.centerLeft,
                               child: ElevatedButton.icon(
                                 onPressed: () =>
                                     surgeryCtrl.transferToPACU(surgery),
-                                icon: const Icon(LucideIcons.heartPulse, size: 12),
-                                label: const Text('Transfer to PACU / Recovery',
-                                    style: TextStyle(fontSize: 11)),
+                                icon: const Icon(
+                                  LucideIcons.heartPulse,
+                                  size: 12,
+                                ),
+                                label: const Text(
+                                  'Transfer to PACU / Recovery',
+                                  style: TextStyle(fontSize: 11),
+                                ),
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: const Color(0xFF8B5CF6),
                                   foregroundColor: Colors.white,
                                   padding: const EdgeInsets.symmetric(
-                                      horizontal: 10, vertical: 6),
+                                    horizontal: 10,
+                                    vertical: 6,
+                                  ),
                                 ),
                               ),
                             ),
-                          ] else if (statusEnum == SurgeryStatus.postOpRecovery) ...[
+                          ] else if (statusEnum ==
+                              SurgeryStatus.postOpRecovery) ...[
                             const SizedBox(height: 8),
                             Align(
                               alignment: Alignment.centerLeft,
                               child: ElevatedButton.icon(
                                 onPressed: () =>
                                     surgeryCtrl.dischargeFromPACU(surgery),
-                                icon: const Icon(LucideIcons.checkCircle2, size: 12),
-                                label: const Text('Handover to Ward (Complete)',
-                                    style: TextStyle(fontSize: 11)),
+                                icon: const Icon(
+                                  LucideIcons.checkCircle2,
+                                  size: 12,
+                                ),
+                                label: const Text(
+                                  'Handover to Ward (Complete)',
+                                  style: TextStyle(fontSize: 11),
+                                ),
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: const Color(0xFF10B981),
                                   foregroundColor: Colors.white,
                                   padding: const EdgeInsets.symmetric(
-                                      horizontal: 10, vertical: 6),
+                                    horizontal: 10,
+                                    vertical: 6,
+                                  ),
                                 ),
                               ),
                             ),
@@ -3210,7 +4257,7 @@ void _showQuickReassignDialog(
 ) {
   final surgeryCtrl = Get.find<SurgeryController>();
   String selectedRoom = surgery.operatingRoom ?? '';
-  int selectedPriority = surgery.priority.level;
+  int selectedSequence = surgery.sequence > 0 ? surgery.sequence : 1;
   bool isDark = Theme.of(context).brightness == Brightness.dark;
 
   bool isSaving = false;
@@ -3246,7 +4293,7 @@ void _showQuickReassignDialog(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       const Text(
-                        'Reassign OT Room & Priority',
+                        'Reassign OT Room & Sequence Order',
                         style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.bold,
@@ -3324,19 +4371,19 @@ void _showQuickReassignDialog(
                   ),
                   const SizedBox(height: 18),
 
-                  // Section 2: Queue Order / Priority
+                  // Section 2: Queue Sequence Order
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       const Text(
-                        'Queue Order (Priority)',
+                        'Queue Sequence (Order)',
                         style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
                       Text(
-                        'Position #$selectedPriority',
+                        'Position #$selectedSequence',
                         style: const TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w800,
@@ -3347,7 +4394,7 @@ void _showQuickReassignDialog(
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Priority defines the sequence order of surgeries in the selected OT (starting at #1).',
+                    'Sequence defines the scheduled order of surgeries in the selected OT (#1, #2, #3...).',
                     style: TextStyle(
                       fontSize: 11,
                       color: isDark ? Colors.grey[400] : Colors.grey[600],
@@ -3357,8 +4404,8 @@ void _showQuickReassignDialog(
                   Row(
                     children: [
                       IconButton(
-                        onPressed: selectedPriority > 1
-                            ? () => setDialogState(() => selectedPriority--)
+                        onPressed: selectedSequence > 1
+                            ? () => setDialogState(() => selectedSequence--)
                             : null,
                         icon: const Icon(LucideIcons.minusCircle),
                         color: const Color(0xFFEF4444),
@@ -3378,7 +4425,7 @@ void _showQuickReassignDialog(
                             ),
                           ),
                           child: Text(
-                            'Order #$selectedPriority',
+                            'Order #$selectedSequence',
                             textAlign: TextAlign.center,
                             style: const TextStyle(
                               fontSize: 16,
@@ -3390,7 +4437,7 @@ void _showQuickReassignDialog(
                       ),
                       IconButton(
                         onPressed: () =>
-                            setDialogState(() => selectedPriority++),
+                            setDialogState(() => selectedSequence++),
                         icon: const Icon(LucideIcons.plusCircle),
                         color: const Color(0xFF10B981),
                       ),
@@ -3430,10 +4477,10 @@ void _showQuickReassignDialog(
                     : () async {
                         setDialogState(() => isSaving = true);
                         try {
-                          await surgeryCtrl.updateSurgeryRoomAndPriority(
+                          await surgeryCtrl.updateSurgeryRoomAndSequence(
                             surgery,
                             operatingRoom: selectedRoom,
-                            priority: selectedPriority,
+                            sequence: selectedSequence,
                           );
                           if (dialogCtx.mounted) {
                             Navigator.of(dialogCtx).pop();
@@ -3444,6 +4491,1558 @@ void _showQuickReassignDialog(
                           }
                         }
                       },
+              ),
+            ],
+          );
+        },
+      );
+    },
+  );
+}
+
+/// Initiates sending a patient to the Operating Theater with validations:
+/// 1. If unassigned OT, prompts user to choose an OT.
+/// 2. If assigned OT is holding an active case, stops the action with an informative dialog.
+void _sendPatientToOT(BuildContext context, SurgeryActionOrder surgery) {
+  final surgeryCtrl = Get.find<SurgeryController>();
+  final currentRoom = (surgery.operatingRoom ?? '').trim();
+  final hasAssignedOT =
+      currentRoom.isNotEmpty &&
+      currentRoom.toLowerCase() != 'tbd' &&
+      currentRoom.toLowerCase() != 'unassigned';
+
+  if (!hasAssignedOT) {
+    _showChooseOTAndTransferDialog(context, surgery);
+    return;
+  }
+
+  final occupying = surgeryCtrl.getOccupyingSurgeryForOT(
+    currentRoom,
+    excludeSurgeryId: surgery.id,
+  );
+
+  if (occupying != null) {
+    _showOTOccupiedInfoDialog(context, surgery, currentRoom, occupying);
+    return;
+  }
+
+  surgeryCtrl.transferToOT(surgery, operatingRoom: currentRoom);
+}
+
+/// Displays an informative dialog when the assigned OT is currently holding another patient,
+/// stopping the action while giving the user options to close or pick another available OT.
+void _showOTOccupiedInfoDialog(
+  BuildContext context,
+  SurgeryActionOrder surgery,
+  String room,
+  SurgeryActionOrder occupyingSurgery,
+) {
+  final isDark = Theme.of(context).brightness == Brightness.dark;
+  final patientCtrl = Get.find<PatientController>();
+  final occupyingPatient = patientCtrl.patients.firstWhereOrNull(
+    (p) => p.id == occupyingSurgery.patientId,
+  );
+  final occupyingPatientName =
+      occupyingPatient?.name ?? 'Patient (ID: ${occupyingSurgery.patientId})';
+  final roomName = _getRoomDisplayName(room);
+
+  String wheelsInText = 'In progress';
+  if (occupyingSurgery.wheelsInAt != null) {
+    final timeStr = DateFormat('HH:mm').format(occupyingSurgery.wheelsInAt!);
+    final diff = DateTime.now().difference(occupyingSurgery.wheelsInAt!);
+    final mins = diff.inMinutes;
+    final hours = diff.inHours;
+    final dwellStr = hours > 0 ? '${hours}h ${mins % 60}m' : '${mins}m';
+    wheelsInText = '$timeStr ($dwellStr ago)';
+  }
+
+  showDialog(
+    context: context,
+    builder: (dialogCtx) {
+      return AlertDialog(
+        backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: const Color(0xFFD97706).withValues(alpha: 0.15),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Icon(
+                LucideIcons.alertTriangle,
+                color: Color(0xFFD97706),
+                size: 22,
+              ),
+            ),
+            const SizedBox(width: 12),
+            const Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Operating Theater Occupied',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  ),
+                  Text(
+                    'Action stopped — OT currently holding a patient',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: Color(0xFFD97706),
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Cannot transfer patient to $roomName because this Operating Theater is currently holding an active surgical case.',
+                style: TextStyle(
+                  fontSize: 13,
+                  color: isDark ? Colors.grey[300] : const Color(0xFF334155),
+                  height: 1.4,
+                ),
+              ),
+              const SizedBox(height: 14),
+
+              // Active Surgery Details Box
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? const Color(0xFF0F172A)
+                      : const Color(0xFFFFFBEB),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: isDark
+                        ? const Color(0xFF334155)
+                        : const Color(0xFFFDE68A),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(
+                              0xFF0D9488,
+                            ).withValues(alpha: 0.2),
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(
+                              color: const Color(
+                                0xFF0D9488,
+                              ).withValues(alpha: 0.5),
+                              width: 0.8,
+                            ),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                LucideIcons.activity,
+                                size: 10,
+                                color: Color(0xFF0D9488),
+                              ),
+                              SizedBox(width: 4),
+                              Text(
+                                'ACTIVE CASE IN OT',
+                                style: TextStyle(
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w900,
+                                  color: Color(0xFF0D9488),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Spacer(),
+                        Text(
+                          roomName,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            color: isDark
+                                ? Colors.white70
+                                : const Color(0xFF0F172A),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        const Icon(
+                          LucideIcons.user,
+                          size: 13,
+                          color: Colors.grey,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            occupyingPatientName,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        const Icon(
+                          LucideIcons.stethoscope,
+                          size: 13,
+                          color: Colors.grey,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            occupyingSurgery.procedureName.isNotEmpty
+                                ? occupyingSurgery.procedureName
+                                : 'Surgical Procedure',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: isDark
+                                  ? Colors.grey[300]
+                                  : const Color(0xFF334155),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        const Icon(
+                          LucideIcons.clock,
+                          size: 13,
+                          color: Colors.grey,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            'Wheels In: $wheelsInText',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: isDark
+                                  ? Colors.grey[400]
+                                  : const Color(0xFF64748B),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+
+              Text(
+                'Please wait until the active case is transferred to PACU, or reassign this patient to an available Operating Theater.',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: isDark ? Colors.grey[400] : const Color(0xFF64748B),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(),
+            child: const Text('Close'),
+          ),
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF2563EB),
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            icon: const Icon(LucideIcons.doorOpen, size: 15),
+            label: const Text('Choose Another OT'),
+            onPressed: () {
+              Navigator.of(dialogCtx).pop();
+              _showChooseOTAndTransferDialog(context, surgery);
+            },
+          ),
+        ],
+      );
+    },
+  );
+}
+
+/// Allows user to select an Operating Theater for an unassigned surgery
+/// or pick a new OT when the assigned one is occupied.
+void _showChooseOTAndTransferDialog(
+  BuildContext context,
+  SurgeryActionOrder surgery,
+) {
+  final isDark = Theme.of(context).brightness == Brightness.dark;
+  final surgeryCtrl = Get.find<SurgeryController>();
+  final patientCtrl = Get.find<PatientController>();
+  final patient = patientCtrl.patients.firstWhereOrNull(
+    (p) => p.id == surgery.patientId,
+  );
+  final patientName = patient?.name ?? 'Patient';
+
+  String? selectedOTId;
+  final ots = surgeryCtrl.operationTheaters;
+
+  // If current room matches an available OT, preselect it
+  if (surgery.operatingRoom != null &&
+      surgery.operatingRoom!.isNotEmpty &&
+      surgery.operatingRoom!.toLowerCase() != 'tbd' &&
+      surgery.operatingRoom!.toLowerCase() != 'unassigned') {
+    final currentOccupied = surgeryCtrl.isOTHoldingPatient(
+      surgery.operatingRoom!,
+      excludeSurgeryId: surgery.id,
+    );
+    if (!currentOccupied) {
+      final matched = ots.firstWhereOrNull(
+        (ot) =>
+            ot.id == surgery.operatingRoom ||
+            ot.name.toLowerCase() == surgery.operatingRoom!.toLowerCase() ||
+            ot.code.toLowerCase() == surgery.operatingRoom!.toLowerCase(),
+      );
+      selectedOTId = matched?.id ?? surgery.operatingRoom;
+    }
+  }
+
+  // If still not selected, select the first available OT
+  if (selectedOTId == null && ots.isNotEmpty) {
+    final firstAvailable = ots.firstWhereOrNull(
+      (ot) =>
+          !surgeryCtrl.isOTHoldingPatient(ot.id, excludeSurgeryId: surgery.id),
+    );
+    selectedOTId = firstAvailable?.id ?? ots.first.id;
+  }
+
+  final customRoomController = TextEditingController(
+    text: selectedOTId ?? (surgery.operatingRoom ?? ''),
+  );
+
+  bool isTransferring = false;
+
+  showDialog(
+    context: context,
+    builder: (dialogCtx) {
+      return StatefulBuilder(
+        builder: (context, setDialogState) {
+          final isHolding =
+              selectedOTId != null &&
+              surgeryCtrl.isOTHoldingPatient(
+                selectedOTId!,
+                excludeSurgeryId: surgery.id,
+              );
+          final occupying = selectedOTId != null
+              ? surgeryCtrl.getOccupyingSurgeryForOT(
+                  selectedOTId!,
+                  excludeSurgeryId: surgery.id,
+                )
+              : null;
+
+          return AlertDialog(
+            backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
+            title: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF0D9488).withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(
+                    LucideIcons.doorOpen,
+                    color: Color(0xFF0D9488),
+                    size: 20,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text(
+                        'Select Operating Theater',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      Text(
+                        'Assign OT & Send Patient to Surgery',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: isDark
+                              ? Colors.grey[400]
+                              : const Color(0xFF64748B),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 440,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Patient & Procedure Mini Card
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? const Color(0xFF0F172A)
+                            : const Color(0xFFF1F5F9),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            LucideIcons.userCheck,
+                            size: 16,
+                            color: Color(0xFF2563EB),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  patientName,
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                Text(
+                                  surgery.procedureName.isNotEmpty
+                                      ? surgery.procedureName
+                                      : 'Surgery',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: isDark
+                                        ? Colors.grey[400]
+                                        : const Color(0xFF64748B),
+                                  ),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+
+                    const Text(
+                      'Available Operating Theaters:',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+
+                    if (ots.isNotEmpty) ...[
+                      ...ots.map((ot) {
+                        final occupied = surgeryCtrl.isOTHoldingPatient(
+                          ot.id,
+                          excludeSurgeryId: surgery.id,
+                        );
+                        final activeCase = occupied
+                            ? surgeryCtrl.getOccupyingSurgeryForOT(
+                                ot.id,
+                                excludeSurgeryId: surgery.id,
+                              )
+                            : null;
+                        final isSelected = selectedOTId == ot.id;
+
+                        return Container(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          decoration: BoxDecoration(
+                            color: isSelected
+                                ? const Color(
+                                    0xFF2563EB,
+                                  ).withValues(alpha: isDark ? 0.2 : 0.08)
+                                : (isDark
+                                      ? const Color(
+                                          0xFF0F172A,
+                                        ).withValues(alpha: 0.5)
+                                      : Colors.white),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: isSelected
+                                  ? const Color(0xFF2563EB)
+                                  : (isDark
+                                        ? const Color(0xFF334155)
+                                        : const Color(0xFFE2E8F0)),
+                              width: isSelected ? 1.5 : 1.0,
+                            ),
+                          ),
+                          child: InkWell(
+                            onTap: () {
+                              setDialogState(() {
+                                selectedOTId = ot.id;
+                                customRoomController.text = ot.name;
+                              });
+                            },
+                            borderRadius: BorderRadius.circular(10),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 10,
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    isSelected
+                                        ? LucideIcons.checkCircle2
+                                        : LucideIcons.circle,
+                                    size: 18,
+                                    color: isSelected
+                                        ? const Color(0xFF2563EB)
+                                        : (isDark
+                                              ? Colors.grey[600]
+                                              : Colors.grey[400]),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            Text(
+                                              ot.name,
+                                              style: TextStyle(
+                                                fontSize: 13,
+                                                fontWeight: isSelected
+                                                    ? FontWeight.bold
+                                                    : FontWeight.w600,
+                                                color: isDark
+                                                    ? Colors.white
+                                                    : const Color(0xFF0F172A),
+                                              ),
+                                            ),
+                                            if (ot.code.isNotEmpty) ...[
+                                              const SizedBox(width: 6),
+                                              Text(
+                                                '(${ot.code})',
+                                                style: TextStyle(
+                                                  fontSize: 11,
+                                                  color: isDark
+                                                      ? Colors.grey[400]
+                                                      : const Color(0xFF64748B),
+                                                ),
+                                              ),
+                                            ],
+                                          ],
+                                        ),
+                                        if (occupied && activeCase != null) ...[
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            'In use: ${activeCase.procedureName}',
+                                            style: const TextStyle(
+                                              fontSize: 11,
+                                              color: Color(0xFFD97706),
+                                              fontWeight: FontWeight.w500,
+                                            ),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 7,
+                                      vertical: 2.5,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: occupied
+                                          ? const Color(
+                                              0xFFD97706,
+                                            ).withValues(alpha: 0.15)
+                                          : const Color(
+                                              0xFF10B981,
+                                            ).withValues(alpha: 0.15),
+                                      borderRadius: BorderRadius.circular(6),
+                                      border: Border.all(
+                                        color: occupied
+                                            ? const Color(
+                                                0xFFD97706,
+                                              ).withValues(alpha: 0.5)
+                                            : const Color(
+                                                0xFF10B981,
+                                              ).withValues(alpha: 0.5),
+                                        width: 0.8,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      occupied
+                                          ? 'Holding Patient'
+                                          : 'Available',
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w800,
+                                        color: occupied
+                                            ? const Color(0xFFD97706)
+                                            : const Color(0xFF10B981),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        );
+                      }),
+                    ] else ...[
+                      // Manual room input fallback
+                      TextField(
+                        controller: customRoomController,
+                        decoration: InputDecoration(
+                          labelText: 'Operating Theater Name',
+                          hintText: 'e.g. OT-1, Major OT',
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          isDense: true,
+                        ),
+                        onChanged: (val) {
+                          setDialogState(() {
+                            selectedOTId = val.trim();
+                          });
+                        },
+                      ),
+                    ],
+
+                    if (isHolding && occupying != null) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: const Color(
+                            0xFFD97706,
+                          ).withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: const Color(
+                              0xFFD97706,
+                            ).withValues(alpha: 0.4),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              LucideIcons.alertTriangle,
+                              size: 16,
+                              color: Color(0xFFD97706),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Selected OT is currently holding another patient (${occupying.procedureName}). Please select an available OT to proceed.',
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  color: Color(0xFFD97706),
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: isTransferring
+                    ? null
+                    : () => Navigator.of(dialogCtx).pop(),
+                child: const Text('Cancel'),
+              ),
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF0D9488),
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+                icon: isTransferring
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(LucideIcons.play, size: 16),
+                label: const Text('Transfer to OT'),
+                onPressed:
+                    (isTransferring ||
+                        selectedOTId == null ||
+                        selectedOTId!.trim().isEmpty ||
+                        isHolding)
+                    ? null
+                    : () async {
+                        setDialogState(() => isTransferring = true);
+                        try {
+                          final success = await surgeryCtrl.transferToOT(
+                            surgery,
+                            operatingRoom: selectedOTId,
+                          );
+                          if (success && dialogCtx.mounted) {
+                            Navigator.of(dialogCtx).pop();
+                          }
+                        } finally {
+                          if (dialogCtx.mounted) {
+                            setDialogState(() => isTransferring = false);
+                          }
+                        }
+                      },
+              ),
+            ],
+          );
+        },
+      );
+    },
+  );
+}
+
+Widget _buildCardActionMenu(
+  BuildContext context,
+  SurgeryActionOrder surgery,
+  bool isDark,
+) {
+  final status = SurgeryStatus.fromString(surgery.status);
+  final canRevert =
+      status != SurgeryStatus.scheduled && status != SurgeryStatus.pending;
+
+  return PopupMenuButton<String>(
+    icon: Icon(
+      LucideIcons.moreVertical,
+      size: 15,
+      color: isDark ? Colors.white60 : Colors.black54,
+    ),
+    padding: EdgeInsets.zero,
+    constraints: const BoxConstraints(minWidth: 210),
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(12),
+      side: BorderSide(
+        color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+      ),
+    ),
+    color: isDark ? const Color(0xFF1E293B) : Colors.white,
+    elevation: 8,
+    onSelected: (val) {
+      if (val == 'revert') {
+        _showRevertStageDialog(context, surgery);
+      } else if (val == 'postpone') {
+        _showPostponeSurgeryDialog(context, surgery);
+      } else if (val == 'cancel') {
+        _showCancelSurgeryDialog(context, surgery);
+      } else if (val == 'reassign') {
+        _showQuickReassignDialog(context, surgery);
+      }
+    },
+    itemBuilder: (ctx) => [
+      if (canRevert)
+        PopupMenuItem(
+          value: 'revert',
+          child: Row(
+            children: [
+              const Icon(
+                LucideIcons.rotateCcw,
+                size: 14,
+                color: Color(0xFFF59E0B),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  _getRevertLabel(status),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFFF59E0B),
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+        ),
+      const PopupMenuItem(
+        value: 'reassign',
+        child: Row(
+          children: [
+            Icon(LucideIcons.doorClosed, size: 14, color: Color(0xFF2563EB)),
+            SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Reassign OT & Queue Order',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+      ),
+      const PopupMenuItem(
+        value: 'postpone',
+        child: Row(
+          children: [
+            Icon(LucideIcons.calendarClock, size: 14, color: Color(0xFF0284C7)),
+            SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Postpone Surgery...',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF0284C7),
+                ),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+      ),
+      const PopupMenuItem(
+        value: 'cancel',
+        child: Row(
+          children: [
+            Icon(LucideIcons.xCircle, size: 14, color: Color(0xFFEF4444)),
+            SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Cancel Operation...',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFFEF4444),
+                ),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+      ),
+    ],
+  );
+}
+
+String _getRevertLabel(SurgeryStatus status) {
+  switch (status) {
+    case SurgeryStatus.called:
+      return 'Undo (Back to Scheduled)';
+    case SurgeryStatus.preOpCheckedIn:
+      return 'Undo (Back to Called)';
+    case SurgeryStatus.inProgress:
+      return 'Undo (Back to Pre-Op)';
+    case SurgeryStatus.postOpRecovery:
+      return 'Undo (Back to OT)';
+    case SurgeryStatus.completed:
+      return 'Undo (Back to PACU)';
+    case SurgeryStatus.cancelled:
+    case SurgeryStatus.postponed:
+      return 'Reopen / Return to Queue';
+    default:
+      return 'Undo Stage';
+  }
+}
+
+void _showRevertStageDialog(BuildContext context, SurgeryActionOrder surgery) {
+  final surgeryCtrl = Get.find<SurgeryController>();
+  final status = SurgeryStatus.fromString(surgery.status);
+  final isDark = Theme.of(context).brightness == Brightness.dark;
+  final currentStageName = status.displayName;
+  final targetStageLabel = _getRevertLabel(status);
+
+  showDialog(
+    context: context,
+    builder: (ctx) {
+      bool isSaving = false;
+      return StatefulBuilder(
+        builder: (context, setDialogState) {
+          return AlertDialog(
+            backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
+            title: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF59E0B).withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(
+                    LucideIcons.rotateCcw,
+                    color: Color(0xFFF59E0B),
+                    size: 20,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                const Text(
+                  'Confirm Stage Undo',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                ),
+              ],
+            ),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Are you sure you want to revert this case back to the previous workflow step?',
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: isDark ? Colors.white70 : Colors.black87,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? const Color(0xFF0F172A)
+                        : const Color(0xFFF8FAFC),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: isDark
+                          ? const Color(0xFF334155)
+                          : const Color(0xFFE2E8F0),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(
+                            LucideIcons.scissors,
+                            size: 13,
+                            color: Colors.grey,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              surgery.procedureName.isNotEmpty
+                                  ? surgery.procedureName
+                                  : 'Surgical Procedure',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 13,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Text(
+                            'Current: ',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: isDark ? Colors.white54 : Colors.grey[600],
+                            ),
+                          ),
+                          Text(
+                            currentStageName,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFFEF4444),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          const Icon(
+                            LucideIcons.arrowRight,
+                            size: 12,
+                            color: Colors.grey,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            'Target: ',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: isDark ? Colors.white54 : Colors.grey[600],
+                            ),
+                          ),
+                          Flexible(
+                            child: Text(
+                              targetStageLabel
+                                  .replaceAll('Undo (', '')
+                                  .replaceAll(')', ''),
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFF10B981),
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: isSaving ? null : () => Navigator.of(ctx).pop(),
+                child: const Text('Cancel'),
+              ),
+              ElevatedButton.icon(
+                onPressed: isSaving
+                    ? null
+                    : () async {
+                        setDialogState(() => isSaving = true);
+                        Navigator.of(ctx).pop();
+                        await surgeryCtrl.revertSurgeryStage(surgery);
+                      },
+                icon: const Icon(LucideIcons.rotateCcw, size: 14),
+                label: const Text('Confirm Undo'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFFF59E0B),
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      );
+    },
+  );
+}
+
+void _showCancelSurgeryDialog(
+  BuildContext context,
+  SurgeryActionOrder surgery,
+) {
+  final surgeryCtrl = Get.find<SurgeryController>();
+  final isDark = Theme.of(context).brightness == Brightness.dark;
+  String selectedReason = 'Patient Condition Deteriorated';
+  final notesController = TextEditingController();
+  final reasonOptions = [
+    'Patient Condition Deteriorated',
+    'Patient Refused / Unavailable',
+    'Preempted by Emergency P1 Case',
+    'Lack of Blood / Surgical Consumables',
+    'Equipment or Facility Malfunction',
+    'Other (specified in notes)',
+  ];
+
+  showDialog(
+    context: context,
+    builder: (ctx) {
+      bool isSaving = false;
+      return StatefulBuilder(
+        builder: (context, setDialogState) {
+          return AlertDialog(
+            backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
+            title: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFEF4444).withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(
+                    LucideIcons.xCircle,
+                    color: Color(0xFFEF4444),
+                    size: 20,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Text(
+                    'Cancel Surgical Operation',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ],
+            ),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Please select the primary clinical reason for cancelling this procedure:',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: isDark ? Colors.white70 : Colors.black87,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  ...reasonOptions.map((reason) {
+                    final isSelected = selectedReason == reason;
+                    return InkWell(
+                      onTap: () =>
+                          setDialogState(() => selectedReason = reason),
+                      borderRadius: BorderRadius.circular(8),
+                      child: Container(
+                        margin: const EdgeInsets.only(bottom: 6),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isSelected
+                              ? const Color(
+                                  0xFFEF4444,
+                                ).withValues(alpha: isDark ? 0.2 : 0.08)
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: isSelected
+                                ? const Color(0xFFEF4444)
+                                : (isDark
+                                      ? const Color(0xFF334155)
+                                      : const Color(0xFFE2E8F0)),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              isSelected
+                                  ? LucideIcons.checkCircle2
+                                  : LucideIcons.circle,
+                              size: 15,
+                              color: isSelected
+                                  ? const Color(0xFFEF4444)
+                                  : Colors.grey,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                reason,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: isSelected
+                                      ? FontWeight.bold
+                                      : FontWeight.normal,
+                                  color: isSelected
+                                      ? const Color(0xFFEF4444)
+                                      : (isDark
+                                            ? Colors.white
+                                            : Colors.black87),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: notesController,
+                    maxLines: 2,
+                    decoration: InputDecoration(
+                      labelText: 'Additional Notes / Justification',
+                      hintText: 'Enter clinical justification...',
+                      isDense: true,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: isSaving ? null : () => Navigator.of(ctx).pop(),
+                child: const Text('Dismiss'),
+              ),
+              ElevatedButton.icon(
+                onPressed: isSaving
+                    ? null
+                    : () async {
+                        final fullReason =
+                            notesController.text.trim().isNotEmpty
+                            ? '$selectedReason - ${notesController.text.trim()}'
+                            : selectedReason;
+                        setDialogState(() => isSaving = true);
+                        Navigator.of(ctx).pop();
+                        await surgeryCtrl.cancelSurgery(
+                          surgery,
+                          reason: fullReason,
+                        );
+                      },
+                icon: const Icon(LucideIcons.xCircle, size: 14),
+                label: const Text('Cancel Operation'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFFEF4444),
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      );
+    },
+  );
+}
+
+void _showPostponeSurgeryDialog(
+  BuildContext context,
+  SurgeryActionOrder surgery,
+) {
+  final surgeryCtrl = Get.find<SurgeryController>();
+  final authCtrl = Get.find<AuthController>();
+  final isDark = Theme.of(context).brightness == Brightness.dark;
+  DateTime newDate = surgery.scheduledDateTime.add(const Duration(days: 1));
+  TimeOfDay newTime = TimeOfDay.fromDateTime(surgery.scheduledDateTime);
+  String selectedReason = 'OR Schedule Overrun / Time Exceeded';
+  final notesController = TextEditingController();
+  final reasonOptions = [
+    'OR Schedule Overrun / Time Exceeded',
+    'Pre-Op Medical Optimization Required',
+    'Surgeon / Team Unavailable',
+    'Patient NPO Violation',
+    'Other Reason',
+  ];
+
+  showDialog(
+    context: context,
+    builder: (ctx) {
+      bool isSaving = false;
+      return StatefulBuilder(
+        builder: (context, setDialogState) {
+          final formattedDate = DateFormat('EEE, MMM dd, yyyy').format(newDate);
+          final formattedTime =
+              '${newTime.hour.toString().padLeft(2, '0')}:${newTime.minute.toString().padLeft(2, '0')}';
+
+          return AlertDialog(
+            backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
+            title: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF0284C7).withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(
+                    LucideIcons.calendarClock,
+                    color: Color(0xFF0284C7),
+                    size: 20,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Text(
+                    'Postpone & Reschedule Surgery',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ],
+            ),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Select new date and scheduled time:',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: isDark ? Colors.white70 : Colors.black87,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      ChoiceChip(
+                        avatar: const Icon(
+                          LucideIcons.sun,
+                          size: 13,
+                          color: Color(0xFFEA580C),
+                        ),
+                        label: const Text(
+                          'Morning (08:00)',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        selected: newTime.hour == 8 && newTime.minute == 0,
+                        selectedColor: const Color(0xFFFFEDD5),
+                        side: BorderSide(
+                          color: (newTime.hour == 8 && newTime.minute == 0)
+                              ? const Color(0xFFEA580C)
+                              : Colors.grey.shade300,
+                        ),
+                        onSelected: (val) {
+                          if (val) {
+                            setDialogState(
+                              () =>
+                                  newTime = const TimeOfDay(hour: 8, minute: 0),
+                            );
+                          }
+                        },
+                      ),
+                      ChoiceChip(
+                        avatar: const Icon(
+                          LucideIcons.sunset,
+                          size: 13,
+                          color: Color(0xFF4F46E5),
+                        ),
+                        label: const Text(
+                          'Evening (16:00)',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        selected: newTime.hour == 16 && newTime.minute == 0,
+                        selectedColor: const Color(0xFFEEF2FF),
+                        side: BorderSide(
+                          color: (newTime.hour == 16 && newTime.minute == 0)
+                              ? const Color(0xFF4F46E5)
+                              : Colors.grey.shade300,
+                        ),
+                        onSelected: (val) {
+                          if (val) {
+                            setDialogState(
+                              () => newTime = const TimeOfDay(
+                                hour: 16,
+                                minute: 0,
+                              ),
+                            );
+                          }
+                        },
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () async {
+                            final picked = await showDatePicker(
+                              context: context,
+                              initialDate: newDate,
+                              firstDate: DateTime.now(),
+                              lastDate: DateTime.now().add(
+                                const Duration(days: 90),
+                              ),
+                            );
+                            if (picked != null) {
+                              setDialogState(() => newDate = picked);
+                            }
+                          },
+                          icon: const Icon(LucideIcons.calendar, size: 14),
+                          label: Text(
+                            formattedDate,
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      OutlinedButton.icon(
+                        onPressed: () async {
+                          final pickedTime = await showTimePicker(
+                            context: context,
+                            initialTime: newTime,
+                          );
+                          if (pickedTime != null) {
+                            setDialogState(() => newTime = pickedTime);
+                          }
+                        },
+                        icon: const Icon(LucideIcons.clock, size: 14),
+                        label: Text(
+                          formattedTime,
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    'Reason for postponement:',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: isDark ? Colors.white70 : Colors.black87,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  ...reasonOptions.map((reason) {
+                    final isSelected = selectedReason == reason;
+                    return InkWell(
+                      onTap: () =>
+                          setDialogState(() => selectedReason = reason),
+                      borderRadius: BorderRadius.circular(8),
+                      child: Container(
+                        margin: const EdgeInsets.only(bottom: 6),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isSelected
+                              ? const Color(
+                                  0xFF0284C7,
+                                ).withValues(alpha: isDark ? 0.2 : 0.08)
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: isSelected
+                                ? const Color(0xFF0284C7)
+                                : (isDark
+                                      ? const Color(0xFF334155)
+                                      : const Color(0xFFE2E8F0)),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              isSelected
+                                  ? LucideIcons.checkCircle2
+                                  : LucideIcons.circle,
+                              size: 15,
+                              color: isSelected
+                                  ? const Color(0xFF0284C7)
+                                  : Colors.grey,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                reason,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: isSelected
+                                      ? FontWeight.bold
+                                      : FontWeight.normal,
+                                  color: isSelected
+                                      ? const Color(0xFF0284C7)
+                                      : (isDark
+                                            ? Colors.white
+                                            : Colors.black87),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: notesController,
+                    maxLines: 2,
+                    decoration: InputDecoration(
+                      labelText: 'Additional Notes',
+                      hintText: 'Enter clinical justification...',
+                      isDense: true,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: isSaving ? null : () => Navigator.of(ctx).pop(),
+                child: const Text('Dismiss'),
+              ),
+              ElevatedButton.icon(
+                onPressed: isSaving
+                    ? null
+                    : () async {
+                        final fullReason =
+                            notesController.text.trim().isNotEmpty
+                            ? '$selectedReason - ${notesController.text.trim()}'
+                            : selectedReason;
+                        final combinedDateTime = DateTime(
+                          newDate.year,
+                          newDate.month,
+                          newDate.day,
+                          newTime.hour,
+                          newTime.minute,
+                        );
+                        final provider =
+                            authCtrl.user.value?.name ?? 'Clinician';
+                        setDialogState(() => isSaving = true);
+                        Navigator.of(ctx).pop();
+                        await surgeryCtrl.postponeSurgery(
+                          surgery,
+                          newDate: combinedDateTime,
+                          reason: fullReason,
+                          providerName: provider,
+                        );
+                      },
+                icon: const Icon(LucideIcons.calendarClock, size: 14),
+                label: const Text('Postpone & Reschedule'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF0284C7),
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
               ),
             ],
           );

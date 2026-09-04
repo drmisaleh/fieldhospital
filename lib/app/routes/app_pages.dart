@@ -6,6 +6,8 @@ import '../../ui/features/patient/views/encounter_form_view.dart';
 import '../../ui/features/patient/views/encounter_detail_view.dart';
 import '../../ui/features/patient/views/patient_timeline_view.dart';
 import '../../ui/features/patient/views/er_end_visit_form_view.dart';
+import '../../ui/features/surgery/views/surgical_dossier_view.dart';
+import '../../../../data/models/clinical_action_models.dart';
 import 'app_routes.dart';
 
 
@@ -47,6 +49,14 @@ class AppPages {
       name: Routes.OT_PORTAL,
       page: () => DashboardView.otPortal(),
       transition: Transition.noTransition,
+    ),
+    GetPage(
+      name: '${Routes.DOSSIER}/:id',
+      page: () => SurgicalDossierView(
+        surgeryId: Get.parameters['id'],
+        surgery: Get.arguments as SurgeryActionOrder?,
+      ),
+      transition: Transition.rightToLeft,
     ),
     GetPage(
       name: Routes.OPD_PORTAL,

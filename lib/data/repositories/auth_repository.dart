@@ -1,3 +1,4 @@
+import '../models/role_definition.dart';
 import '../models/user_profile.dart';
 import '../services/auth_service.dart';
 
@@ -14,7 +15,7 @@ class AuthRepository {
     return _authService.login(email, password);
   }
 
-  Future<UserProfile> register(String email, String password, String name, UserRole role) {
+  Future<UserProfile> register(String email, String password, String name, String role) {
     return _authService.register(email, password, name, role);
   }
 
@@ -44,5 +45,22 @@ class AuthRepository {
 
   Future<void> logout() {
     return _authService.logout();
+  }
+
+  // Dynamic Role Management
+  Future<List<RoleDefinition>> getRoles() {
+    return _authService.getRoles();
+  }
+
+  Future<RoleDefinition> createRole(RoleDefinition role) {
+    return _authService.createRole(role);
+  }
+
+  Future<RoleDefinition> updateRole(RoleDefinition role) {
+    return _authService.updateRole(role);
+  }
+
+  Future<void> deleteRole(String roleId) {
+    return _authService.deleteRole(roleId);
   }
 }

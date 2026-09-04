@@ -1,0 +1,168 @@
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:icrc_fieldhospital/app/routes/app_routes.dart';
+import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
+import '../models/command_item.dart';
+
+typedef ContextualCommandsProvider = List<CommandItem> Function(BuildContext context);
+
+/// Central in-memory registry for global commands and view-specific contextual providers.
+class CommandRegistryService extends GetxService {
+  static CommandRegistryService get to =>
+      Get.isRegistered<CommandRegistryService>()
+          ? Get.find<CommandRegistryService>()
+          : Get.put(CommandRegistryService(), permanent: true);
+
+  final Map<String, ContextualCommandsProvider> _contextualProviders = {};
+
+  /// Register a dynamic command provider for a specific view or controller scope.
+  void registerProvider(String key, ContextualCommandsProvider provider) {
+    _contextualProviders[key] = provider;
+  }
+
+  /// Remove a dynamic command provider when the view/controller is disposed.
+  void unregisterProvider(String key) {
+    _contextualProviders.remove(key);
+  }
+
+  /// Collects all registered contextual commands.
+  List<CommandItem> getRegisteredContextualCommands(BuildContext context) {
+    final List<CommandItem> items = [];
+    for (final provider in _contextualProviders.values) {
+      try {
+        items.addAll(provider(context));
+      } catch (e) {
+        debugPrint('[CommandRegistryService] Error resolving contextual provider: $e');
+      }
+    }
+    return items;
+  }
+
+  /// Base global navigation commands available throughout the system.
+  List<CommandItem> getGlobalNavigationCommands(BuildContext context, {required Function(String) navigate}) {
+    return [
+      CommandItem(
+        id: 'nav_dashboard',
+        title: 'Go to Clinical Overview',
+        subtitle: 'Key hospital metrics, active census, and census charts',
+        icon: LucideIcons.layoutDashboard,
+        category: CommandCategory.navigation,
+        keywords: const ['overview', 'dashboard', 'home', 'census', 'stats'],
+        shortcut: 'G O',
+        onExecute: () => navigate(Routes.DASHBOARD),
+      ),
+      CommandItem(
+        id: 'nav_patients',
+        title: 'Go to Patient Registry',
+        subtitle: 'Search, register, and view all patient medical records',
+        icon: LucideIcons.users,
+        category: CommandCategory.navigation,
+        keywords: const ['patients', 'list', 'registry', 'directory', 'chart'],
+        shortcut: 'G P',
+        onExecute: () => navigate(Routes.PATIENTS),
+      ),
+      CommandItem(
+        id: 'nav_er',
+        title: 'Go to Emergency Department (ER)',
+        subtitle: 'ER triage queue, resus bays, and rapid admissions',
+        icon: LucideIcons.activity,
+        category: CommandCategory.navigation,
+        keywords: const ['emergency', 'triage', 'er', 'trauma', 'resus', 'queue'],
+        shortcut: 'G E',
+        onExecute: () => navigate(Routes.ER_PORTAL),
+      ),
+      CommandItem(
+        id: 'nav_opd',
+        title: 'Go to Outpatient Department (OPD)',
+        subtitle: 'General and specialized outpatient clinic queues',
+        icon: LucideIcons.stethoscope,
+        category: CommandCategory.navigation,
+        keywords: const ['opd', 'clinic', 'consultation', 'outpatient'],
+        shortcut: 'G C',
+        onExecute: () => navigate(Routes.OPD_PORTAL),
+      ),
+      CommandItem(
+        id: 'nav_ot',
+        title: 'Go to Operating Theatre (OT)',
+        subtitle: 'Live surgical pipeline, booking calendar, and PACU',
+        icon: LucideIcons.scissors,
+        category: CommandCategory.navigation,
+        keywords: const ['surgery', 'operation', 'ot', 'theatre', 'or', 'pacu'],
+        shortcut: 'G S',
+        onExecute: () => navigate(Routes.OT_PORTAL),
+      ),
+      CommandItem(
+        id: 'nav_inpatient',
+        title: 'Go to Inpatient Wards',
+        subtitle: 'Bed occupancy, ward transfers, and round management',
+        icon: LucideIcons.bed,
+        category: CommandCategory.navigation,
+        keywords: const ['inpatient', 'wards', 'beds', 'admission', 'rounds'],
+        shortcut: 'G W',
+        onExecute: () => navigate(Routes.INPATIENT_PORTAL),
+      ),
+      CommandItem(
+        id: 'nav_lab',
+        title: 'Go to Laboratory Portal',
+        subtitle: 'Lab action orders, blood tests, and diagnostic results',
+        icon: LucideIcons.flaskConical,
+        category: CommandCategory.navigation,
+        keywords: const ['lab', 'blood', 'chemistry', 'urinalysis', 'results'],
+        shortcut: 'G L',
+        onExecute: () => navigate(Routes.LAB_PORTAL),
+      ),
+      CommandItem(
+        id: 'nav_radiology',
+        title: 'Go to Radiology Portal',
+        subtitle: 'X-Ray, Ultrasound, CT diagnostics, and image orders',
+        icon: LucideIcons.scan,
+        category: CommandCategory.navigation,
+        keywords: const ['radiology', 'xray', 'ultrasound', 'ct', 'imaging'],
+        shortcut: 'G R',
+        onExecute: () => navigate(Routes.RADIOLOGY_PORTAL),
+      ),
+      CommandItem(
+        id: 'nav_settings',
+        title: 'Go to System Settings',
+        subtitle: 'Manage wards, clinics, configuration, and preferences',
+        icon: LucideIcons.settings,
+        category: CommandCategory.system,
+        keywords: const ['settings', 'config', 'wards', 'clinics', 'admin'],
+        onExecute: () => navigate(Routes.SETTINGS),
+      ),
+      CommandItem(
+        id: 'nav_profile',
+        title: 'View My User Profile',
+        subtitle: 'Account details, credentials, and clinician role',
+        icon: LucideIcons.user,
+        category: CommandCategory.system,
+        keywords: const ['profile', 'user', 'account', 'me'],
+        onExecute: () => navigate('/profile'),
+      ),
+      CommandItem(
+        id: 'sys_toggle_theme',
+        title: 'Toggle Dark / Light Theme',
+        subtitle: 'Switch application appearance mode',
+        icon: LucideIcons.moon,
+        category: CommandCategory.system,
+        keywords: const ['theme', 'dark', 'light', 'mode', 'appearance', 'night'],
+        onExecute: () {
+          Get.changeThemeMode(
+            Get.isDarkMode ? ThemeMode.light : ThemeMode.dark,
+          );
+        },
+      ),
+      if (Get.isRegistered<AuthController>())
+        CommandItem(
+          id: 'sys_logout',
+          title: 'Sign Out / Logout',
+          subtitle: 'End your current session safely',
+          icon: LucideIcons.logOut,
+          category: CommandCategory.system,
+          keywords: const ['logout', 'signout', 'exit', 'leave'],
+          onExecute: () => Get.find<AuthController>().logout(),
+        ),
+    ];
+  }
+}

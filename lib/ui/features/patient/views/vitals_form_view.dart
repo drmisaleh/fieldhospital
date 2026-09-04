@@ -8,6 +8,8 @@ import '../controllers/patient_controller.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/models/clinical_service.dart';
+import '../../../../data/models/user_profile.dart';
+import '../../../../data/repositories/auth_repository.dart';
 import '../../dashboard/controllers/dashboard_controller.dart';
 import '../../../widgets/vitals_trend_chart.dart';
 
@@ -31,7 +33,6 @@ class _VitalsFormViewState extends State<VitalsFormView> {
   final tempCtrl = TextEditingController();
   final rrCtrl = TextEditingController();
   final spo2Ctrl = TextEditingController();
-  final takenByCtrl = TextEditingController();
   final oxygenSourceCtrl = TextEditingController();
   final oxygenFlowRateCtrl = TextEditingController();
   final bgCtrl = TextEditingController();
@@ -42,6 +43,7 @@ class _VitalsFormViewState extends State<VitalsFormView> {
   String? capillaryRefill;
   String? consciousLevel;
   DateTime selectedDateTime = DateTime.now();
+  String? selectedRecorderId;
   bool isInitialized = false;
   bool _isSaving = false;
 
@@ -109,9 +111,8 @@ class _VitalsFormViewState extends State<VitalsFormView> {
   }
 
   void _loadVitalToForm(VitalEntry? v) {
-    final currentStaff = Get.isRegistered<AuthController>()
-        ? Get.find<AuthController>().user.value?.name
-        : null;
+    final authCtrl = Get.isRegistered<AuthController>() ? Get.find<AuthController>() : null;
+    selectedRecorderId = v?.takenBy ?? v?.createdBy ?? authCtrl?.user.value?.uid;
 
     if (v != null) {
       bpCtrl.text = v.bloodPressure ?? '';
@@ -121,8 +122,6 @@ class _VitalsFormViewState extends State<VitalsFormView> {
       spo2Ctrl.text = v.spo2?.toString() ?? '';
       painLevel = v.painLevel ?? 0;
       selectedDateTime = v.timestamp;
-
-      takenByCtrl.text = v.takenBy ?? currentStaff ?? '';
       respiratoryDistress = v.respiratoryDistress ?? 'none';
       oxygenSourceCtrl.text = v.oxygenSource ?? '';
       oxygenFlowRateCtrl.text = v.oxygenFlowRate?.toString() ?? '';
@@ -138,8 +137,6 @@ class _VitalsFormViewState extends State<VitalsFormView> {
       spo2Ctrl.clear();
       painLevel = 0;
       selectedDateTime = DateTime.now();
-
-      takenByCtrl.text = currentStaff ?? '';
       respiratoryDistress = 'none';
       oxygenSourceCtrl.clear();
       oxygenFlowRateCtrl.clear();
@@ -169,7 +166,6 @@ class _VitalsFormViewState extends State<VitalsFormView> {
     tempCtrl.dispose();
     rrCtrl.dispose();
     spo2Ctrl.dispose();
-    takenByCtrl.dispose();
     oxygenSourceCtrl.dispose();
     oxygenFlowRateCtrl.dispose();
     bgCtrl.dispose();
@@ -182,6 +178,159 @@ class _VitalsFormViewState extends State<VitalsFormView> {
     if (score <= 3) return const Color(0xFF3B82F6);
     if (score <= 6) return const Color(0xFFF59E0B);
     return const Color(0xFFEF4444);
+  }
+
+  Future<UserProfile?> _showStaffSelectionSheet(BuildContext context) async {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final authCtrl = Get.find<AuthController>();
+    List<UserProfile> users = authCtrl.userCache.values.toList();
+    if (users.isEmpty) {
+      try {
+        final fetched = await Get.find<AuthRepository>().getAllUsers();
+        users = fetched;
+      } catch (_) {}
+    }
+    if (!context.mounted) return null;
+
+    return showModalBottomSheet<UserProfile>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) {
+        String searchQuery = '';
+        String selectedRoleFilter = 'all';
+
+        return StatefulBuilder(
+          builder: (context, setSheetState) {
+            final filtered = users.where((u) {
+              if (selectedRoleFilter == 'nurse' && !u.isNurse) return false;
+              if (selectedRoleFilter == 'doctor' && !u.isDoctor) return false;
+              if (searchQuery.trim().isEmpty) return true;
+              final q = searchQuery.toLowerCase().trim();
+              final rName = authCtrl.getRoleDisplayName(u.role).toLowerCase();
+              return u.displayName.toLowerCase().contains(q) ||
+                  u.email.toLowerCase().contains(q) ||
+                  rName.contains(q);
+            }).toList();
+
+            return Container(
+              height: MediaQuery.of(context).size.height * 0.7,
+              decoration: BoxDecoration(
+                color: isDark ? const Color(0xFF0F172A) : Colors.white,
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+              ),
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+                    child: Column(
+                      children: [
+                        Container(
+                          width: 40,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: isDark ? Colors.grey[700] : Colors.grey[300],
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Row(
+                          children: [
+                            const Icon(LucideIcons.userCheck, size: 20, color: Color(0xFF0D9488)),
+                            const SizedBox(width: 8),
+                            const Text(
+                              'Select Clinician or Nurse',
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            const Spacer(),
+                            IconButton(
+                              icon: const Icon(LucideIcons.x, size: 20),
+                              onPressed: () => Navigator.of(context).pop(),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        TextField(
+                          decoration: InputDecoration(
+                            hintText: 'Search clinician or nurse by name...',
+                            prefixIcon: const Icon(LucideIcons.search, size: 18),
+                            isDense: true,
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                          onChanged: (v) => setSheetState(() => searchQuery = v),
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            FilterChip(
+                              label: const Text('All Staff', style: TextStyle(fontSize: 11)),
+                              selected: selectedRoleFilter == 'all',
+                              onSelected: (_) => setSheetState(() => selectedRoleFilter = 'all'),
+                            ),
+                            const SizedBox(width: 6),
+                            FilterChip(
+                              label: const Text('Nurses', style: TextStyle(fontSize: 11)),
+                              selected: selectedRoleFilter == 'nurse',
+                              onSelected: (_) => setSheetState(() => selectedRoleFilter = 'nurse'),
+                            ),
+                            const SizedBox(width: 6),
+                            FilterChip(
+                              label: const Text('Doctors / Clinicians', style: TextStyle(fontSize: 11)),
+                              selected: selectedRoleFilter == 'doctor',
+                              onSelected: (_) => setSheetState(() => selectedRoleFilter = 'doctor'),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Divider(height: 1),
+                  Expanded(
+                    child: filtered.isEmpty
+                        ? Center(
+                            child: Text(
+                              'No matching staff found',
+                              style: TextStyle(color: isDark ? Colors.grey[400] : Colors.grey[600]),
+                            ),
+                          )
+                        : ListView.separated(
+                            itemCount: filtered.length,
+                            separatorBuilder: (_, __) => const Divider(height: 1),
+                            itemBuilder: (context, i) {
+                              final u = filtered[i];
+                              return ListTile(
+                                leading: CircleAvatar(
+                                  backgroundColor: const Color(0xFF0D9488).withValues(alpha: 0.15),
+                                  child: Icon(
+                                    u.isDoctor ? LucideIcons.stethoscope : LucideIcons.userCheck,
+                                    size: 18,
+                                    color: const Color(0xFF0D9488),
+                                  ),
+                                ),
+                                title: Text(
+                                  u.displayName,
+                                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                                ),
+                                subtitle: Text(
+                                  '${authCtrl.getRoleDisplayName(u.role)} • ${u.email}',
+                                  style: TextStyle(fontSize: 11, color: isDark ? Colors.grey[400] : Colors.grey[600]),
+                                ),
+                                onTap: () => Navigator.of(context).pop(u),
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
   }
 
   String _getPainLabel(int score) {
@@ -588,19 +737,144 @@ class _VitalsFormViewState extends State<VitalsFormView> {
           }),
           const SizedBox(height: 16),
 
-          // Taken By Field
-          TextFormField(
-            controller: takenByCtrl,
-            decoration: const InputDecoration(
-              labelText: 'Taken By (Clinician / Staff)',
-              hintText: 'e.g. Nurse Sarah / Dr. John',
-              border: OutlineInputBorder(),
-              prefixIcon: Icon(
-                LucideIcons.userCheck,
-                size: 18,
-                color: Color(0xFF0D9488),
-              ),
-            ),
+          // Dual Author Card: Measured By (Clinician / Nurse) & Created By (Session User)
+          Builder(
+            builder: (context) {
+              final authCtrl = Get.isRegistered<AuthController>() ? Get.find<AuthController>() : null;
+              final currentUserId = authCtrl?.user.value?.uid;
+              final currentUserName = authCtrl?.user.value?.name ?? 'Authenticated Staff';
+              final recorderId = selectedRecorderId ?? currentUserId;
+              final recorderProfile = recorderId != null ? authCtrl?.userById(recorderId) : authCtrl?.user.value;
+              final takenByName = authCtrl?.getUserName(recorderId, fallback: recorderProfile?.name ?? 'Staff') ?? 'Staff';
+              final takenByRole = recorderProfile?.role.displayName ?? (authCtrl?.user.value?.role.displayName ?? 'Clinical Staff');
+              final creatorName = existingVital?.createdBy != null
+                  ? (authCtrl?.getUserName(existingVital!.createdBy) ?? existingVital!.createdBy!)
+                  : currentUserName;
+
+              return Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                decoration: BoxDecoration(
+                  color: isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                  ),
+                ),
+                child: Column(
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF0D9488).withValues(alpha: 0.12),
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(
+                            recorderProfile?.isDoctor == true ? LucideIcons.stethoscope : LucideIcons.userCheck,
+                            size: 18,
+                            color: const Color(0xFF0D9488),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Measurements Taken By (Nurse / Clinician)',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: isDark ? Colors.grey[400] : const Color(0xFF64748B),
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 4,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Text(
+                                    takenByName,
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.bold,
+                                      color: isDark ? Colors.white : const Color(0xFF0F172A),
+                                    ),
+                                  ),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFF0D9488).withValues(alpha: 0.15),
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                    child: Text(
+                                      takenByRole,
+                                      style: const TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w700,
+                                        color: Color(0xFF0D9488),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                        TextButton.icon(
+                          style: TextButton.styleFrom(
+                            foregroundColor: const Color(0xFF0D9488),
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          ),
+                          icon: const Icon(LucideIcons.users, size: 14),
+                          label: const Text('Change Staff', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                          onPressed: () async {
+                            final picked = await _showStaffSelectionSheet(context);
+                            if (picked != null) {
+                              setState(() {
+                                selectedRecorderId = picked.uid;
+                              });
+                            }
+                          },
+                        ),
+                      ],
+                    ),
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 8),
+                      child: Divider(height: 1),
+                    ),
+                    Row(
+                      children: [
+                        Icon(
+                          LucideIcons.shieldCheck,
+                          size: 14,
+                          color: isDark ? Colors.grey[400] : const Color(0xFF64748B),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          'Entry Created By: ',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: isDark ? Colors.grey[400] : const Color(0xFF64748B),
+                          ),
+                        ),
+                        Text(
+                          creatorName,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: isDark ? Colors.grey[200] : const Color(0xFF334155),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              );
+            },
           ),
           const SizedBox(height: 16),
 
@@ -1593,7 +1867,7 @@ class _VitalsFormViewState extends State<VitalsFormView> {
                       ),
                       DataCell(
                         Text(
-                          v.createdBy != null ? Get.find<AuthController>().getUserName(v.createdBy) : (v.takenBy ?? '--'),
+                          v.createdBy != null ? Get.find<AuthController>().getUserName(v.createdBy) : '--',
                           style: const TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w500,
@@ -1758,7 +2032,6 @@ class _VitalsFormViewState extends State<VitalsFormView> {
     final temp = double.tryParse(tempCtrl.text.trim());
     final rr = int.tryParse(rrCtrl.text.trim());
     final spo2 = int.tryParse(spo2Ctrl.text.trim());
-    final takenBy = takenByCtrl.text.trim();
     final respDistress = respiratoryDistress;
     final o2Source = oxygenSourceCtrl.text.trim();
     final o2Flow = double.tryParse(oxygenFlowRateCtrl.text.trim());
@@ -1787,6 +2060,8 @@ class _VitalsFormViewState extends State<VitalsFormView> {
     setState(() => _isSaving = true);
     try {
       final patientCtrl = Get.find<PatientController>();
+      final authCtrl = Get.isRegistered<AuthController>() ? Get.find<AuthController>() : null;
+      final currentUserId = authCtrl?.user.value?.uid;
 
       final newEntry = VitalEntry(
         id: existingVital?.id ?? '',
@@ -1799,9 +2074,8 @@ class _VitalsFormViewState extends State<VitalsFormView> {
         respiratoryRate: rr,
         spo2: spo2,
         painLevel: painLevel,
-        takenBy: takenBy.isNotEmpty ? takenBy : null,
-        createdBy: existingVital?.createdBy ??
-            (Get.isRegistered<AuthController>() ? Get.find<AuthController>().user.value?.uid : null),
+        takenBy: selectedRecorderId ?? existingVital?.takenBy ?? currentUserId,
+        createdBy: existingVital?.createdBy ?? currentUserId,
         respiratoryDistress: respDistress,
         oxygenSource: o2Source.isNotEmpty ? o2Source : null,
         oxygenFlowRate: o2Flow,

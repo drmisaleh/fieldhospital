@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../data/models/diagnosis_model.dart';
+import '../../../../data/models/user_profile.dart';
 import '../../../../data/services/diagnosis_dictionary_service.dart';
 import '../../auth/controllers/auth_controller.dart';
 

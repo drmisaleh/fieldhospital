@@ -888,6 +888,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
               }
 
               return TabBarView(
+                physics: const NeverScrollableScrollPhysics(),
                 controller: _viewTabController,
                 children: [
                   _buildMatrixBoardView(proj),
@@ -3884,6 +3885,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
           const Divider(height: 1),
           Expanded(
             child: TabBarView(
+              physics: const NeverScrollableScrollPhysics(),
               children: [
                 _buildActionSlotsList(
                   proj.dueNowSlots,

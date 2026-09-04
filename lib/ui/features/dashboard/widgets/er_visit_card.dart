@@ -7,8 +7,12 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../controllers/dashboard_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../../auth/controllers/auth_controller.dart';
+import '../../patient/widgets/clinical_plan_dialog.dart';
+import '../../../../data/models/clinical_plan_model.dart';
+import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/user_profile.dart';
+import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/patient.dart';
 
 class ErVisitCard extends StatelessWidget {
@@ -33,8 +37,7 @@ class ErVisitCard extends StatelessWidget {
     final authCtrl = Get.find<AuthController>();
 
     final isVisitActive = visit.dischargeDateTime == null;
-    final role = authCtrl.user.value?.role;
-    final canEdit = role == UserRole.admin || role == UserRole.doctor;
+    final canEdit = authCtrl.can(AppPermissions.editEncounter);
 
     final accentColor =
         visit.triageLevel?.color ??
@@ -451,12 +454,17 @@ class ErVisitCard extends StatelessWidget {
                                           if (patient != null) {
                                             patientCtrl.selectedPatient.value =
                                                 patient;
-                                            context.push(
-                                              '/er-end-visit/${visit.id}',
-                                              extra: {
-                                                'encounter': visit,
-                                                'patientId': patient!.id,
-                                              },
+                                            ClinicalPlanDialog.show(
+                                              context,
+                                              patientId: patient!.id,
+                                              encounterId: visit.id,
+                                              patient: patient,
+                                              encounter: visit,
+                                              isErEncounter: true,
+                                              initialCategory:
+                                                  ActionCategory.disposition,
+                                              initialPlanType:
+                                                  PlanType.dischargePlan,
                                             );
                                           }
                                         },
@@ -507,7 +515,7 @@ class ErVisitCard extends StatelessWidget {
                                 Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    if (role == UserRole.admin)
+                                    if (authCtrl.user.value?.isAdmin == true)
                                       Tooltip(
                                         message: 'Cancel Visit End (Admin)',
                                         child: IconButton(

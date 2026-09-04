@@ -221,7 +221,7 @@ class _VitalsChartWidgetState extends State<VitalsChartWidget> {
                       : '—',
                 )),
                 DataCell(Text(
-                  Get.find<AuthController>().getUserName(v.createdBy ?? v.takenBy, fallback: '—'),
+                  Get.find<AuthController>().getUserName(v.createdBy, fallback: '—'),
                   style: const TextStyle(fontSize: 11),
                 )),
               ],

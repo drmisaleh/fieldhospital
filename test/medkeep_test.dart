@@ -5,6 +5,8 @@ import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_entry.dart';
 import 'package:icrc_fieldhospital/data/models/surgical_record.dart';
 import 'package:icrc_fieldhospital/data/models/user_profile.dart';
+import 'package:icrc_fieldhospital/data/models/role_definition.dart';
+import 'package:icrc_fieldhospital/data/models/app_permissions.dart';
 import 'package:icrc_fieldhospital/data/models/ward.dart';
 import 'package:icrc_fieldhospital/data/models/operation_theater.dart';
 import 'package:icrc_fieldhospital/data/models/anthropometric_measurement.dart';
@@ -275,20 +277,73 @@ void main() {
     );
   });
 
-  group('User Role Enum Tests', () {
-    test(
-      'UserRole.fromString resolves roles correctly with case-insensitive check',
-      () {
-        expect(UserRole.fromString('Admin'), equals(UserRole.admin));
-        expect(UserRole.fromString('doctor'), equals(UserRole.doctor));
-        expect(UserRole.fromString('Nurse'), equals(UserRole.nurse));
-        expect(UserRole.fromString('xrayTech'), equals(UserRole.xrayTech));
-        expect(UserRole.fromString('labTech'), equals(UserRole.labTech));
+  group('Dynamic Role & Permission Tests', () {
+    test('RoleDefinition correctly checks permissions and serialization', () {
+      final docRole = RoleDefinition(
+        id: 'doctor',
+        name: 'Medical Doctor',
+        description: 'General practitioner / clinician',
+        permissions: [
+          AppPermissions.createEncounter,
+          AppPermissions.editEncounter,
+          AppPermissions.createClinicalPlan,
+        ],
+        isSystem: true,
+      );
 
-        // Default fallback
-        expect(UserRole.fromString('InvalidRoleName'), equals(UserRole.nurse));
-      },
-    );
+      expect(docRole.hasPermission(AppPermissions.createEncounter), isTrue);
+      expect(docRole.hasPermission(AppPermissions.manageUsers), isFalse);
+
+      final map = docRole.toMap();
+      final fromMap = RoleDefinition.fromMap(map);
+      expect(fromMap.id, equals('doctor'));
+      expect(fromMap.permissions, contains(AppPermissions.createClinicalPlan));
+    });
+
+    test('UserProfile role helpers work with dynamic roles', () {
+      final doctorProfile = UserProfile(
+        uid: 'u1',
+        email: 'doc@field.org',
+        name: 'Dr. Jane',
+        role: 'doctor',
+      );
+      expect(doctorProfile.isDoctor, isTrue);
+      expect(doctorProfile.isAdmin, isFalse);
+      expect(doctorProfile.isNurse, isFalse);
+
+      final nurseProfile = UserProfile(
+        uid: 'u2',
+        email: 'nurse@field.org',
+        name: 'Nurse Bob',
+        role: 'nurse',
+      );
+      expect(nurseProfile.isNurse, isTrue);
+      expect(nurseProfile.isDoctor, isFalse);
+    });
+
+    test('role display names resolve through the live roles table', () {
+      addTearDown(() => RoleDisplay.resolver = null);
+
+      // No resolver registered (no session yet): degrade to capitalising the
+      // id rather than inventing a name from a hardcoded list.
+      RoleDisplay.resolver = null;
+      expect('doctor'.displayName, equals('Doctor'));
+      expect('triageOfficer'.displayName, equals('TriageOfficer'));
+      expect(''.displayName, equals(''));
+
+      // Once AuthController publishes the roles cache, names come from it —
+      // including custom roles an admin created, which no static list knows.
+      RoleDisplay.resolver = (id) => const {
+            'doctor': 'Medical Doctor',
+            'nurse': 'Clinical Nurse',
+            'triageOfficer': 'Triage Officer',
+          }[id];
+      expect('doctor'.displayName, equals('Medical Doctor'));
+      expect('nurse'.displayName, equals('Clinical Nurse'));
+      expect('triageOfficer'.displayName, equals('Triage Officer'));
+      // Unknown to the table -> fallback, not a crash.
+      expect('pharmacist'.displayName, equals('Pharmacist'));
+    });
   });
 
   group('Database & Controller Ward Tests', () {

@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../data/models/clinical_plan_model.dart';
 import '../../../../data/models/clinical_action_models.dart';
+import '../../../../data/models/user_profile.dart';
 import '../../../../data/services/database_service.dart';
 import '../../auth/controllers/auth_controller.dart';
 
@@ -425,10 +426,6 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
       case ActionCategory.followUp:
         nextState = 'completed';
         label = 'Complete';
-        break;
-      case ActionCategory.referral:
-        nextState = 'sent';
-        label = 'Send';
         break;
       case ActionCategory.disposition:
         nextState = 'executed';

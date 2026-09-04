@@ -1,0 +1,355 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+import 'package:go_router/go_router.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+
+import 'package:icrc_fieldhospital/app/routes/app_router.dart';
+import 'package:icrc_fieldhospital/app/routes/app_routes.dart';
+import 'package:icrc_fieldhospital/data/models/patient.dart';
+import 'package:icrc_fieldhospital/data/services/service_provider.dart';
+import '../config/command_palette_config.dart';
+import '../models/command_item.dart';
+import '../services/command_registry_service.dart';
+
+class CommandPaletteController extends GetxController {
+  final textEditingController = TextEditingController();
+  final searchQuery = ''.obs;
+  final selectedIndex = 0.obs;
+  final isLoading = false.obs;
+
+  // Flattened list of commands currently displayed
+  final displayedCommands = <CommandItem>[].obs;
+
+  // Grouped map for UI sections
+  final groupedCommands = <CommandCategory, List<CommandItem>>{}.obs;
+
+  // Context summary banner
+  final currentContextSummary = ''.obs;
+
+  // Cached patients for ultra-fast matching
+  List<Patient> _cachedPatients = [];
+  StreamSubscription? _patientsSub;
+
+  @override
+  void onInit() {
+    super.onInit();
+    _listenToPatientsCache();
+    debounce(searchQuery, (_) => _filterAndRecompute(), time: const Duration(milliseconds: 100));
+  }
+
+  @override
+  void onClose() {
+    _patientsSub?.cancel();
+    textEditingController.dispose();
+    super.onClose();
+  }
+
+  void _listenToPatientsCache() {
+    if (!Get.isRegistered<ServiceProvider>()) return;
+    try {
+      final sp = Get.find<ServiceProvider>();
+      _patientsSub = sp.db.getPatientsStream().listen((list) {
+        _cachedPatients = list;
+      });
+    } catch (_) {}
+  }
+
+  /// Opens or resets the palette when invoked.
+  void openPalette() {
+    textEditingController.clear();
+    searchQuery.value = '';
+    selectedIndex.value = 0;
+    _filterAndRecompute();
+  }
+
+  /// Evaluates the active route and gathers contextual + global + search commands.
+  void _filterAndRecompute() {
+    final query = searchQuery.value.trim();
+    final BuildContext? context = AppRouter.rootNavigatorKey.currentContext;
+
+    final List<CommandItem> items = [];
+
+    // 1. Resolve Contextual Commands based on active route
+    final contextualItems = _resolveContextualCommands(context);
+    items.addAll(contextualItems);
+
+    // 2. Resolve Dynamic Registered Contextual Providers
+    if (context != null) {
+      final registry = CommandRegistryService.to;
+      items.addAll(registry.getRegisteredContextualCommands(context));
+    }
+
+    // 3. Resolve Global Navigation & System Commands
+    if (context != null) {
+      final registry = CommandRegistryService.to;
+      final navItems = registry.getGlobalNavigationCommands(
+        context,
+        navigate: (route) {
+          context.go(route);
+        },
+      );
+      items.addAll(navItems);
+    }
+
+    // 4. Resolve Patient Search Results (if matching query or "@" mode)
+    final patientItems = _resolvePatientResults(query);
+    items.addAll(patientItems);
+
+    // 5. Apply prefix filters & text query
+    List<CommandItem> filtered;
+    if (query.isEmpty) {
+      filtered = items;
+    } else if (query.startsWith('>')) {
+      // Actions & Navigation only
+      final actionQuery = query.substring(1).trim();
+      filtered = items.where((c) =>
+          c.category != CommandCategory.patient && c.matches(actionQuery)).toList();
+    } else if (query.startsWith('@')) {
+      // Patients only
+      final patientQuery = query.substring(1).trim();
+      filtered = items.where((c) =>
+          c.category == CommandCategory.patient && c.matches(patientQuery)).toList();
+    } else {
+      filtered = items.where((c) => c.matches(query)).toList();
+    }
+
+    // 6. Sort and group by Category order
+    filtered.sort((a, b) {
+      if (a.category.order != b.category.order) {
+        return a.category.order.compareTo(b.category.order);
+      }
+      return 0;
+    });
+
+    displayedCommands.assignAll(filtered);
+
+    // Build grouped map
+    final Map<CommandCategory, List<CommandItem>> grouped = {};
+    for (final item in filtered) {
+      grouped.putIfAbsent(item.category, () => []).add(item);
+    }
+    groupedCommands.assignAll(grouped);
+
+    // Keep selectedIndex within bounds
+    if (selectedIndex.value >= displayedCommands.length) {
+      selectedIndex.value = (displayedCommands.isNotEmpty ? displayedCommands.length - 1 : 0);
+    }
+  }
+
+  /// Resolves contextual actions based on the current GoRouter path & query parameters.
+  List<CommandItem> _resolveContextualCommands(BuildContext? context) {
+    if (context == null) return [];
+
+    final List<CommandItem> items = [];
+    try {
+      final state = GoRouterState.of(context);
+      final path = state.uri.path;
+      final pathParams = state.pathParameters;
+      final queryParams = state.uri.queryParameters;
+
+      final encounterId = pathParams['encounterId'] ??
+          pathParams['erEncounterId'] ??
+          queryParams['encounterId'];
+      final patientId = pathParams['patientId'] ?? queryParams['patientId'];
+      final surgeryId = pathParams['id'];
+
+      // --- ENCOUNTER CONTEXT ---
+      if (encounterId != null && encounterId.isNotEmpty) {
+        currentContextSummary.value = 'Encounter #$encounterId';
+        items.addAll([
+          CommandItem(
+            id: 'ctx_enc_vitals',
+            title: 'Record Vital Signs',
+            subtitle: 'Add BP, Pulse, SpO2, Temp for Encounter #$encounterId',
+            icon: LucideIcons.heartPulse,
+            category: CommandCategory.contextual,
+            trailingBadge: 'Active Encounter',
+            badgeColor: const Color(0xFF10B981),
+            keywords: const ['vital', 'vitals', 'bp', 'heart rate', 'temperature', 'pulse', 'spo2'],
+            shortcut: 'V',
+            onExecute: () {
+              context.push('${Routes.ENCOUNTER}/$encounterId/vital');
+            },
+          ),
+          CommandItem(
+            id: 'ctx_enc_note',
+            title: 'Add Clinical Entry / Progress Note',
+            subtitle: 'Record SOAP notes, doctor review, or nursing observations',
+            icon: LucideIcons.fileText,
+            category: CommandCategory.contextual,
+            trailingBadge: 'Active Encounter',
+            badgeColor: const Color(0xFF3B82F6),
+            keywords: const ['note', 'soap', 'entry', 'doctor', 'nurse', 'progress', 'clinical'],
+            shortcut: 'N',
+            onExecute: () {
+              context.push('${Routes.CLINICAL_ENTRY_FORM}?encounterId=$encounterId');
+            },
+          ),
+          CommandItem(
+            id: 'ctx_enc_anthropometric',
+            title: 'Record Anthropometric Measurements',
+            subtitle: 'Add Weight, Height, MUAC, and BMI charts',
+            icon: LucideIcons.scale,
+            category: CommandCategory.contextual,
+            trailingBadge: 'Active Encounter',
+            badgeColor: const Color(0xFF8B5CF6),
+            keywords: const ['anthropometric', 'weight', 'height', 'muac', 'growth', 'bmi'],
+            onExecute: () {
+              context.push('${Routes.ENCOUNTER}/$encounterId/anthropometric');
+            },
+          ),
+          CommandItem(
+            id: 'ctx_enc_discharge',
+            title: 'Discharge / End ER Visit',
+            subtitle: 'Complete disposition, departure status, and discharge summary',
+            icon: LucideIcons.logOut,
+            category: CommandCategory.contextual,
+            trailingBadge: 'Active Encounter',
+            badgeColor: const Color(0xFFEF4444),
+            keywords: const ['discharge', 'end visit', 'disposition', 'transfer', 'triage out'],
+            onExecute: () {
+              context.push('${Routes.ER_END_VISIT}/$encounterId');
+            },
+          ),
+        ]);
+      } else if (patientId != null && patientId.isNotEmpty) {
+        // --- PATIENT PROFILE CONTEXT ---
+        currentContextSummary.value = 'Patient #$patientId';
+        items.addAll([
+          CommandItem(
+            id: 'ctx_patient_new_encounter',
+            title: 'Start New Clinical Encounter',
+            subtitle: 'Admit or triage patient into ER, OPD, or Inpatient',
+            icon: LucideIcons.plusCircle,
+            category: CommandCategory.contextual,
+            trailingBadge: 'Patient Context',
+            badgeColor: const Color(0xFF3B82F6),
+            keywords: const ['encounter', 'visit', 'new', 'admit', 'triage'],
+            onExecute: () {
+              context.push('${Routes.PATIENTS}/$patientId/encounters/new');
+            },
+          ),
+          CommandItem(
+            id: 'ctx_patient_timeline',
+            title: 'View Longitudinal Clinical Timeline',
+            subtitle: 'Chronological history of encounters, vitals, and orders',
+            icon: LucideIcons.history,
+            category: CommandCategory.contextual,
+            trailingBadge: 'Patient Context',
+            badgeColor: const Color(0xFF6366F1),
+            keywords: const ['timeline', 'history', 'longitudinal', 'record'],
+            onExecute: () {
+              context.push('${Routes.PATIENTS}/$patientId/timeline');
+            },
+          ),
+          CommandItem(
+            id: 'ctx_patient_anthropometrics',
+            title: 'View Growth & Anthropometrics History',
+            subtitle: 'Weight, Height, and Growth percentiles',
+            icon: LucideIcons.scale,
+            category: CommandCategory.contextual,
+            trailingBadge: 'Patient Context',
+            badgeColor: const Color(0xFF8B5CF6),
+            keywords: const ['weight', 'height', 'growth', 'muac'],
+            onExecute: () {
+              context.push('${Routes.PATIENTS}/$patientId/anthropometric');
+            },
+          ),
+        ]);
+      } else if (path.contains(Routes.OT_PORTAL) || surgeryId != null) {
+        // --- SURGERY / OT PORTAL CONTEXT ---
+        currentContextSummary.value = 'Operating Theatre (OT)';
+        items.addAll([
+          CommandItem(
+            id: 'ctx_ot_schedule',
+            title: 'Schedule New Surgical Operation',
+            subtitle: 'Book operating room, surgeon, and anaesthesia team',
+            icon: LucideIcons.calendarPlus,
+            category: CommandCategory.contextual,
+            trailingBadge: 'OT Portal',
+            badgeColor: const Color(0xFF0D9488),
+            keywords: const ['surgery', 'operation', 'book', 'schedule', 'ot', 'theatre'],
+            onExecute: () {
+              context.go(Routes.OT_PORTAL);
+            },
+          ),
+        ]);
+      } else {
+        currentContextSummary.value = '';
+      }
+    } catch (_) {}
+
+    return items;
+  }
+
+  /// Searches cached patients matching the query.
+  List<CommandItem> _resolvePatientResults(String query) {
+    if (_cachedPatients.isEmpty) return [];
+
+    final cleanQuery = query.startsWith('@') ? query.substring(1).trim() : query.trim();
+    if (cleanQuery.isEmpty && !query.startsWith('@')) {
+      return [];
+    }
+
+    final lower = cleanQuery.toLowerCase();
+    final matchingPatients = _cachedPatients.where((p) {
+      if (cleanQuery.isEmpty) return true;
+      final name = p.name.toLowerCase();
+      final nationalId = p.nationalId.toLowerCase();
+      final id = p.id.toLowerCase();
+      return name.contains(lower) || nationalId.contains(lower) || id.contains(lower);
+    }).take(CommandPaletteConfig.maxPatientSearchResults).toList();
+
+    final BuildContext? context = AppRouter.rootNavigatorKey.currentContext;
+
+    return matchingPatients.map((p) {
+      final genderAge = '${p.gender.displayName}, ${p.age} yrs';
+      final nationalIdDisplay = p.nationalId.isNotEmpty ? 'ID: ${p.nationalId}' : 'ID: ${p.id.length >= 6 ? p.id.substring(0, 6) : p.id}';
+
+      return CommandItem(
+        id: 'patient_${p.id}',
+        title: p.name,
+        subtitle: '$genderAge • $nationalIdDisplay',
+        icon: LucideIcons.userCheck,
+        category: CommandCategory.patient,
+        trailingBadge: 'Patient',
+        badgeColor: const Color(0xFF14B8A6),
+        keywords: [p.name, p.nationalId, p.id],
+        onExecute: () {
+          if (context != null) {
+            context.push('${Routes.PATIENTS}/${p.id}');
+          }
+        },
+      );
+    }).toList();
+  }
+
+  /// Keyboard interaction helpers
+  void moveSelectionDown() {
+    if (displayedCommands.isEmpty) return;
+    if (selectedIndex.value < displayedCommands.length - 1) {
+      selectedIndex.value++;
+    } else {
+      selectedIndex.value = 0; // Wrap around
+    }
+  }
+
+  void moveSelectionUp() {
+    if (displayedCommands.isEmpty) return;
+    if (selectedIndex.value > 0) {
+      selectedIndex.value--;
+    } else {
+      selectedIndex.value = displayedCommands.length - 1; // Wrap around
+    }
+  }
+
+  void executeSelected(BuildContext dialogContext) {
+    if (displayedCommands.isEmpty) return;
+    if (selectedIndex.value >= 0 && selectedIndex.value < displayedCommands.length) {
+      final item = displayedCommands[selectedIndex.value];
+      Navigator.of(dialogContext).pop();
+      item.onExecute();
+    }
+  }
+}

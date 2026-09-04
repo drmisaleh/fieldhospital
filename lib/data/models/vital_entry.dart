@@ -169,7 +169,7 @@ class VitalEntry {
       respiratoryRate: map['respiratoryRate'] != null ? (map['respiratoryRate'] as num).toInt() : null,
       spo2: map['spo2'] != null ? (map['spo2'] as num).toInt() : null,
       painLevel: map['painLevel'] != null ? (map['painLevel'] as num).toInt() : null,
-      takenBy: map['takenBy'],
+      takenBy: map['takenBy'] ?? map['createdBy'],
       createdBy: map['createdBy'] ?? map['takenBy'],
       respiratoryDistress: map['respiratoryDistress'],
       oxygenSource: map['oxygenSource'],

@@ -17,7 +17,11 @@ import '../../ui/features/patient/views/anthropometrics_history_view.dart';
 import '../../ui/features/patient/views/clinical_entry_form_view.dart';
 import '../../ui/features/lab/views/lab_form_view.dart';
 import '../../ui/features/radiology/views/radiology_form_view.dart';
+import '../../ui/features/surgery/views/surgical_dossier_view.dart';
+import '../../data/models/app_permissions.dart';
+import '../../data/models/clinical_action_models.dart';
 import '../../ui/features/common/views/not_found_view.dart';
+import '../../ui/widgets/authorized.dart';
 import 'app_routes.dart';
 
 class GoRouterRefreshStream extends ChangeNotifier {
@@ -36,6 +40,31 @@ class GoRouterRefreshStream extends ChangeNotifier {
 }
 
 class AppRouter {
+  /// Landing screens gated as a whole. These match the dashboard tiles exactly,
+  /// so an unauthorized user never sees an entry point and a hand-typed URL
+  /// lands back on the dashboard.
+  ///
+  /// Deliberately exact-match, not prefix-match: sub-paths such as
+  /// `/er-portal/:id/vital` are reached from patient screens too, so gating
+  /// them on the portal permission would block clinicians who legitimately
+  /// hold the action permission. Those are gated per-page by [_guard] instead.
+  static const Map<String, String> _sectionPermissions = {
+    Routes.USER_MANAGEMENT: AppPermissions.manageUsers,
+    Routes.OT_PORTAL: AppPermissions.accessOtPortal,
+    Routes.LAB_PORTAL: AppPermissions.accessLabPortal,
+    Routes.RADIOLOGY_PORTAL: AppPermissions.accessRadiologyPortal,
+    Routes.ER_PORTAL: AppPermissions.accessErPortal,
+    Routes.OPD_PORTAL: AppPermissions.accessOpdPortal,
+    Routes.INPATIENT_PORTAL: AppPermissions.accessInpatientPortal,
+    Routes.SETTINGS: AppPermissions.configureFacility,
+  };
+
+  /// Wraps a form/action screen in a permission gate. Unlike a redirect this
+  /// tells the user which permission they are missing instead of silently
+  /// returning them to the dashboard.
+  static Widget _guard(String permission, Widget child) =>
+      Authorized.page(permission: permission, child: child);
+
   static GlobalKey<NavigatorState> get rootNavigatorKey => Get.key;
 
   static GoRouter get router => _router;
@@ -61,6 +90,17 @@ class AppRouter {
           return redirectUrl;
         }
         return Routes.DASHBOARD;
+      }
+
+      // Section-level authorization. Only enforced once the permission matrix
+      // has actually loaded: denying on an unfetched cache would bounce a
+      // legitimate deep link or page refresh straight to the dashboard. The
+      // refreshListenable below re-runs this redirect when the matrix arrives.
+      if (authCtrl != null && authCtrl.permissionsReady) {
+        final required = _sectionPermissions[state.matchedLocation];
+        if (required != null && !authCtrl.can(required)) {
+          return Routes.DASHBOARD;
+        }
       }
 
       return null;
@@ -152,7 +192,7 @@ class AppRouter {
           final encounterId = state.pathParameters['encounterId'];
           return NoTransitionPage<void>(
             key: ValueKey('er_portal_vital_$encounterId'),
-            child: VitalsFormView(encounterIdParam: encounterId),
+            child: _guard(AppPermissions.recordVitals, VitalsFormView(encounterIdParam: encounterId)),
           );
         },
       ),
@@ -162,7 +202,7 @@ class AppRouter {
           final encounterId = state.pathParameters['encounterId'];
           return NoTransitionPage<void>(
             key: ValueKey('er_portal_enc_${state.pathParameters['erEncounterId']}_patient_${state.pathParameters['patientId']}_encounter_${encounterId}_vital'),
-            child: VitalsFormView(encounterIdParam: encounterId),
+            child: _guard(AppPermissions.recordVitals, VitalsFormView(encounterIdParam: encounterId)),
           );
         },
       ),
@@ -172,7 +212,7 @@ class AppRouter {
           final encounterId = state.pathParameters['erEncounterId'];
           return NoTransitionPage<void>(
             key: ValueKey('er_portal_patient_vital_$encounterId'),
-            child: VitalsFormView(encounterIdParam: encounterId),
+            child: _guard(AppPermissions.recordVitals, VitalsFormView(encounterIdParam: encounterId)),
           );
         },
       ),
@@ -182,6 +222,40 @@ class AppRouter {
           key: state.pageKey,
           child: DashboardView.otPortal(),
         ),
+      ),
+      GoRoute(
+        path: '${Routes.DOSSIER}/:id',
+        pageBuilder: (context, state) {
+          final surgeryId = state.pathParameters['id']!;
+          final tabIndexStr = state.uri.queryParameters['tab'];
+          final initialTabIndex = tabIndexStr != null ? int.tryParse(tabIndexStr) ?? 0 : 0;
+          final extraSurgery = state.extra as SurgeryActionOrder?;
+          return NoTransitionPage<void>(
+            key: ValueKey('surgical_dossier_$surgeryId'),
+            child: _guard(AppPermissions.accessOtPortal, SurgicalDossierView(
+              surgeryId: surgeryId,
+              surgery: extraSurgery,
+              initialTabIndex: initialTabIndex,
+            )),
+          );
+        },
+      ),
+      GoRoute(
+        path: '${Routes.OT_PORTAL}/dossier/:id',
+        pageBuilder: (context, state) {
+          final surgeryId = state.pathParameters['id']!;
+          final tabIndexStr = state.uri.queryParameters['tab'];
+          final initialTabIndex = tabIndexStr != null ? int.tryParse(tabIndexStr) ?? 0 : 0;
+          final extraSurgery = state.extra as SurgeryActionOrder?;
+          return NoTransitionPage<void>(
+            key: ValueKey('ot_portal_dossier_$surgeryId'),
+            child: _guard(AppPermissions.accessOtPortal, SurgicalDossierView(
+              surgeryId: surgeryId,
+              surgery: extraSurgery,
+              initialTabIndex: initialTabIndex,
+            )),
+          );
+        },
       ),
       GoRoute(
         path: Routes.INPATIENT_PORTAL,
@@ -284,7 +358,7 @@ class AppRouter {
           final patientId = state.pathParameters['patientId'];
           return NoTransitionPage<void>(
             key: state.pageKey,
-            child: EncounterFormView(patientIdParam: patientId),
+            child: _guard(AppPermissions.createEncounter, EncounterFormView(patientIdParam: patientId)),
           );
         },
       ),
@@ -292,7 +366,7 @@ class AppRouter {
         path: Routes.ENCOUNTER_FORM,
         pageBuilder: (context, state) => NoTransitionPage<void>(
           key: state.pageKey,
-          child: const EncounterFormView(),
+          child: _guard(AppPermissions.createEncounter, const EncounterFormView()),
         ),
       ),
       GoRoute(
@@ -321,9 +395,9 @@ class AppRouter {
           final encounterId = state.pathParameters['encounterId'];
           return NoTransitionPage<void>(
             key: ValueKey('patient_enc_vital_${state.pathParameters['patientId']}_$encounterId'),
-            child: VitalsFormView(
+            child: _guard(AppPermissions.recordVitals, VitalsFormView(
               encounterIdParam: encounterId,
-            ),
+            )),
           );
         },
       ),
@@ -333,7 +407,7 @@ class AppRouter {
           final encounterId = state.pathParameters['encounterId'];
           return NoTransitionPage<void>(
             key: ValueKey('encounter_vital_$encounterId'),
-            child: VitalsFormView(encounterIdParam: encounterId),
+            child: _guard(AppPermissions.recordVitals, VitalsFormView(encounterIdParam: encounterId)),
           );
         },
       ),
@@ -363,7 +437,7 @@ class AppRouter {
           final encounterId = state.pathParameters['encounterId'];
           return NoTransitionPage<void>(
             key: ValueKey('encounter_vital_$encounterId'),
-            child: VitalsFormView(encounterIdParam: encounterId),
+            child: _guard(AppPermissions.recordVitals, VitalsFormView(encounterIdParam: encounterId)),
           );
         },
       ),
@@ -373,7 +447,7 @@ class AppRouter {
           final encounterId = state.pathParameters['encounterId'];
           return NoTransitionPage<void>(
             key: ValueKey('encounter_details_vital_$encounterId'),
-            child: VitalsFormView(encounterIdParam: encounterId),
+            child: _guard(AppPermissions.recordVitals, VitalsFormView(encounterIdParam: encounterId)),
           );
         },
       ),
@@ -403,7 +477,7 @@ class AppRouter {
           final encounterId = state.pathParameters['encounterId'];
           return NoTransitionPage<void>(
             key: state.pageKey,
-            child: ErEndVisitFormView(encounterId: encounterId),
+            child: _guard(AppPermissions.closeEncounter, ErEndVisitFormView(encounterId: encounterId)),
           );
         },
       ),
@@ -413,7 +487,7 @@ class AppRouter {
           final encounterId = state.uri.queryParameters['encounterId'];
           return NoTransitionPage<void>(
             key: state.pageKey,
-            child: ErEndVisitFormView(encounterId: encounterId),
+            child: _guard(AppPermissions.closeEncounter, ErEndVisitFormView(encounterId: encounterId)),
           );
         },
       ),
@@ -425,7 +499,7 @@ class AppRouter {
           final extra = state.extra as Map<String, dynamic>?;
           return NoTransitionPage<void>(
             key: state.pageKey,
-            child: LabFormView(extra: extra),
+            child: _guard(AppPermissions.enterLabResults, LabFormView(extra: extra)),
           );
         },
       ),
@@ -437,7 +511,7 @@ class AppRouter {
           final extra = state.extra as Map<String, dynamic>?;
           return NoTransitionPage<void>(
             key: state.pageKey,
-            child: RadiologyFormView(extra: extra),
+            child: _guard(AppPermissions.uploadImaging, RadiologyFormView(extra: extra)),
           );
         },
       ),
@@ -450,10 +524,10 @@ class AppRouter {
           final patientId = state.uri.queryParameters['patientId'];
           return NoTransitionPage<void>(
             key: ValueKey('er_portal_anthropometric_$encounterId'),
-            child: AnthropometricsHistoryView(
+            child: _guard(AppPermissions.recordAnthropometrics, AnthropometricsHistoryView(
               encounterIdParam: encounterId,
               patientIdParam: patientId,
-            ),
+            )),
           );
         },
       ),
@@ -464,10 +538,10 @@ class AppRouter {
           final patientId = state.pathParameters['patientId'];
           return NoTransitionPage<void>(
             key: ValueKey('er_portal_enc_${state.pathParameters['erEncounterId']}_patient_${patientId}_encounter_${encounterId}_anthropometric'),
-            child: AnthropometricsHistoryView(
+            child: _guard(AppPermissions.recordAnthropometrics, AnthropometricsHistoryView(
               encounterIdParam: encounterId,
               patientIdParam: patientId,
-            ),
+            )),
           );
         },
       ),
@@ -478,10 +552,10 @@ class AppRouter {
           final patientId = state.pathParameters['patientId'];
           return NoTransitionPage<void>(
             key: ValueKey('er_portal_patient_anthropometric_${encounterId}_$patientId'),
-            child: AnthropometricsHistoryView(
+            child: _guard(AppPermissions.recordAnthropometrics, AnthropometricsHistoryView(
               encounterIdParam: encounterId,
               patientIdParam: patientId,
-            ),
+            )),
           );
         },
       ),
@@ -492,10 +566,10 @@ class AppRouter {
           final encounterId = state.uri.queryParameters['encounterId'];
           return NoTransitionPage<void>(
             key: ValueKey('patient_anthropometric_$patientId'),
-            child: AnthropometricsHistoryView(
+            child: _guard(AppPermissions.recordAnthropometrics, AnthropometricsHistoryView(
               encounterIdParam: encounterId,
               patientIdParam: patientId,
-            ),
+            )),
           );
         },
       ),
@@ -506,10 +580,10 @@ class AppRouter {
           final patientId = state.uri.queryParameters['patientId'];
           return NoTransitionPage<void>(
             key: ValueKey('encounter_path_anthropometric_$encounterId'),
-            child: AnthropometricsHistoryView(
+            child: _guard(AppPermissions.recordAnthropometrics, AnthropometricsHistoryView(
               encounterIdParam: encounterId,
               patientIdParam: patientId,
-            ),
+            )),
           );
         },
       ),
@@ -520,10 +594,10 @@ class AppRouter {
           final patientId = state.pathParameters['patientId'];
           return NoTransitionPage<void>(
             key: ValueKey('patient_enc_anthropometric_${patientId}_$encounterId'),
-            child: AnthropometricsHistoryView(
+            child: _guard(AppPermissions.recordAnthropometrics, AnthropometricsHistoryView(
               encounterIdParam: encounterId,
               patientIdParam: patientId,
-            ),
+            )),
           );
         },
       ),
@@ -534,10 +608,10 @@ class AppRouter {
           final patientId = state.uri.queryParameters['patientId'];
           return NoTransitionPage<void>(
             key: ValueKey('encounter_anthropometric_$encounterId'),
-            child: AnthropometricsHistoryView(
+            child: _guard(AppPermissions.recordAnthropometrics, AnthropometricsHistoryView(
               encounterIdParam: encounterId,
               patientIdParam: patientId,
-            ),
+            )),
           );
         },
       ),
@@ -548,10 +622,10 @@ class AppRouter {
           final patientId = state.uri.queryParameters['patientId'];
           return NoTransitionPage<void>(
             key: ValueKey('encounter_details_anthropometric_$encounterId'),
-            child: AnthropometricsHistoryView(
+            child: _guard(AppPermissions.recordAnthropometrics, AnthropometricsHistoryView(
               encounterIdParam: encounterId,
               patientIdParam: patientId,
-            ),
+            )),
           );
         },
       ),
@@ -562,10 +636,10 @@ class AppRouter {
           final patientId = state.uri.queryParameters['patientId'];
           return NoTransitionPage<void>(
             key: state.pageKey,
-            child: AnthropometricsHistoryView(
+            child: _guard(AppPermissions.recordAnthropometrics, AnthropometricsHistoryView(
               encounterIdParam: encounterId,
               patientIdParam: patientId,
-            ),
+            )),
           );
         },
       ),
@@ -577,11 +651,11 @@ class AppRouter {
           final entryType = state.uri.queryParameters['type'];
           return NoTransitionPage<void>(
             key: state.pageKey,
-            child: ClinicalEntryFormView(
+            child: _guard(AppPermissions.enterProgressNote, ClinicalEntryFormView(
               patientIdParam: patientId,
               encounterIdParam: encounterId,
               entryTypeParam: entryType,
-            ),
+            )),
           );
         },
       ),
@@ -593,11 +667,11 @@ class AppRouter {
           final entryType = state.uri.queryParameters['type'];
           return NoTransitionPage<void>(
             key: ValueKey('clinical_entry_${encounterId}_$patientId'),
-            child: ClinicalEntryFormView(
+            child: _guard(AppPermissions.enterProgressNote, ClinicalEntryFormView(
               patientIdParam: patientId,
               encounterIdParam: encounterId,
               entryTypeParam: entryType,
-            ),
+            )),
           );
         },
       ),
@@ -607,7 +681,14 @@ class AppRouter {
 
   static Listenable _getAuthRefreshListenable() {
     if (Get.isRegistered<AuthController>()) {
-      return GoRouterRefreshStream(Get.find<AuthController>().user.stream);
+      final authCtrl = Get.find<AuthController>();
+      // The permission matrix loads after the session does, so the redirect has
+      // to re-run when it arrives — otherwise the first evaluation (with
+      // permissionsReady still false) is the only one that ever happens.
+      return Listenable.merge([
+        GoRouterRefreshStream(authCtrl.user.stream),
+        GoRouterRefreshStream(authCtrl.rolesLoaded.stream),
+      ]);
     }
     return ChangeNotifier();
   }

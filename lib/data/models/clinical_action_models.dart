@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'surgical_record.dart';
+import 'surgical_procedure.dart';
 import 'medication_models.dart';
+import 'clinical_service.dart';
 import '../../app/utils/app_datetime_utils.dart';
 export 'surgical_record.dart' show SurgeryStatus;
+export 'surgical_procedure.dart';
 export 'medication_models.dart';
+export 'clinical_service.dart' show DischargeType;
 
 enum ActionCategory {
   laboratory,
@@ -17,7 +21,6 @@ enum ActionCategory {
   monitoring,
   nursingInstruction,
   followUp,
-  referral,
   disposition;
 
   String get displayName {
@@ -42,10 +45,8 @@ enum ActionCategory {
         return 'Nursing Instructions';
       case ActionCategory.followUp:
         return 'Follow-up';
-      case ActionCategory.referral:
-        return 'Referral';
       case ActionCategory.disposition:
-        return 'Disposition';
+        return 'Disposition / Referral';
     }
   }
 
@@ -71,8 +72,6 @@ enum ActionCategory {
         return 'nursing_instructions';
       case ActionCategory.followUp:
         return 'follow_up_orders';
-      case ActionCategory.referral:
-        return 'referrals';
       case ActionCategory.disposition:
         return 'disposition_orders';
     }
@@ -100,10 +99,8 @@ enum ActionCategory {
         return LucideIcons.bandage;
       case ActionCategory.followUp:
         return LucideIcons.calendarClock;
-      case ActionCategory.referral:
-        return LucideIcons.share2;
       case ActionCategory.disposition:
-        return LucideIcons.building2;
+        return LucideIcons.share2;
     }
   }
 
@@ -129,8 +126,6 @@ enum ActionCategory {
         return const Color(0xFFE11D48); // Rose
       case ActionCategory.followUp:
         return const Color(0xFF10B981); // Teal
-      case ActionCategory.referral:
-        return const Color(0xFF4F46E5); // Indigo
       case ActionCategory.disposition:
         return const Color(0xFF475569); // Slate
     }
@@ -139,6 +134,9 @@ enum ActionCategory {
   static ActionCategory fromString(String? val) {
     if (val == null || val.isEmpty) return ActionCategory.laboratory;
     final lower = val.toLowerCase();
+    if (lower == 'referral' || lower == 'referrals') {
+      return ActionCategory.disposition;
+    }
     for (final c in ActionCategory.values) {
       if (c.name.toLowerCase() == lower ||
           c.collectionName.toLowerCase() == lower ||
@@ -242,7 +240,7 @@ abstract class ClinicalAction {
     required this.encounterId,
     required this.planId,
     this.diagnosisId,
-    required this.requestedBy,
+    String? requestedBy,
     this.requestedById,
     required this.createdAt,
     required this.updatedAt,
@@ -251,7 +249,11 @@ abstract class ClinicalAction {
     required this.actionCategory,
     required this.title,
     this.description,
-  });
+  }) : requestedBy = (requestedBy != null && requestedBy.isNotEmpty)
+            ? requestedBy
+            : (requestedById != null && requestedById.isNotEmpty
+                ? requestedById
+                : 'Clinician');
 
   Map<String, dynamic> toMap();
 
@@ -283,7 +285,7 @@ class LabActionOrder extends ClinicalAction {
     required super.encounterId,
     required super.planId,
     super.diagnosisId,
-    required super.requestedBy,
+    super.requestedBy,
     super.requestedById,
     required super.createdAt,
     required super.updatedAt,
@@ -423,7 +425,7 @@ class RadiologyActionOrder extends ClinicalAction {
     required super.encounterId,
     required super.planId,
     super.diagnosisId,
-    required super.requestedBy,
+    super.requestedBy,
     super.requestedById,
     required super.createdAt,
     required super.updatedAt,
@@ -587,7 +589,7 @@ class MedicationActionOrder extends ClinicalAction {
     required super.encounterId,
     required super.planId,
     super.diagnosisId,
-    required super.requestedBy,
+    super.requestedBy,
     super.requestedById,
     required super.createdAt,
     required super.updatedAt,
@@ -861,7 +863,7 @@ class ProcedureActionOrder extends ClinicalAction {
     required super.encounterId,
     required super.planId,
     super.diagnosisId,
-    required super.requestedBy,
+    super.requestedBy,
     super.requestedById,
     required super.createdAt,
     required super.updatedAt,
@@ -947,7 +949,7 @@ class BedsideActionOrder extends ClinicalAction {
     required super.encounterId,
     required super.planId,
     super.diagnosisId,
-    required super.requestedBy,
+    super.requestedBy,
     super.requestedById,
     required super.createdAt,
     required super.updatedAt,
@@ -1019,7 +1021,7 @@ class ConsultationActionOrder extends ClinicalAction {
     required super.encounterId,
     required super.planId,
     super.diagnosisId,
-    required super.requestedBy,
+    super.requestedBy,
     super.requestedById,
     required super.createdAt,
     required super.updatedAt,
@@ -1296,6 +1298,8 @@ class OperativeReport {
   final DateTime? completedAt;
   final String? completedBy;
 
+  final DamageControlRecord? damageControl;
+
   const OperativeReport({
     this.primarySurgeon,
     this.primarySurgeonId,
@@ -1312,6 +1316,7 @@ class OperativeReport {
     this.surgicalNotes,
     this.completedAt,
     this.completedBy,
+    this.damageControl,
   });
 
   bool get isCompleted =>
@@ -1336,10 +1341,18 @@ class OperativeReport {
       'surgicalNotes': surgicalNotes,
       'completedAt': AppDateTimeUtils.toUtcIso(completedAt),
       'completedBy': completedBy,
+      if (damageControl != null) 'damageControl': damageControl!.toMap(),
     };
   }
 
   factory OperativeReport.fromMap(Map<String, dynamic> map) {
+    DamageControlRecord? dcRec;
+    if (map['damageControl'] != null) {
+      dcRec = DamageControlRecord.fromMap(
+        Map<String, dynamic>.from(map['damageControl']),
+      );
+    }
+
     return OperativeReport(
       primarySurgeon: map['primarySurgeon'] ??
           map['operatingSurgeon'] ??
@@ -1358,6 +1371,7 @@ class OperativeReport {
       surgicalNotes: map['surgicalNotes'],
       completedAt: AppDateTimeUtils.parseToLocal(map['completedAt']),
       completedBy: map['completedBy'],
+      damageControl: dcRec,
     );
   }
 
@@ -1377,6 +1391,7 @@ class OperativeReport {
     String? surgicalNotes,
     DateTime? completedAt,
     String? completedBy,
+    DamageControlRecord? damageControl,
   }) {
     return OperativeReport(
       primarySurgeon: primarySurgeon ?? this.primarySurgeon,
@@ -1396,12 +1411,80 @@ class OperativeReport {
       surgicalNotes: surgicalNotes ?? this.surgicalNotes,
       completedAt: completedAt ?? this.completedAt,
       completedBy: completedBy ?? this.completedBy,
+      damageControl: damageControl ?? this.damageControl,
+    );
+  }
+}
+
+@immutable
+class DamageControlRecord {
+  final bool isDamageControl;
+  final String phase; // 'phase1_initial', 'phase2_icu', 'phase3_relook', 'definitive'
+  final int packsRetained;
+  final String? packLocations;
+  final String? temporaryClosureMethod;
+  final DateTime? plannedRelookAt;
+  final String? relookObjectives;
+
+  const DamageControlRecord({
+    this.isDamageControl = false,
+    this.phase = 'phase1_initial',
+    this.packsRetained = 0,
+    this.packLocations,
+    this.temporaryClosureMethod,
+    this.plannedRelookAt,
+    this.relookObjectives,
+  });
+
+  Map<String, dynamic> toMap() {
+    return {
+      'isDamageControl': isDamageControl,
+      'phase': phase,
+      'packsRetained': packsRetained,
+      'packLocations': packLocations,
+      'temporaryClosureMethod': temporaryClosureMethod,
+      'plannedRelookAt': AppDateTimeUtils.toUtcIso(plannedRelookAt),
+      'relookObjectives': relookObjectives,
+    };
+  }
+
+  factory DamageControlRecord.fromMap(Map<String, dynamic> map) {
+    return DamageControlRecord(
+      isDamageControl: map['isDamageControl'] == true || map['is_damage_control'] == true,
+      phase: map['phase']?.toString() ?? 'phase1_initial',
+      packsRetained: (map['packsRetained'] ?? map['packs_retained'] ?? 0) as int,
+      packLocations: map['packLocations']?.toString() ?? map['pack_locations']?.toString(),
+      temporaryClosureMethod: map['temporaryClosureMethod']?.toString() ?? map['temporary_closure_method']?.toString(),
+      plannedRelookAt: AppDateTimeUtils.parseToLocal(map['plannedRelookAt'] ?? map['planned_relook_at']),
+      relookObjectives: map['relookObjectives']?.toString() ?? map['relook_objectives']?.toString(),
+    );
+  }
+
+  DamageControlRecord copyWith({
+    bool? isDamageControl,
+    String? phase,
+    int? packsRetained,
+    String? packLocations,
+    String? temporaryClosureMethod,
+    DateTime? plannedRelookAt,
+    String? relookObjectives,
+  }) {
+    return DamageControlRecord(
+      isDamageControl: isDamageControl ?? this.isDamageControl,
+      phase: phase ?? this.phase,
+      packsRetained: packsRetained ?? this.packsRetained,
+      packLocations: packLocations ?? this.packLocations,
+      temporaryClosureMethod: temporaryClosureMethod ?? this.temporaryClosureMethod,
+      plannedRelookAt: plannedRelookAt ?? this.plannedRelookAt,
+      relookObjectives: relookObjectives ?? this.relookObjectives,
     );
   }
 }
 
 class SurgeryActionOrder extends ClinicalAction {
   final String procedureName;
+  final List<SurgicalProcedure> procedures;
+  final DamageControlRecord? damageControl;
   final String urgency;
   final DateTime? preferredDate;
   final String? operatingRoom;
@@ -1416,6 +1499,7 @@ class SurgeryActionOrder extends ClinicalAction {
   final AnesthesiaRecord? anesthesiaRecord;
   final NursingRecord? nursingRecord;
   final OperativeReport? operativeReport;
+  final int sequence;
 
   // Perioperative Workflow Milestones & Notes
   final DateTime? calledAt;
@@ -1433,14 +1517,17 @@ class SurgeryActionOrder extends ClinicalAction {
     required super.encounterId,
     required super.planId,
     super.diagnosisId,
-    required super.requestedBy,
+    super.requestedBy,
     super.requestedById,
     required super.createdAt,
     required super.updatedAt,
     super.priority,
     super.status = 'pending',
     required this.procedureName,
+    this.procedures = const [],
+    this.damageControl,
     this.urgency = 'urgent',
+    this.sequence = 0,
     this.preferredDate,
     this.operatingRoom,
     this.operatingRoomBooking,
@@ -1482,19 +1569,60 @@ class SurgeryActionOrder extends ClinicalAction {
              'Surgeon: ${(operativeReport?.primarySurgeon ?? operatingSurgeon ?? "TBD (Day of Surgery)")}${isTimeTBD ? " • Time: TBD (Queue)" : ""} | Urgency: $urgency',
        );
 
+  // Urgency & Sequence Helpers
+  String get urgencyDisplay {
+    switch (urgency.toLowerCase()) {
+      case 'elective':
+        return 'Elective';
+      case 'emergency':
+        return 'Emergency';
+      case 'urgent':
+      default:
+        return 'Urgent';
+    }
+  }
+
+  Color get urgencyColor {
+    switch (urgency.toLowerCase()) {
+      case 'emergency':
+        return const Color(0xFFDC2626); // Red
+      case 'urgent':
+        return const Color(0xFFD97706); // Amber / Orange
+      case 'elective':
+      default:
+        return const Color(0xFF2563EB); // Blue
+    }
+  }
+
+  String get sequenceTag => sequence > 0 ? '#$sequence' : '#0';
+
   // Helper Accessors
   String? get operationName => procedureName;
   String get surgeonName =>
-      operativeReport?.primarySurgeon ?? 'TBD (Day of Surgery)';
-  String? get operatingSurgeon => operativeReport?.primarySurgeon;
-  String? get assistantSurgeon => operativeReport?.assistantSurgeon;
-  String? get preOpDiagnosis => operativeReport?.preOpDiagnosis;
-  String? get postOpDiagnosis => operativeReport?.postOpDiagnosis;
-  String? get patientPosition => operativeReport?.patientPosition;
-  String? get procedureDescription => operativeReport?.procedureDescription;
-  String? get findings => operativeReport?.findings;
-  String? get surgicalNotes => operativeReport?.surgicalNotes;
-  String? get postOpPlan => operativeReport?.postOpPlan;
+      primaryProcedure?.surgeonName ?? operativeReport?.primarySurgeon ?? 'TBD (Day of Surgery)';
+  String? get operatingSurgeon => primaryProcedure?.surgeonName ?? operativeReport?.primarySurgeon;
+  String? get assistantSurgeon => primaryProcedure?.assistantName ?? operativeReport?.assistantSurgeon;
+  String? get preOpDiagnosis => primaryProcedure?.preOpDiagnosis ?? operativeReport?.preOpDiagnosis;
+  String? get postOpDiagnosis => primaryProcedure?.postOpDiagnosis ?? operativeReport?.postOpDiagnosis;
+  String? get patientPosition => primaryProcedure?.patientPosition ?? operativeReport?.patientPosition;
+  String? get procedureDescription => primaryProcedure?.procedureDescription ?? operativeReport?.procedureDescription;
+  String? get findings => primaryProcedure?.findings ?? operativeReport?.findings;
+  String? get surgicalNotes => primaryProcedure?.surgicalNotes ?? operativeReport?.surgicalNotes;
+  String? get postOpPlan => primaryProcedure?.postOpPlan ?? operativeReport?.postOpPlan;
+
+  DamageControlRecord get effectiveDamageControl =>
+      damageControl ?? operativeReport?.damageControl ?? const DamageControlRecord();
+  bool get isDamageControl => effectiveDamageControl.isDamageControl;
+
+  String get displayProcedureNames {
+    if (procedures.isNotEmpty) {
+      return procedures.map((p) => p.procedureName).join(', ');
+    }
+    return procedureName;
+  }
+
+  SurgicalProcedure? get primaryProcedure =>
+      procedures.where((p) => p.isPrimary).firstOrNull ?? (procedures.isNotEmpty ? procedures.first : null);
 
   String? get anesthesiaDoctor => anesthesiaRecord?.providerName;
   String? get anesthesiaTechnician => anesthesiaRecord?.technicianName;
@@ -1542,11 +1670,13 @@ class SurgeryActionOrder extends ClinicalAction {
       'requestedById': requestedById,
       'createdAt': AppDateTimeUtils.toUtcIsoRequired(createdAt),
       'updatedAt': AppDateTimeUtils.toUtcIsoRequired(updatedAt),
-      'priority': priority.name,
+      'priority': null,
       'status': status,
       'actionCategory': actionCategory.name,
       'procedureName': procedureName,
+      if (damageControl != null) 'damageControl': damageControl!.toMap(),
       'urgency': urgency,
+      'sequence': sequence,
       'preferredDate': AppDateTimeUtils.toUtcIso(preferredDate),
       'operatingRoom': operatingRoom,
       'operatingRoomBooking': operatingRoomBooking,
@@ -1563,22 +1693,6 @@ class SurgeryActionOrder extends ClinicalAction {
       'preOpNotes': preOpNotes,
       'pacuNotes': pacuNotes,
       'dischargeNotes': dischargeNotes,
-      if (anesthesiaRecord != null) 'anesthesiaRecord': anesthesiaRecord!.toMap(),
-      if (nursingRecord != null) 'nursingRecord': nursingRecord!.toMap(),
-      if (operativeReport != null) 'operativeReport': operativeReport!.toMap(),
-      // Top-level mirrors for legacy query indexing
-      'operatingSurgeon': operatingSurgeon,
-      'anesthesiaDoctor': anesthesiaDoctor,
-      'scrubNurse': scrubNurse,
-      'circulatingNurse': circulatingNurse,
-      'preOpDiagnosis': preOpDiagnosis,
-      'postOpDiagnosis': postOpDiagnosis,
-      'procedureDescription': procedureDescription,
-      'findings': findings,
-      'postOpPlan': postOpPlan,
-      'anesthesiaType': anesthesiaType,
-      'patientPosition': patientPosition,
-      'surgicalNotes': surgicalNotes,
     };
   }
 
@@ -1638,6 +1752,20 @@ class SurgeryActionOrder extends ClinicalAction {
       );
     }
 
+    DamageControlRecord? dcRec;
+    if (map['damageControl'] != null) {
+      dcRec = DamageControlRecord.fromMap(Map<String, dynamic>.from(map['damageControl']));
+    } else if (opReportRec?.damageControl != null) {
+      dcRec = opReportRec!.damageControl;
+    }
+
+    List<SurgicalProcedure> procList = [];
+    if (map['procedures'] is List) {
+      procList = (map['procedures'] as List)
+          .map((p) => SurgicalProcedure.fromMap(Map<String, dynamic>.from(p)))
+          .toList();
+    }
+
     return SurgeryActionOrder(
       id: docId ?? map['id'] ?? '',
       patientId: map['patientId'] ?? '',
@@ -1651,7 +1779,10 @@ class SurgeryActionOrder extends ClinicalAction {
       priority: ActionPriority.fromString(map['priority']),
       status: map['status'] ?? 'pending',
       procedureName: map['procedureName'] ?? map['operationName'] ?? '',
-      urgency: map['urgency'] ?? 'urgent',
+      procedures: procList,
+      damageControl: dcRec,
+      urgency: map['urgency']?.toString() ?? 'urgent',
+      sequence: (map['sequence'] as num?)?.toInt() ?? 0,
       preferredDate: AppDateTimeUtils.parseToLocal(map['preferredDate']) ??
           AppDateTimeUtils.parseToLocal(map['scheduledDateTime']),
       operatingRoom: map['operatingRoom'],
@@ -1687,7 +1818,10 @@ class SurgeryActionOrder extends ClinicalAction {
     ActionPriority? priority,
     String? status,
     String? procedureName,
+    List<SurgicalProcedure>? procedures,
+    DamageControlRecord? damageControl,
     String? urgency,
+    int? sequence,
     DateTime? preferredDate,
     String? operatingRoom,
     String? operatingRoomBooking,
@@ -1704,6 +1838,13 @@ class SurgeryActionOrder extends ClinicalAction {
     DateTime? wheelsInAt,
     DateTime? pacuArrivedAt,
     DateTime? dischargedAt,
+    bool clearCalledAt = false,
+    bool clearPreOpCheckedInAt = false,
+    bool clearWheelsInAt = false,
+    bool clearPacuArrivedAt = false,
+    bool clearDischargedAt = false,
+    bool clearCancelReason = false,
+    bool clearPostponementReason = false,
     String? preOpNotes,
     String? pacuNotes,
     String? dischargeNotes,
@@ -1720,23 +1861,26 @@ class SurgeryActionOrder extends ClinicalAction {
       priority: priority ?? this.priority,
       status: status ?? this.status,
       procedureName: procedureName ?? this.procedureName,
+      procedures: procedures ?? this.procedures,
+      damageControl: damageControl ?? this.damageControl,
       urgency: urgency ?? this.urgency,
+      sequence: sequence ?? this.sequence,
       preferredDate: preferredDate ?? this.preferredDate,
       operatingRoom: operatingRoom ?? this.operatingRoom,
       operatingRoomBooking: operatingRoomBooking ?? this.operatingRoomBooking,
       consentObtained: consentObtained ?? this.consentObtained,
       isTimeTBD: isTimeTBD ?? this.isTimeTBD,
-      cancelReason: cancelReason ?? this.cancelReason,
-      postponementReason: postponementReason ?? this.postponementReason,
+      cancelReason: clearCancelReason ? null : (cancelReason ?? this.cancelReason),
+      postponementReason: clearPostponementReason ? null : (postponementReason ?? this.postponementReason),
       attachments: attachments ?? this.attachments,
       anesthesiaRecord: anesthesiaRecord ?? this.anesthesiaRecord,
       nursingRecord: nursingRecord ?? this.nursingRecord,
       operativeReport: operativeReport ?? this.operativeReport,
-      calledAt: calledAt ?? this.calledAt,
-      preOpCheckedInAt: preOpCheckedInAt ?? this.preOpCheckedInAt,
-      wheelsInAt: wheelsInAt ?? this.wheelsInAt,
-      pacuArrivedAt: pacuArrivedAt ?? this.pacuArrivedAt,
-      dischargedAt: dischargedAt ?? this.dischargedAt,
+      calledAt: clearCalledAt ? null : (calledAt ?? this.calledAt),
+      preOpCheckedInAt: clearPreOpCheckedInAt ? null : (preOpCheckedInAt ?? this.preOpCheckedInAt),
+      wheelsInAt: clearWheelsInAt ? null : (wheelsInAt ?? this.wheelsInAt),
+      pacuArrivedAt: clearPacuArrivedAt ? null : (pacuArrivedAt ?? this.pacuArrivedAt),
+      dischargedAt: clearDischargedAt ? null : (dischargedAt ?? this.dischargedAt),
       preOpNotes: preOpNotes ?? this.preOpNotes,
       pacuNotes: pacuNotes ?? this.pacuNotes,
       dischargeNotes: dischargeNotes ?? this.dischargeNotes,
@@ -1756,7 +1900,7 @@ class MonitoringActionOrder extends ClinicalAction {
     required super.encounterId,
     required super.planId,
     super.diagnosisId,
-    required super.requestedBy,
+    super.requestedBy,
     super.requestedById,
     required super.createdAt,
     required super.updatedAt,
@@ -1826,7 +1970,7 @@ class NursingInstructionActionOrder extends ClinicalAction {
     required super.encounterId,
     required super.planId,
     super.diagnosisId,
-    required super.requestedBy,
+    super.requestedBy,
     super.requestedById,
     required super.createdAt,
     required super.updatedAt,
@@ -1894,7 +2038,7 @@ class FollowUpActionOrder extends ClinicalAction {
     required super.encounterId,
     required super.planId,
     super.diagnosisId,
-    required super.requestedBy,
+    super.requestedBy,
     super.requestedById,
     required super.createdAt,
     required super.updatedAt,
@@ -1966,7 +2110,7 @@ class ReferralActionOrder extends ClinicalAction {
     required super.encounterId,
     required super.planId,
     super.diagnosisId,
-    required super.requestedBy,
+    super.requestedBy,
     super.requestedById,
     required super.createdAt,
     required super.updatedAt,
@@ -1977,7 +2121,7 @@ class ReferralActionOrder extends ClinicalAction {
     required this.clinicalSummary,
     required this.reason,
   }) : super(
-         actionCategory: ActionCategory.referral,
+         actionCategory: ActionCategory.disposition,
          title: 'Referral: $targetFacility ($targetDepartment)',
          description: reason,
        );
@@ -2031,10 +2175,28 @@ class ReferralActionOrder extends ClinicalAction {
 // 12. Disposition Action
 class DispositionActionOrder extends ClinicalAction {
   final String
-      dispositionType; // Admit, Transfer ICU, Transfer Ward, Discharge, Referral
-  final String? destination;
+      dispositionType; // 'dischargeHome', 'referToHospital', 'scheduleOpd', 'scheduledAdmission', 'proceededToAdmission', or legacy 'Admit', 'Transfer ICU', 'Transfer Ward', 'Discharge', 'Referral'
+  final DischargeType? dischargeType;
+  final DateTime? dischargeDateTime;
+  final String? destination; // Also referredHospitalName
+  final String? targetDepartment;
+  final String? wardNumber;
+  final String? bedNumber;
+  final String? clinicId;
+  final String? clinicName;
+  final DateTime? followUpDate;
+  final bool? isDaycare;
   final String? dischargeInstructions;
   final String? conditionAtDisposition;
+  final String? dischargeSummary;
+  final String? linkedEncounterId;
+  final List<String>? takeHomeMedications;
+  final String? transportMode;
+  final String? escortPersonnel;
+  final String? enRouteSupport;
+  final String? receivingPhysician;
+  final String? receivingContact;
+  final List<String>? checklistItems;
 
   DispositionActionOrder({
     required super.id,
@@ -2042,22 +2204,171 @@ class DispositionActionOrder extends ClinicalAction {
     required super.encounterId,
     required super.planId,
     super.diagnosisId,
-    required super.requestedBy,
+    super.requestedBy,
     super.requestedById,
     required super.createdAt,
     required super.updatedAt,
     super.priority,
     super.status = 'ordered',
     required this.dispositionType,
+    this.dischargeType,
+    this.dischargeDateTime,
     this.destination,
+    this.targetDepartment,
+    this.wardNumber,
+    this.bedNumber,
+    this.clinicId,
+    this.clinicName,
+    this.followUpDate,
+    this.isDaycare,
     this.dischargeInstructions,
     this.conditionAtDisposition,
+    this.dischargeSummary,
+    this.linkedEncounterId,
+    this.takeHomeMedications,
+    this.transportMode,
+    this.escortPersonnel,
+    this.enRouteSupport,
+    this.receivingPhysician,
+    this.receivingContact,
+    this.checklistItems,
   }) : super(
          actionCategory: ActionCategory.disposition,
-         title:
-             'Disposition: $dispositionType ${destination != null ? "($destination)" : ""}',
-         description: dischargeInstructions ?? conditionAtDisposition,
+         title: _buildTitle(
+           dispositionType,
+           destination: destination,
+           clinicName: clinicName,
+           wardNumber: wardNumber,
+           followUpDate: followUpDate,
+           isDaycare: isDaycare,
+         ),
+         description:
+             dischargeInstructions ?? dischargeSummary ?? conditionAtDisposition,
        );
+
+  static String _buildTitle(
+    String type, {
+    String? destination,
+    String? clinicName,
+    String? wardNumber,
+    DateTime? followUpDate,
+    bool? isDaycare,
+  }) {
+    final lower = type.toLowerCase();
+    if (lower == 'dischargehome' ||
+        lower == 'discharge' ||
+        lower.contains('home')) {
+      return 'Disposition: Discharged Home';
+    } else if (lower == 'refertohospital' ||
+        lower == 'referral' ||
+        lower.contains('refer')) {
+      return 'Disposition: Referral to ${destination ?? "Hospital"}';
+    } else if (lower == 'scheduleopd' || lower.contains('opd')) {
+      return 'Disposition: OPD Follow-up (${clinicName ?? "Clinic"})';
+    } else if (lower == 'scheduledadmission' || (isDaycare == true)) {
+      return 'Disposition: Scheduled ${isDaycare == true ? "Daycare / Surgery" : "Admission"}';
+    } else if (lower == 'proceededtoadmission' ||
+        lower == 'admit' ||
+        lower.contains('ward') ||
+        lower.contains('icu')) {
+      return 'Disposition: Admission to ${wardNumber ?? destination ?? "Inpatient Ward"}';
+    }
+    return 'Disposition: $type ${destination != null ? "($destination)" : ""}';
+  }
+
+  DischargeType get resolvedDischargeType {
+    if (dischargeType != null) return dischargeType!;
+    final lower = dispositionType.toLowerCase();
+    if (lower == 'refertohospital' ||
+        lower == 'referral' ||
+        lower.contains('refer')) {
+      return DischargeType.referToHospital;
+    } else if (lower == 'scheduleopd' || lower.contains('opd')) {
+      return DischargeType.scheduleOpd;
+    } else if (lower == 'scheduledadmission' || (isDaycare == true)) {
+      return DischargeType.scheduledAdmission;
+    } else if (lower == 'proceededtoadmission' ||
+        lower == 'admit' ||
+        lower.contains('ward') ||
+        lower.contains('icu')) {
+      return DischargeType.proceededToAdmission;
+    }
+    return DischargeType.dischargeHome;
+  }
+
+  DispositionActionOrder copyWith({
+    String? id,
+    String? patientId,
+    String? encounterId,
+    String? planId,
+    String? diagnosisId,
+    String? requestedBy,
+    String? requestedById,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+    ActionPriority? priority,
+    String? status,
+    String? dispositionType,
+    DischargeType? dischargeType,
+    DateTime? dischargeDateTime,
+    String? destination,
+    String? targetDepartment,
+    String? wardNumber,
+    String? bedNumber,
+    String? clinicId,
+    String? clinicName,
+    DateTime? followUpDate,
+    bool? isDaycare,
+    String? dischargeInstructions,
+    String? conditionAtDisposition,
+    String? dischargeSummary,
+    String? linkedEncounterId,
+    List<String>? takeHomeMedications,
+    String? transportMode,
+    String? escortPersonnel,
+    String? enRouteSupport,
+    String? receivingPhysician,
+    String? receivingContact,
+    List<String>? checklistItems,
+  }) {
+    return DispositionActionOrder(
+      id: id ?? this.id,
+      patientId: patientId ?? this.patientId,
+      encounterId: encounterId ?? this.encounterId,
+      planId: planId ?? this.planId,
+      diagnosisId: diagnosisId ?? this.diagnosisId,
+      requestedBy: requestedBy ?? this.requestedBy,
+      requestedById: requestedById ?? this.requestedById,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      priority: priority ?? this.priority,
+      status: status ?? this.status,
+      dispositionType: dispositionType ?? this.dispositionType,
+      dischargeType: dischargeType ?? this.dischargeType,
+      dischargeDateTime: dischargeDateTime ?? this.dischargeDateTime,
+      destination: destination ?? this.destination,
+      targetDepartment: targetDepartment ?? this.targetDepartment,
+      wardNumber: wardNumber ?? this.wardNumber,
+      bedNumber: bedNumber ?? this.bedNumber,
+      clinicId: clinicId ?? this.clinicId,
+      clinicName: clinicName ?? this.clinicName,
+      followUpDate: followUpDate ?? this.followUpDate,
+      isDaycare: isDaycare ?? this.isDaycare,
+      dischargeInstructions:
+          dischargeInstructions ?? this.dischargeInstructions,
+      conditionAtDisposition:
+          conditionAtDisposition ?? this.conditionAtDisposition,
+      dischargeSummary: dischargeSummary ?? this.dischargeSummary,
+      linkedEncounterId: linkedEncounterId ?? this.linkedEncounterId,
+      takeHomeMedications: takeHomeMedications ?? this.takeHomeMedications,
+      transportMode: transportMode ?? this.transportMode,
+      escortPersonnel: escortPersonnel ?? this.escortPersonnel,
+      enRouteSupport: enRouteSupport ?? this.enRouteSupport,
+      receivingPhysician: receivingPhysician ?? this.receivingPhysician,
+      receivingContact: receivingContact ?? this.receivingContact,
+      checklistItems: checklistItems ?? this.checklistItems,
+    );
+  }
 
   @override
   Map<String, dynamic> toMap() {
@@ -2075,9 +2386,27 @@ class DispositionActionOrder extends ClinicalAction {
       'status': status,
       'actionCategory': actionCategory.name,
       'dispositionType': dispositionType,
+      'dischargeType': resolvedDischargeType.name,
+      'dischargeDateTime': AppDateTimeUtils.toUtcIso(dischargeDateTime),
       'destination': destination,
+      'targetDepartment': targetDepartment,
+      'wardNumber': wardNumber,
+      'bedNumber': bedNumber,
+      'clinicId': clinicId,
+      'clinicName': clinicName,
+      'followUpDate': AppDateTimeUtils.toUtcIso(followUpDate),
+      'isDaycare': isDaycare,
       'dischargeInstructions': dischargeInstructions,
       'conditionAtDisposition': conditionAtDisposition,
+      'dischargeSummary': dischargeSummary,
+      'linkedEncounterId': linkedEncounterId,
+      'takeHomeMedications': takeHomeMedications,
+      'transportMode': transportMode,
+      'escortPersonnel': escortPersonnel,
+      'enRouteSupport': enRouteSupport,
+      'receivingPhysician': receivingPhysician,
+      'receivingContact': receivingContact,
+      'checklistItems': checklistItems,
     };
   }
 
@@ -2085,6 +2414,14 @@ class DispositionActionOrder extends ClinicalAction {
     Map<String, dynamic> map, {
     String? docId,
   }) {
+    final dTypeStr = map['dischargeType'] ?? map['dispositionType'];
+    DischargeType? dType;
+    if (dTypeStr != null) {
+      try {
+        dType = DischargeType.fromString(dTypeStr.toString());
+      } catch (_) {}
+    }
+
     return DispositionActionOrder(
       id: docId ?? map['id'] ?? '',
       patientId: map['patientId'] ?? '',
@@ -2097,10 +2434,32 @@ class DispositionActionOrder extends ClinicalAction {
       updatedAt: AppDateTimeUtils.parseToLocalRequired(map['updatedAt']),
       priority: ActionPriority.fromString(map['priority']),
       status: map['status'] ?? 'ordered',
-      dispositionType: map['dispositionType'] ?? 'Admit',
-      destination: map['destination'],
+      dispositionType: map['dispositionType'] ?? dType?.name ?? 'dischargeHome',
+      dischargeType: dType,
+      dischargeDateTime: AppDateTimeUtils.parseToLocal(map['dischargeDateTime']),
+      destination: map['destination'] ?? map['referredHospitalName'],
+      targetDepartment: map['targetDepartment'],
+      wardNumber: map['wardNumber'],
+      bedNumber: map['bedNumber'],
+      clinicId: map['clinicId'],
+      clinicName: map['clinicName'],
+      followUpDate: AppDateTimeUtils.parseToLocal(map['followUpDate']),
+      isDaycare: map['isDaycare'] == true,
       dischargeInstructions: map['dischargeInstructions'],
       conditionAtDisposition: map['conditionAtDisposition'],
+      dischargeSummary: map['dischargeSummary'],
+      linkedEncounterId: map['linkedEncounterId'] ?? map['followUpEncounterId'],
+      takeHomeMedications: map['takeHomeMedications'] != null
+          ? List<String>.from(map['takeHomeMedications'])
+          : null,
+      transportMode: map['transportMode'],
+      escortPersonnel: map['escortPersonnel'],
+      enRouteSupport: map['enRouteSupport'],
+      receivingPhysician: map['receivingPhysician'],
+      receivingContact: map['receivingContact'],
+      checklistItems: map['checklistItems'] != null
+          ? List<String>.from(map['checklistItems'])
+          : null,
     );
   }
 }
@@ -2133,9 +2492,10 @@ ClinicalAction parseClinicalActionFromMap(
       return NursingInstructionActionOrder.fromMap(map, docId: docId);
     case ActionCategory.followUp:
       return FollowUpActionOrder.fromMap(map, docId: docId);
-    case ActionCategory.referral:
-      return ReferralActionOrder.fromMap(map, docId: docId);
     case ActionCategory.disposition:
+      if (map.containsKey('targetFacility') && !map.containsKey('dispositionType')) {
+        return ReferralActionOrder.fromMap(map, docId: docId);
+      }
       return DispositionActionOrder.fromMap(map, docId: docId);
   }
 }

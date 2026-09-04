@@ -333,10 +333,10 @@ class _BloodGlucoseChartWidgetState extends State<BloodGlucoseChartWidget> {
                         ),
                       ),
                     ),
-                    if (v.takenBy != null || v.createdBy != null) ...[
+                    if (v.createdBy != null) ...[
                       const SizedBox(width: 12),
                       Text(
-                        Get.find<AuthController>().getUserName(v.createdBy ?? v.takenBy, fallback: ''),
+                        Get.find<AuthController>().getUserName(v.createdBy, fallback: ''),
                         style: TextStyle(
                           fontSize: 10,
                           color: isDark ? Colors.white38 : Colors.grey,

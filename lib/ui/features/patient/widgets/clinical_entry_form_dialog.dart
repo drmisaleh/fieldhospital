@@ -8,6 +8,7 @@ import '../../../../data/models/diagnosis_model.dart' hide DiagnosisPriority;
 import '../../../../data/services/service_provider.dart';
 import '../../../widgets/allergy_selector_widget.dart';
 import '../../../widgets/attachment_section.dart';
+import '../../../../data/models/user_profile.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../controllers/patient_controller.dart';
 import 'full_hx_ex_form_widget.dart';

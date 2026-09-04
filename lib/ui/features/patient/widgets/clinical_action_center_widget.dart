@@ -6,7 +6,6 @@ import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/services/database_service.dart';
-import '../controllers/patient_controller.dart';
 import 'clinical_plan_dialog.dart';
 import 'clinical_plan_card.dart';
 

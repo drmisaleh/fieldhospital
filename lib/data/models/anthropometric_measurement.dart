@@ -13,8 +13,8 @@ class AnthropometricMeasurement {
   final double? hipCircumference; // in cm
   final double? skinfoldThickness; // in mm
   final String? notes;
-  final String? recordedBy;
   final String? recordedById;
+  final String? createdBy;
 
   AnthropometricMeasurement({
     required this.id,
@@ -29,8 +29,8 @@ class AnthropometricMeasurement {
     this.hipCircumference,
     this.skinfoldThickness,
     this.notes,
-    this.recordedBy,
     this.recordedById,
+    this.createdBy,
   });
 
   /// Calculates Body Mass Index (BMI) in kg/m²
@@ -83,8 +83,8 @@ class AnthropometricMeasurement {
     double? hipCircumference,
     double? skinfoldThickness,
     String? notes,
-    String? recordedBy,
     String? recordedById,
+    String? createdBy,
   }) {
     return AnthropometricMeasurement(
       id: id ?? this.id,
@@ -99,8 +99,8 @@ class AnthropometricMeasurement {
       hipCircumference: hipCircumference ?? this.hipCircumference,
       skinfoldThickness: skinfoldThickness ?? this.skinfoldThickness,
       notes: notes ?? this.notes,
-      recordedBy: recordedBy ?? this.recordedBy,
       recordedById: recordedById ?? this.recordedById,
+      createdBy: createdBy ?? this.createdBy,
     );
   }
 
@@ -118,8 +118,8 @@ class AnthropometricMeasurement {
       'hipCircumference': hipCircumference,
       'skinfoldThickness': skinfoldThickness,
       'notes': notes,
-      'recordedBy': recordedBy,
       'recordedById': recordedById,
+      'createdBy': createdBy,
     };
   }
 
@@ -137,8 +137,8 @@ class AnthropometricMeasurement {
       hipCircumference: map['hipCircumference']?.toDouble(),
       skinfoldThickness: map['skinfoldThickness']?.toDouble(),
       notes: map['notes'],
-      recordedBy: map['recordedBy'],
-      recordedById: map['recordedById'],
+      recordedById: map['recordedById'] ?? map['recordedBy'] ?? map['createdBy'],
+      createdBy: map['createdBy'] ?? map['recordedById'] ?? map['recordedBy'],
     );
   }
 }

@@ -12,6 +12,7 @@ import '../../../../app/routes/app_routes.dart';
 import '../../surgery/controllers/surgery_controller.dart';
 import '../../../widgets/edit_allergies_dialog.dart';
 import '../../../widgets/edit_triage_dialog.dart';
+import '../../../../data/models/user_profile.dart';
 import '../../auth/controllers/auth_controller.dart';
 
 enum TimelineEventType { encounter, clinicalPlan, action, medicationAdministration }

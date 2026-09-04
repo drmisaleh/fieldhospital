@@ -7,6 +7,7 @@ import 'supabase_auth_service.dart';
 import 'supabase_database_service.dart';
 import 'supabase_storage_service.dart';
 import '../models/user_profile.dart';
+import '../models/role_definition.dart';
 import '../models/patient.dart';
 import '../models/clinical_service.dart';
 import '../models/ward.dart';
@@ -17,6 +18,7 @@ import '../models/clinical_entry.dart';
 import '../models/diagnosis_model.dart' hide DiagnosisPriority;
 import '../models/clinical_plan_model.dart';
 import '../models/clinical_action_models.dart';
+import '../models/surgical_dossier_models.dart';
 import '../models/fluid_record.dart';
 
 class ServiceProvider extends GetxController {
@@ -49,7 +51,7 @@ class ServiceProvider extends GetxController {
     // retired
   }
 
-  void switchMockRole(UserRole role) {
+  void switchMockRole(String roleId) {
     // retired
   }
 
@@ -80,7 +82,7 @@ class DelegatingAuthService implements AuthService {
     String email,
     String password,
     String name,
-    UserRole role,
+    String role,
   ) => _sp.auth.register(email, password, name, role);
 
   @override
@@ -106,6 +108,18 @@ class DelegatingAuthService implements AuthService {
 
   @override
   Future<void> logout() => _sp.auth.logout();
+
+  @override
+  Future<List<RoleDefinition>> getRoles() => _sp.auth.getRoles();
+
+  @override
+  Future<RoleDefinition> createRole(RoleDefinition role) => _sp.auth.createRole(role);
+
+  @override
+  Future<RoleDefinition> updateRole(RoleDefinition role) => _sp.auth.updateRole(role);
+
+  @override
+  Future<void> deleteRole(String roleId) => _sp.auth.deleteRole(roleId);
 }
 
 class DelegatingDatabaseService implements DatabaseService {
@@ -188,12 +202,32 @@ class DelegatingDatabaseService implements DatabaseService {
   ) => _sp.db.getSurgicalRecordsForEncounter(encounterId);
 
   @override
+  Stream<List<SurgicalProcedure>> getSurgeryProceduresStream(String surgeryId) =>
+      _sp.db.getSurgeryProceduresStream(surgeryId);
+
+  @override
+  Stream<List<SurgicalProcedure>> getEncounterProceduresStream(String encounterId) =>
+      _sp.db.getEncounterProceduresStream(encounterId);
+
+  @override
   Future<String> addSurgicalRecord(SurgeryActionOrder record) =>
       _sp.db.addSurgicalRecord(record);
 
   @override
   Future<void> updateSurgicalRecord(SurgeryActionOrder record) =>
       _sp.db.updateSurgicalRecord(record);
+
+  @override
+  Future<String> addSurgeryProcedure(SurgicalProcedure procedure) =>
+      _sp.db.addSurgeryProcedure(procedure);
+
+  @override
+  Future<void> updateSurgeryProcedure(SurgicalProcedure procedure) =>
+      _sp.db.updateSurgeryProcedure(procedure);
+
+  @override
+  Future<void> deleteSurgeryProcedure(String procedureId) =>
+      _sp.db.deleteSurgeryProcedure(procedureId);
 
   @override
   Future<void> updateSurgeryAnesthesia(
@@ -216,6 +250,41 @@ class DelegatingDatabaseService implements DatabaseService {
   @override
   Future<void> deleteSurgicalRecord(String recordId) =>
       _sp.db.deleteSurgicalRecord(recordId);
+
+  // Perioperative Dossier Records
+  @override
+  Stream<WhoSurgicalChecklist?> getWhoChecklistStream(String surgeryId) =>
+      _sp.db.getWhoChecklistStream(surgeryId);
+
+  @override
+  Future<void> saveWhoChecklist(WhoSurgicalChecklist checklist) =>
+      _sp.db.saveWhoChecklist(checklist);
+
+  @override
+  Stream<SurgicalAnesthesiaRecord?> getSurgicalAnesthesiaRecordStream(
+    String surgeryId,
+  ) => _sp.db.getSurgicalAnesthesiaRecordStream(surgeryId);
+
+  @override
+  Future<void> saveSurgicalAnesthesiaRecord(SurgicalAnesthesiaRecord record) =>
+      _sp.db.saveSurgicalAnesthesiaRecord(record);
+
+  @override
+  Stream<PerioperativeNurseRecord?> getPerioperativeNurseRecordStream(
+    String surgeryId,
+  ) => _sp.db.getPerioperativeNurseRecordStream(surgeryId);
+
+  @override
+  Future<void> savePerioperativeNurseRecord(PerioperativeNurseRecord record) =>
+      _sp.db.savePerioperativeNurseRecord(record);
+
+  @override
+  Stream<PacuRecoveryRecord?> getPacuRecoveryRecordStream(String surgeryId) =>
+      _sp.db.getPacuRecoveryRecordStream(surgeryId);
+
+  @override
+  Future<void> savePacuRecoveryRecord(PacuRecoveryRecord record) =>
+      _sp.db.savePacuRecoveryRecord(record);
 
   @override
   Stream<List<ClinicalService>> getAllEncountersStream() =>

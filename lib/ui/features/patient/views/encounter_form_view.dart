@@ -10,6 +10,7 @@ import '../../../../data/models/patient.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/clinical_entry.dart';
 import '../../../../data/models/anthropometric_measurement.dart';
+import '../../../../data/models/user_profile.dart';
 import '../../../widgets/attachment_section.dart';
 
 class EncounterFormView extends StatefulWidget {
@@ -421,7 +422,6 @@ class _EncounterFormViewState extends State<EncounterFormView> {
                 heartRate: int.tryParse(hrCtrl.text.trim()),
                 temperature: double.tryParse(tempCtrl.text.trim()),
                 spo2: int.tryParse(spo2Ctrl.text.trim()),
-                takenBy: activeUser?.name,
                 createdBy: activeUser?.uid,
               ),
             );
@@ -437,7 +437,6 @@ class _EncounterFormViewState extends State<EncounterFormView> {
                 weight: double.tryParse(weightCtrl.text.trim()),
                 height: double.tryParse(heightCtrl.text.trim()),
                 muac: double.tryParse(muacCtrl.text.trim()),
-                recordedBy: activeUser?.name,
                 recordedById: activeUser?.uid,
               ),
             );

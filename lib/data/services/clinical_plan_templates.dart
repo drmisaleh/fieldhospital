@@ -102,15 +102,39 @@ class ClinicalPlanTemplates {
     }
 
     final referrals = actions.whereType<ReferralActionOrder>().toList();
-    if (referrals.isNotEmpty) {
-      final rList = referrals.map((r) => '${r.targetFacility} (${r.targetDepartment})').join(', ');
-      sentences.add('Referral: $rList.');
-    }
-
     final dispositions = actions.whereType<DispositionActionOrder>().toList();
-    if (dispositions.isNotEmpty) {
-      final dList = dispositions.map((d) => d.dispositionType).join(', ');
-      sentences.add('Disposition: $dList.');
+    if (referrals.isNotEmpty || dispositions.isNotEmpty) {
+      final parts = <String>[];
+      for (final r in referrals) {
+        parts.add('Referral to ${r.targetFacility} (${r.targetDepartment})');
+      }
+      for (final d in dispositions) {
+        final cond = d.conditionAtDisposition != null && d.conditionAtDisposition!.isNotEmpty
+            ? ' (Condition: ${d.conditionAtDisposition})'
+            : '';
+        switch (d.resolvedDischargeType) {
+          case DischargeType.dischargeHome:
+            final medsStr = d.takeHomeMedications != null && d.takeHomeMedications!.isNotEmpty
+                ? ' [${d.takeHomeMedications!.length} take-home Rx]'
+                : '';
+            parts.add('Discharge Home$cond$medsStr${d.dischargeInstructions != null && d.dischargeInstructions!.isNotEmpty ? " with instructions: ${d.dischargeInstructions}" : ""}');
+            break;
+          case DischargeType.referToHospital:
+            final transStr = d.transportMode != null ? ' via ${d.transportMode}' : '';
+            parts.add('Referral to ${d.destination ?? "External Facility"}${d.targetDepartment != null ? " (${d.targetDepartment})" : ""}$transStr$cond');
+            break;
+          case DischargeType.scheduleOpd:
+            parts.add('OPD Follow-up at ${d.clinicName ?? "Outpatient Clinic"}${d.followUpDate != null ? " on ${d.followUpDate!.toLocal().toString().split(" ")[0]}" : ""}$cond');
+            break;
+          case DischargeType.scheduledAdmission:
+            parts.add('Scheduled ${d.isDaycare == true ? "Daycare / Elective Surgery" : "Admission"}${d.followUpDate != null ? " on ${d.followUpDate!.toLocal().toString().split(" ")[0]}" : ""}$cond');
+            break;
+          case DischargeType.proceededToAdmission:
+            parts.add('Inpatient Admission to ${d.wardNumber ?? d.destination ?? "Ward"}${d.bedNumber != null ? " (Bed ${d.bedNumber})" : ""}$cond');
+            break;
+        }
+      }
+      sentences.add('Disposition / Referral: ${parts.join("; ")}.');
     }
 
     return 'Plan: ${sentences.join(" ")}';

@@ -8,9 +8,13 @@ import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/models/surgical_record.dart';
 import '../../../../data/models/user_profile.dart';
+import '../../../../data/models/app_permissions.dart';
+import '../../../../data/models/diagnosis_model.dart';
 import '../../surgery/controllers/surgery_controller.dart';
 import '../../../../data/models/anthropometric_measurement.dart';
 import '../controllers/patient_controller.dart';
+import '../controllers/diagnosis_controller.dart';
+import '../controllers/medication_controller.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../dashboard/controllers/dashboard_controller.dart';
 import '../../../widgets/vitals_trend_chart.dart';
@@ -30,6 +34,7 @@ import '../widgets/medication_chart_widget.dart';
 import '../../../../data/models/clinical_plan_model.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../widgets/charts/charts_tab_widget.dart';
+import '../widgets/printable_disposition_dialog.dart';
 
 enum TimelineEventType {
   encounterStarted,
@@ -151,6 +156,18 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
     _tabController = TabController(length: 6, vsync: this);
   }
 
+  void _ensureTabController(int expectedLength) {
+    if (_tabController.length != expectedLength) {
+      final oldIndex = _tabController.index;
+      _tabController.dispose();
+      _tabController = TabController(
+        length: expectedLength,
+        vsync: this,
+        initialIndex: oldIndex.clamp(0, expectedLength - 1),
+      );
+    }
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -182,6 +199,32 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
       patientCtrl.bindEncounterClinicalEntries(targetId);
       patientCtrl.bindEncounterVitals(targetId);
       patientCtrl.bindEncounterFluidRecords(targetId);
+
+      final dashCtrl = Get.isRegistered<DashboardController>()
+          ? Get.find<DashboardController>()
+          : Get.put(DashboardController(), permanent: true);
+      final foundEnc =
+          dashCtrl.allEncounters.firstWhereOrNull((e) => e.id == targetId) ??
+          staticEncounter;
+      final targetPatientId =
+          foundEnc?.patientId ??
+          (args?['patient'] as Patient?)?.id ??
+          patientCtrl.selectedPatient.value?.id;
+
+      if (targetPatientId != null && targetPatientId.isNotEmpty) {
+        final diagCtrl = Get.isRegistered<DiagnosisController>()
+            ? Get.find<DiagnosisController>()
+            : Get.put(DiagnosisController());
+        diagCtrl.initEncounter(targetId, targetPatientId);
+
+        final medCtrl = Get.isRegistered<MedicationController>()
+            ? Get.find<MedicationController>()
+            : Get.put(MedicationController());
+        medCtrl.bindEncounter(
+          patientId: targetPatientId,
+          encounterId: targetId,
+        );
+      }
     }
   }
 
@@ -223,8 +266,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
         : Get.put(DashboardController(), permanent: true);
     final patientCtrl = Get.find<PatientController>();
     final authCtrl = Get.find<AuthController>();
-    final role = authCtrl.user.value?.role;
-    final canEdit = role == UserRole.admin || role == UserRole.doctor;
+    final canEdit = authCtrl.can(AppPermissions.editEncounter);
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     final routerState = GoRouterState.of(context);
@@ -330,6 +372,18 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                         plans,
                         administrations,
                       );
+
+                  final hasDispositionAction =
+                      actions.any(
+                        (a) =>
+                            a.actionCategory == ActionCategory.disposition ||
+                            a is DispositionActionOrder ||
+                            a is ReferralActionOrder,
+                      ) ||
+                      encounter.dischargeDateTime != null ||
+                      encounter.dischargeType != null;
+
+                  _ensureTabController(hasDispositionAction ? 7 : 6);
 
                   return Scaffold(
                     backgroundColor: isDark
@@ -468,34 +522,39 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                               fontWeight: FontWeight.bold,
                               fontSize: 14,
                             ),
-                            tabs: const [
-                              Tab(
+                            tabs: [
+                              const Tab(
                                 icon: Icon(
                                   LucideIcons.layoutDashboard,
                                   size: 18,
                                 ),
                                 text: 'Overview',
                               ),
-                              Tab(
+                              const Tab(
                                 icon: Icon(LucideIcons.history, size: 18),
                                 text: 'Timeline',
                               ),
-                              Tab(
+                              const Tab(
                                 icon: Icon(LucideIcons.chartLine, size: 18),
                                 text: 'Charts',
                               ),
-                              Tab(
+                              const Tab(
                                 icon: Icon(LucideIcons.pill, size: 18),
                                 text: 'Medications',
                               ),
-                              Tab(
+                              const Tab(
                                 icon: Icon(LucideIcons.stethoscope, size: 18),
                                 text: 'Diagnoses',
                               ),
-                              Tab(
+                              const Tab(
                                 icon: Icon(LucideIcons.clipboardList, size: 18),
                                 text: 'Orders & Plan',
                               ),
+                              if (hasDispositionAction)
+                                const Tab(
+                                  icon: Icon(LucideIcons.share2, size: 18),
+                                  text: 'Disposition / Referral',
+                                ),
                             ],
                           ),
                         ),
@@ -503,6 +562,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                         // 3. TAB BAR VIEW (TAKES 100% SCREEN WIDTH)
                         Expanded(
                           child: TabBarView(
+                            physics: const NeverScrollableScrollPhysics(),
                             controller: _tabController,
                             children: [
                               // TAB 0: OVERVIEW TAB (TRUE CLINICAL DASHBOARD)
@@ -521,6 +581,8 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                                       patientCtrl,
                                       authCtrl,
                                       timelineEvents,
+                                      actions: actions,
+                                      plans: plans,
                                     ),
                                   ),
                                 ),
@@ -575,7 +637,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                                 ),
                               ),
 
-                              // TAB 3: DIAGNOSES TAB
+                              // TAB 4: DIAGNOSES TAB
                               SingleChildScrollView(
                                 padding: const EdgeInsets.all(16),
                                 child: Center(
@@ -595,7 +657,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                                 ),
                               ),
 
-                              // TAB 4: ORDERS & PLAN TAB
+                              // TAB 5: ORDERS & PLAN TAB
                               SingleChildScrollView(
                                 padding: const EdgeInsets.all(16),
                                 child: Center(
@@ -614,6 +676,29 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                                   ),
                                 ),
                               ),
+
+                              // TAB 6: DISPOSITION / REFERRAL TAB
+                              if (hasDispositionAction)
+                                SingleChildScrollView(
+                                  padding: const EdgeInsets.all(16),
+                                  child: Center(
+                                    child: ConstrainedBox(
+                                      constraints: const BoxConstraints(
+                                        maxWidth: 1400,
+                                      ),
+                                      child: _buildDispositionTabContent(
+                                        context,
+                                        activePatient,
+                                        encounter,
+                                        canEdit,
+                                        patientCtrl,
+                                        authCtrl,
+                                        actions: actions,
+                                        plans: plans,
+                                      ),
+                                    ),
+                                  ),
+                                ),
                             ],
                           ),
                         ),
@@ -661,32 +746,6 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
     );
   }
 
-  Widget _buildEndErVisitButton(
-    BuildContext context,
-    Patient activePatient,
-    ClinicalService encounter,
-  ) {
-    return ElevatedButton.icon(
-      icon: const Icon(LucideIcons.doorOpen, size: 16),
-      label: const Text(
-        'End Visit / Set Disposition',
-        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-      ),
-      style: ElevatedButton.styleFrom(
-        backgroundColor: const Color(0xFFEF4444),
-        foregroundColor: Colors.white,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        elevation: 0,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      ),
-      onPressed: () {
-        context.push(
-          '/er-end-visit/${encounter.id}',
-          extra: {'encounter': encounter, 'patientId': activePatient.id},
-        );
-      },
-    );
-  }
 
   // --- UNIFIED ENCOUNTER TIMELINE SECTION ---
   Widget _buildUnifiedEncounterTimelineSection(
@@ -2792,6 +2851,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
             SizedBox(
               height: 215,
               child: TabBarView(
+                physics: const NeverScrollableScrollPhysics(),
                 children: [
                   // Tab 1: Minimal Vital Signs Grid
                   _buildMinimalVitalsGrid(
@@ -6247,24 +6307,49 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                     ),
                   ),
                   const SizedBox(width: 8),
+                  if (surgery.sequence > 0) ...[
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF3B82F6).withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: const Color(0xFF3B82F6).withValues(alpha: 0.3),
+                        ),
+                      ),
+                      child: Text(
+                        '#${surgery.sequence}',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w900,
+                          fontSize: 10,
+                          color: Color(0xFF3B82F6),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+
                   Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 8,
                       vertical: 3,
                     ),
                     decoration: BoxDecoration(
-                      color: surgery.priority.color.withValues(alpha: 0.14),
+                      color: surgery.urgencyColor.withValues(alpha: 0.14),
                       borderRadius: BorderRadius.circular(20),
                       border: Border.all(
-                        color: surgery.priority.color.withValues(alpha: 0.3),
+                        color: surgery.urgencyColor.withValues(alpha: 0.3),
                       ),
                     ),
                     child: Text(
-                      surgery.priority.displayName.toUpperCase(),
+                      surgery.urgencyDisplay.toUpperCase(),
                       style: TextStyle(
                         fontWeight: FontWeight.w800,
                         fontSize: 10,
-                        color: surgery.priority.color,
+                        color: surgery.urgencyColor,
                       ),
                     ),
                   ),
@@ -6729,8 +6814,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
     final isDark = theme.brightness == Brightness.dark;
 
     final authCtrl = Get.find<AuthController>();
-    final role = authCtrl.user.value?.role;
-    final canEdit = role == UserRole.admin || role == UserRole.doctor;
+    final canEdit = authCtrl.can(AppPermissions.closeEncounter);
 
     // Calculate exact Disposition status & icon
     String disposition;
@@ -6963,7 +7047,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
           const Divider(height: 1),
           const SizedBox(height: 16),
 
-          if (canEdit || role == UserRole.admin) ...[
+          if (canEdit || authCtrl.user.value?.isAdmin == true) ...[
             const SizedBox(height: 16),
             const Divider(height: 1),
             const SizedBox(height: 12),
@@ -6973,7 +7057,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
               alignment: WrapAlignment.end,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                if (role == UserRole.admin)
+                if (authCtrl.user.value?.isAdmin == true)
                   TextButton.icon(
                     icon: const Icon(
                       LucideIcons.undo2,
@@ -7033,7 +7117,37 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                       await patientCtrl.updateEncounter(reverted);
                     },
                   ),
-                if (canEdit)
+                if (canEdit) ...[
+                  OutlinedButton.icon(
+                    icon: const Icon(LucideIcons.printer, size: 14),
+                    label: const Text('Print Official Summary'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: dispColor,
+                      side: BorderSide(color: dispColor.withValues(alpha: 0.5)),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                    onPressed: () {
+                      final patientCtrl = Get.find<PatientController>();
+                      final activePatient = patientCtrl.selectedPatient.value;
+                      if (activePatient != null) {
+                        final dxList = Get.isRegistered<DiagnosisController>()
+                            ? Get.find<DiagnosisController>().activeDiagnoses.map((d) => d.diagnosisName).toList()
+                            : <String>[];
+                        PrintableDischargeSummaryDialog.show(
+                          context,
+                          patient: activePatient,
+                          encounter: encounter,
+                          activeDiagnoses: dxList,
+                        );
+                      }
+                    },
+                  ),
                   ElevatedButton.icon(
                     icon: const Icon(LucideIcons.pencil, size: 14),
                     label: const Text('Edit Disposition Details'),
@@ -7049,21 +7163,774 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                       ),
                     ),
                     onPressed: () {
-                      context.push(
-                        '/er-end-visit/${encounter.id}',
-                        extra: {
-                          'encounter': encounter,
-                          'patientId': encounter.patientId,
-                          'isEditing': true,
-                        },
+                      ClinicalPlanDialog.show(
+                        context,
+                        patientId: encounter.patientId,
+                        encounterId: encounter.id,
+                        encounter: encounter,
+                        isErEncounter: encounter.type == ServiceType.er,
+                        initialCategory: ActionCategory.disposition,
+                        initialPlanType: PlanType.dischargePlan,
                       );
                     },
                   ),
+                ],
               ],
             ),
           ],
         ],
       ),
+    );
+  }
+
+  // --- DISPOSITION / REFERRAL TAB VIEW ---
+  Widget _buildDispositionTabContent(
+    BuildContext context,
+    Patient activePatient,
+    ClinicalService encounter,
+    bool canEdit,
+    PatientController patientCtrl,
+    AuthController authCtrl, {
+    List<ClinicalAction> actions = const [],
+    List<ClinicalPlan> plans = const [],
+  }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final theme = Theme.of(context);
+
+    final dispositionOrders = actions.whereType<DispositionActionOrder>().toList();
+    final referralOrders = actions.whereType<ReferralActionOrder>().toList();
+    final hasReferral = referralOrders.isNotEmpty ||
+        dispositionOrders.any((d) => d.resolvedDischargeType == DischargeType.referToHospital);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // 1. SECTION HEADER WITH QUICK ACTION BUTTONS
+        _buildSectionHeader(
+          context,
+          title: 'Disposition & Referral Dashboard',
+          icon: LucideIcons.share2,
+          color: const Color(0xFF4F46E5),
+          trailing: Wrap(
+            spacing: 8,
+            children: [
+              OutlinedButton.icon(
+                icon: const Icon(LucideIcons.printer, size: 14),
+                label: const Text('Discharge Summary'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFF10B981),
+                  side: const BorderSide(color: Color(0xFF10B981)),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                ),
+                onPressed: () {
+                  final dxList = Get.isRegistered<DiagnosisController>()
+                      ? Get.find<DiagnosisController>().activeDiagnoses.map((d) => d.diagnosisName).toList()
+                      : <String>[];
+                  PrintableDischargeSummaryDialog.show(
+                    context,
+                    patient: activePatient,
+                    encounter: encounter,
+                    dispositionOrder: dispositionOrders.isNotEmpty ? dispositionOrders.first : null,
+                    activeDiagnoses: dxList,
+                    clinicianName: authCtrl.user.value?.name ?? 'Attending Clinician',
+                  );
+                },
+              ),
+              if (hasReferral)
+                OutlinedButton.icon(
+                  icon: const Icon(LucideIcons.landmark, size: 14),
+                  label: const Text('Referral Letter'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: const Color(0xFFD97706),
+                    side: const BorderSide(color: Color(0xFFD97706)),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  ),
+                  onPressed: () {
+                    final dxList = Get.isRegistered<DiagnosisController>()
+                        ? Get.find<DiagnosisController>().activeDiagnoses.map((d) => d.diagnosisName).toList()
+                        : <String>[];
+                    final refDisp = dispositionOrders.firstWhereOrNull(
+                      (d) => d.resolvedDischargeType == DischargeType.referToHospital,
+                    );
+                    if (refDisp != null) {
+                      PrintableReferralLetterDialog.show(
+                        context,
+                        patient: activePatient,
+                        encounter: encounter,
+                        dispositionOrder: refDisp,
+                        activeDiagnoses: dxList,
+                        clinicianName: authCtrl.user.value?.name ?? 'Attending Clinician',
+                      );
+                    } else if (referralOrders.isNotEmpty) {
+                      final ref = referralOrders.first;
+                      final dummyDisp = DispositionActionOrder(
+                        id: ref.id,
+                        patientId: ref.patientId,
+                        encounterId: ref.encounterId,
+                        planId: ref.planId,
+                        requestedBy: ref.requestedBy,
+                        createdAt: ref.createdAt,
+                        updatedAt: ref.updatedAt,
+                        dispositionType: 'referToHospital',
+                        destination: ref.targetFacility,
+                        targetDepartment: ref.targetDepartment,
+                        dischargeInstructions: ref.reason,
+                        dischargeSummary: ref.clinicalSummary,
+                      );
+                      PrintableReferralLetterDialog.show(
+                        context,
+                        patient: activePatient,
+                        encounter: encounter,
+                        dispositionOrder: dummyDisp,
+                        activeDiagnoses: dxList,
+                        clinicianName: authCtrl.user.value?.name ?? 'Attending Clinician',
+                      );
+                    }
+                  },
+                ),
+              if (canEdit)
+                ElevatedButton.icon(
+                  icon: const Icon(LucideIcons.pencil, size: 14),
+                  label: const Text('Update Disposition / Referral'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF4F46E5),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+                  onPressed: () {
+                    ClinicalPlanDialog.show(
+                      context,
+                      patientId: activePatient.id,
+                      encounterId: encounter.id,
+                      patient: activePatient,
+                      encounter: encounter,
+                      isErEncounter: encounter.type == ServiceType.er,
+                      initialCategory: ActionCategory.disposition,
+                      initialPlanType: PlanType.dischargePlan,
+                    );
+                  },
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+
+        // 2. PRIMARY DISCHARGE / DISPOSITION SUMMARY CARD
+        _buildDischargeCard(context, encounter),
+        const SizedBox(height: 20),
+
+        // 3. DETAILED CLINICAL ACTION CARDS FOR DISPOSITIONS / REFERRALS
+        if (dispositionOrders.isNotEmpty || referralOrders.isNotEmpty) ...[
+          _buildSectionHeader(
+            context,
+            title: 'Active Disposition Orders (${dispositionOrders.length + referralOrders.length})',
+            icon: LucideIcons.clipboardList,
+            color: const Color(0xFF0D9488),
+          ),
+          const SizedBox(height: 12),
+          ...dispositionOrders.map(
+            (disp) => _buildDispositionActionOrderCard(
+              context,
+              activePatient,
+              encounter,
+              disp,
+              isDark,
+              theme,
+              canEdit,
+              patientCtrl,
+            ),
+          ),
+          ...referralOrders.map(
+            (ref) => _buildReferralActionOrderCard(
+              context,
+              activePatient,
+              encounter,
+              ref,
+              isDark,
+              theme,
+              canEdit,
+              patientCtrl,
+            ),
+          ),
+          const SizedBox(height: 20),
+        ],
+
+        // 4. DISCHARGE SUMMARY CLINICAL NOTES
+        _buildDischargeSummaryClinicalNotes(
+          context,
+          encounter,
+          patientCtrl,
+          isDark,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildDispositionActionOrderCard(
+    BuildContext context,
+    Patient activePatient,
+    ClinicalService encounter,
+    DispositionActionOrder order,
+    bool isDark,
+    ThemeData theme,
+    bool canEdit,
+    PatientController patientCtrl,
+  ) {
+    Color statusColor;
+    switch (order.status.toLowerCase()) {
+      case 'executed':
+      case 'completed':
+        statusColor = const Color(0xFF10B981);
+        break;
+      case 'in_transit':
+      case 'intransit':
+      case 'in_progress':
+      case 'inprogress':
+        statusColor = const Color(0xFF3B82F6);
+        break;
+      case 'cancelled':
+        statusColor = const Color(0xFFEF4444);
+        break;
+      default:
+        statusColor = const Color(0xFFD97706);
+    }
+
+    final isReferral = order.resolvedDischargeType == DischargeType.referToHospital;
+
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF1E293B) : Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: (isReferral ? const Color(0xFFD97706) : const Color(0xFF475569)).withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(
+                  isReferral ? LucideIcons.landmark : LucideIcons.share2,
+                  size: 18,
+                  color: isReferral ? const Color(0xFFD97706) : const Color(0xFF475569),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      order.title,
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Ordered by ${order.requestedBy} • ${DateFormat("MMM dd, yyyy • HH:mm").format(order.createdAt)}',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: isDark ? Colors.grey[400] : const Color(0xFF64748B),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: statusColor.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: statusColor.withValues(alpha: 0.3)),
+                ),
+                child: Text(
+                  order.status.replaceAll('_', ' ').toUpperCase(),
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                    color: statusColor,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          const Divider(height: 1),
+          const SizedBox(height: 12),
+          if (order.conditionAtDisposition != null && order.conditionAtDisposition!.isNotEmpty) ...[
+            _buildDetailRow(context, LucideIcons.activity, 'Condition at Disposition', order.conditionAtDisposition!),
+            const SizedBox(height: 8),
+          ],
+          if (order.destination != null && order.destination!.isNotEmpty) ...[
+            _buildDetailRow(context, LucideIcons.landmark, 'Destination / Facility', order.destination!),
+            const SizedBox(height: 8),
+          ],
+          if (order.wardNumber != null && order.wardNumber!.isNotEmpty) ...[
+            _buildDetailRow(context, LucideIcons.hotel, 'Target Inpatient Ward', '${order.wardNumber}${order.bedNumber != null ? " • Bed ${order.bedNumber}" : ""}'),
+            const SizedBox(height: 8),
+          ],
+          if (order.clinicName != null && order.clinicName!.isNotEmpty) ...[
+            _buildDetailRow(context, LucideIcons.clipboardList, 'Outpatient Clinic', order.clinicName!),
+            const SizedBox(height: 8),
+          ],
+          if (order.followUpDate != null) ...[
+            _buildDetailRow(context, LucideIcons.calendarClock, 'Target / Scheduled Date', DateFormat('MMMM dd, yyyy • HH:mm').format(order.followUpDate!)),
+            const SizedBox(height: 8),
+          ],
+
+          // Structured Transport & Escort Logistics for Referral
+          if (isReferral && (order.transportMode != null || order.escortPersonnel != null || order.receivingPhysician != null)) ...[
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFD97706).withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: const Color(0xFFD97706).withValues(alpha: 0.25)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Row(
+                    children: [
+                      Icon(LucideIcons.truck, size: 14, color: Color(0xFFD97706)),
+                      SizedBox(width: 6),
+                      Text(
+                        'Transport & Transfer Logistics',
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFFD97706)),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 16,
+                    runSpacing: 6,
+                    children: [
+                      if (order.transportMode != null)
+                        Text('Mode: ${order.transportMode}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                      if (order.escortPersonnel != null)
+                        Text('Escort: ${order.escortPersonnel}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                      if (order.receivingPhysician != null)
+                        Text('Attn: ${order.receivingPhysician}${order.receivingContact != null ? " (${order.receivingContact})" : ""}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                    ],
+                  ),
+                  if (order.enRouteSupport != null && order.enRouteSupport!.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text('En-route Support: ${order.enRouteSupport}', style: TextStyle(fontSize: 12, color: isDark ? Colors.grey[300] : const Color(0xFF475569))),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
+
+          // Take-Home Medications Box
+          if (order.takeHomeMedications != null && order.takeHomeMedications!.isNotEmpty) ...[
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFF10B981).withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: const Color(0xFF10B981).withValues(alpha: 0.25)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Row(
+                    children: [
+                      Icon(LucideIcons.pill, size: 14, color: Color(0xFF10B981)),
+                      SizedBox(width: 6),
+                      Text(
+                        'Prescribed Take-Home Medications',
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF10B981)),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  ...order.takeHomeMedications!.map((m) => Padding(
+                    padding: const EdgeInsets.only(bottom: 3),
+                    child: Text('• $m', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                  )),
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
+
+          // Pre-Discharge Safety Checklist Badges
+          if (order.checklistItems != null && order.checklistItems!.isNotEmpty) ...[
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: order.checklistItems!.map((chk) {
+                return Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF3B82F6).withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: const Color(0xFF3B82F6).withValues(alpha: 0.3)),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(LucideIcons.check, size: 12, color: Color(0xFF3B82F6)),
+                      const SizedBox(width: 4),
+                      Text(chk, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF3B82F6))),
+                    ],
+                  ),
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 8),
+          ],
+
+          if (order.dischargeInstructions != null && order.dischargeInstructions!.isNotEmpty) ...[
+            _buildDetailRow(context, LucideIcons.fileText, 'Instructions & Handover Notes', order.dischargeInstructions!),
+            const SizedBox(height: 8),
+          ],
+          if (order.dischargeSummary != null && order.dischargeSummary!.isNotEmpty) ...[
+            _buildDetailRow(context, LucideIcons.clipboardCheck, 'Discharge Summary', order.dischargeSummary!),
+            const SizedBox(height: 8),
+          ],
+
+          // Interactive Action & Status Buttons
+          const SizedBox(height: 6),
+          const Divider(height: 1),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              OutlinedButton.icon(
+                icon: const Icon(LucideIcons.printer, size: 14),
+                label: Text(isReferral ? 'Print Referral Letter' : 'Print Discharge Summary'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: isReferral ? const Color(0xFFD97706) : const Color(0xFF10B981),
+                  side: BorderSide(color: (isReferral ? const Color(0xFFD97706) : const Color(0xFF10B981)).withValues(alpha: 0.5)),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                ),
+                onPressed: () {
+                  final dxList = Get.isRegistered<DiagnosisController>()
+                      ? Get.find<DiagnosisController>().activeDiagnoses.map((d) => d.diagnosisName).toList()
+                      : <String>[];
+                  if (isReferral) {
+                    PrintableReferralLetterDialog.show(
+                      context,
+                      patient: activePatient,
+                      encounter: encounter,
+                      dispositionOrder: order,
+                      activeDiagnoses: dxList,
+                      clinicianName: order.requestedBy,
+                    );
+                  } else {
+                    PrintableDischargeSummaryDialog.show(
+                      context,
+                      patient: activePatient,
+                      encounter: encounter,
+                      dispositionOrder: order,
+                      activeDiagnoses: dxList,
+                      clinicianName: order.requestedBy,
+                    );
+                  }
+                },
+              ),
+              if (canEdit && order.status != 'completed' && order.status != 'executed') ...[
+                if (isReferral && order.status == 'ordered')
+                  ElevatedButton.icon(
+                    icon: const Icon(LucideIcons.ambulance, size: 14),
+                    label: const Text('Mark In Transit'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF3B82F6),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    ),
+                    onPressed: () async {
+                      await patientCtrl.patientRepo.db.updateActionStatus(
+                        collectionName: order.actionCategory.collectionName,
+                        actionId: order.id,
+                        newStatus: 'in_transit',
+                      );
+                      Get.snackbar('Transfer Status', 'Referral marked In-Transit');
+                    },
+                  ),
+                if (isReferral && order.status == 'in_transit')
+                  ElevatedButton.icon(
+                    icon: const Icon(LucideIcons.checkCheck, size: 14),
+                    label: const Text('Confirm Handover Complete'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF10B981),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    ),
+                    onPressed: () async {
+                      await patientCtrl.patientRepo.db.updateActionStatus(
+                        collectionName: order.actionCategory.collectionName,
+                        actionId: order.id,
+                        newStatus: 'completed',
+                      );
+                      Get.snackbar('Handover Complete', 'Referral Handover Confirmed');
+                    },
+                  ),
+                if (!isReferral)
+                  ElevatedButton.icon(
+                    icon: const Icon(LucideIcons.check, size: 14),
+                    label: const Text('Mark Order Executed'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF10B981),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    ),
+                    onPressed: () async {
+                      await patientCtrl.patientRepo.db.updateActionStatus(
+                        collectionName: order.actionCategory.collectionName,
+                        actionId: order.id,
+                        newStatus: 'executed',
+                      );
+                      Get.snackbar('Disposition', 'Disposition order marked executed');
+                    },
+                  ),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildReferralActionOrderCard(
+    BuildContext context,
+    Patient activePatient,
+    ClinicalService encounter,
+    ReferralActionOrder order,
+    bool isDark,
+    ThemeData theme,
+    bool canEdit,
+    PatientController patientCtrl,
+  ) {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF1E293B) : Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFD97706).withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Icon(LucideIcons.landmark, size: 18, color: Color(0xFFD97706)),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Referral to ${order.targetFacility} (${order.targetDepartment})',
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Ordered by ${order.requestedBy} • ${DateFormat("MMM dd, yyyy • HH:mm").format(order.createdAt)}',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: isDark ? Colors.grey[400] : const Color(0xFF64748B),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFD97706).withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: const Color(0xFFD97706).withValues(alpha: 0.3)),
+                ),
+                child: Text(
+                  order.status.toUpperCase(),
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFFD97706),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          const Divider(height: 1),
+          const SizedBox(height: 12),
+          if (order.reason.isNotEmpty) ...[
+            _buildDetailRow(context, LucideIcons.helpCircle, 'Referral Reason', order.reason),
+            const SizedBox(height: 8),
+          ],
+          if (order.clinicalSummary.isNotEmpty) ...[
+            _buildDetailRow(context, LucideIcons.fileText, 'Clinical Summary & Handover', order.clinicalSummary),
+            const SizedBox(height: 8),
+          ],
+          const SizedBox(height: 6),
+          const Divider(height: 1),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            icon: const Icon(LucideIcons.printer, size: 14),
+            label: const Text('Print Referral Handover Letter'),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: const Color(0xFFD97706),
+              side: BorderSide(color: const Color(0xFFD97706).withValues(alpha: 0.5)),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            ),
+            onPressed: () {
+              final dxList = Get.isRegistered<DiagnosisController>()
+                  ? Get.find<DiagnosisController>().activeDiagnoses.map((d) => d.diagnosisName).toList()
+                  : <String>[];
+              final dummyDisp = DispositionActionOrder(
+                id: order.id,
+                patientId: order.patientId,
+                encounterId: order.encounterId,
+                planId: order.planId,
+                requestedBy: order.requestedBy,
+                createdAt: order.createdAt,
+                updatedAt: order.updatedAt,
+                dispositionType: 'referToHospital',
+                destination: order.targetFacility,
+                targetDepartment: order.targetDepartment,
+                dischargeInstructions: order.reason,
+                dischargeSummary: order.clinicalSummary,
+              );
+              PrintableReferralLetterDialog.show(
+                context,
+                patient: activePatient,
+                encounter: encounter,
+                dispositionOrder: dummyDisp,
+                activeDiagnoses: dxList,
+                clinicianName: order.requestedBy,
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDischargeSummaryClinicalNotes(
+    BuildContext context,
+    ClinicalService encounter,
+    PatientController patientCtrl,
+    bool isDark,
+  ) {
+    final entries = patientCtrl.selectedEncounterClinicalEntries
+        .where(
+          (e) =>
+              e.entryTitle.toLowerCase().contains('discharge') ||
+              e.entryTitle.toLowerCase().contains('disposition') ||
+              (e.genericNote != null &&
+                  e.genericNote!.title.toLowerCase().contains('discharge')),
+        )
+        .toList();
+
+    if (entries.isEmpty) return const SizedBox.shrink();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildSectionHeader(
+          context,
+          title: 'Documented Discharge Notes (${entries.length})',
+          icon: LucideIcons.fileText,
+          color: const Color(0xFF10B981),
+        ),
+        const SizedBox(height: 12),
+        ...entries.map((entry) {
+          final noteContent = entry.genericNote?.content ??
+              entry.clinicalProgress?.plan ??
+              entry.clinicalProgress?.subjective ??
+              entry.initialAssessment?.chiefComplaint ??
+              '';
+
+          return Container(
+            width: double.infinity,
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: isDark ? const Color(0xFF1E293B) : Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: const Color(0xFF10B981).withValues(alpha: 0.3),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      entry.entryTitle,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 14,
+                        color: Color(0xFF10B981),
+                      ),
+                    ),
+                    Text(
+                      DateFormat('MMM dd, yyyy • HH:mm').format(entry.createdAt),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: isDark ? Colors.grey[400] : const Color(0xFF64748B),
+                      ),
+                    ),
+                  ],
+                ),
+                if (noteContent.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    noteContent,
+                    style: const TextStyle(fontSize: 13, height: 1.4),
+                  ),
+                ],
+                if (entry.authorName.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    'Author: ${entry.authorName} (${entry.authorRole})',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontStyle: FontStyle.italic,
+                      color: isDark ? Colors.grey[400] : const Color(0xFF64748B),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          );
+        }),
+      ],
     );
   }
 
@@ -7233,7 +8100,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
           subtitle: subText.endsWith('|')
               ? subText.substring(0, subText.length - 1).trim()
               : subText,
-          authorName: authCtrl.getUserName(v.createdBy ?? v.takenBy),
+          authorName: authCtrl.getUserName(v.createdBy),
         ),
       );
     }
@@ -7355,16 +8222,46 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
     final activeActions = actions ?? const <ClinicalAction>[];
     for (final act in activeActions) {
       // Avoid duplicates if action is already represented in surgeries, labs, or radiology
-      if (act.actionCategory == ActionCategory.surgery &&
-          surgeries.any((s) => s.id == act.id)) {
+      if ((act.actionCategory == ActionCategory.surgery ||
+              act is SurgeryActionOrder) &&
+          surgeries.any((s) {
+            final sName = s.procedureName
+                .replaceFirst(
+                  RegExp(
+                    r'^(surgery|surgical procedure|procedure):\s*',
+                    caseSensitive: false,
+                  ),
+                  '',
+                )
+                .trim()
+                .toLowerCase();
+            final actRawName = act is SurgeryActionOrder
+                ? act.procedureName
+                : act.title;
+            final actName = actRawName
+                .replaceFirst(
+                  RegExp(
+                    r'^(surgery|surgical procedure|procedure):\s*',
+                    caseSensitive: false,
+                  ),
+                  '',
+                )
+                .trim()
+                .toLowerCase();
+            return s.id == act.id || sName == actName;
+          })) {
         continue;
       }
       if (act.actionCategory == ActionCategory.laboratory &&
-          labReqs.any((l) => l.id == act.id)) {
+          labReqs.any((l) =>
+              l.id == act.id ||
+              l.title.trim().toLowerCase() == act.title.trim().toLowerCase())) {
         continue;
       }
       if (act.actionCategory == ActionCategory.radiology &&
-          radReqs.any((r) => r.id == act.id)) {
+          radReqs.any((r) =>
+              r.id == act.id ||
+              r.title.trim().toLowerCase() == act.title.trim().toLowerCase())) {
         continue;
       }
 
@@ -7448,12 +8345,28 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
     ClinicalService encounter, {
     ActionCategory initialCategory = ActionCategory.laboratory,
   }) {
-    final activeDiagNames = patientCtrl.selectedEncounterClinicalEntries
-        .where(
-          (e) => e.type == ClinicalEntryType.diagnosis && e.diagnosis != null,
-        )
-        .map((e) => e.diagnosis!.diagnosisName)
-        .toList();
+    final Set<String> activeDiagNames = {};
+
+    if (Get.isRegistered<DiagnosisController>()) {
+      final dxCtrl = Get.find<DiagnosisController>();
+      for (final d in dxCtrl.activeDiagnoses) {
+        if (d.diagnosisName.trim().isNotEmpty) activeDiagNames.add(d.diagnosisName.trim());
+      }
+      for (final d in dxCtrl.encounterDiagnoses) {
+        if (d.diagnosisName.trim().isNotEmpty) activeDiagNames.add(d.diagnosisName.trim());
+      }
+      for (final d in dxCtrl.patientChronicProblems) {
+        if (d.diagnosisName.trim().isNotEmpty) activeDiagNames.add(d.diagnosisName.trim());
+      }
+    }
+
+    for (final e in patientCtrl.selectedEncounterClinicalEntries) {
+      if (e.type == ClinicalEntryType.diagnosis && e.diagnosis != null) {
+        if (e.diagnosis!.diagnosisName.trim().isNotEmpty) {
+          activeDiagNames.add(e.diagnosis!.diagnosisName.trim());
+        }
+      }
+    }
 
     ClinicalPlanDialog.show(
       context,
@@ -7461,7 +8374,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
       encounterId: encounter.id,
       patient: patientCtrl.selectedPatient.value,
       encounter: encounter,
-      activeDiagnoses: activeDiagNames,
+      activeDiagnoses: activeDiagNames.toList(),
       isErEncounter: encounter.type == ServiceType.er,
       initialCategory: initialCategory,
     );
@@ -7995,8 +8908,10 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
     bool canEdit,
     PatientController patientCtrl,
     AuthController authCtrl,
-    List<EncounterEventItem> timelineEvents,
-  ) {
+    List<EncounterEventItem> timelineEvents, {
+    List<ClinicalAction> actions = const [],
+    List<ClinicalPlan> plans = const [],
+  }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -8007,6 +8922,8 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
           encounter,
           patientCtrl,
           canEdit,
+          actions: actions,
+          plans: plans,
         ),
         const SizedBox(height: 16),
 
@@ -8044,6 +8961,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                       patient,
                       encounter,
                       patientCtrl,
+                      actions: actions,
                     ),
                   ),
                 ],
@@ -8058,6 +8976,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                     patient,
                     encounter,
                     patientCtrl,
+                    actions: actions,
                   ),
                 ],
               );
@@ -8078,15 +8997,6 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
           _buildDischargeCard(context, encounter),
           const SizedBox(height: 20),
         ],
-        if (encounter.type == ServiceType.er &&
-            encounter.dischargeDateTime == null &&
-            canEdit) ...[
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [_buildEndErVisitButton(context, patient, encounter)],
-          ),
-          const SizedBox(height: 20),
-        ],
       ],
     );
   }
@@ -8096,43 +9006,256 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
     Patient patient,
     ClinicalService encounter,
     PatientController patientCtrl,
-    bool canEdit,
-  ) {
+    bool canEdit, {
+    List<ClinicalAction> actions = const [],
+    List<ClinicalPlan> plans = const [],
+  }) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final accentColor = _getEncounterColor(encounter);
+    final surgeryCtrl = Get.find<SurgeryController>();
 
-    // Active Diagnoses
-    final activeDiagEntries = patientCtrl.selectedEncounterClinicalEntries
-        .where(
-          (e) => e.type == ClinicalEntryType.diagnosis && e.diagnosis != null,
-        )
-        .map((e) => e.diagnosis!)
-        .where((d) => d.status != DiagnosisStatus.ruledOut)
-        .toList();
+    // 1. Active Diagnoses / Problems
+    final List<String> activeProblems = [];
+    final Set<String> seenProblems = {};
 
-    // Active Medication Orders
-    final activeMeds = patientCtrl.selectedEncounterClinicalEntries
-        .where(
-          (e) => e.type == ClinicalEntryType.planOrders && e.planOrders != null,
-        )
-        .expand((e) => e.planOrders!.medications)
-        .toList();
+    if (Get.isRegistered<DiagnosisController>()) {
+      final dxCtrl = Get.find<DiagnosisController>();
+      for (final d in dxCtrl.encounterDiagnoses) {
+        if (d.status != DiagnosisClinicalStatus.resolved &&
+            d.status != DiagnosisClinicalStatus.cancelled &&
+            d.status != DiagnosisClinicalStatus.ruledOut &&
+            d.stage != DiagnosisStage.ruledOut) {
+          final key = d.diagnosisName.trim().toLowerCase();
+          if (seenProblems.add(key)) {
+            final prefix =
+                (d.isPrimary || d.priority == DiagnosisPriority.primary)
+                    ? '[Primary] '
+                    : '';
+            final code =
+                (d.icd10Code != null && d.icd10Code!.isNotEmpty)
+                    ? ' (${d.icd10Code})'
+                    : '';
+            activeProblems.add('$prefix${d.diagnosisName}$code');
+          }
+        }
+      }
+    }
 
-    // Pending Orders (Labs & Radiology)
-    final pendingLabs = patientCtrl.allLabRequests
-        .where(
-          (l) =>
-              l.encounterId == encounter.id &&
-              (l.status == 'requested' || l.status == 'pending'),
-        )
-        .toList();
-    final pendingRads = patientCtrl.allRadiologyRequests
-        .where(
-          (r) =>
-              r.encounterId == encounter.id &&
-              (r.status == 'requested' || r.status == 'pending'),
-        )
-        .toList();
+    for (final e in patientCtrl.selectedEncounterClinicalEntries) {
+      if (e.type == ClinicalEntryType.diagnosis && e.diagnosis != null) {
+        final d = e.diagnosis!;
+        if (d.status != DiagnosisStatus.ruledOut) {
+          final key = d.diagnosisName.trim().toLowerCase();
+          if (seenProblems.add(key)) {
+            final prefix =
+                (d.priority == DiagnosisPriority.primary) ? '[Primary] ' : '';
+            final code =
+                (d.icd10Code != null && d.icd10Code!.isNotEmpty)
+                    ? ' (${d.icd10Code})'
+                    : '';
+            activeProblems.add('$prefix${d.diagnosisName}$code');
+          }
+        }
+      }
+    }
+
+    // 2. Active Medication Orders / Treatments
+    final List<String> activeTreatments = [];
+    final Set<String> seenTreatments = {};
+
+    if (Get.isRegistered<MedicationController>()) {
+      final medCtrl = Get.find<MedicationController>();
+      for (final o in medCtrl.orders) {
+        if (o.encounterId == encounter.id &&
+            o.status == MedicationOrderStatus.active) {
+          final key =
+              '${o.medicationName.trim().toLowerCase()}_${o.dose}_${o.route}';
+          if (seenTreatments.add(key)) {
+            final freq =
+                o.frequency.isNotEmpty ? ' • ${o.frequency}' : '';
+            activeTreatments.add(
+              '${o.medicationName} ${o.dose} ${o.unit} ${o.route}$freq',
+            );
+          }
+        }
+      }
+    }
+
+    for (final a in actions) {
+      if (a.encounterId == encounter.id &&
+          (a.actionCategory == ActionCategory.medication ||
+              a is MedicationActionOrder) &&
+          !a.isCompleted &&
+          a.status.toLowerCase() != 'cancelled') {
+        if (a is MedicationActionOrder) {
+          final drugName = a.medication;
+          final key =
+              '${drugName.trim().toLowerCase()}_${a.dose}_${a.route}';
+          if (seenTreatments.add(key)) {
+            final freq = a.frequency.isNotEmpty ? ' • ${a.frequency}' : '';
+            activeTreatments.add('$drugName ${a.dose} ${a.route}$freq');
+          }
+        } else {
+          final key = a.title.trim().toLowerCase();
+          if (seenTreatments.add(key)) {
+            activeTreatments.add(a.title);
+          }
+        }
+      }
+    }
+
+    for (final e in patientCtrl.selectedEncounterClinicalEntries) {
+      if (e.type == ClinicalEntryType.planOrders && e.planOrders != null) {
+        for (final m in e.planOrders!.medications) {
+          final key = '${m.drug.trim().toLowerCase()}_${m.dose}_${m.route}';
+          if (seenTreatments.add(key)) {
+            final freq =
+                m.frequency.isNotEmpty
+                    ? ' • ${m.frequency}'
+                    : '';
+            activeTreatments.add('${m.drug} ${m.dose} ${m.route}$freq');
+          }
+        }
+      }
+    }
+
+    // 3. Pending Orders & Clinical Tasks
+    final List<String> pendingActions = [];
+    final Set<String> seenPending = {};
+
+    for (final l in patientCtrl.allLabRequests) {
+      if (l.encounterId == encounter.id &&
+          (l.status == 'requested' || l.status == 'pending')) {
+        final key = 'lab_${l.title.trim().toLowerCase()}';
+        if (seenPending.add(key)) {
+          pendingActions.add('Lab: ${l.title}');
+        }
+      }
+    }
+
+    for (final r in patientCtrl.allRadiologyRequests) {
+      if (r.encounterId == encounter.id &&
+          (r.status == 'requested' || r.status == 'pending')) {
+        final key = 'rad_${r.title.trim().toLowerCase()}';
+        if (seenPending.add(key)) {
+          pendingActions.add('Rad: ${r.title}');
+        }
+      }
+    }
+
+    final Set<String> seenSurgeryIds = {};
+    final Set<String> seenSurgeryNames = {};
+
+    for (final s in surgeryCtrl.surgeries) {
+      if (s.encounterId == encounter.id &&
+          !s.isCompleted &&
+          s.status.toLowerCase() != 'cancelled') {
+        seenSurgeryIds.add(s.id);
+        final normName = s.procedureName
+            .replaceFirst(
+              RegExp(
+                r'^(surgery|surgical procedure|procedure):\s*',
+                caseSensitive: false,
+              ),
+              '',
+            )
+            .trim()
+            .toLowerCase();
+        seenSurgeryNames.add(normName);
+        final key = 'surgery_$normName';
+        if (seenPending.add(key)) {
+          pendingActions.add('Surgery: ${s.procedureName}');
+        }
+      }
+    }
+
+    for (final a in actions) {
+      if (a.encounterId == encounter.id &&
+          !a.isCompleted &&
+          a.status.toLowerCase() != 'cancelled') {
+        if (a.actionCategory == ActionCategory.surgery ||
+            a is SurgeryActionOrder) {
+          final rawTitle =
+              a is SurgeryActionOrder ? a.procedureName : a.title;
+          final normName = rawTitle
+              .replaceFirst(
+                RegExp(
+                  r'^(surgery|surgical procedure|procedure):\s*',
+                  caseSensitive: false,
+                ),
+                '',
+              )
+              .trim()
+              .toLowerCase();
+          if (seenSurgeryIds.contains(a.id) ||
+              seenSurgeryNames.contains(normName)) {
+            continue;
+          }
+          seenSurgeryIds.add(a.id);
+          seenSurgeryNames.add(normName);
+          final key = 'surgery_$normName';
+          if (seenPending.add(key)) {
+            pendingActions.add('Surgery: $rawTitle');
+          }
+          continue;
+        }
+
+        if (a.actionCategory == ActionCategory.laboratory) {
+          final normName = a.title.trim().toLowerCase();
+          if (patientCtrl.allLabRequests.any((l) =>
+              l.id == a.id || l.title.trim().toLowerCase() == normName)) {
+            continue;
+          }
+        }
+
+        if (a.actionCategory == ActionCategory.radiology) {
+          final normName = a.title.trim().toLowerCase();
+          if (patientCtrl.allRadiologyRequests.any((r) =>
+              r.id == a.id || r.title.trim().toLowerCase() == normName)) {
+            continue;
+          }
+        }
+
+        String prefix;
+        switch (a.actionCategory) {
+          case ActionCategory.laboratory:
+            prefix = 'Lab';
+            break;
+          case ActionCategory.radiology:
+            prefix = 'Rad';
+            break;
+          case ActionCategory.procedure:
+            prefix = 'Proc';
+            break;
+          case ActionCategory.consultation:
+            prefix = 'Consult';
+            break;
+          case ActionCategory.nursingInstruction:
+          case ActionCategory.monitoring:
+          case ActionCategory.bedsideIntervention:
+            prefix = 'Care';
+            break;
+          default:
+            prefix = 'Order';
+        }
+        final key = '${prefix.toLowerCase()}_${a.title.trim().toLowerCase()}';
+        if (seenPending.add(key)) {
+          pendingActions.add('$prefix: ${a.title}');
+        }
+      }
+    }
+
+    for (final e in patientCtrl.selectedEncounterClinicalEntries) {
+      if (e.type == ClinicalEntryType.consultation && e.consultation != null) {
+        final c = e.consultation!;
+        if (c.status == ConsultationStatus.requested) {
+          final key = 'consult_${c.specialty.trim().toLowerCase()}';
+          if (seenPending.add(key)) {
+            pendingActions.add('Consult: ${c.specialty}');
+          }
+        }
+      }
+    }
 
     return Container(
       decoration: BoxDecoration(
@@ -8222,13 +9345,9 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                               title: 'Active Problems',
                               icon: LucideIcons.stethoscope,
                               color: const Color(0xFFE11D48),
-                              items: activeDiagEntries
-                                  .map(
-                                    (d) =>
-                                        '${d.diagnosisName}${d.icd10Code != null ? " (${d.icd10Code})" : ""}',
-                                  )
-                                  .toList(),
+                              items: activeProblems,
                               emptyText: 'No active diagnoses recorded',
+                              onTap: () => _tabController.animateTo(4),
                             ),
                           ),
                           const SizedBox(width: 16),
@@ -8238,10 +9357,9 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                               title: 'Active Treatment',
                               icon: LucideIcons.pill,
                               color: const Color(0xFF0284C7),
-                              items: activeMeds
-                                  .map((m) => '${m.drug} ${m.dose} ${m.route}')
-                                  .toList(),
+                              items: activeTreatments,
                               emptyText: 'No active medications',
+                              onTap: () => _tabController.animateTo(3),
                             ),
                           ),
                           const SizedBox(width: 16),
@@ -8251,11 +9369,9 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                               title: 'Pending Action',
                               icon: LucideIcons.clock,
                               color: const Color(0xFFF59E0B),
-                              items: [
-                                ...pendingLabs.map((l) => 'Lab: ${l.title}'),
-                                ...pendingRads.map((r) => 'Rad: ${r.title}'),
-                              ],
+                              items: pendingActions,
                               emptyText: 'No pending actions',
+                              onTap: () => _tabController.animateTo(5),
                             ),
                           ),
                         ],
@@ -8267,13 +9383,9 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                             title: 'Active Problems',
                             icon: LucideIcons.stethoscope,
                             color: const Color(0xFFE11D48),
-                            items: activeDiagEntries
-                                .map(
-                                  (d) =>
-                                      '${d.diagnosisName}${d.icd10Code != null ? " (${d.icd10Code})" : ""}',
-                                )
-                                .toList(),
+                            items: activeProblems,
                             emptyText: 'No active diagnoses recorded',
+                            onTap: () => _tabController.animateTo(4),
                           ),
                           const SizedBox(height: 12),
                           _buildStatusColumn(
@@ -8281,10 +9393,9 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                             title: 'Active Treatment',
                             icon: LucideIcons.pill,
                             color: const Color(0xFF0284C7),
-                            items: activeMeds
-                                .map((m) => '${m.drug} ${m.dose} ${m.route}')
-                                .toList(),
+                            items: activeTreatments,
                             emptyText: 'No active medications',
+                            onTap: () => _tabController.animateTo(3),
                           ),
                           const SizedBox(height: 12),
                           _buildStatusColumn(
@@ -8292,11 +9403,9 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                             title: 'Pending Action',
                             icon: LucideIcons.clock,
                             color: const Color(0xFFF59E0B),
-                            items: [
-                              ...pendingLabs.map((l) => 'Lab: ${l.title}'),
-                              ...pendingRads.map((r) => 'Rad: ${r.title}'),
-                            ],
+                            items: pendingActions,
                             emptyText: 'No pending actions',
+                            onTap: () => _tabController.animateTo(5),
                           ),
                         ],
                       );
@@ -8315,79 +9424,129 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
     required Color color,
     required List<String> items,
     required String emptyText,
+    VoidCallback? onTap,
   }) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(icon, size: 14, color: color),
-              const SizedBox(width: 6),
-              Text(
-                title.toUpperCase(),
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold,
-                  color: color,
-                  letterSpacing: 0.4,
-                ),
+              Row(
+                children: [
+                  Icon(icon, size: 14, color: color),
+                  const SizedBox(width: 6),
+                  Text(
+                    title.toUpperCase(),
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                      color: color,
+                      letterSpacing: 0.4,
+                    ),
+                  ),
+                  if (items.isNotEmpty) ...[
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 5,
+                        vertical: 1,
+                      ),
+                      decoration: BoxDecoration(
+                        color: color.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        '${items.length}',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                          color: color,
+                        ),
+                      ),
+                    ),
+                  ],
+                  const Spacer(),
+                  if (onTap != null)
+                    Icon(
+                      LucideIcons.chevronRight,
+                      size: 13,
+                      color: isDark ? Colors.grey[600] : Colors.grey[400],
+                    ),
+                ],
               ),
+              const SizedBox(height: 8),
+              if (items.isEmpty)
+                Text(
+                  emptyText,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontStyle: FontStyle.italic,
+                    color: isDark ? Colors.grey[500] : Colors.grey[600],
+                  ),
+                )
+              else
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    ...items.take(4).map((item) {
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '• ',
+                              style: TextStyle(
+                                color: color,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            Expanded(
+                              child: Text(
+                                item,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    }),
+                    if (items.length > 4)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(
+                          '+ ${items.length - 4} more...',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            color: color,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
             ],
           ),
-          const SizedBox(height: 8),
-          if (items.isEmpty)
-            Text(
-              emptyText,
-              style: TextStyle(
-                fontSize: 12,
-                fontStyle: FontStyle.italic,
-                color: isDark ? Colors.grey[500] : Colors.grey[600],
-              ),
-            )
-          else
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: items.take(4).map((item) {
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '• ',
-                        style: TextStyle(
-                          color: color,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      Expanded(
-                        child: Text(
-                          item,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                          ),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              }).toList(),
-            ),
-        ],
+        ),
       ),
     );
   }
@@ -8604,26 +9763,174 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
     BuildContext context,
     Patient patient,
     ClinicalService encounter,
-    PatientController patientCtrl,
-  ) {
+    PatientController patientCtrl, {
+    List<ClinicalAction> actions = const [],
+  }) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final surgeryCtrl = Get.find<SurgeryController>();
 
-    final pendingLabs = patientCtrl.allLabRequests
-        .where(
-          (l) =>
-              l.encounterId == encounter.id &&
-              (l.status == 'requested' || l.status == 'pending'),
-        )
-        .toList();
-    final pendingRads = patientCtrl.allRadiologyRequests
-        .where(
-          (r) =>
-              r.encounterId == encounter.id &&
-              (r.status == 'requested' || r.status == 'pending'),
-        )
-        .toList();
+    final List<Map<String, String>> pendingItems = [];
+    final Set<String> seenPending = {};
 
-    final totalPending = pendingLabs.length + pendingRads.length;
+    for (final l in patientCtrl.allLabRequests) {
+      if (l.encounterId == encounter.id &&
+          (l.status == 'requested' || l.status == 'pending')) {
+        final key = 'lab_${l.title.trim().toLowerCase()}';
+        if (seenPending.add(key)) {
+          pendingItems.add({
+            'title': l.title,
+            'category': 'Lab',
+            'priority': l.priority.displayName,
+          });
+        }
+      }
+    }
+
+    for (final r in patientCtrl.allRadiologyRequests) {
+      if (r.encounterId == encounter.id &&
+          (r.status == 'requested' || r.status == 'pending')) {
+        final key = 'rad_${r.title.trim().toLowerCase()}';
+        if (seenPending.add(key)) {
+          pendingItems.add({
+            'title': r.title,
+            'category': 'Radiology',
+            'priority': r.priority.displayName,
+          });
+        }
+      }
+    }
+
+    final Set<String> seenSurgeryIds = {};
+    final Set<String> seenSurgeryNames = {};
+
+    for (final s in surgeryCtrl.surgeries) {
+      if (s.encounterId == encounter.id &&
+          !s.isCompleted &&
+          s.status.toLowerCase() != 'cancelled') {
+        seenSurgeryIds.add(s.id);
+        final normName = s.procedureName
+            .replaceFirst(
+              RegExp(
+                r'^(surgery|surgical procedure|procedure):\s*',
+                caseSensitive: false,
+              ),
+              '',
+            )
+            .trim()
+            .toLowerCase();
+        seenSurgeryNames.add(normName);
+        final key = 'surgery_$normName';
+        if (seenPending.add(key)) {
+          pendingItems.add({
+            'title': s.procedureName,
+            'category': 'Surgery',
+            'priority': s.priority.displayName,
+          });
+        }
+      }
+    }
+
+    for (final a in actions) {
+      if (a.encounterId == encounter.id &&
+          !a.isCompleted &&
+          a.status.toLowerCase() != 'cancelled') {
+        if (a.actionCategory == ActionCategory.surgery ||
+            a is SurgeryActionOrder) {
+          final rawTitle =
+              a is SurgeryActionOrder ? a.procedureName : a.title;
+          final normName = rawTitle
+              .replaceFirst(
+                RegExp(
+                  r'^(surgery|surgical procedure|procedure):\s*',
+                  caseSensitive: false,
+                ),
+                '',
+              )
+              .trim()
+              .toLowerCase();
+          if (seenSurgeryIds.contains(a.id) ||
+              seenSurgeryNames.contains(normName)) {
+            continue;
+          }
+          seenSurgeryIds.add(a.id);
+          seenSurgeryNames.add(normName);
+          final key = 'surgery_$normName';
+          if (seenPending.add(key)) {
+            pendingItems.add({
+              'title': rawTitle,
+              'category': 'Surgery',
+              'priority': a.priority.displayName,
+            });
+          }
+          continue;
+        }
+
+        if (a.actionCategory == ActionCategory.laboratory) {
+          final normName = a.title.trim().toLowerCase();
+          if (patientCtrl.allLabRequests.any((l) =>
+              l.id == a.id || l.title.trim().toLowerCase() == normName)) {
+            continue;
+          }
+        }
+
+        if (a.actionCategory == ActionCategory.radiology) {
+          final normName = a.title.trim().toLowerCase();
+          if (patientCtrl.allRadiologyRequests.any((r) =>
+              r.id == a.id || r.title.trim().toLowerCase() == normName)) {
+            continue;
+          }
+        }
+
+        String category;
+        switch (a.actionCategory) {
+          case ActionCategory.laboratory:
+            category = 'Lab';
+            break;
+          case ActionCategory.radiology:
+            category = 'Radiology';
+            break;
+          case ActionCategory.procedure:
+            category = 'Procedure';
+            break;
+          case ActionCategory.consultation:
+            category = 'Consult';
+            break;
+          case ActionCategory.nursingInstruction:
+          case ActionCategory.monitoring:
+          case ActionCategory.bedsideIntervention:
+            category = 'Care';
+            break;
+          default:
+            category = 'Action';
+        }
+        final key = '${category.toLowerCase()}_${a.title.trim().toLowerCase()}';
+        if (seenPending.add(key)) {
+          pendingItems.add({
+            'title': a.title,
+            'category': category,
+            'priority': a.priority.displayName,
+          });
+        }
+      }
+    }
+
+    for (final e in patientCtrl.selectedEncounterClinicalEntries) {
+      if (e.type == ClinicalEntryType.consultation && e.consultation != null) {
+        final c = e.consultation!;
+        if (c.status == ConsultationStatus.requested) {
+          final key = 'consult_${c.specialty.trim().toLowerCase()}';
+          if (seenPending.add(key)) {
+            pendingItems.add({
+              'title': c.specialty,
+              'category': 'Consult',
+              'priority': 'Routine',
+            });
+          }
+        }
+      }
+    }
+
+    final totalPending = pendingItems.length;
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -8680,7 +9987,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                 ],
               ),
               TextButton(
-                onPressed: () => _tabController.animateTo(4),
+                onPressed: () => _tabController.animateTo(5),
                 child: const Text(
                   'Open Orders →',
                   style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
@@ -8703,28 +10010,17 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
             )
           else
             Column(
-              children: [
-                ...pendingLabs
-                    .take(3)
-                    .map(
-                      (l) => _buildPendingItemRow(
-                        context,
-                        title: l.title,
-                        category: 'Lab',
-                        priority: l.priority.displayName,
-                      ),
+              children: pendingItems
+                  .take(6)
+                  .map(
+                    (item) => _buildPendingItemRow(
+                      context,
+                      title: item['title']!,
+                      category: item['category']!,
+                      priority: item['priority']!,
                     ),
-                ...pendingRads
-                    .take(3)
-                    .map(
-                      (r) => _buildPendingItemRow(
-                        context,
-                        title: r.title,
-                        category: 'Radiology',
-                        priority: r.priority.displayName,
-                      ),
-                    ),
-              ],
+                  )
+                  .toList(),
             ),
         ],
       ),

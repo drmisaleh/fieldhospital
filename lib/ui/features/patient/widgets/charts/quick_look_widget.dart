@@ -435,7 +435,7 @@ class _QuickLookWidgetState extends State<QuickLookWidget> {
     String? lowestGlucoseBy;
 
     for (final v in vitals) {
-      final whoRaw = v.createdBy ?? v.takenBy;
+      final whoRaw = v.createdBy;
       final who = whoRaw != null ? authCtrl.getUserName(whoRaw) : null;
 
       if (v.temperature != null) {
@@ -555,8 +555,8 @@ class _QuickLookWidgetState extends State<QuickLookWidget> {
           unit: 'kg',
           timestamp: latest.timestamp,
           status: ClinicalValueStatus.unknown,
-          recordedBy: (latest.recordedById != null || latest.recordedBy != null)
-              ? authCtrl.getUserName(latest.recordedById ?? latest.recordedBy)
+          recordedBy: latest.recordedById != null
+              ? authCtrl.getUserName(latest.recordedById)
               : null,
         ));
       }
@@ -567,8 +567,8 @@ class _QuickLookWidgetState extends State<QuickLookWidget> {
           unit: 'cm',
           timestamp: latest.timestamp,
           status: ClinicalValueStatus.unknown,
-          recordedBy: (latest.recordedById != null || latest.recordedBy != null)
-              ? authCtrl.getUserName(latest.recordedById ?? latest.recordedBy)
+          recordedBy: latest.recordedById != null
+              ? authCtrl.getUserName(latest.recordedById)
               : null,
         ));
       }

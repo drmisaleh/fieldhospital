@@ -1,5 +1,7 @@
+import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import '../../../../data/models/clinical_action_models.dart';
+import '../../../../data/models/surgical_dossier_models.dart';
 import '../../../../data/models/operation_theater.dart';
 import '../../../../data/models/master_data_audit_event.dart';
 import '../../../../data/repositories/surgery_repository.dart';
@@ -9,22 +11,69 @@ class SurgeryController extends GetxController {
   final SurgeryRepository _surgeryRepo;
 
   final RxList<SurgeryActionOrder> surgeries = <SurgeryActionOrder>[].obs;
-  final RxList<SurgeryActionOrder> filteredSurgeries = <SurgeryActionOrder>[].obs;
+  final RxList<SurgeryActionOrder> filteredSurgeries =
+      <SurgeryActionOrder>[].obs;
 
   // Filters
+  final RxBool isLiveToday = true.obs;
   final Rxn<DateTime> filterDate = Rxn<DateTime>();
+  final Rxn<DateTime> filterEndDate = Rxn<DateTime>();
   final RxString filterRoom = ''.obs;
   final RxString filterSurgeon = ''.obs;
+  final RxString filterQuery = ''.obs;
 
   final RxBool isLoading = false.obs;
   final RxList<OperationTheater> operationTheaters = <OperationTheater>[].obs;
+  final RxList<SurgicalProcedure> selectedSurgeryProcedures =
+      <SurgicalProcedure>[].obs;
+
+  // Perioperative Dossier Reactive State
+  final Rxn<WhoSurgicalChecklist> activeWhoChecklist =
+      Rxn<WhoSurgicalChecklist>();
+  final Rxn<SurgicalAnesthesiaRecord> activeAnesthesiaRecord =
+      Rxn<SurgicalAnesthesiaRecord>();
+  final Rxn<PerioperativeNurseRecord> activeNurseRecord =
+      Rxn<PerioperativeNurseRecord>();
+  final Rxn<PacuRecoveryRecord> activePacuRecord =
+      Rxn<PacuRecoveryRecord>();
+
+  String? _boundSurgeryId;
+  String? _boundDossierSurgeryId;
   bool _streamsBound = false;
 
   SurgeryController(this._surgeryRepo);
 
+  /// Returns the start of the 24-hour OT operational day for [anchor] (defaults to `DateTime.now()`).
+  /// The OT workflow runs from 08:00 AM on the operational start date to 08:00 AM the next day.
+  /// If [anchor] is before 08:00 AM, the operational day started yesterday at 08:00 AM.
+  static DateTime getOperationalDayStart([DateTime? anchor]) {
+    final now = anchor ?? DateTime.now();
+    if (now.hour < 8) {
+      final yesterday = now.subtract(const Duration(days: 1));
+      return DateTime(yesterday.year, yesterday.month, yesterday.day, 8, 0, 0);
+    } else {
+      return DateTime(now.year, now.month, now.day, 8, 0, 0);
+    }
+  }
+
+  /// Returns the end of the 24-hour OT operational day for [anchor] (defaults to `DateTime.now()`).
+  static DateTime getOperationalDayEnd([DateTime? anchor]) {
+    final start = getOperationalDayStart(anchor);
+    return DateTime(start.year, start.month, start.day + 1, 8, 0, 0);
+  }
+
   @override
   void onInit() {
     super.onInit();
+
+    // Set up auto-filtering
+    ever(surgeries, (_) => _applyFilters());
+    ever(isLiveToday, (_) => _applyFilters());
+    ever(filterDate, (_) => _applyFilters());
+    ever(filterEndDate, (_) => _applyFilters());
+    ever(filterRoom, (_) => _applyFilters());
+    ever(filterSurgeon, (_) => _applyFilters());
+    ever(filterQuery, (_) => _applyFilters());
 
     // Streams query Supabase tables gated by `auth.uid() is not null` RLS
     // policies. This controller is registered permanent at app boot (see
@@ -41,12 +90,6 @@ class SurgeryController extends GetxController {
         _bindDataStreams();
       }
     });
-
-    // Set up auto-filtering
-    ever(surgeries, (_) => _applyFilters());
-    ever(filterDate, (_) => _applyFilters());
-    ever(filterRoom, (_) => _applyFilters());
-    ever(filterSurgeon, (_) => _applyFilters());
   }
 
   void _bindDataStreams() {
@@ -58,14 +101,79 @@ class SurgeryController extends GetxController {
   void _applyFilters() {
     var list = surgeries.toList();
 
-    // 1. Filter by Date (comparing Year, Month, Day)
-    if (filterDate.value != null) {
-      final target = filterDate.value!;
+    // 1. Filter by Date or Date Range (inclusive)
+    if (isLiveToday.value) {
+      final start = getOperationalDayStart();
+      final end = getOperationalDayEnd();
+      list = list.where((s) {
+        final status = SurgeryStatus.fromString(s.status);
+        final isActivelyInPipeline = status == SurgeryStatus.called ||
+            status == SurgeryStatus.preOpCheckedIn ||
+            status == SurgeryStatus.inProgress ||
+            status == SurgeryStatus.postOpRecovery;
+
+        // Carry-Over Rule: Patients currently receiving active care in OT/PACU/Holding
+        // must never disappear from the live screen during shift transitions.
+        if (isActivelyInPipeline) {
+          return true;
+        }
+
+        // Standard Operational Shift Window (08:00 AM to 08:00 AM next day)
+        final sched = s.scheduledDateTime;
+        final inOperationalWindow =
+            (sched.isAfter(start) || sched.isAtSameMomentAs(start)) &&
+                sched.isBefore(end);
+        if (inOperationalWindow) {
+          return true;
+        }
+
+        // Early Morning Safety Fallback:
+        // Include pending/scheduled cases from the same calendar day morning (00:00 - 08:00 AM)
+        final isPendingOrScheduled =
+            status == SurgeryStatus.pending || status == SurgeryStatus.scheduled;
+        if (isPendingOrScheduled) {
+          final calDayMidnight = DateTime(start.year, start.month, start.day, 0, 0, 0);
+          if ((sched.isAfter(calDayMidnight) || sched.isAtSameMomentAs(calDayMidnight)) &&
+              sched.isBefore(start)) {
+            return true;
+          }
+        }
+
+        return false;
+      }).toList();
+    } else if (filterDate.value != null) {
+      final start = DateTime(
+        filterDate.value!.year,
+        filterDate.value!.month,
+        filterDate.value!.day,
+        0,
+        0,
+        0,
+      );
+      final end = filterEndDate.value != null
+          ? DateTime(
+              filterEndDate.value!.year,
+              filterEndDate.value!.month,
+              filterEndDate.value!.day,
+              23,
+              59,
+              59,
+              999,
+            )
+          : DateTime(
+              filterDate.value!.year,
+              filterDate.value!.month,
+              filterDate.value!.day,
+              23,
+              59,
+              59,
+              999,
+            );
+
       list = list.where((s) {
         final sched = s.scheduledDateTime;
-        return sched.year == target.year &&
-            sched.month == target.month &&
-            sched.day == target.day;
+        return (sched.isAfter(start) || sched.isAtSameMomentAs(start)) &&
+            (sched.isBefore(end) || sched.isAtSameMomentAs(end));
       }).toList();
     }
 
@@ -75,8 +183,12 @@ class SurgeryController extends GetxController {
       list = list.where((s) {
         final opRoom = (s.operatingRoom ?? '').toLowerCase();
         if (opRoom == room) return true;
-        final matchedOT = operationTheaters.firstWhereOrNull((ot) => ot.id == s.operatingRoom);
-        if (matchedOT != null && (matchedOT.name.toLowerCase() == room || matchedOT.code.toLowerCase() == room)) {
+        final matchedOT = operationTheaters.firstWhereOrNull(
+          (ot) => ot.id == s.operatingRoom,
+        );
+        if (matchedOT != null &&
+            (matchedOT.name.toLowerCase() == room ||
+                matchedOT.code.toLowerCase() == room)) {
           return true;
         }
         return opRoom.contains(room);
@@ -86,13 +198,34 @@ class SurgeryController extends GetxController {
     // 3. Filter by Surgeon
     if (filterSurgeon.value.isNotEmpty) {
       final surgeon = filterSurgeon.value.toLowerCase().trim();
-      list = list.where((s) => s.surgeonName.toLowerCase().contains(surgeon)).toList();
+      list = list
+          .where((s) => s.surgeonName.toLowerCase().contains(surgeon))
+          .toList();
     }
 
-    // Sort by priority (ascending 1, 2, 3...) then scheduled time
+    // 4. Free-Text Search Query (Patient ID, Procedure Name, Surgeon, Notes)
+    if (filterQuery.value.trim().isNotEmpty) {
+      final query = filterQuery.value.toLowerCase().trim();
+      list = list.where((s) {
+        if (s.patientId.toLowerCase().contains(query)) return true;
+        if (s.procedureName.toLowerCase().contains(query)) return true;
+        if (s.displayProcedureNames.toLowerCase().contains(query)) return true;
+        if (s.surgeonName.toLowerCase().contains(query)) return true;
+        if ((s.operatingRoom ?? '').toLowerCase().contains(query)) return true;
+        return false;
+      }).toList();
+    }
+
+    // Sort by sequence (ascending 1, 2, 3...; 0 unsequenced placed after sequenced) then scheduled time
     list.sort((a, b) {
-      final pComp = a.priority.level.compareTo(b.priority.level);
-      if (pComp != 0) return pComp;
+      if (a.sequence > 0 && b.sequence > 0) {
+        final sComp = a.sequence.compareTo(b.sequence);
+        if (sComp != 0) return sComp;
+      } else if (a.sequence > 0) {
+        return -1;
+      } else if (b.sequence > 0) {
+        return 1;
+      }
       return a.scheduledDateTime.compareTo(b.scheduledDateTime);
     });
 
@@ -101,9 +234,11 @@ class SurgeryController extends GetxController {
 
   // Categorized List Getters
   List<SurgeryActionOrder> get scheduledSurgeries => filteredSurgeries
-      .where((s) =>
-          SurgeryStatus.fromString(s.status) == SurgeryStatus.pending ||
-          SurgeryStatus.fromString(s.status) == SurgeryStatus.scheduled)
+      .where(
+        (s) =>
+            SurgeryStatus.fromString(s.status) == SurgeryStatus.pending ||
+            SurgeryStatus.fromString(s.status) == SurgeryStatus.scheduled,
+      )
       .toList();
 
   List<SurgeryActionOrder> get calledSurgeries => filteredSurgeries
@@ -111,51 +246,159 @@ class SurgeryController extends GetxController {
       .toList();
 
   List<SurgeryActionOrder> get preOpSurgeries => filteredSurgeries
-      .where((s) =>
-          SurgeryStatus.fromString(s.status) == SurgeryStatus.preOpCheckedIn)
+      .where(
+        (s) =>
+            SurgeryStatus.fromString(s.status) == SurgeryStatus.preOpCheckedIn,
+      )
       .toList();
 
   List<SurgeryActionOrder> get inOTSurgeries => filteredSurgeries
-      .where((s) =>
-          SurgeryStatus.fromString(s.status) == SurgeryStatus.inProgress)
+      .where(
+        (s) => SurgeryStatus.fromString(s.status) == SurgeryStatus.inProgress,
+      )
       .toList();
 
   List<SurgeryActionOrder> get pacuSurgeries => filteredSurgeries
-      .where((s) =>
-          SurgeryStatus.fromString(s.status) == SurgeryStatus.postOpRecovery)
+      .where(
+        (s) =>
+            SurgeryStatus.fromString(s.status) == SurgeryStatus.postOpRecovery,
+      )
       .toList();
 
   List<SurgeryActionOrder> get completedSurgeries => filteredSurgeries
-      .where((s) =>
-          SurgeryStatus.fromString(s.status) == SurgeryStatus.completed)
+      .where(
+        (s) => SurgeryStatus.fromString(s.status) == SurgeryStatus.completed,
+      )
       .toList();
 
-  SurgeryActionOrder? getActiveSurgeryForOT(String otId) {
-    return inOTSurgeries.firstWhereOrNull((s) {
-      if (s.operatingRoom == otId) return true;
-      final matchedOT =
-          operationTheaters.firstWhereOrNull((ot) => ot.id == s.operatingRoom);
-      return matchedOT?.id == otId || matchedOT?.name == otId || matchedOT?.code == otId;
+  /// Returns the surgery currently holding the specified Operating Theater,
+  /// excluding an optional [excludeSurgeryId]. Checks all raw surgeries in progress.
+  SurgeryActionOrder? getOccupyingSurgeryForOT(
+    String otId, {
+    String? excludeSurgeryId,
+  }) {
+    if (otId.trim().isEmpty ||
+        otId.toLowerCase() == 'tbd' ||
+        otId.toLowerCase() == 'unassigned') {
+      return null;
+    }
+    return surgeries.firstWhereOrNull((s) {
+      if (excludeSurgeryId != null && s.id == excludeSurgeryId) return false;
+      final st = SurgeryStatus.fromString(s.status);
+      if (st != SurgeryStatus.inProgress) return false;
+      final room = s.operatingRoom?.trim();
+      if (room == null ||
+          room.isEmpty ||
+          room.toLowerCase() == 'tbd' ||
+          room.toLowerCase() == 'unassigned') {
+        return false;
+      }
+      if (room.toLowerCase() == otId.toLowerCase()) return true;
+      final matchedOT = operationTheaters.firstWhereOrNull(
+        (ot) =>
+            ot.id == room ||
+            ot.name.toLowerCase() == room.toLowerCase() ||
+            ot.code.toLowerCase() == room.toLowerCase(),
+      );
+      final targetOT = operationTheaters.firstWhereOrNull(
+        (ot) =>
+            ot.id == otId ||
+            ot.name.toLowerCase() == otId.toLowerCase() ||
+            ot.code.toLowerCase() == otId.toLowerCase(),
+      );
+      if (matchedOT != null && targetOT != null && matchedOT.id == targetOT.id) {
+        return true;
+      }
+      return matchedOT?.id == otId ||
+          matchedOT?.name.toLowerCase() == otId.toLowerCase() ||
+          matchedOT?.code.toLowerCase() == otId.toLowerCase();
     });
+  }
+
+  /// Checks if an Operating Theater is currently holding a patient.
+  bool isOTHoldingPatient(String otId, {String? excludeSurgeryId}) {
+    return getOccupyingSurgeryForOT(otId, excludeSurgeryId: excludeSurgeryId) != null;
+  }
+
+  /// Resolves the human-readable display name for an Operating Theater room ID or string.
+  String getRoomDisplayName(String? room) {
+    if (room == null ||
+        room.trim().isEmpty ||
+        room.toLowerCase() == 'tbd' ||
+        room.toLowerCase() == 'unassigned') {
+      return 'Unassigned';
+    }
+    final ot = operationTheaters.firstWhereOrNull(
+      (o) =>
+          o.id == room ||
+          o.name.toLowerCase() == room.toLowerCase() ||
+          o.code.toLowerCase() == room.toLowerCase(),
+    );
+    return ot != null ? ot.name : room;
+  }
+
+  SurgeryActionOrder? getActiveSurgeryForOT(String otId) {
+    return getOccupyingSurgeryForOT(otId);
   }
 
   List<SurgeryActionOrder> getUpcomingForOT(String otId) {
     return filteredSurgeries.where((s) {
       final st = SurgeryStatus.fromString(s.status);
-      final isQueued = st == SurgeryStatus.pending ||
+      final isQueued =
+          st == SurgeryStatus.pending ||
           st == SurgeryStatus.scheduled ||
           st == SurgeryStatus.called ||
           st == SurgeryStatus.preOpCheckedIn;
       if (!isQueued) return false;
       if (s.operatingRoom == otId) return true;
-      final matchedOT =
-          operationTheaters.firstWhereOrNull((ot) => ot.id == s.operatingRoom);
-      return matchedOT?.id == otId || matchedOT?.name == otId || matchedOT?.code == otId;
+      final matchedOT = operationTheaters.firstWhereOrNull(
+        (ot) => ot.id == s.operatingRoom,
+      );
+      return matchedOT?.id == otId ||
+          matchedOT?.name == otId ||
+          matchedOT?.code == otId;
     }).toList();
   }
 
+  /// Returns true if the surgery is actively in the pipeline (in Pre-Op, OT, or PACU)
+  /// but originated prior to the current operational 24-hour shift start.
+  bool isShiftCarryover(SurgeryActionOrder surgery) {
+    if (!isLiveToday.value) return false;
+    final opStart = getOperationalDayStart();
+    final status = SurgeryStatus.fromString(surgery.status);
+    final isActivelyInPipeline = status == SurgeryStatus.called ||
+        status == SurgeryStatus.preOpCheckedIn ||
+        status == SurgeryStatus.inProgress ||
+        status == SurgeryStatus.postOpRecovery;
+
+    return isActivelyInPipeline && surgery.scheduledDateTime.isBefore(opStart);
+  }
+
+  void setLiveTodayFilter() {
+    isLiveToday.value = true;
+    filterDate.value = getOperationalDayStart();
+    filterEndDate.value = null;
+    _applyFilters();
+  }
+
   void setDateFilter(DateTime? date) {
+    isLiveToday.value = false;
+    if (filterDate.value == date && filterEndDate.value == null) {
+      _applyFilters();
+      return;
+    }
     filterDate.value = date;
+    filterEndDate.value = null;
+  }
+
+  void setDateRangeFilter(DateTime? start, DateTime? end) {
+    isLiveToday.value = false;
+    if (filterDate.value == start && filterEndDate.value == end) {
+      _applyFilters();
+      return;
+    }
+    filterDate.value = start;
+    filterEndDate.value = end;
   }
 
   void setRoomFilter(String room) {
@@ -166,10 +409,17 @@ class SurgeryController extends GetxController {
     filterSurgeon.value = surgeon;
   }
 
+  void setSearchQuery(String query) {
+    filterQuery.value = query;
+  }
+
   void clearFilters() {
+    isLiveToday.value = false;
     filterDate.value = null;
+    filterEndDate.value = null;
     filterRoom.value = '';
     filterSurgeon.value = '';
+    filterQuery.value = '';
   }
 
   Future<String?> scheduleSurgery({
@@ -180,6 +430,8 @@ class SurgeryController extends GetxController {
     required DateTime scheduledDateTime,
     required String operatingRoom,
     required String providerName,
+    int sequence = 0,
+    String urgency = 'urgent',
     int priority = 1,
     String? preOpDiagnosis,
     SurgeryStatus status = SurgeryStatus.pending,
@@ -203,7 +455,8 @@ class SurgeryController extends GetxController {
         requestedBy: providerName,
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
-        priority: ActionPriority.fromLevel(priority),
+        sequence: sequence,
+        urgency: urgency,
         status: status.name,
         procedureName: operationName,
         preferredDate: scheduledDateTime,
@@ -228,7 +481,11 @@ class SurgeryController extends GetxController {
       );
       return newId;
     } catch (e) {
-      Get.snackbar('Scheduling Failed', e.toString(), snackPosition: SnackPosition.BOTTOM);
+      Get.snackbar(
+        'Scheduling Failed',
+        e.toString(),
+        snackPosition: SnackPosition.BOTTOM,
+      );
       return null;
     } finally {
       isLoading.value = false;
@@ -248,7 +505,11 @@ class SurgeryController extends GetxController {
         snackPosition: SnackPosition.BOTTOM,
       );
     } catch (e) {
-      Get.snackbar('Error', 'Failed to update anesthesia: $e', snackPosition: SnackPosition.BOTTOM);
+      Get.snackbar(
+        'Error',
+        'Failed to update anesthesia: $e',
+        snackPosition: SnackPosition.BOTTOM,
+      );
     } finally {
       isLoading.value = false;
     }
@@ -267,7 +528,11 @@ class SurgeryController extends GetxController {
         snackPosition: SnackPosition.BOTTOM,
       );
     } catch (e) {
-      Get.snackbar('Error', 'Failed to update nursing record: $e', snackPosition: SnackPosition.BOTTOM);
+      Get.snackbar(
+        'Error',
+        'Failed to update nursing record: $e',
+        snackPosition: SnackPosition.BOTTOM,
+      );
     } finally {
       isLoading.value = false;
     }
@@ -291,13 +556,218 @@ class SurgeryController extends GetxController {
         );
       }
     } catch (e) {
-      Get.snackbar('Error', 'Failed to update operative report: $e', snackPosition: SnackPosition.BOTTOM);
+      Get.snackbar(
+        'Error',
+        'Failed to update operative report: $e',
+        snackPosition: SnackPosition.BOTTOM,
+      );
     } finally {
       isLoading.value = false;
     }
   }
 
-  Future<void> updateSurgeryStatus(SurgeryActionOrder surgery, SurgeryStatus newStatus) async {
+  void bindProceduresForSurgery(String surgeryId) {
+    if (_boundSurgeryId == surgeryId) return;
+    _boundSurgeryId = surgeryId;
+    selectedSurgeryProcedures.bindStream(
+      _surgeryRepo.getSurgeryProcedures(surgeryId),
+    );
+  }
+
+  void bindSurgicalDossier(String surgeryId) {
+    if (surgeryId.isEmpty) return;
+    if (_boundDossierSurgeryId == surgeryId) return;
+    _boundDossierSurgeryId = surgeryId;
+
+    activeWhoChecklist.bindStream(_surgeryRepo.getWhoChecklist(surgeryId));
+    activeAnesthesiaRecord.bindStream(
+      _surgeryRepo.getSurgicalAnesthesiaRecord(surgeryId),
+    );
+    activeNurseRecord.bindStream(
+      _surgeryRepo.getPerioperativeNurseRecord(surgeryId),
+    );
+    activePacuRecord.bindStream(_surgeryRepo.getPacuRecoveryRecord(surgeryId));
+    bindProceduresForSurgery(surgeryId);
+  }
+
+  Future<void> saveWhoChecklist(WhoSurgicalChecklist checklist) async {
+    try {
+      isLoading.value = true;
+      await _surgeryRepo.saveWhoChecklist(checklist);
+      Get.snackbar('Checklist Saved', 'WHO Surgical Safety Checklist updated.');
+    } catch (e) {
+      Get.snackbar('Save Failed', 'Could not save WHO checklist: $e');
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
+  Future<void> saveAnesthesiaRecord(SurgicalAnesthesiaRecord record) async {
+    try {
+      isLoading.value = true;
+      await _surgeryRepo.saveSurgicalAnesthesiaRecord(record);
+      Get.snackbar('Anesthesia Saved', 'Anesthesia record updated.');
+    } catch (e) {
+      Get.snackbar('Save Failed', 'Could not save anesthesia record: $e');
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
+  Future<void> saveNurseRecord(PerioperativeNurseRecord record) async {
+    try {
+      isLoading.value = true;
+      await _surgeryRepo.savePerioperativeNurseRecord(record);
+      Get.snackbar('Nursing Record Saved', 'Intra-op nursing & counts updated.');
+    } catch (e) {
+      Get.snackbar('Save Failed', 'Could not save nurse record: $e');
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
+  Future<void> savePacuRecord(PacuRecoveryRecord record) async {
+    try {
+      isLoading.value = true;
+      await _surgeryRepo.savePacuRecoveryRecord(record);
+      Get.snackbar('PACU Record Saved', 'PACU recovery record updated.');
+    } catch (e) {
+      Get.snackbar('Save Failed', 'Could not save PACU record: $e');
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
+  Stream<List<SurgicalProcedure>> getProceduresStream(String surgeryId) {
+    return _surgeryRepo.getSurgeryProcedures(surgeryId);
+  }
+
+  Future<String> addProcedure({
+    required String surgeryId,
+    required String patientId,
+    required String encounterId,
+    required String procedureName,
+    AnatomicalRegion anatomicalRegion = AnatomicalRegion.abdomen,
+    Laterality laterality = Laterality.na,
+    String? specialty,
+    String? surgeonName,
+    String? surgeonId,
+    String? assistantName,
+    String? assistantId,
+    bool isPrimary = false,
+    DateTime? startTime,
+    DateTime? endTime,
+    String? findings,
+    String? procedureDescription,
+    String? surgicalTechnique,
+    String? implantsOrHardware,
+    String? preOpDiagnosis,
+    String? postOpDiagnosis,
+    String? patientPosition,
+    String? surgicalNotes,
+    String? postOpPlan,
+    int? estimatedBloodLossMl,
+  }) async {
+    try {
+      isLoading.value = true;
+      final auth = Get.find<AuthService>();
+      final now = DateTime.now();
+      final procedure = SurgicalProcedure(
+        id: '',
+        surgeryId: surgeryId,
+        patientId: patientId,
+        encounterId: encounterId,
+        procedureName: procedureName.trim(),
+        anatomicalRegion: anatomicalRegion,
+        laterality: laterality,
+        specialty: specialty,
+        isPrimary: isPrimary,
+        surgeonName: surgeonName,
+        surgeonId: surgeonId,
+        assistantName: assistantName,
+        assistantId: assistantId,
+        startTime: startTime,
+        endTime: endTime,
+        findings: findings,
+        procedureDescription: procedureDescription,
+        surgicalTechnique: surgicalTechnique,
+        implantsOrHardware: implantsOrHardware,
+        preOpDiagnosis: preOpDiagnosis,
+        postOpDiagnosis: postOpDiagnosis,
+        patientPosition: patientPosition,
+        surgicalNotes: surgicalNotes,
+        postOpPlan: postOpPlan,
+        estimatedBloodLossMl: estimatedBloodLossMl,
+        createdBy: auth.currentUser?.name ?? 'Clinician',
+        createdById: auth.currentUser?.uid,
+        createdAt: now,
+        updatedAt: now,
+      );
+
+      final id = await _surgeryRepo.addProcedure(procedure);
+      Get.snackbar(
+        'Procedure Added',
+        '$procedureName recorded successfully.',
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return id;
+    } catch (e) {
+      Get.snackbar(
+        'Error',
+        'Failed to add procedure: $e',
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      rethrow;
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
+  Future<void> updateProcedure(SurgicalProcedure procedure) async {
+    try {
+      isLoading.value = true;
+      final updated = procedure.copyWith(updatedAt: DateTime.now());
+      await _surgeryRepo.updateProcedure(updated);
+      Get.snackbar(
+        'Procedure Updated',
+        '${procedure.procedureName} saved.',
+        snackPosition: SnackPosition.BOTTOM,
+      );
+    } catch (e) {
+      Get.snackbar(
+        'Error',
+        'Failed to update procedure: $e',
+        snackPosition: SnackPosition.BOTTOM,
+      );
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
+  Future<void> deleteProcedure(String procedureId) async {
+    try {
+      isLoading.value = true;
+      await _surgeryRepo.deleteProcedure(procedureId);
+      Get.snackbar(
+        'Procedure Deleted',
+        'Procedure removed from operation.',
+        snackPosition: SnackPosition.BOTTOM,
+      );
+    } catch (e) {
+      Get.snackbar(
+        'Error',
+        'Failed to delete procedure: $e',
+        snackPosition: SnackPosition.BOTTOM,
+      );
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
+  Future<void> updateSurgeryStatus(
+    SurgeryActionOrder surgery,
+    SurgeryStatus newStatus,
+  ) async {
     try {
       isLoading.value = true;
       final updated = surgery.copyWith(
@@ -311,7 +781,11 @@ class SurgeryController extends GetxController {
         snackPosition: SnackPosition.BOTTOM,
       );
     } catch (e) {
-      Get.snackbar('Error', 'Failed to update status: $e', snackPosition: SnackPosition.BOTTOM);
+      Get.snackbar(
+        'Error',
+        'Failed to update status: $e',
+        snackPosition: SnackPosition.BOTTOM,
+      );
     } finally {
       isLoading.value = false;
     }
@@ -332,13 +806,20 @@ class SurgeryController extends GetxController {
         snackPosition: SnackPosition.BOTTOM,
       );
     } catch (e) {
-      Get.snackbar('Error', 'Failed to call patient: $e', snackPosition: SnackPosition.BOTTOM);
+      Get.snackbar(
+        'Error',
+        'Failed to call patient: $e',
+        snackPosition: SnackPosition.BOTTOM,
+      );
     } finally {
       isLoading.value = false;
     }
   }
 
-  Future<void> checkInToPreOp(SurgeryActionOrder surgery, {String? notes}) async {
+  Future<void> checkInToPreOp(
+    SurgeryActionOrder surgery, {
+    String? notes,
+  }) async {
     try {
       isLoading.value = true;
       final updated = surgery.copyWith(
@@ -354,19 +835,62 @@ class SurgeryController extends GetxController {
         snackPosition: SnackPosition.BOTTOM,
       );
     } catch (e) {
-      Get.snackbar('Error', 'Failed to check-in patient: $e', snackPosition: SnackPosition.BOTTOM);
+      Get.snackbar(
+        'Error',
+        'Failed to check-in patient: $e',
+        snackPosition: SnackPosition.BOTTOM,
+      );
     } finally {
       isLoading.value = false;
     }
   }
 
-  Future<void> transferToOT(
+  Future<bool> transferToOT(
     SurgeryActionOrder surgery, {
     String? operatingRoom,
   }) async {
     try {
       isLoading.value = true;
-      final effectiveRoom = operatingRoom ?? surgery.operatingRoom;
+      final effectiveRoom = (operatingRoom ?? surgery.operatingRoom)?.trim();
+      if (effectiveRoom == null ||
+          effectiveRoom.isEmpty ||
+          effectiveRoom.toLowerCase() == 'tbd' ||
+          effectiveRoom.toLowerCase() == 'unassigned') {
+        if (Get.context != null) {
+          Get.snackbar(
+            'Operating Theater Required',
+            'Please assign an Operating Theater before transferring the patient.',
+            snackPosition: SnackPosition.BOTTOM,
+            backgroundColor: const Color(0xFFEF4444).withValues(alpha: 0.95),
+            colorText: Colors.white,
+            duration: const Duration(seconds: 4),
+          );
+        }
+        return false;
+      }
+
+      final occupying = getOccupyingSurgeryForOT(
+        effectiveRoom,
+        excludeSurgeryId: surgery.id,
+      );
+      if (occupying != null) {
+        if (Get.context != null) {
+          final roomName = getRoomDisplayName(effectiveRoom);
+          final procName = occupying.procedureName.isNotEmpty
+              ? occupying.procedureName
+              : 'Active Procedure';
+          Get.snackbar(
+            'Operating Theater Occupied',
+            '$roomName is currently holding another patient with surgery in progress ($procName). Cannot transfer.',
+            snackPosition: SnackPosition.BOTTOM,
+            backgroundColor: const Color(0xFFD97706).withValues(alpha: 0.95),
+            colorText: Colors.white,
+            duration: const Duration(seconds: 4),
+          );
+        }
+        return false;
+      }
+
       final updated = surgery.copyWith(
         status: SurgeryStatus.inProgress.name,
         operatingRoom: effectiveRoom,
@@ -374,19 +898,33 @@ class SurgeryController extends GetxController {
         updatedAt: DateTime.now(),
       );
       await _surgeryRepo.updateSurgery(updated);
-      Get.snackbar(
-        'Wheels In (OT)',
-        'Patient transferred to ${effectiveRoom ?? "Operation Theater"}. Surgery in progress.',
-        snackPosition: SnackPosition.BOTTOM,
-      );
+      if (Get.context != null) {
+        final roomName = getRoomDisplayName(effectiveRoom);
+        Get.snackbar(
+          'Wheels In (OT)',
+          'Patient transferred to $roomName. Surgery in progress.',
+          snackPosition: SnackPosition.BOTTOM,
+        );
+      }
+      return true;
     } catch (e) {
-      Get.snackbar('Error', 'Failed to transfer to OT: $e', snackPosition: SnackPosition.BOTTOM);
+      if (Get.context != null) {
+        Get.snackbar(
+          'Error',
+          'Failed to transfer to OT: $e',
+          snackPosition: SnackPosition.BOTTOM,
+        );
+      }
+      return false;
     } finally {
       isLoading.value = false;
     }
   }
 
-  Future<void> transferToPACU(SurgeryActionOrder surgery, {String? notes}) async {
+  Future<void> transferToPACU(
+    SurgeryActionOrder surgery, {
+    String? notes,
+  }) async {
     try {
       isLoading.value = true;
       final updated = surgery.copyWith(
@@ -402,13 +940,20 @@ class SurgeryController extends GetxController {
         snackPosition: SnackPosition.BOTTOM,
       );
     } catch (e) {
-      Get.snackbar('Error', 'Failed to transfer to PACU: $e', snackPosition: SnackPosition.BOTTOM);
+      Get.snackbar(
+        'Error',
+        'Failed to transfer to PACU: $e',
+        snackPosition: SnackPosition.BOTTOM,
+      );
     } finally {
       isLoading.value = false;
     }
   }
 
-  Future<void> dischargeFromPACU(SurgeryActionOrder surgery, {String? notes}) async {
+  Future<void> dischargeFromPACU(
+    SurgeryActionOrder surgery, {
+    String? notes,
+  }) async {
     try {
       isLoading.value = true;
       final updated = surgery.copyWith(
@@ -424,13 +969,101 @@ class SurgeryController extends GetxController {
         snackPosition: SnackPosition.BOTTOM,
       );
     } catch (e) {
-      Get.snackbar('Error', 'Failed to discharge from PACU: $e', snackPosition: SnackPosition.BOTTOM);
+      Get.snackbar(
+        'Error',
+        'Failed to discharge from PACU: $e',
+        snackPosition: SnackPosition.BOTTOM,
+      );
     } finally {
       isLoading.value = false;
     }
   }
 
-  Future<void> cancelSurgery(SurgeryActionOrder surgery, {required String reason}) async {
+  void _notify(String title, String message, {SnackPosition snackPosition = SnackPosition.BOTTOM}) {
+    if (Get.context != null) {
+      Get.snackbar(title, message, snackPosition: snackPosition);
+    }
+  }
+
+  Future<void> revertSurgeryStage(SurgeryActionOrder surgery) async {
+    final status = SurgeryStatus.fromString(surgery.status);
+    SurgeryActionOrder updated;
+    String revertMessage;
+
+    switch (status) {
+      case SurgeryStatus.called:
+        updated = surgery.copyWith(
+          status: SurgeryStatus.scheduled.name,
+          clearCalledAt: true,
+          updatedAt: DateTime.now(),
+        );
+        revertMessage = 'Reverted to Scheduled & Queue';
+        break;
+      case SurgeryStatus.preOpCheckedIn:
+        updated = surgery.copyWith(
+          status: SurgeryStatus.called.name,
+          clearPreOpCheckedInAt: true,
+          updatedAt: DateTime.now(),
+        );
+        revertMessage = 'Reverted to Called (En Route)';
+        break;
+      case SurgeryStatus.inProgress:
+        updated = surgery.copyWith(
+          status: SurgeryStatus.preOpCheckedIn.name,
+          clearWheelsInAt: true,
+          updatedAt: DateTime.now(),
+        );
+        revertMessage = 'Reverted to Pre-Op Holding';
+        break;
+      case SurgeryStatus.postOpRecovery:
+        updated = surgery.copyWith(
+          status: SurgeryStatus.inProgress.name,
+          clearPacuArrivedAt: true,
+          updatedAt: DateTime.now(),
+        );
+        revertMessage = 'Reverted to Operation Theater (In Progress)';
+        break;
+      case SurgeryStatus.completed:
+        updated = surgery.copyWith(
+          status: SurgeryStatus.postOpRecovery.name,
+          clearDischargedAt: true,
+          updatedAt: DateTime.now(),
+        );
+        revertMessage = 'Reverted to Post-Op PACU Recovery';
+        break;
+      case SurgeryStatus.cancelled:
+      case SurgeryStatus.postponed:
+        updated = surgery.copyWith(
+          status: SurgeryStatus.scheduled.name,
+          clearCancelReason: true,
+          clearPostponementReason: true,
+          updatedAt: DateTime.now(),
+        );
+        revertMessage = 'Reopened and returned to Scheduled & Queue';
+        break;
+      case SurgeryStatus.pending:
+      case SurgeryStatus.scheduled:
+        return;
+    }
+
+    try {
+      isLoading.value = true;
+      await _surgeryRepo.updateSurgery(updated);
+      _notify(
+        'Stage Reverted',
+        '${surgery.procedureName.isNotEmpty ? surgery.procedureName : "Surgery"}: $revertMessage',
+      );
+    } catch (e) {
+      _notify('Error', 'Failed to revert stage: $e');
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
+  Future<void> cancelSurgery(
+    SurgeryActionOrder surgery, {
+    required String reason,
+  }) async {
     try {
       isLoading.value = true;
       final cancelledSurgery = surgery.copyWith(
@@ -439,17 +1072,14 @@ class SurgeryController extends GetxController {
         updatedAt: DateTime.now(),
       );
       await _surgeryRepo.updateSurgery(cancelledSurgery);
-      Get.snackbar(
-        'Surgery Cancelled',
-        'Reason: $reason',
-        snackPosition: SnackPosition.BOTTOM,
-      );
+      _notify('Surgery Cancelled', 'Reason: $reason');
     } catch (e) {
-      Get.snackbar('Error', 'Failed to cancel surgery: $e', snackPosition: SnackPosition.BOTTOM);
+      _notify('Error', 'Failed to cancel surgery: $e');
     } finally {
       isLoading.value = false;
     }
   }
+
   Future<void> postponeSurgery(
     SurgeryActionOrder surgery, {
     required DateTime newDate,
@@ -481,13 +1111,12 @@ class SurgeryController extends GetxController {
 
       await _surgeryRepo.updateSurgery(updatedOld);
 
-      Get.snackbar(
+      _notify(
         'Surgery Postponed',
         'Postponed to: ${newDate.toLocal()}\nNew entry created and linked.',
-        snackPosition: SnackPosition.BOTTOM,
       );
     } catch (e) {
-      Get.snackbar('Error', 'Failed to postpone surgery: $e', snackPosition: SnackPosition.BOTTOM);
+      _notify('Error', 'Failed to postpone surgery: $e');
     } finally {
       isLoading.value = false;
     }
@@ -496,6 +1125,8 @@ class SurgeryController extends GetxController {
   Future<void> updateSurgeryRecord(
     SurgeryActionOrder surgery, {
     String? operatingRoom,
+    int? sequence,
+    String? urgency,
     int? priority,
     DateTime? scheduledDateTime,
     String? operationName,
@@ -518,10 +1149,14 @@ class SurgeryController extends GetxController {
     SurgeryStatus? status,
     String? cancelReason,
     String? postponementReason,
+    DamageControlRecord? damageControl,
   }) async {
     try {
       isLoading.value = true;
-      final effectiveAnesDoc = anesthesiaDoctor ?? anesthesiologist ?? surgery.effectiveAnesthesiaDoctor;
+      final effectiveAnesDoc =
+          anesthesiaDoctor ??
+          anesthesiologist ??
+          surgery.effectiveAnesthesiaDoctor;
 
       final currentAnes = surgery.anesthesiaRecord ?? const AnesthesiaRecord();
       final updatedAnes = currentAnes.copyWith(
@@ -543,14 +1178,17 @@ class SurgeryController extends GetxController {
         patientPosition: patientPosition ?? currentOp.patientPosition,
         preOpDiagnosis: preOpDiagnosis ?? currentOp.preOpDiagnosis,
         postOpDiagnosis: postOpDiagnosis ?? currentOp.postOpDiagnosis,
-        procedureDescription: procedureDescription ?? currentOp.procedureDescription,
+        procedureDescription:
+            procedureDescription ?? currentOp.procedureDescription,
         findings: findings ?? currentOp.findings,
         postOpPlan: postOpPlan ?? currentOp.postOpPlan,
         surgicalNotes: surgicalNotes ?? currentOp.surgicalNotes,
+        damageControl: damageControl ?? currentOp.damageControl,
       );
 
       final updated = surgery.copyWith(
-        priority: priority != null ? ActionPriority.fromLevel(priority) : surgery.priority,
+        sequence: sequence ?? priority ?? surgery.sequence,
+        urgency: urgency ?? surgery.urgency,
         status: (status?.name) ?? surgery.status,
         procedureName: operationName ?? surgery.procedureName,
         preferredDate: scheduledDateTime ?? surgery.preferredDate,
@@ -561,6 +1199,7 @@ class SurgeryController extends GetxController {
         anesthesiaRecord: updatedAnes,
         nursingRecord: updatedNurse,
         operativeReport: updatedOp,
+        damageControl: damageControl ?? surgery.damageControl,
         updatedAt: DateTime.now(),
       );
 
@@ -571,7 +1210,11 @@ class SurgeryController extends GetxController {
         snackPosition: SnackPosition.BOTTOM,
       );
     } catch (e) {
-      Get.snackbar('Error', 'Failed to update surgery: $e', snackPosition: SnackPosition.BOTTOM);
+      Get.snackbar(
+        'Error',
+        'Failed to update surgery: $e',
+        snackPosition: SnackPosition.BOTTOM,
+      );
     } finally {
       isLoading.value = false;
     }
@@ -629,7 +1272,9 @@ class SurgeryController extends GetxController {
   Future<void> addOT(OperationTheater ot) async {
     try {
       isLoading.value = true;
-      final user = Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
+      final user = Get.isRegistered<AuthService>()
+          ? Get.find<AuthService>().currentUser
+          : null;
       final history = ot.history.isEmpty
           ? [
               MasterDataAuditEvent(
@@ -639,14 +1284,22 @@ class SurgeryController extends GetxController {
                 userName: user?.name ?? 'System',
                 action: 'create',
                 reason: 'Operation theater created',
-              )
+              ),
             ]
           : ot.history;
       final otToSave = ot.copyWith(history: history);
       await _surgeryRepo.addOT(otToSave);
-      Get.snackbar('Success', 'Operation Theater "${ot.name}" added successfully', snackPosition: SnackPosition.BOTTOM);
+      Get.snackbar(
+        'Success',
+        'Operation Theater "${ot.name}" added successfully',
+        snackPosition: SnackPosition.BOTTOM,
+      );
     } catch (e) {
-      Get.snackbar('Error', 'Failed to add operation theater: $e', snackPosition: SnackPosition.BOTTOM);
+      Get.snackbar(
+        'Error',
+        'Failed to add operation theater: $e',
+        snackPosition: SnackPosition.BOTTOM,
+      );
     } finally {
       isLoading.value = false;
     }
@@ -655,7 +1308,9 @@ class SurgeryController extends GetxController {
   Future<void> updateOT(OperationTheater ot, {String? reason}) async {
     try {
       isLoading.value = true;
-      final user = Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
+      final user = Get.isRegistered<AuthService>()
+          ? Get.find<AuthService>().currentUser
+          : null;
       final audit = MasterDataAuditEvent(
         eventId: 'audit_${DateTime.now().millisecondsSinceEpoch}',
         timestamp: DateTime.now(),
@@ -664,13 +1319,19 @@ class SurgeryController extends GetxController {
         action: 'update',
         reason: reason ?? 'Operation theater updated',
       );
-      final updatedOT = ot.copyWith(
-        history: [...ot.history, audit],
-      );
+      final updatedOT = ot.copyWith(history: [...ot.history, audit]);
       await _surgeryRepo.updateOT(updatedOT);
-      Get.snackbar('Success', 'Operation Theater updated successfully', snackPosition: SnackPosition.BOTTOM);
+      Get.snackbar(
+        'Success',
+        'Operation Theater updated successfully',
+        snackPosition: SnackPosition.BOTTOM,
+      );
     } catch (e) {
-      Get.snackbar('Error', 'Failed to update operation theater: $e', snackPosition: SnackPosition.BOTTOM);
+      Get.snackbar(
+        'Error',
+        'Failed to update operation theater: $e',
+        snackPosition: SnackPosition.BOTTOM,
+      );
     } finally {
       isLoading.value = false;
     }
@@ -679,7 +1340,9 @@ class SurgeryController extends GetxController {
   Future<void> archiveOT(OperationTheater ot, {required String reason}) async {
     try {
       isLoading.value = true;
-      final user = Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
+      final user = Get.isRegistered<AuthService>()
+          ? Get.find<AuthService>().currentUser
+          : null;
       final audit = MasterDataAuditEvent(
         eventId: 'audit_${DateTime.now().millisecondsSinceEpoch}',
         timestamp: DateTime.now(),
@@ -693,9 +1356,17 @@ class SurgeryController extends GetxController {
         history: [...ot.history, audit],
       );
       await _surgeryRepo.updateOT(updatedOT);
-      Get.snackbar('OT Archived', 'Operation Theater "${ot.name}" has been archived', snackPosition: SnackPosition.BOTTOM);
+      Get.snackbar(
+        'OT Archived',
+        'Operation Theater "${ot.name}" has been archived',
+        snackPosition: SnackPosition.BOTTOM,
+      );
     } catch (e) {
-      Get.snackbar('Error', 'Failed to archive operation theater: $e', snackPosition: SnackPosition.BOTTOM);
+      Get.snackbar(
+        'Error',
+        'Failed to archive operation theater: $e',
+        snackPosition: SnackPosition.BOTTOM,
+      );
     } finally {
       isLoading.value = false;
     }
@@ -704,7 +1375,9 @@ class SurgeryController extends GetxController {
   Future<void> reactivateOT(OperationTheater ot, {String? reason}) async {
     try {
       isLoading.value = true;
-      final user = Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
+      final user = Get.isRegistered<AuthService>()
+          ? Get.find<AuthService>().currentUser
+          : null;
       final audit = MasterDataAuditEvent(
         eventId: 'audit_${DateTime.now().millisecondsSinceEpoch}',
         timestamp: DateTime.now(),
@@ -718,9 +1391,17 @@ class SurgeryController extends GetxController {
         history: [...ot.history, audit],
       );
       await _surgeryRepo.updateOT(updatedOT);
-      Get.snackbar('OT Reactivated', 'Operation Theater "${ot.name}" is now active', snackPosition: SnackPosition.BOTTOM);
+      Get.snackbar(
+        'OT Reactivated',
+        'Operation Theater "${ot.name}" is now active',
+        snackPosition: SnackPosition.BOTTOM,
+      );
     } catch (e) {
-      Get.snackbar('Error', 'Failed to reactivate operation theater: $e', snackPosition: SnackPosition.BOTTOM);
+      Get.snackbar(
+        'Error',
+        'Failed to reactivate operation theater: $e',
+        snackPosition: SnackPosition.BOTTOM,
+      );
     } finally {
       isLoading.value = false;
     }
@@ -730,9 +1411,17 @@ class SurgeryController extends GetxController {
     try {
       isLoading.value = true;
       await _surgeryRepo.deleteOT(otId);
-      Get.snackbar('Success', 'Operation Theater archived successfully', snackPosition: SnackPosition.BOTTOM);
+      Get.snackbar(
+        'Success',
+        'Operation Theater archived successfully',
+        snackPosition: SnackPosition.BOTTOM,
+      );
     } catch (e) {
-      Get.snackbar('Error', 'Failed to delete operation theater: $e', snackPosition: SnackPosition.BOTTOM);
+      Get.snackbar(
+        'Error',
+        'Failed to delete operation theater: $e',
+        snackPosition: SnackPosition.BOTTOM,
+      );
     } finally {
       isLoading.value = false;
     }
@@ -742,29 +1431,92 @@ class SurgeryController extends GetxController {
     SurgeryActionOrder surgery, {
     required String operatingRoom,
     required int priority,
+  }) => updateSurgeryRoomAndSequence(
+    surgery,
+    operatingRoom: operatingRoom,
+    sequence: priority,
+  );
+
+  Future<void> updateSurgeryRoomAndSequence(
+    SurgeryActionOrder surgery, {
+    required String operatingRoom,
+    required int sequence,
   }) async {
     try {
       isLoading.value = true;
       final updated = surgery.copyWith(
         operatingRoom: operatingRoom,
-        priority: ActionPriority.fromLevel(priority),
+        sequence: sequence,
         updatedAt: DateTime.now(),
       );
       await _surgeryRepo.updateSurgery(updated);
-      final roomName = operationTheaters
+      final roomName =
+          operationTheaters
               .firstWhereOrNull((ot) => ot.id == operatingRoom)
               ?.name ??
           (operatingRoom.isEmpty ? 'Unassigned' : operatingRoom);
       Get.snackbar(
-        'OT & Priority Updated',
-        'Assigned to $roomName with Order #$priority',
+        'OT & Queue Order Updated',
+        'Assigned to $roomName with Order #$sequence',
         snackPosition: SnackPosition.BOTTOM,
       );
     } catch (e) {
-      Get.snackbar('Error', 'Failed to update OT/Priority: $e', snackPosition: SnackPosition.BOTTOM);
+      Get.snackbar(
+        'Error',
+        'Failed to update OT/Order: $e',
+        snackPosition: SnackPosition.BOTTOM,
+      );
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
+  Future<void> reorderOTSurgeries(List<SurgeryActionOrder> reorderedList) async {
+    if (reorderedList.isEmpty) return;
+    try {
+      isLoading.value = true;
+      final baseDate = reorderedList.first.scheduledDateTime;
+      final baseTime = DateTime(
+        baseDate.year,
+        baseDate.month,
+        baseDate.day,
+        baseDate.hour,
+        baseDate.minute,
+      );
+
+      for (int i = 0; i < reorderedList.length; i++) {
+        final s = reorderedList[i];
+        final targetSequence = i + 1;
+        final targetTime = baseTime.add(Duration(minutes: i * 30));
+
+        final updated = s.copyWith(
+          sequence: targetSequence,
+          preferredDate: targetTime,
+          updatedAt: DateTime.now(),
+        );
+        await _surgeryRepo.updateSurgery(updated);
+
+        // Update local reactive list
+        final index = surgeries.indexWhere((item) => item.id == s.id);
+        if (index != -1) {
+          surgeries[index] = updated;
+        }
+      }
+      _applyFilters();
+      Get.snackbar(
+        'Queue Order Updated',
+        'OT queue sequence has been updated.',
+        snackPosition: SnackPosition.BOTTOM,
+        duration: const Duration(seconds: 2),
+      );
+    } catch (e) {
+      Get.snackbar(
+        'Error',
+        'Failed to reorder OT queue: $e',
+        snackPosition: SnackPosition.BOTTOM,
+      );
     } finally {
       isLoading.value = false;
     }
   }
 }
-

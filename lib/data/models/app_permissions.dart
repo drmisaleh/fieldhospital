@@ -1,0 +1,308 @@
+/// Role ids the system itself depends on.
+///
+/// Roles are otherwise dynamic rows in `public.roles`, but `admin` is the
+/// bootstrap identity: it bypasses every permission check (in `can()`, in
+/// `RoleDefinition.hasPermission`, and in the database's `has_permission()`),
+/// so it must never be revocable through the roles UI. Referencing it through
+/// this constant keeps that assumption greppable instead of scattering the
+/// literal 'admin' through models, services and views.
+class AppRoles {
+  static const admin = 'admin';
+}
+
+/// Granular system capabilities for Role-Based Access Control (RBAC).
+class AppPermissionItem {
+  final String code;
+  final String label;
+  final String category;
+  final String description;
+
+  const AppPermissionItem({
+    required this.code,
+    required this.label,
+    required this.category,
+    required this.description,
+  });
+}
+
+class AppPermissions {
+  // --- Intake & Encounters ---
+  static const createEncounter = 'create_encounter';
+  static const editEncounter = 'edit_encounter';
+  static const closeEncounter = 'close_encounter';
+  static const triagePatient = 'triage_patient';
+
+  // --- Measurements & Nursing Care ---
+  static const recordVitals = 'record_vitals';
+  static const recordAnthropometrics = 'record_anthropometrics';
+  static const recordFluids = 'record_fluids';
+  static const nursingCarePlans = 'nursing_care_plans';
+
+  // --- Clinical Decisions ---
+  static const addDiagnosis = 'add_diagnosis';
+  static const createClinicalPlan = 'create_clinical_plan';
+  static const enterProgressNote = 'enter_progress_note';
+
+  // --- Medication & Pharmacy ---
+  static const prescribeMedication = 'prescribe_medication';
+  static const modifyMedicationOrder = 'modify_medication_order';
+  static const administerMedication = 'administer_medication';
+  static const dispenseMedication = 'dispense_medication';
+
+  // --- Surgery & Perioperative ---
+  static const accessOtPortal = 'access_ot_portal';
+  static const scheduleSurgery = 'schedule_surgery';
+  static const editSurgicalChecklist = 'edit_surgical_checklist';
+  static const editAnesthesiaRecord = 'edit_anesthesia_record';
+  static const editOperativeNote = 'edit_operative_note';
+  static const managePacu = 'manage_pacu';
+
+  // --- Portals & Diagnostics ---
+  static const accessErPortal = 'access_er_portal';
+  static const accessOpdPortal = 'access_opd_portal';
+  static const accessInpatientPortal = 'access_inpatient_portal';
+  static const accessLabPortal = 'access_lab_portal';
+  static const enterLabResults = 'enter_lab_results';
+  static const accessRadiologyPortal = 'access_radiology_portal';
+  static const uploadImaging = 'upload_imaging';
+
+  // --- Administration & Safety ---
+  static const manageUsers = 'manage_users';
+  static const manageRoles = 'manage_roles';
+  static const viewAuditLogs = 'view_audit_logs';
+  static const configureFacility = 'configure_facility';
+  static const deleteRecords = 'delete_records';
+
+  static const List<AppPermissionItem> all = [
+    // Intake & Encounters
+    AppPermissionItem(
+      code: createEncounter,
+      label: 'Create Encounter',
+      category: 'Intake & Encounters',
+      description: 'Register and initiate new OPD, ER, or Inpatient encounters',
+    ),
+    AppPermissionItem(
+      code: editEncounter,
+      label: 'Edit Encounter',
+      category: 'Intake & Encounters',
+      description: 'Update encounter details, triage status, and encounter metadata',
+    ),
+    AppPermissionItem(
+      code: closeEncounter,
+      label: 'Discharge / Close Encounter',
+      category: 'Intake & Encounters',
+      description: 'Discharge patients, complete encounters, and generate discharge summaries',
+    ),
+    AppPermissionItem(
+      code: triagePatient,
+      label: 'Triage Patient',
+      category: 'Intake & Encounters',
+      description: 'Assign and update emergency triage level and acuity',
+    ),
+
+    // Measurements & Nursing Care
+    AppPermissionItem(
+      code: recordVitals,
+      label: 'Record Vitals',
+      category: 'Measurements & Nursing Care',
+      description: 'Record and update blood pressure, heart rate, temperature, SpO2',
+    ),
+    AppPermissionItem(
+      code: recordAnthropometrics,
+      label: 'Record Anthropometrics',
+      category: 'Measurements & Nursing Care',
+      description: 'Log height, weight, BMI, and growth parameters',
+    ),
+    AppPermissionItem(
+      code: recordFluids,
+      label: 'Record Fluid Balance',
+      category: 'Measurements & Nursing Care',
+      description: 'Log input and output fluids, drains, urine, and IV balance',
+    ),
+    AppPermissionItem(
+      code: nursingCarePlans,
+      label: 'Nursing Care Plans',
+      category: 'Measurements & Nursing Care',
+      description: 'Create and document bedside nursing instructions and care activities',
+    ),
+
+    // Clinical Decisions
+    AppPermissionItem(
+      code: addDiagnosis,
+      label: 'Add & Manage Diagnoses',
+      category: 'Clinical Decisions',
+      description: 'Enter working, differential, and confirmed patient diagnoses',
+    ),
+    AppPermissionItem(
+      code: createClinicalPlan,
+      label: 'Create Clinical Plan',
+      category: 'Clinical Decisions',
+      description: 'Formulate physician orders, management plans, and consultations',
+    ),
+    AppPermissionItem(
+      code: enterProgressNote,
+      label: 'Enter Progress Notes',
+      category: 'Clinical Decisions',
+      description: 'Write daily clinical progress notes and assessments',
+    ),
+
+    // Medication & Pharmacy
+    AppPermissionItem(
+      code: prescribeMedication,
+      label: 'Prescribe Medication',
+      category: 'Medication & Pharmacy',
+      description: 'Author new medication prescriptions and fluid orders',
+    ),
+    AppPermissionItem(
+      code: modifyMedicationOrder,
+      label: 'Modify / Discontinue Medication',
+      category: 'Medication & Pharmacy',
+      description: 'Adjust dosages, hold, resume, or cancel active medication orders',
+    ),
+    AppPermissionItem(
+      code: administerMedication,
+      label: 'Administer Medication (MAR)',
+      category: 'Medication & Pharmacy',
+      description: 'Confirm dose administration on the Medication Administration Record',
+    ),
+    AppPermissionItem(
+      code: dispenseMedication,
+      label: 'Dispense Medication',
+      category: 'Medication & Pharmacy',
+      description: 'Pharmacy dispensing, inventory verification, and distribution',
+    ),
+
+    // Surgery & Perioperative
+    AppPermissionItem(
+      code: accessOtPortal,
+      label: 'Access OT Portal',
+      category: 'Surgery & Perioperative',
+      description: 'View operating theater schedules, surgical lists, and calendar',
+    ),
+    AppPermissionItem(
+      code: scheduleSurgery,
+      label: 'Schedule Surgery',
+      category: 'Surgery & Perioperative',
+      description: 'Book theater time, prioritize procedures, and assign surgical teams',
+    ),
+    AppPermissionItem(
+      code: editSurgicalChecklist,
+      label: 'Edit WHO Checklist',
+      category: 'Surgery & Perioperative',
+      description: 'Complete Sign In, Time Out, and Sign Out surgical safety checks',
+    ),
+    AppPermissionItem(
+      code: editAnesthesiaRecord,
+      label: 'Edit Anesthesia Record',
+      category: 'Surgery & Perioperative',
+      description: 'Document pre-op anesthesia assessment and intra-operative monitoring',
+    ),
+    AppPermissionItem(
+      code: editOperativeNote,
+      label: 'Edit Operative Note',
+      category: 'Surgery & Perioperative',
+      description: 'Write and sign surgical procedure operative notes and findings',
+    ),
+    AppPermissionItem(
+      code: managePacu,
+      label: 'Manage PACU & Recovery',
+      category: 'Surgery & Perioperative',
+      description: 'Record recovery room Aldrete scores and authorize PACU discharge',
+    ),
+
+    // Portals & Diagnostics
+    AppPermissionItem(
+      code: accessErPortal,
+      label: 'Access ER Portal',
+      category: 'Portals & Diagnostics',
+      description: 'View emergency department board, triage queue, and beds',
+    ),
+    AppPermissionItem(
+      code: accessOpdPortal,
+      label: 'Access OPD Portal',
+      category: 'Portals & Diagnostics',
+      description: 'View outpatient clinics, appointment queues, and consults',
+    ),
+    AppPermissionItem(
+      code: accessInpatientPortal,
+      label: 'Access Inpatient Portal',
+      category: 'Portals & Diagnostics',
+      description: 'View hospital wards, bed census, and admitted patients',
+    ),
+    AppPermissionItem(
+      code: accessLabPortal,
+      label: 'Access Laboratory Portal',
+      category: 'Portals & Diagnostics',
+      description: 'View laboratory request queue and test processing board',
+    ),
+    AppPermissionItem(
+      code: enterLabResults,
+      label: 'Enter Lab Results',
+      category: 'Portals & Diagnostics',
+      description: 'Input test values, flags, and publish verified lab reports',
+    ),
+    AppPermissionItem(
+      code: accessRadiologyPortal,
+      label: 'Access Radiology Portal',
+      category: 'Portals & Diagnostics',
+      description: 'View radiology orders, modalities, and imaging worklist',
+    ),
+    AppPermissionItem(
+      code: uploadImaging,
+      label: 'Upload / Report Imaging',
+      category: 'Portals & Diagnostics',
+      description: 'Upload imaging studies, X-ray captures, and radiologist impressions',
+    ),
+
+    // Administration & Safety
+    AppPermissionItem(
+      code: manageUsers,
+      label: 'Manage Staff Users',
+      category: 'Administration & Safety',
+      description: 'Create staff accounts, toggle status, and reset credentials',
+    ),
+    AppPermissionItem(
+      code: manageRoles,
+      label: 'Manage Roles & Permissions',
+      category: 'Administration & Safety',
+      description: 'Create custom roles and configure permission matrices',
+    ),
+    AppPermissionItem(
+      code: viewAuditLogs,
+      label: 'View Audit Logs',
+      category: 'Administration & Safety',
+      description: 'Inspect clinical and administrative audit event trails',
+    ),
+    AppPermissionItem(
+      code: configureFacility,
+      label: 'Configure Facility & Settings',
+      category: 'Administration & Safety',
+      description: 'Manage wards, beds, clinics, theaters, and system config',
+    ),
+    AppPermissionItem(
+      code: deleteRecords,
+      label: 'Delete Clinical Records',
+      category: 'Administration & Safety',
+      description: 'Administrative deletion or archiving of erroneous records',
+    ),
+  ];
+
+  /// Get permissions grouped by their category.
+  static Map<String, List<AppPermissionItem>> get groupedByCategory {
+    final Map<String, List<AppPermissionItem>> grouped = {};
+    for (final item in all) {
+      grouped.putIfAbsent(item.category, () => []).add(item);
+    }
+    return grouped;
+  }
+
+  /// Look up label by permission code.
+  static String getLabel(String code) {
+    return all.firstWhere((p) => p.code == code, orElse: () => AppPermissionItem(
+      code: code,
+      label: code,
+      category: 'Other',
+      description: '',
+    )).label;
+  }
+}

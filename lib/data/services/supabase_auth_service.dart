@@ -2,18 +2,11 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../models/role_definition.dart';
 import '../models/user_profile.dart';
 import 'auth_service.dart';
 
-/// Phase 3: Supabase Auth implementation of [AuthService].
-///
-/// Operational requirement: the Supabase project's Auth settings must have
-/// "Confirm email" disabled (or register() needs to change) — Firebase's
-/// createUserWithEmailAndPassword() logs the user in immediately, and
-/// every call site of register() assumes that. Supabase's signUp() only
-/// returns an active session immediately when email confirmation is off;
-/// otherwise .session is null until the user clicks a confirmation link,
-/// which nothing in this codebase's UI currently handles.
+/// Supabase Auth implementation of [AuthService].
 class SupabaseAuthService implements AuthService {
   SupabaseClient get _db => Supabase.instance.client;
 
@@ -55,15 +48,10 @@ class SupabaseAuthService implements AuthService {
       uid: user.id,
       name: (user.userMetadata?['name'] as String?) ?? 'Medical Staff',
       email: user.email ?? '',
-      role: UserRole.nurse,
+      role: 'nurse',
     );
   }
 
-  /// Mirrors FirebaseAuthService's behavior: if a profile row doesn't exist
-  /// yet for an authenticated user (e.g. the profiles insert during
-  /// register() raced or failed), fall back to a default profile and write
-  /// it back with upsert — self-provisioning, which `profiles_insert`'s RLS
-  /// policy allows (`auth.uid() = id and role <> 'admin'`).
   Future<UserProfile> _loadOrCreateFallbackProfile(User user) async {
     final row = await _db.from('profiles').select().eq('id', user.id).maybeSingle();
     if (row != null) {
@@ -74,7 +62,7 @@ class SupabaseAuthService implements AuthService {
       'id': fallback.uid,
       'name': fallback.name,
       'email': fallback.email,
-      'role': fallback.role.name,
+      'role': fallback.role,
       'is_active': true,
       'history': [],
     });
@@ -104,7 +92,7 @@ class SupabaseAuthService implements AuthService {
     String email,
     String password,
     String name,
-    UserRole role,
+    String role,
   ) async {
     final response = await _db.auth.signUp(
       email: email,
@@ -121,7 +109,7 @@ class SupabaseAuthService implements AuthService {
       'id': profile.uid,
       'name': profile.name,
       'email': profile.email,
-      'role': profile.role.name,
+      'role': profile.role,
       'is_active': true,
       'history': [],
     });
@@ -153,16 +141,6 @@ class SupabaseAuthService implements AuthService {
     return rows.map((row) => UserProfile.fromMap(_rowToProfileMap(row))).toList();
   }
 
-  /// Unlike Firestore (where any authenticated client could always write a
-  /// document directly, Cloud Functions or not), creating a real Supabase
-  /// Auth user requires the service_role key, which must never ship in the
-  /// Flutter app. There is no safe client-side fallback path here — the
-  /// Firebase implementation's "fall back to a Firestore-only shadow user
-  /// with a fake uid" is not just unavailable but actually impossible now:
-  /// profiles.id has a foreign key to auth.users.id, so a fabricated id
-  /// would fail the insert outright. If the Edge Function is unreachable or
-  /// unauthorized, this throws — callers should treat that as terminal, not
-  /// silently degrade.
   @override
   Future<UserProfile> createUser(UserProfile user, String password) async {
     try {
@@ -170,7 +148,7 @@ class SupabaseAuthService implements AuthService {
         'email': user.email,
         'password': password,
         'name': user.name,
-        'role': user.role.name,
+        'role': user.role,
         'isActive': user.isActive,
       });
       final data = response.data as Map<String, dynamic>;
@@ -197,7 +175,7 @@ class SupabaseAuthService implements AuthService {
       'id': user.uid,
       'name': user.name,
       'email': user.email,
-      'role': user.role.name,
+      'role': user.role,
       'theme_mode': user.themeMode,
       'photo_url': user.photoUrl,
       'is_active': user.isActive,
@@ -217,11 +195,6 @@ class SupabaseAuthService implements AuthService {
     }
   }
 
-  /// Matches FirebaseAuthService exactly: deletes only the profile row, not
-  /// the underlying auth account (Firestore's deleteUser() only ever
-  /// deleted the Firestore `users` doc, never called Firebase Admin to
-  /// remove the actual Auth user — same limitation, faithfully preserved
-  /// rather than silently "fixed" into different behavior).
   @override
   Future<void> deleteUser(String uid) async {
     await _db.from('profiles').delete().eq('id', uid);
@@ -231,6 +204,51 @@ class SupabaseAuthService implements AuthService {
   Future<void> logout() async {
     await _db.auth.signOut();
     _currentUser.value = null;
+  }
+
+  // --- Dynamic Role Management ---
+
+  /// Fails closed on purpose.
+  ///
+  /// This previously fell back to [MockAuthService.mockRoles] on any error, so
+  /// a network blip or an RLS denial silently authorized the session against a
+  /// hardcoded matrix that does not match the deployed one — and roles absent
+  /// from the mock (pharmacist, anesthetist, anything custom) collapsed to zero
+  /// permissions with nothing shown to the user. Authorization data is not
+  /// something to guess at: surface the failure and let the caller decide.
+  @override
+  Future<List<RoleDefinition>> getRoles() async {
+    final rows = await _db.from('roles').select().order('name');
+    return (rows as List)
+        .map((r) => RoleDefinition.fromMap(Map<String, dynamic>.from(r)))
+        .toList();
+  }
+
+  @override
+  Future<RoleDefinition> createRole(RoleDefinition role) async {
+    final row = await _db.from('roles').insert(role.toMap()).select().single();
+    return RoleDefinition.fromMap(row);
+  }
+
+  @override
+  Future<RoleDefinition> updateRole(RoleDefinition role) async {
+    final row = await _db
+        .from('roles')
+        .update({
+          'name': role.name,
+          'description': role.description,
+          'permissions': role.permissions,
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
+        })
+        .eq('id', role.id)
+        .select()
+        .single();
+    return RoleDefinition.fromMap(row);
+  }
+
+  @override
+  Future<void> deleteRole(String roleId) async {
+    await _db.from('roles').delete().eq('id', roleId);
   }
 
   void dispose() {
