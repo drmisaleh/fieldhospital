@@ -69,15 +69,22 @@ Deno.serve(async (req: Request) => {
 
     const { data: callerProfile } = await callerClient
       .from("profiles")
-      .select("role")
+      .select("name")
       .eq("id", caller.id)
       .maybeSingle();
 
-    if (!callerProfile || callerProfile.role !== "admin") {
+    // Ask the database rather than comparing against a hardcoded role id:
+    // roles are dynamic now, has_permission() handles the admin bypass, and it
+    // refuses a caller whose own account has been deactivated.
+    const { data: allowed, error: permError } = await callerClient.rpc(
+      "has_permission",
+      { p_perm: "manage_users" },
+    );
+    if (permError || allowed !== true) {
       return jsonResponse(403, {
         error: {
           code: "permission-denied",
-          message: "Only system administrators can create new staff accounts.",
+          message: "Creating staff accounts requires the manage_users permission.",
         },
       });
     }

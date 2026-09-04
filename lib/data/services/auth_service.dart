@@ -211,6 +211,12 @@ class MockAuthService implements AuthService {
       ),
     );
 
+    if (!found.isActive) {
+      throw Exception(
+        'This account has been disabled. Contact a system administrator.',
+      );
+    }
+
     _currentUser.value = found;
     _authController.add(found);
     return found;

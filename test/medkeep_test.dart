@@ -6,6 +6,7 @@ import 'package:icrc_fieldhospital/data/models/clinical_entry.dart';
 import 'package:icrc_fieldhospital/data/models/surgical_record.dart';
 import 'package:icrc_fieldhospital/data/models/user_profile.dart';
 import 'package:icrc_fieldhospital/data/models/role_definition.dart';
+import 'package:icrc_fieldhospital/data/services/auth_service.dart';
 import 'package:icrc_fieldhospital/data/models/app_permissions.dart';
 import 'package:icrc_fieldhospital/data/models/ward.dart';
 import 'package:icrc_fieldhospital/data/models/operation_theater.dart';
@@ -319,6 +320,29 @@ void main() {
       );
       expect(nurseProfile.isNurse, isTrue);
       expect(nurseProfile.isDoctor, isFalse);
+    });
+
+    test('a deactivated account cannot sign in', () async {
+      final auth = MockAuthService();
+
+      // mockStaff ships one disabled account (the lab technician). Before
+      // session revocation was wired up, is_active was a cosmetic flag and this
+      // login succeeded.
+      await expectLater(
+        auth.login('lab@icrc-hospital.org', 'pw'),
+        throwsA(
+          isA<Exception>().having(
+            (e) => e.toString(),
+            'message',
+            contains('disabled'),
+          ),
+        ),
+      );
+
+      // An active account is unaffected.
+      final active = await auth.login('nurse@icrc-hospital.org', 'pw');
+      expect(active.isActive, isTrue);
+      expect(auth.currentUser?.uid, equals(active.uid));
     });
 
     test('role display names resolve through the live roles table', () {

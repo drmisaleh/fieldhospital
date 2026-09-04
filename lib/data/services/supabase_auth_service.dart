@@ -21,7 +21,16 @@ class SupabaseAuthService implements AuthService {
         return;
       }
       try {
-        _currentUser.value = await _loadOrCreateFallbackProfile(user);
+        final profile = await _loadOrCreateFallbackProfile(user);
+        if (!profile.isActive) {
+          // Deactivated while signed in: the access token stays cryptographically
+          // valid until it expires, so end the session here rather than leaving
+          // the shell up with every query denied by RLS.
+          await _db.auth.signOut();
+          _currentUser.value = null;
+          return;
+        }
+        _currentUser.value = profile;
       } catch (e) {
         debugPrint('Error loading user profile: $e');
         _currentUser.value = _fallbackProfile(user);
@@ -83,6 +92,15 @@ class SupabaseAuthService implements AuthService {
       throw Exception('Authentication failed: User account not found.');
     }
     final profile = await _loadOrCreateFallbackProfile(user);
+    if (!profile.isActive) {
+      // Belt and braces: the ban should already have blocked sign-in, but an
+      // account disabled before this function was deployed would not be banned.
+      await _db.auth.signOut();
+      _currentUser.value = null;
+      throw Exception(
+        'This account has been disabled. Contact a system administrator.',
+      );
+    }
     _currentUser.value = profile;
     return profile;
   }
@@ -181,15 +199,51 @@ class SupabaseAuthService implements AuthService {
       'is_active': user.isActive,
       'history': user.history.map((e) => e.toMap()).toList(),
     });
+    // The admin screen disables accounts through here (toggleUserStatus builds
+    // the audit entry and calls updateUser), so the ban state has to be synced
+    // on this path too. Idempotent: re-asserting the current state is a no-op.
+    await _setAccountActive(user.uid, user.isActive);
     if (_currentUser.value?.uid == user.uid) {
       _currentUser.value = user;
     }
     return user;
   }
 
+
+  /// Writes [isActive] and, when deactivating, revokes the account's auth
+  /// sessions.
+  ///
+  /// This has to go through an edge function: revoking a session needs the auth
+  /// admin API, which needs the service_role key, which must never reach the
+  /// client. Writing `is_active` straight from here would leave the account
+  /// locked out of data by RLS but still holding a live session.
+  Future<void> _setAccountActive(String uid, bool isActive) async {
+    try {
+      final response = await _db.functions.invoke('set-user-active', body: {
+        'userId': uid,
+        'isActive': isActive,
+      });
+      final data = response.data;
+      if (data is Map && data['success'] == true) return;
+      throw Exception('set-user-active did not report success: $data');
+    } on FunctionException catch (e) {
+      String? message;
+      final details = e.details;
+      if (details is Map) {
+        final error = details['error'];
+        if (error is Map && error['message'] is String) {
+          message = error['message'] as String;
+        }
+      }
+      throw Exception(
+        message ?? 'Failed to update account status (status ${e.status})',
+      );
+    }
+  }
+
   @override
   Future<void> toggleUserActiveStatus(String uid, bool isActive) async {
-    await _db.from('profiles').update({'is_active': isActive}).eq('id', uid);
+    await _setAccountActive(uid, isActive);
     if (_currentUser.value?.uid == uid) {
       _currentUser.value = _currentUser.value!.copyWith(isActive: isActive);
     }
