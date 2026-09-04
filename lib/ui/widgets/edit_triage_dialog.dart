@@ -2,12 +2,30 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../data/models/clinical_service.dart';
+import '../../data/models/app_permissions.dart';
+import '../features/auth/controllers/auth_controller.dart';
 import '../features/patient/controllers/patient_controller.dart';
 
 void showEditTriageDialog(
   BuildContext context,
   ClinicalService encounter,
 ) {
+  // Single chokepoint for every triage badge that opens this dialog. The
+  // database rejects the write anyway (guard_encounter_transitions), but a
+  // raw Postgres exception is not an answer to give a clinician mid-shift.
+  final authCtrl = Get.isRegistered<AuthController>()
+      ? Get.find<AuthController>()
+      : null;
+  if (authCtrl == null || !authCtrl.can(AppPermissions.triagePatient)) {
+    Get.snackbar(
+      'Not Authorized',
+      'Assigning a triage level requires the '
+          '${AppPermissions.getLabel(AppPermissions.triagePatient)} permission.',
+      snackPosition: SnackPosition.BOTTOM,
+    );
+    return;
+  }
+
   final patientCtrl = Get.find<PatientController>();
   ErTriageLevel selectedLevel = encounter.triageLevel ?? ErTriageLevel.nonUrgent;
 

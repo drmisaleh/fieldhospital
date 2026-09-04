@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:board_datetime_picker/board_datetime_picker.dart';
 import '../controllers/patient_controller.dart';
+import '../../../../data/models/app_permissions.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/models/clinical_service.dart';
@@ -290,7 +291,13 @@ class _EncounterFormViewState extends State<EncounterFormView> {
     }
 
     final allergiesVal = allergiesCtrl.text.trim().isNotEmpty ? allergiesCtrl.text.trim() : null;
-    final triageVal = activeType == ServiceType.er ? selectedTriageLevel : null;
+    // Without triage_patient the encounter is created untriaged rather than
+    // rejected: guard_encounter_transitions refuses ANY insert carrying a
+    // triage level, so sending one here would fail the whole ER encounter.
+    final canTriage = Get.isRegistered<AuthController>() &&
+        Get.find<AuthController>().can(AppPermissions.triagePatient);
+    final triageVal =
+        (activeType == ServiceType.er && canTriage) ? selectedTriageLevel : null;
     
     String? referralSourceVal = activeType == ServiceType.er ? selectedReferralSource : null;
     String? referredHospitalVal;
@@ -1284,13 +1291,17 @@ class _EncounterFormViewState extends State<EncounterFormView> {
                     color: isSelected ? level.color : level.color.withValues(alpha: 0.4),
                     width: isSelected ? 2 : 1,
                   ),
-                  onSelected: (selected) {
-                    if (selected) {
-                      setState(() {
-                        selectedTriageLevel = level;
-                      });
-                    }
-                  },
+                  onSelected: Get.isRegistered<AuthController>() &&
+                          Get.find<AuthController>()
+                              .can(AppPermissions.triagePatient)
+                      ? (selected) {
+                          if (selected) {
+                            setState(() {
+                              selectedTriageLevel = level;
+                            });
+                          }
+                        }
+                      : null,
                 );
               }).toList(),
             ),

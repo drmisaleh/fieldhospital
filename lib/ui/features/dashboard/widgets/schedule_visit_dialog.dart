@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:board_datetime_picker/board_datetime_picker.dart';
 
+import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/clinical_entry.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/patient.dart';
@@ -116,6 +117,12 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
   final TextEditingController _muacCtrl = TextEditingController();
 
   ErTriageLevel _triageLevel = ErTriageLevel.urgent;
+
+  /// Triage is a permissioned act; without it the visit is scheduled untriaged
+  /// rather than rejected outright by guard_encounter_transitions.
+  bool get _canTriage =>
+      Get.isRegistered<AuthController>() &&
+      Get.find<AuthController>().can(AppPermissions.triagePatient);
   String? _referralSource = 'Self-referred';
   String? _arrivalMode = 'Walk-in';
   String? _arrivalMobility = 'Walking independently';
@@ -379,7 +386,7 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
         timestamp: _visitDateTime,
         createdBy: currentUserId,
         icrcId: icrcId,
-        triageLevel: _triageLevel,
+        triageLevel: _canTriage ? _triageLevel : null,
         referralSource: referralVal,
         referredHospitalName: referredHospital,
         arrivalMode: modeVal,
@@ -1267,13 +1274,15 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
                         : level.color.withValues(alpha: 0.4),
                     width: isSelected ? 2 : 1,
                   ),
-                  onSelected: (selected) {
-                    if (selected) {
-                      setState(() {
-                        _triageLevel = level;
-                      });
-                    }
-                  },
+                  onSelected: _canTriage
+                      ? (selected) {
+                          if (selected) {
+                            setState(() {
+                              _triageLevel = level;
+                            });
+                          }
+                        }
+                      : null,
                 );
               }).toList(),
             ),
