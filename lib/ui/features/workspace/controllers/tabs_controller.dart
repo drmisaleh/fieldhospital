@@ -227,14 +227,17 @@ class TabsController extends GetxController {
     }
   }
 
-  /// Move a tab within the strip. [newIndex] is already adjusted for the
-  /// removal at [oldIndex] — this matches `onReorderItem`, not the older
-  /// `onReorder`, which handed over an unadjusted index.
-  void reorder(int oldIndex, int newIndex) {
-    if (oldIndex < 0 || oldIndex >= tabs.length) return;
-    final target = newIndex.clamp(0, tabs.length - 1);
-    if (target == oldIndex) return;
-    final tab = tabs.removeAt(oldIndex);
+  /// Move [tabId] so it ends up at [targetIndex] in the strip.
+  ///
+  /// Stated as a final position rather than as a pair of before/after indices,
+  /// because the drop target knows where the tab should land and should not
+  /// have to compensate for the removal.
+  void moveToIndex(String tabId, int targetIndex) {
+    final from = tabs.indexWhere((t) => t.id == tabId);
+    if (from < 0) return;
+    final target = targetIndex.clamp(0, tabs.length - 1);
+    if (target == from) return;
+    final tab = tabs.removeAt(from);
     tabs.insert(target, tab);
   }
 

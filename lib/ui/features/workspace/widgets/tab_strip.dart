@@ -38,37 +38,28 @@ class TabStrip extends StatelessWidget {
         child: Row(
           children: [
             Expanded(
-              child: ReorderableListView.builder(
+              child: SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
-                buildDefaultDragHandles: false,
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                itemCount: tabsCtrl.tabs.length,
-                // Deferred a frame on purpose. Obx rebuilds synchronously
-                // when the list changes, so reordering inline would rebuild
-                // this ReorderableListView from inside its own callback while
-                // the drag is still settling. setState-based state gets this
-                // for free; Get does not.
-                onReorderItem: (oldIndex, newIndex) =>
-                    WidgetsBinding.instance.addPostFrameCallback(
-                      (_) => tabsCtrl.reorder(oldIndex, newIndex),
-                    ),
-                proxyDecorator: (child, index, animation) =>
-                    Material(color: Colors.transparent, child: child),
-                itemBuilder: (context, index) {
-                  final tab = tabsCtrl.tabs[index];
-                  return ReorderableDragStartListener(
-                    key: ValueKey(tab.id),
-                    index: index,
-                    child: _TabChip(
-                      tab: tab,
-                      isActive: tab.id == activeId,
-                      onSelect: () => tabsCtrl.activate(tab.id),
-                      onClose: () => _confirmClose(context, tabsCtrl, tab),
-                      isDirty: tabsCtrl.isDirty(tab),
-                      onTogglePin: () => tabsCtrl.togglePinned(tab.id),
-                    ),
-                  );
-                },
+                child: Row(
+                  children: [
+                    for (var i = 0; i < tabsCtrl.tabs.length; i++)
+                      _DraggableTab(
+                        key: ValueKey(tabsCtrl.tabs[i].id),
+                        tab: tabsCtrl.tabs[i],
+                        index: i,
+                        isActive: tabsCtrl.tabs[i].id == activeId,
+                        isDirty: tabsCtrl.isDirty(tabsCtrl.tabs[i]),
+                        onSelect: () => tabsCtrl.activate(tabsCtrl.tabs[i].id),
+                        onClose: () =>
+                            _confirmClose(context, tabsCtrl, tabsCtrl.tabs[i]),
+                        onTogglePin: () =>
+                            tabsCtrl.togglePinned(tabsCtrl.tabs[i].id),
+                        onDropped: (draggedId) =>
+                            tabsCtrl.moveToIndex(draggedId, i),
+                      ),
+                  ],
+                ),
               ),
             ),
             if (tabsCtrl.tabs.length > 1)
@@ -157,6 +148,81 @@ IconData? _kindIcon(TabKind kind) => switch (kind) {
   TabKind.patient || TabKind.encounter => null,
 };
 
+/// A chip that can be picked up and dropped onto another to reorder.
+///
+/// Deliberately plain [Draggable]/[DragTarget] rather than
+/// `ReorderableListView`. The reorderable builds its items during layout and
+/// mutates the list from inside that pass, which — with Get rebuilding
+/// synchronously and the routed page sharing the same layout pass — produced
+/// "A _RenderLayoutBuilder was mutated in _RenderLayoutBuilder.performLayout"
+/// on every drag. These widgets never take over layout, so the failure mode
+/// does not exist.
+class _DraggableTab extends StatelessWidget {
+  final WorkspaceTab tab;
+  final int index;
+  final bool isActive;
+  final bool isDirty;
+  final VoidCallback onSelect;
+  final VoidCallback onClose;
+  final VoidCallback onTogglePin;
+  final ValueChanged<String> onDropped;
+
+  const _DraggableTab({
+    super.key,
+    required this.tab,
+    required this.index,
+    required this.isActive,
+    required this.isDirty,
+    required this.onSelect,
+    required this.onClose,
+    required this.onTogglePin,
+    required this.onDropped,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final chip = _TabChip(
+      tab: tab,
+      isActive: isActive,
+      isDirty: isDirty,
+      onSelect: onSelect,
+      onClose: onClose,
+      onTogglePin: onTogglePin,
+    );
+
+    return DragTarget<String>(
+      onWillAcceptWithDetails: (details) => details.data != tab.id,
+      onAcceptWithDetails: (details) => onDropped(details.data),
+      builder: (context, candidate, rejected) => Row(
+        children: [
+          // Where the dragged tab will land.
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 120),
+            width: candidate.isEmpty ? 0 : 3,
+            height: 22,
+            margin: EdgeInsets.symmetric(horizontal: candidate.isEmpty ? 0 : 2),
+            decoration: BoxDecoration(
+              color: tab.accent,
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+          Draggable<String>(
+            data: tab.id,
+            axis: Axis.horizontal,
+            dragAnchorStrategy: pointerDragAnchorStrategy,
+            feedback: Material(
+              color: Colors.transparent,
+              child: Opacity(opacity: 0.9, child: chip),
+            ),
+            childWhenDragging: Opacity(opacity: 0.3, child: chip),
+            child: chip,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _TabChip extends StatelessWidget {
   final WorkspaceTab tab;
   final bool isActive;
@@ -194,6 +260,9 @@ class _TabChip extends StatelessWidget {
         borderRadius: BorderRadius.circular(8),
         child: InkWell(
           onTap: onSelect,
+          // Shares the gesture arena with the drag: a quick drag reorders, a
+          // press-and-hold pins. Hesitating before dragging therefore pins
+          // instead of picking the tab up.
           onLongPress: onTogglePin,
           borderRadius: BorderRadius.circular(8),
           child: Container(

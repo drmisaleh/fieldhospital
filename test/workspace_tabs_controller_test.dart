@@ -241,25 +241,50 @@ void main() {
     });
   });
 
-  group('reorder', () {
-    test('moves a chart to the requested slot', () {
+  group('moveToIndex', () {
+    test('a tab ends up at the index asked for, moving right', () {
       tabs.syncLocation('/patients/p1');
       tabs.syncLocation('/patients/p2');
       tabs.syncLocation('/patients/p3');
 
-      tabs.reorder(0, 2);
+      tabs.moveToIndex(idOf('p1'), 2);
 
       expect(tabs.tabs.map((t) => t.patientId), ['p2', 'p3', 'p1']);
     });
 
-    test('ignores a no-op or out-of-range move', () {
+    test('and moving left', () {
+      tabs.syncLocation('/patients/p1');
+      tabs.syncLocation('/patients/p2');
+      tabs.syncLocation('/patients/p3');
+
+      tabs.moveToIndex(idOf('p3'), 0);
+
+      expect(tabs.tabs.map((t) => t.patientId), ['p3', 'p1', 'p2']);
+    });
+
+    test('ignores a no-op, an unknown tab, or an out-of-range index', () {
       tabs.syncLocation('/patients/p1');
       tabs.syncLocation('/patients/p2');
 
-      tabs.reorder(0, 0);
-      tabs.reorder(9, 0);
+      tabs.moveToIndex(idOf('p1'), 0);
+      tabs.moveToIndex('nope', 1);
+      tabs.moveToIndex(idOf('p1'), 99);
 
-      expect(tabs.tabs.map((t) => t.patientId), ['p1', 'p2']);
+      expect(tabs.tabs.map((t) => t.patientId), ['p2', 'p1'],
+          reason: 'only the clamped move applied');
+    });
+
+    test('reordering never loses or duplicates a tab', () {
+      for (final p in ['p1', 'p2', 'p3', 'p4']) {
+        tabs.syncLocation('/patients/$p');
+      }
+
+      tabs.moveToIndex(idOf('p4'), 0);
+      tabs.moveToIndex(idOf('p2'), 3);
+
+      expect(tabs.tabs.map((t) => t.patientId).toSet(),
+          {'p1', 'p2', 'p3', 'p4'});
+      expect(tabs.tabs, hasLength(4));
     });
   });
 
