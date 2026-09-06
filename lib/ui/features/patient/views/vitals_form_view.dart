@@ -107,6 +107,7 @@ class _VitalsFormViewState extends State<VitalsFormView> {
       existingVital = activeVital;
 
       _loadVitalToForm(existingVital);
+      _bindDrafts();
       isInitialized = true;
     }
   }
@@ -158,6 +159,26 @@ class _VitalsFormViewState extends State<VitalsFormView> {
       'Form reset to record a new set of vital signs.',
       snackPosition: SnackPosition.BOTTOM,
     );
+  }
+
+  /// Keep what has been typed across a tab switch.
+  ///
+  /// Charts are not kept mounted — leaving one disposes this form — so the
+  /// text lives on the chart's session instead. Bound after
+  /// [_loadVitalToForm], which means a saved record always wins over a draft.
+  void _bindDrafts() {
+    final draft = PatientScope.sessionOrFocused(context)
+        .drafts
+        .form('vitals:${encounter.id}');
+    draft.bindText('bp', bpCtrl);
+    draft.bindText('hr', hrCtrl);
+    draft.bindText('temp', tempCtrl);
+    draft.bindText('rr', rrCtrl);
+    draft.bindText('spo2', spo2Ctrl);
+    draft.bindText('oxygenSource', oxygenSourceCtrl);
+    draft.bindText('oxygenFlowRate', oxygenFlowRateCtrl);
+    draft.bindText('bg', bgCtrl);
+    draft.bindText('urineOutput', urineOutputCtrl);
   }
 
   @override
@@ -561,8 +582,6 @@ class _VitalsFormViewState extends State<VitalsFormView> {
     bool isDark,
     bool isWideScreen,
   ) {
-    final patientCtrl = Get.find<PatientController>();
-
     return Container(
       padding: EdgeInsets.all(isWideScreen ? 24 : 14),
       decoration: BoxDecoration(
@@ -2090,6 +2109,13 @@ class _VitalsFormViewState extends State<VitalsFormView> {
         await patientCtrl.updateVitalEntry(newEntry);
       } else {
         await patientCtrl.addVitalEntry(newEntry);
+      }
+
+      // Saved: the chart no longer holds unsaved work.
+      if (mounted) {
+        PatientScope.sessionOrFocused(context)
+            .drafts
+            .discard('vitals:${encounter.id}');
       }
 
       if (mounted) {

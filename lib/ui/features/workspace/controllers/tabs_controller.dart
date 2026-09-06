@@ -32,11 +32,16 @@ class TabsController extends GetxController {
   final void Function(String? patientId) _focusSession;
   final void Function(String patientId) _releaseSession;
 
+  /// Whether a chart holds in-progress form input. Consulted before evicting
+  /// or closing, so a half-written note is never discarded silently.
+  final bool Function(String patientId) _hasUnsavedWork;
+
   TabsController({
     void Function(String location)? navigate,
     void Function(String title, String message)? notify,
     void Function(String? patientId)? focusSession,
     void Function(String patientId)? releaseSession,
+    bool Function(String patientId)? hasUnsavedWork,
   })  // Lazy on purpose: a direct `AppRouter.router.go` tear-off would build
       // the router while InitialBinding is still registering dependencies.
       : _navigate = navigate ?? ((location) => AppRouter.router.go(location)),
@@ -46,7 +51,13 @@ class TabsController extends GetxController {
                 Get.find<PatientSessionRegistry>().focus(patientId)),
         _releaseSession = releaseSession ??
             ((patientId) =>
-                Get.find<PatientSessionRegistry>().release(patientId));
+                Get.find<PatientSessionRegistry>().release(patientId)),
+        _hasUnsavedWork = hasUnsavedWork ??
+            ((patientId) => Get.find<PatientSessionRegistry>()
+                .session(patientId)
+                .drafts
+                .hasUnsavedDrafts
+                .value);
 
   /// Open tabs, in strip order.
   final RxList<WorkspaceTab> tabs = <WorkspaceTab>[].obs;
@@ -188,7 +199,7 @@ class TabsController extends GetxController {
 
   void closeAll({bool keepDirty = true}) {
     final removed = tabs
-        .where((t) => !t.pinned && (!keepDirty || !t.dirty))
+        .where((t) => !t.pinned && (!keepDirty || !isDirty(t)))
         .toList();
     tabs.removeWhere(removed.contains);
     for (final tab in removed) {
@@ -210,6 +221,14 @@ class TabsController extends GetxController {
     if (target == oldIndex) return;
     final tab = tabs.removeAt(oldIndex);
     tabs.insert(target, tab);
+  }
+
+  /// Whether [tab] holds unsaved work — its own flag, or a form draft in its
+  /// chart. Drafts are the real source now that forms keep them.
+  bool isDirty(WorkspaceTab tab) {
+    if (tab.dirty) return true;
+    final patientId = tab.patientId;
+    return patientId != null && _hasUnsavedWork(patientId);
   }
 
   void togglePinned(String tabId) =>
@@ -347,7 +366,7 @@ class TabsController extends GetxController {
   /// tab that is neither pinned nor dirty. Returns false when none qualifies.
   bool _makeRoom() {
     if (tabs.length < maxTabs) return true;
-    final evictable = tabs.where((t) => !t.pinned && !t.dirty).toList()
+    final evictable = tabs.where((t) => !t.pinned && !isDirty(t)).toList()
       ..sort((a, b) => a.lastActiveAt.compareTo(b.lastActiveAt));
     if (evictable.isEmpty) return false;
     final evicted = evictable.first;

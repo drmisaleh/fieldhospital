@@ -10,6 +10,7 @@ import '../../../../data/models/fluid_record.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/repositories/patient_repository.dart';
 import '../../../../data/services/database_service.dart';
+import 'form_draft.dart';
 import 'patient_controller.dart';
 
 /// One open patient chart: everything that used to be the single-slot
@@ -51,6 +52,10 @@ class PatientSessionController extends GetxController {
   final RxList<VitalEntry> selectedEncounterVitals = <VitalEntry>[].obs;
   final RxList<FluidRecord> selectedEncounterFluidRecords = <FluidRecord>[].obs;
 
+  /// In-progress form input for this chart, kept across tab switches and
+  /// discarded with the chart. See [FormDraftStore].
+  final FormDraftStore drafts = FormDraftStore();
+
   /// Patient-scoped subscriptions, opened once in [onInit].
   final List<StreamSubscription<dynamic>> _patientSubs = [];
 
@@ -85,6 +90,7 @@ class PatientSessionController extends GetxController {
 
   @override
   void onClose() {
+    drafts.discardAll();
     _patientsWorker?.dispose();
     for (final sub in _patientSubs) {
       sub.cancel();

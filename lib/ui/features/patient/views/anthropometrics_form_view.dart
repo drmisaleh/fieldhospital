@@ -118,6 +118,7 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
 
       existingAnthropometric = activeMeasurement;
       _loadAnthropometricToForm(existingAnthropometric);
+      _bindDrafts();
       isInitialized = true;
     }
   }
@@ -157,6 +158,21 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
       'Form reset to enter new physical measurement parameters.',
       snackPosition: SnackPosition.BOTTOM,
     );
+  }
+
+  /// Keep measurements typed but not yet saved across a tab switch. Bound
+  /// after the record is loaded, so a saved measurement wins over a draft.
+  void _bindDrafts() {
+    final draft = PatientScope.sessionOrFocused(context)
+        .drafts
+        .form('anthropometrics:${encounter?.id ?? patient?.id ?? 'unscoped'}');
+    draft.bindText('weight', weightCtrl);
+    draft.bindText('height', heightCtrl);
+    draft.bindText('muac', muacCtrl);
+    draft.bindText('head', headCtrl);
+    draft.bindText('waist', waistCtrl);
+    draft.bindText('hip', hipCtrl);
+    draft.bindText('notes', notesCtrl);
   }
 
   @override
@@ -242,6 +258,13 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
         await patientCtrl.updateAnthropometricMeasurement(record);
       } else {
         await patientCtrl.addAnthropometricMeasurement(record);
+      }
+
+      // Saved: the chart no longer holds unsaved work.
+      if (mounted) {
+        PatientScope.sessionOrFocused(context)
+            .drafts
+            .discard('anthropometrics:${encounter?.id ?? patient?.id ?? 'unscoped'}');
       }
 
       _navigateBack();

@@ -11,6 +11,8 @@ void main() {
   /// entries mean "no chart focused".
   late List<String?> focused;
   late List<String> released;
+  /// Charts reported as holding in-progress form input.
+  late Set<String> unsaved;
   late TabsController tabs;
 
   /// Tab handles are opaque, so tests address a chart by whose it is.
@@ -22,11 +24,13 @@ void main() {
     notices = [];
     focused = [];
     released = [];
+    unsaved = <String>{};
     tabs = TabsController(
       navigate: navigated.add,
       notify: (title, _) => notices.add(title),
       focusSession: focused.add,
       releaseSession: released.add,
+      hasUnsavedWork: unsaved.contains,
     );
   });
 
@@ -363,6 +367,53 @@ void main() {
       tabs.close(idOf('p1'));
 
       expect(focused, [null]);
+    });
+  });
+
+  group('unsaved form drafts protect a chart', () {
+    test('a chart with a draft counts as dirty', () {
+      tabs.syncLocation('/patients/p1');
+      expect(tabs.isDirty(tabs.tabs.single), isFalse);
+
+      unsaved.add('p1');
+
+      expect(tabs.isDirty(tabs.tabs.single), isTrue);
+    });
+
+    test('a chart with a draft is never evicted', () {
+      for (var i = 0; i < TabsController.maxTabs; i++) {
+        tabs.syncLocation('/patients/p$i');
+      }
+      // p0 is least recently active and would normally go first.
+      unsaved.add('p0');
+      tabs.syncLocation('/patients/p1');
+
+      tabs.syncLocation('/patients/newcomer');
+
+      expect(tabs.tabs.map((t) => t.patientId), contains('p0'),
+          reason: 'a half-written note must not be evicted');
+    });
+
+    test('closeAll spares a chart holding a draft', () {
+      tabs.syncLocation('/patients/p1');
+      tabs.syncLocation('/patients/p2');
+      unsaved.add('p2');
+
+      tabs.closeAll();
+
+      expect(tabs.tabs.map((t) => t.patientId), ['p2']);
+    });
+
+    test('every chart holding a draft blocks a new one rather than evicting', () {
+      for (var i = 0; i < TabsController.maxTabs; i++) {
+        tabs.syncLocation('/patients/p$i');
+        unsaved.add('p$i');
+      }
+
+      tabs.syncLocation('/patients/newcomer');
+
+      expect(tabs.tabs.map((t) => t.patientId), isNot(contains('newcomer')));
+      expect(notices, ['Too many open charts']);
     });
   });
 }

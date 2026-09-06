@@ -56,6 +56,7 @@ class TabStrip extends StatelessWidget {
                       isActive: tab.id == activeId,
                       onSelect: () => tabsCtrl.activate(tab.id),
                       onClose: () => _confirmClose(context, tabsCtrl, tab),
+                      isDirty: tabsCtrl.isDirty(tab),
                       onTogglePin: () => tabsCtrl.togglePinned(tab.id),
                     ),
                   );
@@ -84,7 +85,7 @@ class TabStrip extends StatelessWidget {
     TabsController tabsCtrl,
     WorkspaceTab tab,
   ) async {
-    if (!tab.dirty) {
+    if (!tabsCtrl.isDirty(tab)) {
       tabsCtrl.close(tab.id);
       return;
     }
@@ -142,6 +143,7 @@ class TabStrip extends StatelessWidget {
 class _TabChip extends StatelessWidget {
   final WorkspaceTab tab;
   final bool isActive;
+  final bool isDirty;
   final VoidCallback onSelect;
   final VoidCallback onClose;
   final VoidCallback onTogglePin;
@@ -149,6 +151,7 @@ class _TabChip extends StatelessWidget {
   const _TabChip({
     required this.tab,
     required this.isActive,
+    required this.isDirty,
     required this.onSelect,
     required this.onClose,
     required this.onTogglePin,
@@ -209,7 +212,7 @@ class _TabChip extends StatelessWidget {
                     ),
                   ),
                 ),
-                if (tab.dirty)
+                if (isDirty)
                   Padding(
                     padding: const EdgeInsets.only(left: 6),
                     child: Tooltip(

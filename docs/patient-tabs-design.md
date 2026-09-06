@@ -284,12 +284,53 @@ into *whichever chart was focused*, so opening a patient from a list while
 reading another patient's chart overwrote that chart's patient. Navigation
 alone opens the chart, so the writes were simply deleted.
 
-### Stage 4b — keep-alive (was part of Stage 3)
-Only once Stage 4 has migrated the patient screens: introduce
-`TabContentFactory` (a pure `String location -> Widget`, extracted from the 51
-`pageBuilder` bodies) and render the open tabs through an `IndexedStack` keyed
-by tab id, each wrapped in its `PatientScope`. This is what preserves scroll
-position and half-typed notes across a tab switch.
+### Stage 4b — draft preservation (replaces the planned keep-alive)
+
+**The `IndexedStack` keep-alive was investigated and rejected.** Keeping every
+chart mounted is unsafe here for a reason the original sketch missed: these
+views ask the *router* where they are, 39 times across 19 files, and they use
+the answer to build navigation targets —
+
+```dart
+final currentPath = GoRouterState.of(context).uri.path;
+final targetPath = currentPath.endsWith('/') ? '${currentPath}vital' : ...;
+```
+
+A widget mounted outside the active route reads the **active** route's state.
+So a background chart's "record vitals" button would target whichever patient
+is currently on screen. That is not a rendering glitch — it is a clinical
+action dispatched against the wrong patient, strictly worse than the failure
+this design exists to prevent. Making it safe would mean a per-tab location
+scope and migrating all 39 sites through the code that decides which patient
+an action targets.
+
+Instead, go_router keeps rendering exactly one chart at a time — which is what
+keeps `GoRouterState` honest by construction — and the thing worth preserving
+is preserved directly.
+
+### 3.8 `FormDraftStore`
+
+Each session owns a store of in-progress form input, keyed by form instance
+(`vitals:$encounterId`, never `vitals`, so two encounters in one chart do not
+share a draft). A form binds its controllers once, from `didChangeDependencies`:
+
+```dart
+final draft = PatientScope.sessionOrFocused(context).drafts.form('vitals:${encounter.id}');
+draft.bindText('hr', hrCtrl);
+```
+
+Binding happens *after* the record is loaded into the form, so a saved record
+always wins over a stale draft. The form discards its draft on a successful
+save. Drafts die with the chart when its tab closes.
+
+This also finally activates the unsaved-work affordances that had been dormant:
+a chart holding a draft shows the marker in its tab, is never evicted by the
+LRU, survives "close all", and prompts before closing.
+
+**What this does not preserve:** scroll position, and non-text form state
+(dropdown selections, dates) except where a form explicitly stores it with
+`setValue`. Three forms are wired — vitals, anthropometrics, encounter. Any
+other form keeps its previous behaviour of losing input on a tab switch.
 
 ### Stage 5 — Persistence and polish
 Serialize the tab list to `localStorage` and restore on load; `beforeunload` guard on web when any tab is dirty; keyboard shortcuts (`Ctrl/Cmd+W` close, `Ctrl/Cmd+1..8` select).

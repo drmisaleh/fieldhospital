@@ -224,8 +224,29 @@ class _EncounterFormViewState extends State<EncounterFormView> {
         final patientCtrl = Get.find<PatientController>();
         icrcDigitsCtrl.text = patientCtrl.getNextIcrcSequence(selectedDateTime);
       }
+      _bindDrafts();
       isInitialized = true;
     }
+  }
+
+  /// Keep an in-progress encounter across a tab switch. This is the longest
+  /// form in the app, so losing it to an interruption is the most costly.
+  void _bindDrafts() {
+    final draft = PatientScope.sessionOrFocused(context)
+        .drafts
+        .form('encounter:${existingEncounter?.id ?? 'new'}:$patientId');
+    draft.bindText('ward', wardCtrl);
+    draft.bindText('bed', bedCtrl);
+    draft.bindText('complaint', complaintCtrl);
+    draft.bindText('diagnosis', diagCtrl);
+    draft.bindText('plan', planCtrl);
+    draft.bindText('bp', bpCtrl);
+    draft.bindText('hr', hrCtrl);
+    draft.bindText('temp', tempCtrl);
+    draft.bindText('spo2', spo2Ctrl);
+    draft.bindText('weight', weightCtrl);
+    draft.bindText('height', heightCtrl);
+    draft.bindText('muac', muacCtrl);
   }
 
   @override
@@ -519,6 +540,13 @@ class _EncounterFormViewState extends State<EncounterFormView> {
             );
           }
         }
+      }
+
+      // Saved: the chart no longer holds unsaved work.
+      if (mounted) {
+        PatientScope.sessionOrFocused(context)
+            .drafts
+            .discard('encounter:${existingEncounter?.id ?? 'new'}:$patientId');
       }
 
       if (mounted) {
