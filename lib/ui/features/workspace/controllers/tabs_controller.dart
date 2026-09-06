@@ -69,6 +69,11 @@ class TabsController extends GetxController {
   /// portal, settings) is showing. Tabs stay open in that case.
   final RxnString activeId = RxnString();
 
+  /// Bumped whenever a tab learns which patient it belongs to. The shell
+  /// watches this rather than the tab list, so reordering or closing a tab
+  /// does not rebuild the routed page underneath.
+  final RxInt ownersResolved = 0.obs;
+
   /// Upper bound on concurrently open charts. Each tab will, from Stage 3, hold
   /// its own live Supabase subscriptions, so this cap is a resource limit as
   /// much as a UI one.
@@ -438,6 +443,7 @@ class TabsController extends GetxController {
             );
       if (patientId == null) continue;
       tabs[i] = tab.copyWith(patientId: patientId);
+      ownersResolved.value++;
       if (tab.id == activeId.value) _focusSession(patientId);
     }
     _refreshTitles();

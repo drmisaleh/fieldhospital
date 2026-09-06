@@ -43,7 +43,15 @@ class TabStrip extends StatelessWidget {
                 buildDefaultDragHandles: false,
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
                 itemCount: tabsCtrl.tabs.length,
-                onReorderItem: tabsCtrl.reorder,
+                // Deferred a frame on purpose. Obx rebuilds synchronously
+                // when the list changes, so reordering inline would rebuild
+                // this ReorderableListView from inside its own callback while
+                // the drag is still settling. setState-based state gets this
+                // for free; Get does not.
+                onReorderItem: (oldIndex, newIndex) =>
+                    WidgetsBinding.instance.addPostFrameCallback(
+                      (_) => tabsCtrl.reorder(oldIndex, newIndex),
+                    ),
                 proxyDecorator: (child, index, animation) =>
                     Material(color: Colors.transparent, child: child),
                 itemBuilder: (context, index) {

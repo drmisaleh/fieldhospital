@@ -89,27 +89,32 @@ class WorkspaceShell extends StatelessWidget {
 
     final showHeader = hasHeader(location);
 
+    // Deliberately MediaQuery rather than a LayoutBuilder. The strip mutates
+    // the tab list while it is being dragged, and doing that inside a
+    // LayoutBuilder subtree re-dirties it during its own layout pass —
+    // "A RenderLayoutBuilder was mutated in RenderLayoutBuilder.performLayout".
+    // It also makes this agree with the drawer breakpoint below, which always
+    // read the window: layout constraints and window size can disagree once a
+    // drawer or safe area is in play.
+    final isTablet = MediaQuery.sizeOf(context).width > 768;
+
+    final workspace = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (showHeader) _buildHeader(context, authCtrl, sp),
+        const TabStrip(),
+        Expanded(child: _scoped(tabsCtrl, child)),
+      ],
+    );
+
     return Scaffold(
-      drawer: MediaQuery.of(context).size.width <= 768
-          ? Drawer(child: _buildSidebar(context, authCtrl, false, isDrawer: true))
-          : null,
+      drawer: isTablet
+          ? null
+          : Drawer(child: _buildSidebar(context, authCtrl, false, isDrawer: true)),
       body: CommandPaletteShortcutScope(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final isTablet = constraints.maxWidth > 768;
-
-            final workspace = Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (showHeader) _buildHeader(context, authCtrl, sp),
-                const TabStrip(),
-                Expanded(child: _scoped(tabsCtrl, child)),
-              ],
-            );
-
-            if (isTablet) {
-              // Desktop/Tablet: persistent sidebar beside the workspace.
-              return Obx(() {
+        child: isTablet
+            // Desktop/Tablet: persistent sidebar beside the workspace.
+            ? Obx(() {
                 final isCollapsed = dashCtrl.isSidebarCollapsed.value;
                 return Row(
                   children: [
@@ -117,12 +122,9 @@ class WorkspaceShell extends StatelessWidget {
                     Expanded(child: workspace),
                   ],
                 );
-              });
-            }
+              })
             // Mobile: the sidebar lives in the drawer.
-            return workspace;
-          },
-        ),
+            : workspace,
       ),
       extendBodyBehindAppBar: true,
       extendBody: true,
@@ -137,8 +139,10 @@ class WorkspaceShell extends StatelessWidget {
   /// only once the encounter list loads.
   Widget _scoped(TabsController tabsCtrl, Widget content) {
     return Obx(() {
-      // Touch the tab list so this rebuilds when a patient is resolved late.
-      tabsCtrl.tabs.length;
+      // Watch only late owner resolution — deliberately not the tab list, so
+      // dragging or closing a tab does not rebuild the whole routed page
+      // underneath it while the drag is still in flight.
+      tabsCtrl.ownersResolved.value;
       final patientId = tabsCtrl.patientIdForLocation(location);
       if (patientId == null) return content;
       return PatientScope(patientId: patientId, child: content);
