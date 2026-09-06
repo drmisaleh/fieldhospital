@@ -96,6 +96,29 @@ void main() {
       );
     });
 
+    testWidgets('is safe to call inside an Obx on every route shape',
+        (tester) async {
+      // scopeFor runs inside the shell's Obx. An Obx whose body reads no
+      // observable is rejected by Get outright, so scopeFor must touch the
+      // published values even when it can answer from the location alone.
+      for (final location in const [
+        '/patients/p1',
+        '/patients/p1/encounter/e1',
+        '/encounters/e1',
+        '/dossier/s1',
+        '/dashboard',
+      ]) {
+        await tester.pumpWidget(
+          MaterialApp(home: Obx(() => Text('${tabs.scopeFor(location)}'))),
+        );
+        expect(
+          tester.takeException(),
+          isNull,
+          reason: 'Obx must find something to watch on $location',
+        );
+      }
+    });
+
     test('workspace screens have no scope', () {
       tabs.syncLocation('/dashboard');
       expect(tabs.scopeFor('/dashboard'), isNull);

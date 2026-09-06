@@ -475,9 +475,15 @@ class TabsController extends GetxController {
   /// Answers synchronously for a route that names its patient outright, which
   /// is the common case and avoids waiting a frame for the published value.
   String? scopeFor(String location) {
+    // Both read unconditionally, before the early return. This runs inside the
+    // shell's Obx, and an Obx whose body reads no observable is rejected by
+    // Get — answering from the location alone would leave it watching nothing.
+    final publishedLocation = scopeLocation.value;
+    final publishedPatient = scopePatientId.value;
+
     final direct = LocationSubject.parse(location).patientId;
     if (direct != null) return direct;
-    return scopeLocation.value == location ? scopePatientId.value : null;
+    return publishedLocation == location ? publishedPatient : null;
   }
 
   void _refreshTitles() {
