@@ -289,7 +289,6 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
   }
 
   void _navigateToPatientProfile(BuildContext context, Patient patient) {
-    _patientCtrl.selectedPatient.value = patient;
     context.go('/patients/${patient.id}');
   }
 

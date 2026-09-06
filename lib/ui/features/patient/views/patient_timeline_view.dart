@@ -14,6 +14,7 @@ import '../../../widgets/edit_allergies_dialog.dart';
 import '../../../widgets/edit_triage_dialog.dart';
 import '../../../../data/models/user_profile.dart';
 import '../../auth/controllers/auth_controller.dart';
+import '../../workspace/widgets/patient_scope.dart';
 
 enum TimelineEventType { encounter, clinicalPlan, action, medicationAdministration }
 
@@ -50,11 +51,12 @@ class PatientTimelineView extends StatelessWidget {
     final patientCtrl = Get.find<PatientController>();
     final theme = Theme.of(context);
 
-    // Safely read patient from arguments if passed, otherwise default to selectedPatient
+    // Patient comes from arguments if passed, else from the chart this
+    // screen sits in — no longer from a global "last selected".
     final args = Get.arguments;
     final Patient? argPatient = (args is Map) ? (args['patient'] as Patient?) : null;
 
-    final String? targetId = patientId ?? argPatient?.id ?? patientCtrl.selectedPatient.value?.id;
+    final String? targetId = patientId ?? argPatient?.id ?? PatientScope.of(context).selectedPatient.value?.id;
     if (targetId != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         patientCtrl.selectPatientById(targetId);
@@ -62,12 +64,12 @@ class PatientTimelineView extends StatelessWidget {
     }
 
     return Obx(() {
-      final targetPatientId = patientId ?? argPatient?.id ?? patientCtrl.selectedPatient.value?.id;
+      final targetPatientId = patientId ?? argPatient?.id ?? PatientScope.of(context).selectedPatient.value?.id;
       Patient? patient;
       if (targetPatientId != null) {
         patient = patientCtrl.patients.firstWhereOrNull((p) => p.id == targetPatientId);
       }
-      patient ??= argPatient ?? patientCtrl.selectedPatient.value;
+      patient ??= argPatient ?? PatientScope.of(context).selectedPatient.value;
       if (patient == null) {
         return Scaffold(
           appBar: AppBar(
@@ -92,15 +94,15 @@ class PatientTimelineView extends StatelessWidget {
       final activePatient = patient;
 
       // Synchronize selectedPatient state if it doesn't match
-      if (patientCtrl.selectedPatient.value?.id != activePatient.id) {
+      if (PatientScope.of(context).selectedPatient.value?.id != activePatient.id) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           patientCtrl.selectPatientById(activePatient.id);
         });
       }
 
       // Filter encounters for this patient
-      final encounters = patientCtrl.selectedPatientEncounters.isNotEmpty
-          ? patientCtrl.selectedPatientEncounters
+      final encounters = PatientScope.of(context).selectedPatientEncounters.isNotEmpty
+          ? PatientScope.of(context).selectedPatientEncounters
           : patientCtrl.allEncounters.where((e) => e.patientId == activePatient.id).toList();
 
       return Scaffold(

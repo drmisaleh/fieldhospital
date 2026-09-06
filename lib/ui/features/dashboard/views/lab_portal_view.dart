@@ -735,7 +735,6 @@ class _LabPortalTabState extends State<LabPortalTab> {
                             tooltip: 'View Patient Profile',
                             onPressed: () {
                               if (patient != null) {
-                                patientCtrl.selectedPatient.value = patient;
                                 context.go('/patients/${patient.id}');
                               }
                             },

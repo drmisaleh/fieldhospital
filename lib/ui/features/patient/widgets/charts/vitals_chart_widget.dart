@@ -8,6 +8,7 @@ import '../../../../../data/models/clinical_value_interpretation.dart';
 import '../../../auth/controllers/auth_controller.dart';
 import '../../controllers/patient_controller.dart';
 import '../../../../widgets/vitals_trend_chart.dart';
+import '../../../workspace/widgets/patient_scope.dart';
 
 // ---------------------------------------------------------------------------
 // Vitals Chart Widget
@@ -39,7 +40,7 @@ class _VitalsChartWidgetState extends State<VitalsChartWidget> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Obx(() {
-      final vitals = widget.patientCtrl.selectedEncounterVitals.toList()
+      final vitals = PatientScope.of(context).selectedEncounterVitals.toList()
         ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
 
       return SingleChildScrollView(

@@ -256,7 +256,33 @@ Because the shim resolves through the *active* tab, behavior is correct from the
 5. `widgets/charts/*`
 6. Remainder
 
-Stage 4 is complete when the shims have no callers and can be deleted.
+Stage 4 is complete when no screen reads the shims.
+
+**Status: done.** All 92 call sites across 24 files now resolve their chart
+explicitly. Three accessors cover the cases that came up:
+
+| accessor | when |
+|---|---|
+| `PatientScope.of(context)` | the normal case — the patient is known from the route |
+| `PatientScope.sessionOrFocused(context)` | screens that can render before their patient is resolved, i.e. encounter routes |
+| `PatientScope.sessionFor(patientId)` | dialogs — `showDialog` defaults to the root navigator, which sits *above* the shell, so a dialog has no `PatientScope` ancestor |
+
+The shims themselves stay, but only `PatientController`'s own mutation methods
+use them now (32 uses). Those legitimately operate on the focused chart: they
+run in response to the clinician acting on the chart they are looking at.
+
+**Precondition to check before 4b:** those mutation methods write to whichever
+chart is focused. That is safe while every write originates from a user action
+in the focused chart. If keep-alive ever lets a background chart trigger a
+write, the write needs to be keyed by patient id instead. Worth an explicit
+audit when 4b lands.
+
+**Twelve unsafe writes were removed during this stage.** Eleven were the
+pre-tabs `selectedPatient.value = patient; context.go(...)` idiom in the
+portals, ER cards and dossier, plus one in the patient directory. Each wrote
+into *whichever chart was focused*, so opening a patient from a list while
+reading another patient's chart overwrote that chart's patient. Navigation
+alone opens the chart, so the writes were simply deleted.
 
 ### Stage 4b — keep-alive (was part of Stage 3)
 Only once Stage 4 has migrated the patient screens: introduce

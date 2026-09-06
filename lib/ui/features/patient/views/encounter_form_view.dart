@@ -13,6 +13,7 @@ import '../../../../data/models/clinical_entry.dart';
 import '../../../../data/models/anthropometric_measurement.dart';
 import '../../../../data/models/user_profile.dart';
 import '../../../widgets/attachment_section.dart';
+import '../../workspace/widgets/patient_scope.dart';
 
 class EncounterFormView extends StatefulWidget {
   final String? patientIdParam;
@@ -134,7 +135,7 @@ class _EncounterFormViewState extends State<EncounterFormView> {
       existingEncounter = args?['existingEncounter'] as ClinicalService?;
 
       final selectedPatientId = Get.isRegistered<PatientController>()
-          ? Get.find<PatientController>().selectedPatient.value?.id
+          ? PatientScope.maybeOf(context)?.selectedPatient.value?.id
           : null;
 
       patientId = widget.patientIdParam ?? args?['patientId'] ?? existingEncounter?.patientId ?? selectedPatientId ?? '';
@@ -535,7 +536,7 @@ class _EncounterFormViewState extends State<EncounterFormView> {
   @override
   Widget build(BuildContext context) {
     final patientCtrl = Get.find<PatientController>();
-    final patient = patientCtrl.patients.firstWhereOrNull((p) => p.id == patientId) ?? patientCtrl.selectedPatient.value;
+    final patient = patientCtrl.patients.firstWhereOrNull((p) => p.id == patientId) ?? PatientScope.of(context).selectedPatient.value;
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 

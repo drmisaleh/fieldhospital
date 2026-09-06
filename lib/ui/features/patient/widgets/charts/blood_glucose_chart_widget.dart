@@ -8,6 +8,7 @@ import '../../../../../data/models/clinical_value_interpretation.dart';
 import '../../../auth/controllers/auth_controller.dart';
 import '../../controllers/patient_controller.dart';
 import '../../../../widgets/vitals_trend_chart.dart';
+import '../../../workspace/widgets/patient_scope.dart';
 
 class BloodGlucoseChartWidget extends StatefulWidget {
   final Patient patient;
@@ -33,7 +34,7 @@ class _BloodGlucoseChartWidgetState extends State<BloodGlucoseChartWidget> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Obx(() {
-      final glucoseVitals = widget.patientCtrl.selectedEncounterVitals
+      final glucoseVitals = PatientScope.of(context).selectedEncounterVitals
           .where((v) => v.bloodGlucoseLevel != null)
           .toList()
         ..sort((a, b) => b.timestamp.compareTo(a.timestamp));

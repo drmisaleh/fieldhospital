@@ -13,6 +13,7 @@ import '../../../../data/models/user_profile.dart';
 import '../../../../data/repositories/auth_repository.dart';
 import '../../dashboard/controllers/dashboard_controller.dart';
 import '../../../widgets/anthropometric_trend_chart.dart';
+import '../../workspace/widgets/patient_scope.dart';
 
 class AnthropometricsFormView extends StatefulWidget {
   final String? patientIdParam;
@@ -84,7 +85,7 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
 
         if (encId != null && encId.isNotEmpty) {
           resolvedEncounter = dashCtrl?.allEncounters.firstWhereOrNull((e) => e.id == encId) ??
-              patientCtrl.selectedPatientEncounters.firstWhereOrNull((e) => e.id == encId);
+              PatientScope.of(context).selectedPatientEncounters.firstWhereOrNull((e) => e.id == encId);
         }
       }
 
@@ -106,7 +107,7 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
 
         if (pId != null && pId.isNotEmpty) {
           resolvedPatient = patientCtrl.patients.firstWhereOrNull((p) => p.id == pId) ??
-              patientCtrl.selectedPatient.value;
+              PatientScope.of(context).selectedPatient.value;
         }
       }
 
@@ -525,8 +526,8 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Obx(() {
-                            final measurements = patientCtrl.selectedPatientAnthropometrics.isNotEmpty
-                                ? patientCtrl.selectedPatientAnthropometrics
+                            final measurements = PatientScope.of(context).selectedPatientAnthropometrics.isNotEmpty
+                                ? PatientScope.of(context).selectedPatientAnthropometrics
                                 : patientCtrl.allAnthropometrics.where((a) => a.patientId == patient!.id).toList();
 
                             if (measurements.isEmpty) return const SizedBox.shrink();
@@ -579,8 +580,8 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
                   inputCard,
                   const SizedBox(height: 20),
                   Obx(() {
-                    final measurements = patientCtrl.selectedPatientAnthropometrics.isNotEmpty
-                        ? patientCtrl.selectedPatientAnthropometrics
+                    final measurements = PatientScope.of(context).selectedPatientAnthropometrics.isNotEmpty
+                        ? PatientScope.of(context).selectedPatientAnthropometrics
                         : patientCtrl.allAnthropometrics.where((a) => a.patientId == patient!.id).toList();
 
                     if (measurements.isEmpty) return const SizedBox.shrink();
@@ -799,8 +800,8 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
 
           // Mode Indicator Banner (New vs Edited vs Historic)
           Obx(() {
-            final measurements = patientCtrl.selectedPatientAnthropometrics.isNotEmpty
-                ? patientCtrl.selectedPatientAnthropometrics
+            final measurements = PatientScope.of(context).selectedPatientAnthropometrics.isNotEmpty
+                ? PatientScope.of(context).selectedPatientAnthropometrics
                 : patientCtrl.allAnthropometrics.where((a) => a.patientId == patient!.id).toList();
 
             final isHistoric = existingAnthropometric != null &&
@@ -1239,8 +1240,8 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
     bool isDark,
     bool isWideScreen,
   ) {
-    final rawList = patientCtrl.selectedPatientAnthropometrics.isNotEmpty
-        ? patientCtrl.selectedPatientAnthropometrics
+    final rawList = PatientScope.of(context).selectedPatientAnthropometrics.isNotEmpty
+        ? PatientScope.of(context).selectedPatientAnthropometrics
         : patientCtrl.allAnthropometrics.where((a) => a.patientId == patient!.id).toList();
 
     final sorted = List<AnthropometricMeasurement>.from(rawList)

@@ -293,7 +293,9 @@ class _PatientCard extends StatelessWidget {
         cursor: SystemMouseCursors.click,
         child: GestureDetector(
           onTap: () {
-            patientCtrl.selectedPatient.value = patient;
+            // Navigation alone opens the chart. Writing a selection here would
+            // land in whichever chart is focused, so tapping a row while
+            // reading another patient overwrote that patient.
             context.go('/patients/${patient.id}');
           },
           child: Container(

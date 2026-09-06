@@ -12,6 +12,7 @@ import '../../../../data/models/user_profile.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../controllers/patient_controller.dart';
 import 'full_hx_ex_form_widget.dart';
+import '../../workspace/widgets/patient_scope.dart';
 
 class ClinicalEntryFormDialog extends StatefulWidget {
   final ClinicalService encounter;
@@ -253,7 +254,7 @@ class _ClinicalEntryFormDialogState extends State<ClinicalEntryFormDialog> {
     } else {
       // Default prepopulation for initial assessment / progress notes
       if (widget.entryType == ClinicalEntryType.initialAssessment) {
-        final initAssessment = _patientCtrl.selectedEncounterClinicalEntries
+        final initAssessment = PatientScope.sessionFor(widget.patient.id).selectedEncounterClinicalEntries
             .firstWhereOrNull(
               (e) => e.type == ClinicalEntryType.initialAssessment,
             )
@@ -274,7 +275,7 @@ class _ClinicalEntryFormDialogState extends State<ClinicalEntryFormDialog> {
   }
 
   String _formatEncounterVitals(ClinicalService enc) {
-    final vitals = _patientCtrl.selectedEncounterVitals;
+    final vitals = PatientScope.sessionFor(widget.patient.id).selectedEncounterVitals;
     if (vitals.isEmpty) return 'No recent vitals recorded.';
     final v = vitals.first;
     final parts = <String>[];

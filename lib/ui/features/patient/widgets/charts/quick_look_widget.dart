@@ -8,6 +8,7 @@ import '../../../../../data/models/fluid_record.dart';
 import '../../../../../data/models/clinical_value_interpretation.dart';
 import '../../../auth/controllers/auth_controller.dart';
 import '../../controllers/patient_controller.dart';
+import '../../../workspace/widgets/patient_scope.dart';
 
 // ---------------------------------------------------------------------------
 // Quick Look Widget
@@ -53,11 +54,11 @@ class _QuickLookWidgetState extends State<QuickLookWidget> {
   }
 
   Widget _buildCard(BuildContext context, bool isDark) {
-    final vitals = widget.patientCtrl.selectedEncounterVitals;
-    final anthropometrics = widget.patientCtrl.selectedPatientAnthropometrics
+    final vitals = PatientScope.of(context).selectedEncounterVitals;
+    final anthropometrics = PatientScope.of(context).selectedPatientAnthropometrics
         .where((a) => a.patientId == widget.patient.id)
         .toList();
-    final fluidRecords = widget.patientCtrl.selectedEncounterFluidRecords;
+    final fluidRecords = PatientScope.of(context).selectedEncounterFluidRecords;
 
     final extremes = _computeExtremes(vitals, anthropometrics, fluidRecords);
 

@@ -18,6 +18,7 @@ import '../controllers/patient_controller.dart';
 import 'diagnosis_form_dialog.dart';
 import 'exam_normal_by_default_widget.dart';
 import 'ros_normal_by_default_widget.dart';
+import '../../workspace/widgets/patient_scope.dart';
 
 /// 6-step wizard for the Full History & Examination clinical entry.
 ///
@@ -167,7 +168,7 @@ class _FullHxExFormWidgetState extends State<FullHxExFormWidget>
           if (Get.isRegistered<PatientController>()) {
             final patientCtrl = Get.find<PatientController>();
             for (final id in d.linkedDiagnosisIds) {
-              final dxEntry = patientCtrl.selectedEncounterClinicalEntries
+              final dxEntry = PatientScope.sessionFor(widget.patient.id).selectedEncounterClinicalEntries
                   .firstWhereOrNull((e) => e.id == id);
               if (dxEntry?.diagnosis != null) {
                 final old = dxEntry!.diagnosis!;
@@ -249,7 +250,7 @@ class _FullHxExFormWidgetState extends State<FullHxExFormWidget>
 
   String _formatVitals(ClinicalService enc) {
     final patientCtrl = Get.find<PatientController>();
-    final vitals = patientCtrl.selectedEncounterVitals;
+    final vitals = PatientScope.sessionFor(widget.patient.id).selectedEncounterVitals;
     if (vitals.isEmpty) return '';
     final v = vitals.first;
     final parts = <String>[];
@@ -358,7 +359,7 @@ class _FullHxExFormWidgetState extends State<FullHxExFormWidget>
     // 1. Check PatientController selectedEncounterClinicalEntries
     if (Get.isRegistered<PatientController>()) {
       final patientCtrl = Get.find<PatientController>();
-      for (final entry in patientCtrl.selectedEncounterClinicalEntries) {
+      for (final entry in PatientScope.sessionFor(widget.patient.id).selectedEncounterClinicalEntries) {
         if (entry.diagnosis != null) {
           final dData = entry.diagnosis!;
           candidates.add(DiagnosisModel(

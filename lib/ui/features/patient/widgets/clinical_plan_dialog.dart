@@ -24,6 +24,7 @@ import '../controllers/patient_controller.dart';
 import 'medication_action_dialogs.dart';
 import 'unified_medication_form_dialog.dart';
 import 'medication_action_trail_widget.dart';
+import '../../workspace/widgets/patient_scope.dart';
 
 class ClinicalPlanDialog extends StatefulWidget {
   final String patientId;
@@ -315,7 +316,7 @@ class _ClinicalPlanDialogState extends State<ClinicalPlanDialog> {
     // Resolve from PatientController if available
     if (Get.isRegistered<PatientController>()) {
       final pCtrl = Get.find<PatientController>();
-      for (final e in pCtrl.selectedEncounterClinicalEntries) {
+      for (final e in PatientScope.sessionFor(widget.patientId).selectedEncounterClinicalEntries) {
         if (e.type == ClinicalEntryType.diagnosis && e.diagnosis != null) {
           if (e.diagnosis!.diagnosisName.trim().isNotEmpty) {
             _streamDiagnoses.add(e.diagnosis!.diagnosisName.trim());
@@ -3496,7 +3497,7 @@ class _ClinicalPlanDialogState extends State<ClinicalPlanDialog> {
         }
         if (Get.isRegistered<PatientController>()) {
           final pCtrl = Get.find<PatientController>();
-          for (final e in pCtrl.selectedEncounterClinicalEntries) {
+          for (final e in PatientScope.sessionFor(widget.patientId).selectedEncounterClinicalEntries) {
             if (e.type == ClinicalEntryType.diagnosis && e.diagnosis != null) {
               if (e.diagnosis!.diagnosisName.trim().isNotEmpty) {
                 allActiveDiags.add(e.diagnosis!.diagnosisName.trim());

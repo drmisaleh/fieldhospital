@@ -148,7 +148,6 @@ class ErVisitCard extends StatelessWidget {
                   child: InkWell(
                     onTap: () {
                       if (patient != null) {
-                        patientCtrl.selectedPatient.value = patient;
                         context.go(
                           '/er-portal/${visit.id}',
                           extra: {'patient': patient, 'encounter': visit},
@@ -385,8 +384,6 @@ class ErVisitCard extends StatelessWidget {
                                   ),
                                   onPressed: () {
                                     if (patient != null) {
-                                      patientCtrl.selectedPatient.value =
-                                          patient;
                                       context.go(
                                         '/er-portal/${visit.id}',
                                         extra: {
@@ -413,8 +410,6 @@ class ErVisitCard extends StatelessWidget {
                                         ),
                                         onPressed: () {
                                           if (patient != null) {
-                                            patientCtrl.selectedPatient.value =
-                                                patient;
                                             context.push(
                                               '/patients/${patient!.id}/encounters/new',
                                               extra: {
@@ -452,8 +447,6 @@ class ErVisitCard extends StatelessWidget {
                                         ),
                                         onPressed: () {
                                           if (patient != null) {
-                                            patientCtrl.selectedPatient.value =
-                                                patient;
                                             ClinicalPlanDialog.show(
                                               context,
                                               patientId: patient!.id,
@@ -630,8 +623,6 @@ class ErVisitCard extends StatelessWidget {
                                         ),
                                         onPressed: () {
                                           if (patient != null) {
-                                            patientCtrl.selectedPatient.value =
-                                                patient;
                                             context.push(
                                               '/patients/${patient!.id}/encounters/new',
                                               extra: {

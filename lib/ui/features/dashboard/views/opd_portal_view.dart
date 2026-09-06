@@ -1057,7 +1057,6 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
     return InkWell(
       onTap: () {
         if (patient != null) {
-          patientCtrl.selectedPatient.value = patient;
           context.go('/patients/${patient.id}');
         }
       },
@@ -1211,7 +1210,6 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
                   icon: const Icon(LucideIcons.arrowRight, size: 18, color: Colors.grey),
                   onPressed: () {
                     if (patient != null) {
-                      patientCtrl.selectedPatient.value = patient;
                       context.go('/patients/${patient.id}');
                     }
                   },

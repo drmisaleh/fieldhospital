@@ -7,6 +7,7 @@ import '../../../../../data/models/patient.dart';
 import '../../../../../data/models/fluid_record.dart';
 import '../../controllers/patient_controller.dart';
 import '../../../../../ui/features/auth/controllers/auth_controller.dart';
+import '../../../workspace/widgets/patient_scope.dart';
 
 // ---------------------------------------------------------------------------
 // Period selector enum
@@ -53,7 +54,7 @@ class _FluidBalanceWidgetState extends State<FluidBalanceWidget> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Obx(() {
-      final allRecords = widget.patientCtrl.selectedEncounterFluidRecords
+      final allRecords = PatientScope.of(context).selectedEncounterFluidRecords
           .where((r) => r.status == FluidRecordStatus.active)
           .toList()
         ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
@@ -126,13 +127,13 @@ class _FluidBalanceWidgetState extends State<FluidBalanceWidget> {
   }
 
   double? _getLatestWeight() {
-    final anthroPList = widget.patientCtrl.selectedPatientAnthropometrics
+    final anthroPList = PatientScope.of(context).selectedPatientAnthropometrics
         .where((a) => a.patientId == widget.patient.id && a.weight != null)
         .toList()
       ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
     if (anthroPList.isNotEmpty) return anthroPList.first.weight;
 
-    final vitalsList = widget.patientCtrl.selectedEncounterVitals
+    final vitalsList = PatientScope.of(context).selectedEncounterVitals
         .where((v) => v.weight != null)
         .toList()
       ..sort((a, b) => b.timestamp.compareTo(a.timestamp));

@@ -12,6 +12,7 @@ import '../../../../data/models/user_profile.dart';
 import '../../../../data/repositories/auth_repository.dart';
 import '../../dashboard/controllers/dashboard_controller.dart';
 import '../../../widgets/vitals_trend_chart.dart';
+import '../../workspace/widgets/patient_scope.dart';
 
 class VitalsFormView extends StatefulWidget {
   final String? encounterIdParam;
@@ -85,7 +86,7 @@ class _VitalsFormViewState extends State<VitalsFormView> {
         if (encId != null && encId.isNotEmpty) {
           resolvedEncounter =
               dashCtrl?.allEncounters.firstWhereOrNull((e) => e.id == encId) ??
-              patientCtrl.selectedPatientEncounters.firstWhereOrNull(
+              PatientScope.of(context).selectedPatientEncounters.firstWhereOrNull(
                 (e) => e.id == encId,
               );
         }
@@ -451,7 +452,7 @@ class _VitalsFormViewState extends State<VitalsFormView> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Obx(() {
-                            final vitals = patientCtrl.selectedEncounterVitals;
+                            final vitals = PatientScope.of(context).selectedEncounterVitals;
                             if (vitals.isEmpty) return const SizedBox.shrink();
                             return Column(
                               children: [
@@ -528,7 +529,7 @@ class _VitalsFormViewState extends State<VitalsFormView> {
                   vitalsCard,
                   const SizedBox(height: 20),
                   Obx(() {
-                    final vitals = patientCtrl.selectedEncounterVitals;
+                    final vitals = PatientScope.of(context).selectedEncounterVitals;
                     if (vitals.isEmpty) return const SizedBox.shrink();
                     return Column(
                       children: [
@@ -601,7 +602,7 @@ class _VitalsFormViewState extends State<VitalsFormView> {
 
           // Mode Indicator Banner (New vs Edited vs Historic - Spanning Full Width)
           Obx(() {
-            final vitals = patientCtrl.selectedEncounterVitals;
+            final vitals = PatientScope.of(context).selectedEncounterVitals;
             final hasVitals = vitals.isNotEmpty;
             final isHistoric =
                 existingVital != null &&
@@ -1629,7 +1630,7 @@ class _VitalsFormViewState extends State<VitalsFormView> {
     bool isWideScreen,
   ) {
     // Sort vitals by timestamp descending (newer first)
-    final sortedVitals = List<VitalEntry>.from(patientCtrl.selectedEncounterVitals)
+    final sortedVitals = List<VitalEntry>.from(PatientScope.of(context).selectedEncounterVitals)
       ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
 
     return Container(

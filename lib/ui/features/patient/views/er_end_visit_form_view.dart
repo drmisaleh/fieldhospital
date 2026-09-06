@@ -11,6 +11,7 @@ import '../../../../data/models/outpatient_clinic.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../dashboard/controllers/dashboard_controller.dart';
 import '../controllers/patient_controller.dart';
+import '../../workspace/widgets/patient_scope.dart';
 
 class ErEndVisitFormView extends StatefulWidget {
   final String? encounterId;
@@ -87,7 +88,7 @@ class _ErEndVisitFormViewState extends State<ErEndVisitFormView> {
     final targetId = widget.encounterId ?? args?['encounterId'];
     final foundEnc = targetId != null
         ? (dashCtrl.allEncounters.firstWhereOrNull((e) => e.id == targetId) ??
-           patientCtrl.selectedPatientEncounters.firstWhereOrNull((e) => e.id == targetId))
+           PatientScope.of(context).selectedPatientEncounters.firstWhereOrNull((e) => e.id == targetId))
         : null;
 
     _enc = (args?['encounter'] as ClinicalService?) ?? foundEnc ?? ClinicalService(
@@ -108,7 +109,7 @@ class _ErEndVisitFormViewState extends State<ErEndVisitFormView> {
     // Find any existing follow-up encounter for this ER visit
     final allEnc = dashCtrl.allEncounters.isNotEmpty
         ? dashCtrl.allEncounters
-        : patientCtrl.selectedPatientEncounters;
+        : PatientScope.of(context).selectedPatientEncounters;
     final followUp = allEnc.firstWhereOrNull(
       (e) => e.parentEncounterId == _enc.id,
     );

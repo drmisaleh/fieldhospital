@@ -803,7 +803,6 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
                           const SizedBox(width: 12),
                           ElevatedButton.icon(
                             onPressed: () {
-                              patientCtrl.selectedPatient.value = patient;
                               context.go('/patients/${patient.id}');
                             },
                             icon: const Icon(

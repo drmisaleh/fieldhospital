@@ -8,6 +8,7 @@ import '../../../../../data/models/anthropometric_measurement.dart';
 import '../../../auth/controllers/auth_controller.dart';
 import '../../controllers/patient_controller.dart';
 import '../../../../widgets/anthropometric_trend_chart.dart';
+import '../../../workspace/widgets/patient_scope.dart';
 
 class AnthropometricChartWidget extends StatefulWidget {
   final Patient patient;
@@ -35,7 +36,7 @@ class _AnthropometricChartWidgetState extends State<AnthropometricChartWidget> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Obx(() {
-      final measurements = widget.patientCtrl.selectedPatientAnthropometrics
+      final measurements = PatientScope.of(context).selectedPatientAnthropometrics
           .where((a) => a.patientId == widget.patient.id)
           .toList()
         ..sort((a, b) => b.timestamp.compareTo(a.timestamp));

@@ -705,7 +705,6 @@ class _RadiologyPortalTabState extends State<RadiologyPortalTab> {
                             tooltip: 'View Patient Profile',
                             onPressed: () {
                               if (patient != null) {
-                                patientCtrl.selectedPatient.value = patient;
                                 context.go('/patients/${patient.id}');
                               }
                             },

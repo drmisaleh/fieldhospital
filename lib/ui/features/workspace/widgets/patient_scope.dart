@@ -43,6 +43,26 @@ class PatientScope extends InheritedWidget {
     return Get.find<PatientSessionRegistry>().session(scope.patientId);
   }
 
+  /// The chart this widget sits in, falling back to the focused chart.
+  ///
+  /// For screens that can legitimately render before their patient is known —
+  /// an encounter route names only an encounter, and the encounter list that
+  /// resolves it to a patient may still be loading. The fallback is the
+  /// registry's current session, which is the detached one when nothing is
+  /// focused; that still serves encounter-scoped streams, so the screen shows
+  /// its data either way. Prefer [of] anywhere the patient is known up front.
+  static PatientSessionController sessionOrFocused(BuildContext context) =>
+      maybeOf(context) ?? Get.find<PatientSessionRegistry>().current;
+
+  /// The session for [patientId], resolved without touching the widget tree.
+  ///
+  /// For dialogs: `showDialog` defaults to the root navigator, which sits
+  /// *above* the workspace shell, so a dialog's context has no PatientScope
+  /// ancestor and [of] would fail there. Dialogs already receive the patient
+  /// they are about, so they resolve their chart by id instead.
+  static PatientSessionController sessionFor(String patientId) =>
+      Get.find<PatientSessionRegistry>().session(patientId);
+
   /// The patient this subtree belongs to, without resolving a session.
   static String? patientIdOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<PatientScope>()?.patientId;

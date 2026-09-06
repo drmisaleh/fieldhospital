@@ -35,6 +35,7 @@ import '../../../../data/models/clinical_plan_model.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../widgets/charts/charts_tab_widget.dart';
 import '../widgets/printable_disposition_dialog.dart';
+import '../../workspace/widgets/patient_scope.dart';
 
 enum TimelineEventType {
   encounterStarted,
@@ -196,9 +197,9 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
         _boundEncounterId != targetId) {
       _boundEncounterId = targetId;
       final patientCtrl = Get.find<PatientController>();
-      patientCtrl.bindEncounterClinicalEntries(targetId);
-      patientCtrl.bindEncounterVitals(targetId);
-      patientCtrl.bindEncounterFluidRecords(targetId);
+      PatientScope.sessionOrFocused(context).bindEncounterClinicalEntries(targetId);
+      PatientScope.sessionOrFocused(context).bindEncounterVitals(targetId);
+      PatientScope.sessionOrFocused(context).bindEncounterFluidRecords(targetId);
 
       final dashCtrl = Get.isRegistered<DashboardController>()
           ? Get.find<DashboardController>()
@@ -209,7 +210,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
       final targetPatientId =
           foundEnc?.patientId ??
           (args?['patient'] as Patient?)?.id ??
-          patientCtrl.selectedPatient.value?.id;
+          PatientScope.sessionOrFocused(context).selectedPatient.value?.id;
 
       if (targetPatientId != null && targetPatientId.isNotEmpty) {
         final diagCtrl = Get.isRegistered<DiagnosisController>()
@@ -240,7 +241,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
     ClinicalService? encounter,
   ) {
     final patientCtrl = Get.find<PatientController>();
-    patientCtrl.selectedPatient.value = patient;
+    PatientScope.sessionOrFocused(context).selectedPatient.value = patient;
 
     final routerState = GoRouterState.of(context);
     final currentPath = routerState.uri.path;
@@ -1196,7 +1197,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                         context: context,
                         encounter: encounter,
                         patient: patient,
-                        entries: patientCtrl.selectedEncounterClinicalEntries,
+                        entries: PatientScope.sessionOrFocused(context).selectedEncounterClinicalEntries,
                       );
                     },
                     icon: const Icon(LucideIcons.fileText, size: 16),
@@ -2889,7 +2890,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
     PatientController patientCtrl,
     bool isDark,
   ) {
-    final vitals = patientCtrl.selectedEncounterVitals;
+    final vitals = PatientScope.sessionOrFocused(context).selectedEncounterVitals;
     final VitalEntry? newest = vitals.isNotEmpty ? vitals.first : null;
 
     final String bp = newest?.bloodPressure ?? 'N/A';
@@ -3137,8 +3138,8 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
     PatientController patientCtrl,
     bool isDark,
   ) {
-    final measurements = patientCtrl.selectedPatientAnthropometrics.isNotEmpty
-        ? patientCtrl.selectedPatientAnthropometrics
+    final measurements = PatientScope.sessionOrFocused(context).selectedPatientAnthropometrics.isNotEmpty
+        ? PatientScope.sessionOrFocused(context).selectedPatientAnthropometrics
         : patientCtrl.allAnthropometrics
               .where((a) => a.patientId == patient.id)
               .toList();
@@ -3461,7 +3462,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
   }) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final patientCtrl = Get.find<PatientController>();
-    final vitals = patientCtrl.selectedEncounterVitals;
+    final vitals = PatientScope.sessionOrFocused(context).selectedEncounterVitals;
     final VitalEntry? newestVital = vitals.isNotEmpty ? vitals.first : null;
 
     final String bp = newestVital?.bloodPressure ?? 'N/A';
@@ -3873,7 +3874,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     final AnthropometricMeasurement? newest =
-        patientCtrl.selectedPatientAnthropometrics.firstWhereOrNull(
+        PatientScope.sessionOrFocused(context).selectedPatientAnthropometrics.firstWhereOrNull(
           (a) => a.patientId == patient.id,
         ) ??
         patientCtrl.allAnthropometrics.firstWhereOrNull(
@@ -4020,7 +4021,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                           );
                         },
                       ),
-                      if (patientCtrl.selectedPatientAnthropometrics.isNotEmpty)
+                      if (PatientScope.sessionOrFocused(context).selectedPatientAnthropometrics.isNotEmpty)
                         TextButton.icon(
                           style: TextButton.styleFrom(
                             visualDensity: VisualDensity.compact,
@@ -4286,7 +4287,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
 
               // Expandable Anthropometrics Trend Chart
               if (showAnthropometricChart.value &&
-                  patientCtrl.selectedPatientAnthropometrics.isNotEmpty)
+                  PatientScope.sessionOrFocused(context).selectedPatientAnthropometrics.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(top: 16),
                   child: Column(
@@ -4295,7 +4296,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                       const SizedBox(height: 12),
                       AnthropometricTrendChart(
                         measurements:
-                            patientCtrl.selectedPatientAnthropometrics,
+                            PatientScope.sessionOrFocused(context).selectedPatientAnthropometrics,
                       ),
                     ],
                   ),
@@ -5208,7 +5209,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
               const SizedBox(height: 6),
               ...data.linkedDiagnosisIds.map((diagId) {
                 final patientCtrl = Get.find<PatientController>();
-                final dxEntry = patientCtrl.selectedEncounterClinicalEntries
+                final dxEntry = PatientScope.sessionOrFocused(context).selectedEncounterClinicalEntries
                     .firstWhereOrNull((e) => e.id == diagId);
                 final dx = dxEntry?.diagnosis;
                 if (dx == null) return const SizedBox.shrink();
@@ -7134,7 +7135,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                     ),
                     onPressed: () {
                       final patientCtrl = Get.find<PatientController>();
-                      final activePatient = patientCtrl.selectedPatient.value;
+                      final activePatient = PatientScope.sessionOrFocused(context).selectedPatient.value;
                       if (activePatient != null) {
                         final dxList = Get.isRegistered<DiagnosisController>()
                             ? Get.find<DiagnosisController>().activeDiagnoses.map((d) => d.diagnosisName).toList()
@@ -7845,7 +7846,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
     PatientController patientCtrl,
     bool isDark,
   ) {
-    final entries = patientCtrl.selectedEncounterClinicalEntries
+    final entries = PatientScope.sessionOrFocused(context).selectedEncounterClinicalEntries
         .where(
           (e) =>
               e.entryTitle.toLowerCase().contains('discharge') ||
@@ -8054,7 +8055,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
     );
 
     // 2. Clinical Entries (Initial Assessment, Consultations, Progress Notes)
-    final clinicalEntries = patientCtrl.selectedEncounterClinicalEntries;
+    final clinicalEntries = PatientScope.sessionOrFocused(context).selectedEncounterClinicalEntries;
     for (final entry in clinicalEntries) {
       if (entry.type == ClinicalEntryType.diagnosis) continue;
       TimelineEventType itemType = TimelineEventType.progressNote;
@@ -8081,7 +8082,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
     }
 
     // 3. Vital Signs Logged
-    final vitalsList = patientCtrl.selectedEncounterVitals;
+    final vitalsList = PatientScope.sessionOrFocused(context).selectedEncounterVitals;
     for (final v in vitalsList) {
       final bpStr = v.bloodPressure != null && v.bloodPressure!.isNotEmpty
           ? "BP: ${v.bloodPressure} mmHg | "
@@ -8106,7 +8107,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
     }
 
     // 4. Encounter Diagnoses
-    final diagEntries = patientCtrl.selectedEncounterClinicalEntries.where(
+    final diagEntries = PatientScope.sessionOrFocused(context).selectedEncounterClinicalEntries.where(
       (e) => e.type == ClinicalEntryType.diagnosis && e.diagnosis != null,
     );
     for (final entry in diagEntries) {
@@ -8360,7 +8361,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
       }
     }
 
-    for (final e in patientCtrl.selectedEncounterClinicalEntries) {
+    for (final e in PatientScope.sessionOrFocused(context).selectedEncounterClinicalEntries) {
       if (e.type == ClinicalEntryType.diagnosis && e.diagnosis != null) {
         if (e.diagnosis!.diagnosisName.trim().isNotEmpty) {
           activeDiagNames.add(e.diagnosis!.diagnosisName.trim());
@@ -8372,7 +8373,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
       context,
       patientId: encounter.patientId,
       encounterId: encounter.id,
-      patient: patientCtrl.selectedPatient.value,
+      patient: PatientScope.sessionOrFocused(context).selectedPatient.value,
       encounter: encounter,
       activeDiagnoses: activeDiagNames.toList(),
       isErEncounter: encounter.type == ServiceType.er,
@@ -8807,7 +8808,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
     final Set<String> seenEntryIds = {};
     final List<ClinicalEntry> entries = [];
 
-    for (final e in patientCtrl.selectedEncounterClinicalEntries) {
+    for (final e in PatientScope.sessionOrFocused(context).selectedEncounterClinicalEntries) {
       seenEntryIds.add(e.id);
       entries.add(e);
     }
@@ -8860,7 +8861,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
     bool canEdit,
     PatientController patientCtrl,
   ) {
-    final activeDiagNames = patientCtrl.selectedEncounterClinicalEntries
+    final activeDiagNames = PatientScope.sessionOrFocused(context).selectedEncounterClinicalEntries
         .where(
           (e) => e.type == ClinicalEntryType.diagnosis && e.diagnosis != null,
         )
@@ -9041,7 +9042,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
       }
     }
 
-    for (final e in patientCtrl.selectedEncounterClinicalEntries) {
+    for (final e in PatientScope.sessionOrFocused(context).selectedEncounterClinicalEntries) {
       if (e.type == ClinicalEntryType.diagnosis && e.diagnosis != null) {
         final d = e.diagnosis!;
         if (d.status != DiagnosisStatus.ruledOut) {
@@ -9104,7 +9105,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
       }
     }
 
-    for (final e in patientCtrl.selectedEncounterClinicalEntries) {
+    for (final e in PatientScope.sessionOrFocused(context).selectedEncounterClinicalEntries) {
       if (e.type == ClinicalEntryType.planOrders && e.planOrders != null) {
         for (final m in e.planOrders!.medications) {
           final key = '${m.drug.trim().toLowerCase()}_${m.dose}_${m.route}';
@@ -9245,7 +9246,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
       }
     }
 
-    for (final e in patientCtrl.selectedEncounterClinicalEntries) {
+    for (final e in PatientScope.sessionOrFocused(context).selectedEncounterClinicalEntries) {
       if (e.type == ClinicalEntryType.consultation && e.consultation != null) {
         final c = e.consultation!;
         if (c.status == ConsultationStatus.requested) {
@@ -9914,7 +9915,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
       }
     }
 
-    for (final e in patientCtrl.selectedEncounterClinicalEntries) {
+    for (final e in PatientScope.sessionOrFocused(context).selectedEncounterClinicalEntries) {
       if (e.type == ClinicalEntryType.consultation && e.consultation != null) {
         final c = e.consultation!;
         if (c.status == ConsultationStatus.requested) {
