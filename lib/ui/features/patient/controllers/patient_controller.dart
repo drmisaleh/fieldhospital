@@ -6,7 +6,6 @@ import '../../../../data/models/ward.dart';
 import '../../../../data/models/outpatient_clinic.dart';
 import '../../../../data/models/clinical_entry.dart';
 import '../../../../data/repositories/patient_repository.dart';
-import '../../../../data/services/database_service.dart';
 
 import '../../../../data/models/anthropometric_measurement.dart';
 import '../../../../data/models/clinical_plan_model.dart';
@@ -14,6 +13,8 @@ import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/fluid_record.dart';
 import '../../../../data/models/master_data_audit_event.dart';
 import '../../../../data/services/auth_service.dart';
+import 'patient_session_controller.dart';
+import 'patient_session_registry.dart';
 
 class PatientController extends GetxController {
   final PatientRepository _patientRepo;
@@ -28,32 +29,47 @@ class PatientController extends GetxController {
       <AnthropometricMeasurement>[].obs;
   final RxList<LabActionOrder> allLabRequests = <LabActionOrder>[].obs;
   final RxList<RadiologyActionOrder> allRadiologyRequests = <RadiologyActionOrder>[].obs;
-  final Rxn<Patient> selectedPatient = Rxn<Patient>();
-  final RxList<ClinicalService> selectedPatientEncounters =
-      <ClinicalService>[].obs;
-  final RxList<AnthropometricMeasurement> selectedPatientAnthropometrics =
-      <AnthropometricMeasurement>[].obs;
-  final RxList<AnthropometricMeasurement> selectedEncounterAnthropometrics =
-      <AnthropometricMeasurement>[].obs;
-  final RxList<LabActionOrder> selectedPatientLabRequests = <LabActionOrder>[].obs;
-  final RxList<RadiologyActionOrder> selectedPatientRadiologyRequests =
-      <RadiologyActionOrder>[].obs;
-  final RxList<ClinicalEntry> selectedEncounterClinicalEntries =
-      <ClinicalEntry>[].obs;
   final RxList<VitalEntry> allVitals = <VitalEntry>[].obs;
-  final RxList<VitalEntry> selectedPatientVitals = <VitalEntry>[].obs;
-  final RxList<VitalEntry> selectedEncounterVitals = <VitalEntry>[].obs;
-  final RxList<FluidRecord> selectedEncounterFluidRecords = <FluidRecord>[].obs;
+
+  // --- per-patient state, now owned by the focused chart's session ------
+  //
+  // These used to be single-slot fields here, which meant opening a second
+  // patient tore down the first one's streams. They now forward to the
+  // PatientSessionController for whichever chart is focused, so existing call
+  // sites keep working unchanged while they are migrated to
+  // PatientScope.of(context). See docs/patient-tabs-design.md §4 Stage 4.
+
+  /// Session backing the shims below: the focused chart, or a permanently
+  /// empty session when none is focused.
+  PatientSessionController get session =>
+      Get.find<PatientSessionRegistry>().current;
+
+  Rxn<Patient> get selectedPatient => session.selectedPatient;
+  RxList<ClinicalService> get selectedPatientEncounters =>
+      session.selectedPatientEncounters;
+  RxList<AnthropometricMeasurement> get selectedPatientAnthropometrics =>
+      session.selectedPatientAnthropometrics;
+  RxList<AnthropometricMeasurement> get selectedEncounterAnthropometrics =>
+      session.selectedEncounterAnthropometrics;
+  RxList<LabActionOrder> get selectedPatientLabRequests =>
+      session.selectedPatientLabRequests;
+  RxList<RadiologyActionOrder> get selectedPatientRadiologyRequests =>
+      session.selectedPatientRadiologyRequests;
+  RxList<ClinicalEntry> get selectedEncounterClinicalEntries =>
+      session.selectedEncounterClinicalEntries;
+  RxList<VitalEntry> get selectedPatientVitals => session.selectedPatientVitals;
+  RxList<VitalEntry> get selectedEncounterVitals =>
+      session.selectedEncounterVitals;
+  RxList<FluidRecord> get selectedEncounterFluidRecords =>
+      session.selectedEncounterFluidRecords;
 
   final RxBool isLoading = false.obs;
   final RxList<Ward> wards = <Ward>[].obs;
   final RxList<OutpatientClinic> outpatientClinics = <OutpatientClinic>[].obs;
 
-  String? _boundPatientId;
-  String? _boundClinicalEntriesEncounterId;
-  String? _boundVitalsEncounterId;
-  String? _boundAnthropometricsEncounterId;
-  String? _boundFluidRecordsEncounterId;
+  // The per-encounter binding guards that used to live here moved into
+  // PatientSessionController, one set per open chart. A single slot could
+  // never track two charts, which is what made them unsafe.
   bool _streamsBound = false;
 
   PatientController(this._patientRepo);
@@ -92,46 +108,14 @@ class PatientController extends GetxController {
     }
 
     // Auto-update filtered list on search query or patient list change
-    ever(patients, (List<Patient> list) {
-      _filterPatients();
-      if (selectedPatient.value != null) {
-        final updated = list.firstWhereOrNull((p) => p.id == selectedPatient.value!.id);
-        if (updated != null) {
-          selectedPatient.value = updated;
-        }
-      }
-    });
+    // Each open chart keeps its own patient current; see
+    // PatientSessionController._resolvePatient.
+    ever(patients, (List<Patient> _) => _filterPatients());
     ever(searchQuery, (_) => _filterPatients());
 
-    // Auto-update encounters & anthropometrics when selected patient changes
-    ever(selectedPatient, (Patient? patient) {
-      if (patient != null) {
-        if (_boundPatientId == patient.id) return;
-        _boundPatientId = patient.id;
-        selectedPatientEncounters.bindStream(
-          _patientRepo.getEncounters(patient.id),
-        );
-        selectedPatientAnthropometrics.bindStream(
-          _patientRepo.getAnthropometricsStream(patient.id),
-        );
-        selectedPatientLabRequests.bindStream(
-          _patientRepo.getLabRequestsForPatient(patient.id),
-        );
-        selectedPatientRadiologyRequests.bindStream(
-          _patientRepo.getRadiologyRequestsForPatient(patient.id),
-        );
-        selectedPatientVitals.bindStream(
-          _patientRepo.getVitalsForPatient(patient.id),
-        );
-      } else {
-        _boundPatientId = null;
-        selectedPatientEncounters.clear();
-        selectedPatientAnthropometrics.clear();
-        selectedPatientLabRequests.clear();
-        selectedPatientRadiologyRequests.clear();
-        selectedPatientVitals.clear();
-      }
-    });
+    // Per-patient streams are bound by PatientSessionController, one set per
+    // open chart. Rebinding a single shared set here is exactly what made a
+    // second open patient clobber the first.
   }
 
   void _bindDataStreams() {
@@ -146,30 +130,31 @@ class PatientController extends GetxController {
     outpatientClinics.bindStream(_patientRepo.getOutpatientClinicsStream());
   }
 
+  /// Ensure an open chart exists for [patientId].
+  ///
+  /// Retained for call sites not yet migrated to `PatientScope.of(context)`.
+  /// It deliberately does **not** change which chart is focused: focus follows
+  /// the router location, via TabsController, and nothing else. Once tabs keep
+  /// background charts mounted, a rebuild of a background patient screen would
+  /// otherwise steal focus and point every `selected*` shim at the wrong
+  /// patient — the exact hazard in docs/patient-tabs-design.md §5.1.
   Future<void> selectPatientById(String patientId) async {
-    final match = patients.firstWhereOrNull((p) => p.id == patientId);
-    if (match != null) {
-      if (selectedPatient.value?.id != patientId) {
-        selectedPatient.value = match;
-      }
+    Get.find<PatientSessionRegistry>().session(patientId);
+  }
+
+  /// Publish [patient] into the shared corpus, inserting or replacing.
+  ///
+  /// Used by a chart session that had to fetch a patient the directory had not
+  /// loaded yet, so the record is available everywhere after one round trip.
+  void mergePatient(Patient patient) {
+    final idx = patients.indexWhere((p) => p.id == patient.id);
+    if (idx >= 0) {
+      patients[idx] = patient;
     } else {
-      if (Get.isRegistered<DatabaseService>()) {
-        final db = Get.find<DatabaseService>();
-        final all = await db.getPatientsOnce();
-        final found = all.firstWhereOrNull((p) => p.id == patientId);
-        if (found != null) {
-          final idx = patients.indexWhere((p) => p.id == found.id);
-          if (idx >= 0) {
-            patients[idx] = found;
-          } else {
-            patients.insert(0, found);
-          }
-          patients.refresh();
-          _filterPatients();
-          selectedPatient.value = found;
-        }
-      }
+      patients.insert(0, patient);
     }
+    patients.refresh();
+    _filterPatients();
   }
 
   Future<void> _filterPatients() async {
@@ -231,7 +216,10 @@ class PatientController extends GetxController {
       }
       patients.refresh();
       _filterPatients();
-      selectedPatient.value = registered;
+      // Deliberately does not select the new patient. Selection follows the
+      // router location now, and writing it here would land in whichever chart
+      // happens to be focused — registering a patient while reading another
+      // one's notes would overwrite that chart's patient.
 
       _showNotification(
         'Patient Registered',
@@ -630,7 +618,7 @@ class PatientController extends GetxController {
         selectedPatientAnthropometrics.refresh();
       }
 
-      if (_boundAnthropometricsEncounterId == saved.encounterId) {
+      if (session.boundAnthropometricsEncounterId == saved.encounterId) {
         final eIdx = selectedEncounterAnthropometrics.indexWhere((a) => a.id == id);
         if (eIdx >= 0) {
           selectedEncounterAnthropometrics[eIdx] = saved;
@@ -1044,29 +1032,14 @@ class PatientController extends GetxController {
     }
   }
 
-  void bindEncounterClinicalEntries(String encounterId) {
-    if (_boundClinicalEntriesEncounterId == encounterId) return;
-    _boundClinicalEntriesEncounterId = encounterId;
-    selectedEncounterClinicalEntries.bindStream(
-      _patientRepo.getClinicalEntriesStream(encounterId),
-    );
-  }
+  void bindEncounterClinicalEntries(String encounterId) =>
+      session.bindEncounterClinicalEntries(encounterId);
 
-  void bindEncounterVitals(String encounterId) {
-    if (_boundVitalsEncounterId == encounterId) return;
-    _boundVitalsEncounterId = encounterId;
-    selectedEncounterVitals.bindStream(
-      _patientRepo.getVitalsForEncounter(encounterId),
-    );
-  }
+  void bindEncounterVitals(String encounterId) =>
+      session.bindEncounterVitals(encounterId);
 
-  void bindEncounterAnthropometrics(String encounterId) {
-    if (_boundAnthropometricsEncounterId == encounterId) return;
-    _boundAnthropometricsEncounterId = encounterId;
-    selectedEncounterAnthropometrics.bindStream(
-      _patientRepo.getEncounterAnthropometricsStream(encounterId),
-    );
-  }
+  void bindEncounterAnthropometrics(String encounterId) =>
+      session.bindEncounterAnthropometrics(encounterId);
 
   Future<String?> addVitalEntry(VitalEntry entry) async {
     try {
@@ -1091,7 +1064,7 @@ class PatientController extends GetxController {
         selectedPatientVitals.refresh();
       }
 
-      if (_boundVitalsEncounterId == saved.encounterId) {
+      if (session.boundVitalsEncounterId == saved.encounterId) {
         final eIdx = selectedEncounterVitals.indexWhere((v) => v.id == id);
         if (eIdx >= 0) {
           selectedEncounterVitals[eIdx] = saved;
@@ -1241,13 +1214,8 @@ class PatientController extends GetxController {
   }
 
   // Fluid Balance
-  void bindEncounterFluidRecords(String encounterId) {
-    if (_boundFluidRecordsEncounterId == encounterId) return;
-    _boundFluidRecordsEncounterId = encounterId;
-    selectedEncounterFluidRecords.bindStream(
-      _patientRepo.getFluidRecordsForEncounter(encounterId),
-    );
-  }
+  void bindEncounterFluidRecords(String encounterId) =>
+      session.bindEncounterFluidRecords(encounterId);
 
   Future<String?> addFluidRecord(FluidRecord record) async {
     try {

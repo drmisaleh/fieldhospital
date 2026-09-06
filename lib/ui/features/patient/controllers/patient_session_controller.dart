@@ -1,0 +1,206 @@
+import 'dart:async';
+
+import 'package:get/get.dart';
+
+import '../../../../data/models/anthropometric_measurement.dart';
+import '../../../../data/models/clinical_action_models.dart';
+import '../../../../data/models/clinical_entry.dart';
+import '../../../../data/models/clinical_service.dart';
+import '../../../../data/models/fluid_record.dart';
+import '../../../../data/models/patient.dart';
+import '../../../../data/repositories/patient_repository.dart';
+import '../../../../data/services/database_service.dart';
+import 'patient_controller.dart';
+
+/// One open patient chart: everything that used to be the single-slot
+/// `selected*` state on [PatientController], scoped to one patient.
+///
+/// Before this existed, selecting a patient rebound the app's only set of
+/// per-patient Supabase streams, so opening a second chart silently tore the
+/// first one down. One instance per open tab is what makes several charts
+/// genuinely independent. See `docs/patient-tabs-design.md` §3.4.
+///
+/// Instances are owned by `PatientSessionRegistry`, which disposes them when
+/// the tab closes — [onClose] cancels every subscription this session holds.
+class PatientSessionController extends GetxController {
+  /// Patient this chart is about. Null only for the detached session the
+  /// registry hands out when no chart is focused, which stays permanently
+  /// empty so that code reading `selected*` off a dashboard screen sees
+  /// nothing rather than another patient's record.
+  final String? patientId;
+
+  final PatientRepository _repo;
+
+  // --- per-patient -----------------------------------------------------
+  final Rxn<Patient> selectedPatient = Rxn<Patient>();
+  final RxList<ClinicalService> selectedPatientEncounters =
+      <ClinicalService>[].obs;
+  final RxList<AnthropometricMeasurement> selectedPatientAnthropometrics =
+      <AnthropometricMeasurement>[].obs;
+  final RxList<LabActionOrder> selectedPatientLabRequests =
+      <LabActionOrder>[].obs;
+  final RxList<RadiologyActionOrder> selectedPatientRadiologyRequests =
+      <RadiologyActionOrder>[].obs;
+  final RxList<VitalEntry> selectedPatientVitals = <VitalEntry>[].obs;
+
+  // --- per-encounter, within this patient ------------------------------
+  final RxList<AnthropometricMeasurement> selectedEncounterAnthropometrics =
+      <AnthropometricMeasurement>[].obs;
+  final RxList<ClinicalEntry> selectedEncounterClinicalEntries =
+      <ClinicalEntry>[].obs;
+  final RxList<VitalEntry> selectedEncounterVitals = <VitalEntry>[].obs;
+  final RxList<FluidRecord> selectedEncounterFluidRecords = <FluidRecord>[].obs;
+
+  /// Patient-scoped subscriptions, opened once in [onInit].
+  final List<StreamSubscription<dynamic>> _patientSubs = [];
+
+  /// Encounter-scoped subscriptions, replaced whenever the chart moves to a
+  /// different encounter. Keyed by stream kind.
+  final Map<String, StreamSubscription<dynamic>> _encounterSubs = {};
+
+  /// Encounter each [_encounterSubs] entry is currently bound to. These were
+  /// single fields on the global controller, which is precisely why two open
+  /// charts corrupted each other: one slot cannot track two encounters.
+  final Map<String, String> _boundEncounterIds = {};
+
+  Worker? _patientsWorker;
+
+  PatientSessionController({required this.patientId, PatientRepository? repo})
+    : _repo = repo ?? Get.find<PatientRepository>();
+
+  /// The empty session used when no chart is focused.
+  PatientSessionController.detached({PatientRepository? repo})
+    : patientId = null,
+      _repo = repo ?? Get.find<PatientRepository>();
+
+  bool get isDetached => patientId == null;
+
+  @override
+  void onInit() {
+    super.onInit();
+    if (patientId == null) return;
+    _resolvePatient();
+    _bindPatientStreams();
+  }
+
+  @override
+  void onClose() {
+    _patientsWorker?.dispose();
+    for (final sub in _patientSubs) {
+      sub.cancel();
+    }
+    for (final sub in _encounterSubs.values) {
+      sub.cancel();
+    }
+    _patientSubs.clear();
+    _encounterSubs.clear();
+    super.onClose();
+  }
+
+  /// Encounter each per-encounter list is currently following. Mutation code
+  /// consults these before writing into an encounter-scoped list.
+  String? get boundClinicalEntriesEncounterId =>
+      _boundEncounterIds['clinicalEntries'];
+  String? get boundVitalsEncounterId => _boundEncounterIds['vitals'];
+  String? get boundAnthropometricsEncounterId =>
+      _boundEncounterIds['anthropometrics'];
+  String? get boundFluidRecordsEncounterId => _boundEncounterIds['fluidRecords'];
+
+  // --- encounter binding -----------------------------------------------
+
+  void bindEncounterClinicalEntries(String encounterId) => _bindEncounter(
+    'clinicalEntries',
+    encounterId,
+    _repo.getClinicalEntriesStream,
+    selectedEncounterClinicalEntries,
+  );
+
+  void bindEncounterVitals(String encounterId) => _bindEncounter(
+    'vitals',
+    encounterId,
+    _repo.getVitalsForEncounter,
+    selectedEncounterVitals,
+  );
+
+  void bindEncounterAnthropometrics(String encounterId) => _bindEncounter(
+    'anthropometrics',
+    encounterId,
+    _repo.getEncounterAnthropometricsStream,
+    selectedEncounterAnthropometrics,
+  );
+
+  void bindEncounterFluidRecords(String encounterId) => _bindEncounter(
+    'fluidRecords',
+    encounterId,
+    _repo.getFluidRecordsForEncounter,
+    selectedEncounterFluidRecords,
+  );
+
+  void _bindEncounter<T>(
+    String kind,
+    String encounterId,
+    Stream<List<T>> Function(String) source,
+    RxList<T> target,
+  ) {
+    if (isDetached) return;
+    if (_boundEncounterIds[kind] == encounterId) return;
+    _boundEncounterIds[kind] = encounterId;
+    // Cancel before replacing: the previous encounter's stream would otherwise
+    // keep writing into this list behind the new one.
+    _encounterSubs.remove(kind)?.cancel();
+    _encounterSubs[kind] = source(encounterId).listen(target.assignAll);
+  }
+
+  // --- patient binding --------------------------------------------------
+
+  void _bindPatientStreams() {
+    final id = patientId!;
+    _patientSubs.addAll([
+      _repo.getEncounters(id).listen(selectedPatientEncounters.assignAll),
+      _repo
+          .getAnthropometricsStream(id)
+          .listen(selectedPatientAnthropometrics.assignAll),
+      _repo
+          .getLabRequestsForPatient(id)
+          .listen(selectedPatientLabRequests.assignAll),
+      _repo
+          .getRadiologyRequestsForPatient(id)
+          .listen(selectedPatientRadiologyRequests.assignAll),
+      _repo.getVitalsForPatient(id).listen(selectedPatientVitals.assignAll),
+    ]);
+  }
+
+  /// Seed [selectedPatient] from the shared corpus, and keep it current as that
+  /// corpus refreshes. Falls back to a direct fetch for a deep link that names
+  /// a patient the list has not loaded yet.
+  void _resolvePatient() {
+    final id = patientId!;
+    if (!Get.isRegistered<PatientController>()) return;
+    final patientCtrl = Get.find<PatientController>();
+
+    void adopt(List<Patient> list) {
+      final match = list.firstWhereOrNull((p) => p.id == id);
+      if (match != null && selectedPatient.value != match) {
+        selectedPatient.value = match;
+      }
+    }
+
+    adopt(patientCtrl.patients);
+    _patientsWorker = ever(patientCtrl.patients, adopt);
+
+    if (selectedPatient.value == null) {
+      unawaited(_fetchPatient(id, patientCtrl));
+    }
+  }
+
+  Future<void> _fetchPatient(String id, PatientController patientCtrl) async {
+    if (!Get.isRegistered<DatabaseService>()) return;
+    final all = await Get.find<DatabaseService>().getPatientsOnce();
+    final found = all.firstWhereOrNull((p) => p.id == id);
+    if (found == null) return;
+    // Publish into the shared corpus too, so the directory and any other tab
+    // see the record without a second round trip.
+    patientCtrl.mergePatient(found);
+    if (selectedPatient.value == null) selectedPatient.value = found;
+  }
+}

@@ -3,6 +3,7 @@ import 'package:get/get.dart';
 import '../../../../app/routes/app_router.dart';
 import '../../../../app/routes/app_routes.dart';
 import '../../patient/controllers/patient_controller.dart';
+import '../../patient/controllers/patient_session_registry.dart';
 import '../models/workspace_tab.dart';
 
 /// Owns the set of records the clinician currently has open.
@@ -25,13 +26,27 @@ class TabsController extends GetxController {
   /// bookkeeping stays testable without a widget tree.
   final void Function(String title, String message) _notify;
 
+  /// Points the chart-session registry at the focused patient, and disposes a
+  /// chart's session when its tab closes. Injected so tab bookkeeping stays
+  /// testable without standing up the registry.
+  final void Function(String? patientId) _focusSession;
+  final void Function(String patientId) _releaseSession;
+
   TabsController({
     void Function(String location)? navigate,
     void Function(String title, String message)? notify,
+    void Function(String? patientId)? focusSession,
+    void Function(String patientId)? releaseSession,
   })  // Lazy on purpose: a direct `AppRouter.router.go` tear-off would build
       // the router while InitialBinding is still registering dependencies.
       : _navigate = navigate ?? ((location) => AppRouter.router.go(location)),
-        _notify = notify ?? Get.snackbar;
+        _notify = notify ?? Get.snackbar,
+        _focusSession = focusSession ??
+            ((patientId) =>
+                Get.find<PatientSessionRegistry>().focus(patientId)),
+        _releaseSession = releaseSession ??
+            ((patientId) =>
+                Get.find<PatientSessionRegistry>().release(patientId));
 
   /// Open tabs, in strip order.
   final RxList<WorkspaceTab> tabs = <WorkspaceTab>[].obs;
@@ -70,7 +85,12 @@ class TabsController extends GetxController {
 
     // A workspace screen: nothing is focused, but open tabs are untouched.
     if (subject.isEmpty) {
-      if (activeId.value != null) activeId.value = null;
+      if (activeId.value != null) {
+        activeId.value = null;
+        // Nothing focused: the legacy `selected*` shims must read an empty
+        // session rather than the last patient looked at.
+        _focusSession(null);
+      }
       return;
     }
 
@@ -99,7 +119,13 @@ class TabsController extends GetxController {
           encounterId: existing.encounterId ?? subject.encounterId,
         );
       }
-      if (focusing) activeId.value = existing.id;
+      if (focusing) {
+        activeId.value = existing.id;
+        _focusSession(existing.patientId);
+      } else if (learnedPatient) {
+        // The chart just learned which patient it is; point the shims at it.
+        _focusSession(subject.patientId);
+      }
       return;
     }
 
@@ -117,6 +143,7 @@ class TabsController extends GetxController {
     final tab = _buildTab(subject: subject, location: location);
     tabs.add(tab);
     activeId.value = tab.id;
+    _focusSession(tab.patientId);
   }
 
   /// Focus [tabId] and navigate to the location it was last showing.
@@ -125,6 +152,7 @@ class TabsController extends GetxController {
     if (tab == null || activeId.value == tabId) return;
     _update(tabId, (t) => t.copyWith(lastActiveAt: DateTime.now()));
     activeId.value = tabId;
+    _focusSession(tab.patientId);
     _navigate(tab.location);
   }
 
@@ -135,25 +163,35 @@ class TabsController extends GetxController {
     if (index < 0) return;
 
     final wasActive = activeId.value == tabId;
-    tabs.removeAt(index);
+    final closed = tabs.removeAt(index);
+    _dispose(closed);
 
     if (!wasActive) return;
 
     if (tabs.isEmpty) {
       activeId.value = null;
+      _focusSession(null);
       _navigate(Routes.PATIENTS);
       return;
     }
     // Focus the neighbour that took its place, matching browser tab behaviour.
     final next = tabs[index.clamp(0, tabs.length - 1)];
     activeId.value = next.id;
+    _focusSession(next.patientId);
     _navigate(next.location);
   }
 
   void closeAll({bool keepDirty = true}) {
-    tabs.removeWhere((t) => !t.pinned && (!keepDirty || !t.dirty));
+    final removed = tabs
+        .where((t) => !t.pinned && (!keepDirty || !t.dirty))
+        .toList();
+    tabs.removeWhere(removed.contains);
+    for (final tab in removed) {
+      _dispose(tab);
+    }
     if (tabs.every((t) => t.id != activeId.value)) {
       activeId.value = null;
+      _focusSession(null);
       _navigate(Routes.PATIENTS);
     }
   }
@@ -193,6 +231,15 @@ class TabsController extends GetxController {
   }
 
   // --- internals -----------------------------------------------------------
+
+  /// Release the chart session a closed tab owned, cancelling its Supabase
+  /// subscriptions. Skipped when another tab still shows the same patient.
+  void _dispose(WorkspaceTab tab) {
+    final patientId = tab.patientId;
+    if (patientId == null) return;
+    if (tabs.any((t) => t.patientId == patientId)) return;
+    _releaseSession(patientId);
+  }
 
   void _update(String tabId, WorkspaceTab Function(WorkspaceTab) change) {
     final index = tabs.indexWhere((t) => t.id == tabId);
@@ -254,7 +301,9 @@ class TabsController extends GetxController {
     final evictable = tabs.where((t) => !t.pinned && !t.dirty).toList()
       ..sort((a, b) => a.lastActiveAt.compareTo(b.lastActiveAt));
     if (evictable.isEmpty) return false;
-    tabs.remove(evictable.first);
+    final evicted = evictable.first;
+    tabs.remove(evicted);
+    _dispose(evicted);
     return true;
   }
 }

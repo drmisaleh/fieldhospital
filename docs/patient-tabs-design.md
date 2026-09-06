@@ -150,6 +150,19 @@ Owns every field currently listed under "per-patient view state" in §2.1, plus 
 
 `onClose()` cancels every subscription. Closing a tab therefore releases its Supabase streams deterministically.
 
+### 3.4a `PatientSessionRegistry`
+
+Added during implementation; not in the original sketch. `TabsController`
+decides which chart is focused, and `PatientController`'s legacy shims need to
+know which session to read — pointing those two at each other would be a
+dependency cycle. Both talk to a registry instead.
+
+It owns the session per patient id, creates them on demand, disposes them on
+tab close, and hands out a permanently empty **detached** session when no chart
+is focused. The empty fallback is a safety property, not a convenience: a
+screen reading `selected*` with nothing focused must see nothing, never the
+last patient looked at.
+
 ### 3.5 `PatientScope`
 
 `InheritedWidget` placed by the shell around each tab's content:
@@ -205,7 +218,25 @@ Move the sidebar out of `DashboardView` into `WorkspaceShell`; introduce the `Sh
 Add `WorkspaceTab`, `TabsController`, `TabStrip`; wire `openPatient` at the patient-list and portal entry points. Tabs render, switch, close, reorder, and drive the URL. Content still comes from the `ShellRoute` child, so switching re-navigates and state is still shared. **Verify:** URL and tab selection stay consistent through deep links and browser back.
 
 ### Stage 3 — `PatientSessionController` and `PatientScope`
-Extract the per-patient fields and stream binds. Introduce `TabContentFactory` and the `IndexedStack`. At the end of this stage tabs are genuinely isolated. **Verify:** two patients open, both showing live correct data; closing a tab cancels its subscriptions.
+Extract the per-patient fields and stream binds into a session per open chart,
+add the registry, and convert the old fields into shims that read the focused
+session. **Verify:** two patients open, both showing live correct data; closing
+a tab cancels its subscriptions.
+
+> **Correction, found while implementing Stage 3.** The `TabContentFactory` and
+> `IndexedStack` keep-alive originally planned for this stage have moved
+> *after* Stage 4, and must not land before it.
+>
+> Keep-alive means every open chart's widgets stay mounted. A background chart
+> that still reads a shim resolves it to **whichever chart is focused** — so
+> patient A's screen would render patient B's data, and switching to A could
+> show that stale, wrong subtree before anything rebuilt it. That is precisely
+> the wrong-patient failure in §5.1, introduced by the mechanism meant to make
+> tabs useful.
+>
+> The shims are only safe while exactly one chart is mounted at a time. So the
+> call sites must move to `PatientScope.of(context)` — which resolves to the
+> chart a widget actually sits in — *before* keep-alive is switched on.
 
 ### Stage 4 — Call-site migration (incremental, low risk)
 Do **not** rewrite 25 files up front. Leave forwarding getters on the global controller so everything keeps compiling:
@@ -226,6 +257,13 @@ Because the shim resolves through the *active* tab, behavior is correct from the
 6. Remainder
 
 Stage 4 is complete when the shims have no callers and can be deleted.
+
+### Stage 4b — keep-alive (was part of Stage 3)
+Only once Stage 4 has migrated the patient screens: introduce
+`TabContentFactory` (a pure `String location -> Widget`, extracted from the 51
+`pageBuilder` bodies) and render the open tabs through an `IndexedStack` keyed
+by tab id, each wrapped in its `PatientScope`. This is what preserves scroll
+position and half-typed notes across a tab switch.
 
 ### Stage 5 — Persistence and polish
 Serialize the tab list to `localStorage` and restore on load; `beforeunload` guard on web when any tab is dirty; keyboard shortcuts (`Ctrl/Cmd+W` close, `Ctrl/Cmd+1..8` select).
@@ -251,6 +289,14 @@ N open tabs means N sets of live Supabase subscriptions. This is inherent to the
 
 ### 5.4 URL and history semantics
 One URL, many open tabs. The active tab owns the URL. Browser back navigates within the active tab's `history`, and only pops to a previous tab when the active tab's history is exhausted. This needs explicit test coverage; it is the most likely source of subtle bugs.
+
+### 5.4a Writes that assume a single selected patient
+Any code that *writes* `selectedPatient` unconditionally becomes a corruption
+bug the moment those writes land in a focused session. `registerPatient` did
+exactly this — registering a patient while reading another chart overwrote that
+chart's patient — and the write was removed. Guarded writes (`updatePatient`
+only writes when the ids already match) are safe. Worth re-checking each
+remaining write during the Stage 4 migration.
 
 ### 5.5 Dirty-state detection
 `dirty` is only as good as the forms that report it. The large forms (`encounter_form_view.dart`, `vitals_form_view.dart`, `anthropometrics_form_view.dart`) must each call into the tab controller when they become dirty and when they save. Missing one produces silent data loss on close — the exact failure the feature exists to prevent.

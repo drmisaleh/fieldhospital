@@ -14,6 +14,7 @@ import 'package:icrc_fieldhospital/data/models/anthropometric_measurement.dart';
 import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_session_registry.dart';
 
 void main() {
   group('Patient Profile Model Tests', () {
@@ -552,7 +553,7 @@ void main() {
   });
 
   group('PatientController State Synchronization Tests', () {
-    test('registerPatient immediately updates patients list, filteredPatients, and selectedPatient', () async {
+    test('registerPatient immediately updates patients list and filteredPatients', () async {
       final db = MockDatabaseService();
       final repo = PatientRepository(db);
       final controller = PatientController(repo);
@@ -570,13 +571,21 @@ void main() {
       expect(patient, isNotNull);
       expect(controller.patients.any((p) => p.name == 'Amina Al-Nuaimi'), isTrue);
       expect(controller.filteredPatients.any((p) => p.name == 'Amina Al-Nuaimi'), isTrue);
-      expect(controller.selectedPatient.value?.name, equals('Amina Al-Nuaimi'));
+      // Registration deliberately no longer selects the patient: selection
+      // follows the router location, and writing it here would land in
+      // whichever chart is focused. See docs/patient-tabs-design.md.
     });
 
-    test('addEncounter immediately updates allEncounters and selectedPatientEncounters', () async {
+    test('addEncounter immediately updates allEncounters and the focused chart', () async {
       final db = MockDatabaseService();
       final repo = PatientRepository(db);
+      // The `selected*` members are shims onto the focused chart's session, so
+      // this test needs a registry to focus one.
+      Get.put<PatientRepository>(repo);
+      final registry = Get.put(PatientSessionRegistry());
+      addTearDown(Get.reset);
       final controller = PatientController(repo);
+      Get.put<PatientController>(controller);
       controller.onInit();
 
       final patient = await controller.registerPatient(
@@ -588,7 +597,8 @@ void main() {
       );
 
       expect(patient, isNotNull);
-      expect(controller.selectedPatient.value?.id, equals(patient!.id));
+      registry.focus(patient!.id);
+      expect(controller.selectedPatient.value?.id, equals(patient.id));
 
       final enc = ClinicalService(
         id: '',

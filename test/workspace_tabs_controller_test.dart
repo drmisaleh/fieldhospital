@@ -7,6 +7,10 @@ import 'package:icrc_fieldhospital/ui/features/workspace/controllers/tabs_contro
 void main() {
   late List<String> navigated;
   late List<String> notices;
+  /// Patient the chart-session registry is pointed at, newest last. `null`
+  /// entries mean "no chart focused".
+  late List<String?> focused;
+  late List<String> released;
   late TabsController tabs;
 
   /// Tab handles are opaque, so tests address a chart by whose it is.
@@ -16,9 +20,13 @@ void main() {
   setUp(() {
     navigated = [];
     notices = [];
+    focused = [];
+    released = [];
     tabs = TabsController(
       navigate: navigated.add,
       notify: (title, _) => notices.add(title),
+      focusSession: focused.add,
+      releaseSession: released.add,
     );
   });
 
@@ -280,6 +288,81 @@ void main() {
 
       expect(first.accent, first.copyWith().accent, reason: 'stable');
       expect(first.accent, isNot(second.accent));
+    });
+  });
+
+  group('chart session wiring', () {
+    test('opening a chart focuses its session', () {
+      tabs.syncLocation('/patients/p1');
+      expect(focused, ['p1']);
+    });
+
+    test('leaving for a portal focuses nothing, so shims read an empty session', () {
+      tabs.syncLocation('/patients/p1');
+      tabs.syncLocation('/dashboard');
+
+      expect(focused, ['p1', null]);
+    });
+
+    test('switching charts re-points the session', () {
+      tabs.syncLocation('/patients/p1');
+      tabs.syncLocation('/patients/p2');
+      tabs.activate(idOf('p1'));
+
+      expect(focused, ['p1', 'p2', 'p1']);
+    });
+
+    test('closing a chart releases its session', () {
+      tabs.syncLocation('/patients/p1');
+      tabs.syncLocation('/patients/p2');
+
+      tabs.close(idOf('p1'));
+
+      expect(released, ['p1']);
+    });
+
+    test('an evicted chart releases its session too', () {
+      for (var i = 0; i < TabsController.maxTabs; i++) {
+        tabs.syncLocation('/patients/p$i');
+      }
+      tabs.syncLocation('/patients/p1');
+      released.clear();
+
+      tabs.syncLocation('/patients/newcomer');
+
+      expect(released, ['p0'], reason: 'the evicted chart must not leak streams');
+    });
+
+    test('a session is kept while another tab still shows that patient', () {
+      // Two encounters of one patient collapse into a single chart, but if a
+      // second tab ever does share a patient, closing one must not cancel the
+      // streams the other is still reading.
+      tabs.syncLocation('/patients/p1');
+      tabs.syncLocation('/encounters/e9');
+      // Teach the encounter tab that it belongs to p1 as well.
+      tabs.tabs[1] = tabs.tabs[1].copyWith(patientId: 'p1');
+      released.clear();
+
+      tabs.close(tabs.tabs[1].id);
+
+      expect(released, isEmpty);
+    });
+
+    test('an encounter tab focuses its session once it learns the patient', () {
+      tabs.syncLocation('/encounters/e1');
+      expect(focused, [null], reason: 'no patient known yet');
+
+      tabs.syncLocation('/encounters/e1?patientId=p1');
+      expect(focused, [null, 'p1']);
+    });
+
+    test('closing the last chart focuses nothing', () {
+      tabs.syncLocation('/patients/p1');
+      focused.clear();
+
+      tabs.close(idOf('p1'));
+
+      expect(focused, [null]);
     });
   });
 }

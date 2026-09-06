@@ -8,6 +8,7 @@ import '../../data/repositories/patient_repository.dart';
 import '../../data/repositories/surgery_repository.dart';
 import '../../ui/features/auth/controllers/auth_controller.dart';
 import '../../ui/features/patient/controllers/patient_controller.dart';
+import '../../ui/features/patient/controllers/patient_session_registry.dart';
 import '../../ui/features/surgery/controllers/surgery_controller.dart';
 import '../../ui/features/dashboard/controllers/dashboard_controller.dart';
 import '../../ui/features/workspace/controllers/tabs_controller.dart';
@@ -29,6 +30,9 @@ class InitialBinding extends Bindings {
     Get.put<SurgeryRepository>(SurgeryRepository(Get.find<DatabaseService>()), permanent: true);
 
     // 4. Register Feature Controllers
+    // Owns one chart session per open tab; both PatientController's legacy
+    // shims and TabsController read focus from here.
+    Get.put<PatientSessionRegistry>(PatientSessionRegistry(), permanent: true);
     Get.put<AuthController>(AuthController(Get.find<AuthRepository>()), permanent: true);
     Get.put<PatientController>(PatientController(Get.find<PatientRepository>()), permanent: true);
     Get.put<SurgeryController>(SurgeryController(Get.find<SurgeryRepository>()), permanent: true);
