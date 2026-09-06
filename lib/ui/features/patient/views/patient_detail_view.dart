@@ -121,11 +121,17 @@ class PatientDetailView extends StatelessWidget {
     // The chart this screen belongs to. Previously the patient was resolved
     // with a fallback to "whoever was selected last", which is unsafe once
     // several charts are open — see docs/patient-tabs-design.md §5.1.
-    final session = PatientScope.maybeOf(context);
+    //
+    // sessionOrFocused, not maybeOf: the scope is published from a post-frame
+    // callback, so on the first frame after navigating here there is none yet.
+    // A null session made the Obx below read no observable at all, which Get
+    // rejects outright ("improper use of a GetX"). The fallback session is a
+    // real, empty one, so there is always something to watch.
+    final session = PatientScope.sessionOrFocused(context);
 
     return Obx(() {
-      final patient = session?.selectedPatient.value;
-      if (patient == null || session == null) {
+      final patient = session.selectedPatient.value;
+      if (patient == null) {
         return Scaffold(
           appBar: AppBar(
             title: const Text('Patient Details'),

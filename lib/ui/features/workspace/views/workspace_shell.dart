@@ -139,10 +139,10 @@ class WorkspaceShell extends StatelessWidget {
   /// only once the encounter list loads.
   Widget _scoped(TabsController tabsCtrl, Widget content) {
     return Obx(() {
-      // Reads exactly one observable, which TabsController only ever writes
-      // outside build. Nothing about tab order or count reaches the page, so
-      // dragging a tab cannot rebuild it mid-layout.
-      final patientId = tabsCtrl.scopePatientId.value;
+      // Reads only the published scope, which TabsController writes outside
+      // build. Nothing about tab order or count reaches the page, so dragging
+      // a tab cannot rebuild it mid-layout.
+      final patientId = tabsCtrl.scopeFor(location);
       if (patientId == null) return content;
       return PatientScope(patientId: patientId, child: content);
     });

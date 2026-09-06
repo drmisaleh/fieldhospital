@@ -66,14 +66,20 @@ class TabsController extends GetxController {
   /// portal, settings) is showing. Tabs stay open in that case.
   final RxnString activeId = RxnString();
 
-  /// Patient the currently routed screen belongs to.
+  /// Patient the currently routed screen belongs to, and the location that
+  /// answer was computed for.
   ///
-  /// Published as its own observable and only ever written outside build, so
-  /// the shell can scope the page without reading the tab list. Reading the
-  /// list there meant reordering or closing a tab rebuilt the whole routed
-  /// page — under a drag that is a rebuild in the middle of the reorderable's
-  /// own layout pass.
+  /// Published as observables written only outside build, so the shell can
+  /// scope the page without reading the tab list — reading it there meant
+  /// every tab mutation rebuilt the whole routed page.
+  ///
+  /// The location is published alongside deliberately. This value lags one
+  /// frame behind navigation, and a stale answer is not merely useless here:
+  /// moving from one patient to another would scope the new screen to the
+  /// previous patient for that frame. The shell ignores it unless the
+  /// location matches, so the worst case is an empty scope, never a wrong one.
   final RxnString scopePatientId = RxnString();
+  final RxnString scopeLocation = RxnString();
 
   /// Upper bound on concurrently open charts. Each tab will, from Stage 3, hold
   /// its own live Supabase subscriptions, so this cap is a resource limit as
@@ -461,7 +467,17 @@ class TabsController extends GetxController {
   void _publishScope(String location) {
     _lastLocation = location;
     final patientId = patientIdForLocation(location);
+    if (scopeLocation.value != location) scopeLocation.value = location;
     if (scopePatientId.value != patientId) scopePatientId.value = patientId;
+  }
+
+  /// Patient to scope [location] to, or null if that is not yet known.
+  /// Answers synchronously for a route that names its patient outright, which
+  /// is the common case and avoids waiting a frame for the published value.
+  String? scopeFor(String location) {
+    final direct = LocationSubject.parse(location).patientId;
+    if (direct != null) return direct;
+    return scopeLocation.value == location ? scopePatientId.value : null;
   }
 
   void _refreshTitles() {
