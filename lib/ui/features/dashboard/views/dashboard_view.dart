@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../controllers/dashboard_controller.dart';
@@ -8,8 +7,6 @@ import '../../patient/views/patient_list_view.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../../surgery/views/surgery_calendar_view.dart';
 import '../../surgery/controllers/surgery_controller.dart';
-import '../../../../data/services/service_provider.dart';
-import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/ward.dart';
 import '../../../../data/models/operation_theater.dart';
 import '../../../../data/models/outpatient_clinic.dart';
@@ -18,566 +15,52 @@ import 'opd_portal_view.dart';
 import 'er_portal_view.dart';
 import 'lab_portal_view.dart';
 import 'radiology_portal_view.dart';
-import '../../common/command_palette/command_palette.dart';
 import '../../admin/views/user_management_view.dart';
-import '../../../widgets/attachment_section.dart';
-import '../widgets/schedule_visit_dialog.dart';
 import '../widgets/master_data_audit_dialog.dart';
 
+/// Names the body widget for each dashboard section.
+///
+/// The sidebar, header, and mobile drawer that used to live here now belong to
+/// [WorkspaceShell], which a ShellRoute keeps alive across navigation so that
+/// chrome (and, from Stage 2, the patient tab strip) survives route changes.
+/// See `docs/patient-tabs-design.md`.
 class DashboardView extends StatelessWidget {
   final Widget body;
-  final int routeIndex;
 
-  const DashboardView({
-    super.key,
-    required this.body,
-    required this.routeIndex,
-  });
+  const DashboardView({super.key, required this.body});
 
   factory DashboardView.overview() =>
-      const DashboardView(body: _MetricsDashboardTab(), routeIndex: 0);
+      const DashboardView(body: _MetricsDashboardTab());
 
   factory DashboardView.patients() =>
-      const DashboardView(body: PatientListView(), routeIndex: 1);
+      const DashboardView(body: PatientListView());
 
   factory DashboardView.opdPortal() =>
-      const DashboardView(body: OpdPortalTab(), routeIndex: 2);
+      const DashboardView(body: OpdPortalTab());
 
   factory DashboardView.erPortal() =>
-      const DashboardView(body: ErPortalTab(), routeIndex: 3);
+      const DashboardView(body: ErPortalTab());
 
   factory DashboardView.otPortal() =>
-      const DashboardView(body: SurgeryCalendarView(), routeIndex: 4);
+      const DashboardView(body: SurgeryCalendarView());
 
   factory DashboardView.inpatientPortal() =>
-      const DashboardView(body: InpatientPortalTab(), routeIndex: 5);
+      const DashboardView(body: InpatientPortalTab());
 
   factory DashboardView.settings() =>
-      const DashboardView(body: _SettingsTab(), routeIndex: 6);
+      const DashboardView(body: _SettingsTab());
 
   factory DashboardView.labPortal() =>
-      const DashboardView(body: LabPortalTab(), routeIndex: 7);
+      const DashboardView(body: LabPortalTab());
 
   factory DashboardView.radiologyPortal() =>
-      const DashboardView(body: RadiologyPortalTab(), routeIndex: 8);
+      const DashboardView(body: RadiologyPortalTab());
 
   factory DashboardView.userManagement() =>
-      const DashboardView(body: UserManagementView(), routeIndex: 9);
+      const DashboardView(body: UserManagementView());
 
   @override
-  Widget build(BuildContext context) {
-    final dashCtrl = Get.isRegistered<DashboardController>()
-        ? Get.find<DashboardController>()
-        : Get.put(DashboardController(), permanent: true);
-
-    // Safely sync active tab index with the current route's index outside the build phase
-    if (dashCtrl.currentTabIndex.value != routeIndex) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (dashCtrl.currentTabIndex.value != routeIndex) {
-          dashCtrl.currentTabIndex.value = routeIndex;
-        }
-      });
-    }
-
-    final authCtrl = Get.find<AuthController>();
-    final sp = Get.find<ServiceProvider>();
-
-    return Scaffold(
-      drawer: MediaQuery.of(context).size.width <= 768
-          ? Drawer(
-              child: _buildSidebar(context, authCtrl, false, isDrawer: true),
-            )
-          : null,
-      body: CommandPaletteShortcutScope(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final isTablet = constraints.maxWidth > 768;
-
-            if (isTablet) {
-              // Desktop/Tablet Grid: Sidebar + Main workspace
-              return Obx(() {
-                final isCollapsed = dashCtrl.isSidebarCollapsed.value;
-                return Row(
-                  children: [
-                    // Sidebar navigation
-                    _buildSidebar(context, authCtrl, isCollapsed),
-
-                    // Main Workspace
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          // Header panel
-                          _buildHeader(context, authCtrl, sp),
-
-                          // Screen body based on active route
-                          Expanded(child: body),
-                        ],
-                      ),
-                    ),
-                  ],
-                );
-              });
-            } else {
-              // Mobile: Drawer + Main workspace
-              return Column(
-                children: [
-                  _buildHeader(context, authCtrl, sp),
-                  Expanded(child: body),
-                ],
-              );
-            }
-          },
-        ),
-      ),
-      extendBodyBehindAppBar: true,
-      extendBody: true,
-    );
-  }
-
-  Widget _buildSidebar(
-    BuildContext context,
-    AuthController authCtrl,
-    bool isCollapsed, {
-    bool isDrawer = false,
-  }) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final dashCtrl = Get.find<DashboardController>();
-
-    return Container(
-      width: isCollapsed ? 80 : (isDrawer ? 280 : 260),
-      height: double.infinity,
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF0F172A) : const Color(0xFF1E293B),
-        border: Border(
-          right: BorderSide(
-            color: isDark ? const Color(0xFF1E293B) : Colors.transparent,
-          ),
-        ),
-      ),
-      child: SafeArea(
-        bottom: false,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Sidebar Header
-            Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: isCollapsed ? 12.0 : 20.0,
-                vertical: 20.0,
-              ),
-              child: Row(
-                mainAxisAlignment: isCollapsed
-                    ? MainAxisAlignment.center
-                    : MainAxisAlignment.spaceBetween,
-                children: [
-                  if (!isCollapsed)
-                    const Row(
-                      children: [
-                        Icon(
-                          LucideIcons.heartPulse,
-                          color: Color(0xFF14B8A6),
-                          size: 28,
-                        ),
-                        SizedBox(width: 12),
-                        Text(
-                          'ICRC Hospital',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ],
-                    ),
-                  if (!isDrawer)
-                    IconButton(
-                      constraints: const BoxConstraints(),
-                      padding: EdgeInsets.zero,
-                      icon: Icon(
-                        isCollapsed
-                            ? LucideIcons.chevronRight
-                            : LucideIcons.chevronLeft,
-                        color: Colors.white70,
-                        size: 20,
-                      ),
-                      onPressed: dashCtrl.toggleSidebar,
-                    )
-                  else
-                    IconButton(
-                      constraints: const BoxConstraints(),
-                      padding: EdgeInsets.zero,
-                      icon: const Icon(
-                        LucideIcons.chevronLeft,
-                        color: Colors.white70,
-                        size: 20,
-                      ),
-                      onPressed: () => Navigator.of(context).pop(),
-                    ),
-                ],
-              ),
-            ),
-            const Divider(color: Colors.white12, height: 1),
-
-            // Sidebar Items
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.only(bottom: 16, top: 0),
-                children: [
-                  _sidebarItem(
-                    context,
-                    0,
-                    LucideIcons.layoutDashboard,
-                    'Metrics & Overview',
-                    isCollapsed,
-                    isDrawer: isDrawer,
-                  ),
-                  _sidebarItem(
-                    context,
-                    1,
-                    LucideIcons.users,
-                    'Patient Directory',
-                    isCollapsed,
-                    isDrawer: isDrawer,
-                  ),
-                  _sidebarItem(
-                    context,
-                    2,
-                    LucideIcons.clipboardList,
-                    'OPD Portal',
-                    isCollapsed,
-                    isDrawer: isDrawer,
-                  ),
-                  if (authCtrl.can(AppPermissions.accessErPortal))
-                    _sidebarItem(
-                      context,
-                      3,
-                      LucideIcons.shieldAlert,
-                      'ER Portal',
-                      isCollapsed,
-                      isDrawer: isDrawer,
-                    ),
-                  if (authCtrl.can(AppPermissions.accessOtPortal))
-                    _sidebarItem(
-                      context,
-                      4,
-                      LucideIcons.scissors,
-                      'OT Portal',
-                      isCollapsed,
-                      isDrawer: isDrawer,
-                    ),
-                  if (authCtrl.can(AppPermissions.accessInpatientPortal))
-                    _sidebarItem(
-                      context,
-                      5,
-                      LucideIcons.hotel,
-                      'Inpatient Portal',
-                      isCollapsed,
-                      isDrawer: isDrawer,
-                    ),
-                  if (authCtrl.can(AppPermissions.accessLabPortal))
-                    _sidebarItem(
-                      context,
-                      7,
-                      LucideIcons.beaker,
-                      'Laboratory Portal',
-                      isCollapsed,
-                      isDrawer: isDrawer,
-                    ),
-                  if (authCtrl.can(AppPermissions.accessRadiologyPortal))
-                    _sidebarItem(
-                      context,
-                      8,
-                      LucideIcons.eye,
-                      'Radiology Portal',
-                      isCollapsed,
-                      isDrawer: isDrawer,
-                    ),
-                  if (authCtrl.can(AppPermissions.manageUsers))
-                    _sidebarItem(
-                      context,
-                      9,
-                      LucideIcons.users,
-                      'User Management',
-                      isCollapsed,
-                      isDrawer: isDrawer,
-                    ),
-                  if (authCtrl.can(AppPermissions.configureFacility))
-                    _sidebarItem(
-                      context,
-                      6,
-                      LucideIcons.settings,
-                      'Settings & Engine',
-                      isCollapsed,
-                      isDrawer: isDrawer,
-                    ),
-                ],
-              ),
-            ),
-
-            // User Profile summary at bottom of sidebar
-            const Divider(color: Colors.white12, height: 1),
-            Padding(
-              padding: const EdgeInsets.all(16.0),
-              child: _buildSidebarProfile(context, authCtrl, isCollapsed),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _sidebarItem(
-    BuildContext context,
-    int index,
-    IconData icon,
-    String label,
-    bool isCollapsed, {
-    bool isDrawer = false,
-  }) {
-    final dashCtrl = Get.find<DashboardController>();
-    final isSelected = routeIndex == index;
-    final activeColor = const Color(0xFF14B8A6);
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-      child: InkWell(
-        onTap: () {
-          dashCtrl.changeTab(index, context);
-          if (isDrawer) {
-            Navigator.of(context).pop();
-          }
-        },
-        borderRadius: BorderRadius.circular(12),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          decoration: BoxDecoration(
-            color: isSelected
-                ? Colors.white.withValues(alpha: 0.08)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Row(
-            mainAxisAlignment: isCollapsed
-                ? MainAxisAlignment.center
-                : MainAxisAlignment.start,
-            children: [
-              Icon(
-                icon,
-                color: isSelected ? activeColor : Colors.white60,
-                size: 22,
-              ),
-              if (!isCollapsed) ...[
-                const SizedBox(width: 16),
-                Text(
-                  label,
-                  style: TextStyle(
-                    color: isSelected ? Colors.white : Colors.white70,
-                    fontWeight: isSelected
-                        ? FontWeight.bold
-                        : FontWeight.normal,
-                    fontSize: 15,
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSidebarProfile(
-    BuildContext context,
-    AuthController authCtrl,
-    bool isCollapsed,
-  ) {
-    return Obx(() {
-      final user = authCtrl.user.value;
-      if (user == null) return const SizedBox.shrink();
-
-      return Tooltip(
-        message: 'Click to view & edit profile',
-        child: InkWell(
-          onTap: () => context.push('/profile'),
-          borderRadius: BorderRadius.circular(12),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
-            child: isCollapsed
-                ? Center(
-                    child: CircleAvatar(
-                      backgroundColor: const Color(
-                        0xFF14B8A6,
-                      ).withValues(alpha: 0.2),
-                      radius: 18,
-                      child:
-                          (user.photoUrl != null && user.photoUrl!.isNotEmpty)
-                          ? ClipOval(
-                              child: AppAttachmentImage(
-                                url: user.photoUrl!,
-                                width: 36,
-                                height: 36,
-                                fit: BoxFit.cover,
-                              ),
-                            )
-                          : const Icon(
-                              LucideIcons.user,
-                              color: Color(0xFF14B8A6),
-                              size: 18,
-                            ),
-                    ),
-                  )
-                : Row(
-                    children: [
-                      CircleAvatar(
-                        backgroundColor: const Color(
-                          0xFF14B8A6,
-                        ).withValues(alpha: 0.2),
-                        radius: 20,
-                        child:
-                            (user.photoUrl != null && user.photoUrl!.isNotEmpty)
-                            ? ClipOval(
-                                child: AppAttachmentImage(
-                                  url: user.photoUrl!,
-                                  width: 40,
-                                  height: 40,
-                                  fit: BoxFit.cover,
-                                ),
-                              )
-                            : const Icon(
-                                LucideIcons.user,
-                                color: Color(0xFF14B8A6),
-                                size: 20,
-                              ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              user.name,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 14,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            Text(
-                              authCtrl.getRoleDisplayName(user.role),
-                              style: const TextStyle(
-                                color: Colors.white54,
-                                fontSize: 11,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ],
-                        ),
-                      ),
-                      IconButton(
-                        icon: const Icon(
-                          LucideIcons.logOut,
-                          color: Colors.white54,
-                          size: 18,
-                        ),
-                        tooltip: 'Logout',
-                        onPressed: authCtrl.logout,
-                      ),
-                    ],
-                  ),
-          ),
-        ),
-      );
-    });
-  }
-
-  Widget _buildHeader(
-    BuildContext context,
-    AuthController authCtrl,
-    ServiceProvider sp,
-  ) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-
-    return Container(
-      color: theme.scaffoldBackgroundColor,
-      child: SafeArea(
-        bottom: false,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-          decoration: BoxDecoration(
-            border: Border(
-              bottom: BorderSide(
-                color: isDark
-                    ? const Color(0xFF1E293B)
-                    : const Color(0xFFE2E8F0),
-              ),
-            ),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              if (MediaQuery.of(context).size.width <= 768) ...[
-                Builder(
-                  builder: (scaffoldContext) => IconButton(
-                    icon: const Icon(LucideIcons.menu),
-                    onPressed: () {
-                      Scaffold.of(scaffoldContext).openDrawer();
-                    },
-                  ),
-                ),
-                const SizedBox(width: 12),
-              ],
-              Expanded(
-                child: Obx(() {
-                  final user = authCtrl.user.value;
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        'Hello, ${user?.name ?? 'Staff'}',
-                        style: theme.textTheme.headlineMedium?.copyWith(
-                          fontSize: 22,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                        maxLines: 1,
-                      ),
-                      Text(
-                        'Clinician Workspace: ${user == null ? '' : authCtrl.getRoleDisplayName(user.role)}',
-                        style: theme.textTheme.bodyMedium,
-                        overflow: TextOverflow.ellipsis,
-                        maxLines: 1,
-                      ),
-                    ],
-                  );
-                }),
-              ),
-              const SizedBox(width: 16),
-              const CommandPaletteTriggerButton(),
-              const SizedBox(width: 12),
-              ElevatedButton.icon(
-                onPressed: () => showScheduleVisitDialog(context),
-                icon: const Icon(LucideIcons.plusCircle, size: 16),
-                label: const Text('Schedule Visit'),
-                style: ElevatedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 12,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => body;
 }
 
 // -------------------------------------------------------------

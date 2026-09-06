@@ -1,0 +1,265 @@
+# Multi-Patient Tabs — Design Document
+
+**Status:** Proposed
+**Date:** 2026-09-04
+**Scope:** Allow clinicians to keep several patient records open simultaneously and switch between them without losing loaded data, scroll position, or in-progress form entry.
+
+---
+
+## 1. Motivation
+
+In a field hospital a clinician is routinely interrupted mid-task: part-way through a progress note on one patient, they are called to review another. Today the app can display exactly one patient at a time, and navigating away discards everything about the previous one. The clinician must re-navigate, wait for a refetch, and retype anything unsaved.
+
+A tab system makes the open-patient set explicit and persistent, the way EHRs such as Epic and Cerner do.
+
+---
+
+## 2. Current architecture
+
+### 2.1 State
+
+`PatientController` is registered as a permanent singleton at app boot:
+
+```dart
+// lib/app/bindings/initial_binding.dart:32
+Get.put<PatientController>(PatientController(Get.find<PatientRepository>()), permanent: true);
+```
+
+It mixes two very different kinds of state in one object (`lib/ui/features/patient/controllers/patient_controller.dart:21-50`):
+
+**Shared corpus** — genuinely global, correctly a singleton:
+`patients`, `filteredPatients`, `searchQuery`, `scrollOffset`, `allEncounters`, `allAnthropometrics`, `allLabRequests`, `allRadiologyRequests`, `allVitals`, `wards`, `outpatientClinics`, `isLoading`
+
+**Per-patient view state** — single-slot, and the reason tabs do not work today:
+`selectedPatient`, `selectedPatientEncounters`, `selectedPatientAnthropometrics`, `selectedEncounterAnthropometrics`, `selectedPatientLabRequests`, `selectedPatientRadiologyRequests`, `selectedEncounterClinicalEntries`, `selectedPatientVitals`, `selectedEncounterVitals`, `selectedEncounterFluidRecords`
+
+### 2.2 Why this blocks tabs
+
+Setting `selectedPatient` does not merely change a pointer — it tears down and rebinds live Supabase subscriptions (`patient_controller.dart:107-134`):
+
+```dart
+ever(selectedPatient, (Patient? patient) {
+  if (patient != null) {
+    if (_boundPatientId == patient.id) return;
+    _boundPatientId = patient.id;
+    selectedPatientEncounters.bindStream(_patientRepo.getEncounters(patient.id));
+    // ... four more bindStream calls
+  }
+});
+```
+
+The single-slot `_boundPatientId` / `_boundClinicalEntriesEncounterId` / `_boundVitalsEncounterId` / `_boundAnthropometricsEncounterId` guards (`patient_controller.dart:52-57`, and `bindEncounterVitals` et al. at `:1047-1069`) each remember exactly one id. With two patients open, the guard either short-circuits a bind that a second tab needs, or the second tab's bind silently replaces the first tab's stream.
+
+Consequence: drawing a tab strip on top of the current state layer produces N tabs that all display whichever patient was touched last. **The tab bar is the easy part; state scoping is the work.**
+
+Scale of the coupling: **86 references to `selectedPatient` across 25 files**, plus roughly 200 more to the other `selected*` fields.
+
+### 2.3 Views
+
+Patient screens are `StatelessWidget`s that resolve the controller globally and trigger selection as a build side effect (`lib/ui/features/patient/views/patient_detail_view.dart:113-124`):
+
+```dart
+final patientCtrl = Get.find<PatientController>();
+final String? targetId = patientId
+    ?? (Get.arguments is Map ? Get.arguments['patientId'] as String? : null)
+    ?? patientCtrl.selectedPatient.value?.id;
+
+if (targetId != null) {
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    patientCtrl.selectPatientById(targetId);
+  });
+}
+```
+
+The fallback to `selectedPatient.value?.id` is itself a latent wrong-patient hazard once more than one patient is open.
+
+### 2.4 Routing and chrome
+
+- `go_router` is the live router; `lib/app/routes/app_pages.dart` (GetX `GetPage` list) is dead configuration and should be deleted.
+- **51 `GoRoute` entries in a single flat list** in `lib/app/routes/app_router.dart` — no `ShellRoute`.
+- The sidebar is built inside `DashboardView` (`lib/ui/features/dashboard/views/dashboard_view.dart:138`), so it is destroyed and rebuilt on every navigation. There is no persistent shell for a tab strip to live in.
+- Navigation call sites: 56 `context.go` + 29 `context.push` across 21 files.
+- Web build uses `usePathUrlStrategy()` (`lib/main.dart:14`), so URLs are real paths and deep links must keep working.
+
+---
+
+## 3. Target architecture
+
+```
+WorkspaceShell  (persistent: sidebar + tab strip)
+      |
+      +-- IndexedStack over open tabs        <- inactive tabs stay mounted
+             |
+             +-- Tab (patientId: p1) --> PatientScope --> PatientSessionController#p1
+             +-- Tab (patientId: p2) --> PatientScope --> PatientSessionController#p2
+             +-- Tab (no patient)    --> portal / dashboard content
+```
+
+Global `PatientController` keeps the shared corpus. Each tab owns an independent `PatientSessionController` holding that patient's `selected*` state and its own stream subscriptions.
+
+### 3.1 New files
+
+```
+lib/ui/features/workspace/
+  models/workspace_tab.dart
+  controllers/tabs_controller.dart
+  views/workspace_shell.dart
+  widgets/tab_strip.dart
+  widgets/patient_scope.dart
+  routing/tab_content_factory.dart
+lib/ui/features/patient/controllers/patient_session_controller.dart
+```
+
+### 3.2 `WorkspaceTab`
+
+Immutable value type, `copyWith`-based updates.
+
+| Field | Purpose |
+|---|---|
+| `id` | Stable UUID. Key for `IndexedStack` children and for `Get` tags. |
+| `patientId` | `null` for non-patient tabs (dashboard, portals). |
+| `location` | The go_router location this tab currently shows. |
+| `history` | Per-tab back stack (`List<String>` of locations). |
+| `title` / `subtitle` | Tab label, e.g. patient name and `"ER · 42y M"`. |
+| `colorSeed` | Derived from `patientId`; drives per-patient color coding (§5.1). |
+| `pinned` | Exempt from LRU eviction. |
+| `dirty` | Unsaved form present; blocks silent close. |
+| `lastActiveAt` | LRU eviction ordering. |
+
+### 3.3 `TabsController`
+
+Permanent GetX controller. Responsibilities:
+
+- `openPatient(Patient p, {String? location})` — **reuses an existing tab with the same `patientId`** rather than opening a duplicate; otherwise appends and activates.
+- `openLocation(String location)` — for non-patient destinations.
+- `activate(String tabId)` — sets active, stamps `lastActiveAt`, and calls `router.go(tab.location)` so the URL follows the tab.
+- `syncActiveLocation(String location)` — called by the shell when go_router's location changes, so deep links and in-tab navigation are recorded on the owning tab.
+- `close(String tabId)` — dirty confirm, then `Get.delete<PatientSessionController>(tag: patientId, force: true)`, then remove.
+- `reorder(int from, int to)` — drag-to-reorder.
+- Eviction: cap at **`maxTabs = 8`**; on overflow close the least-recently-active tab that is neither pinned nor dirty. If none qualifies, refuse and surface a message rather than evicting a dirty tab.
+- `activeSession` — the active tab's `PatientSessionController`, used by the compatibility shims in §4 Stage 4.
+
+### 3.4 `PatientSessionController`
+
+One instance per open patient, registered `Get.put(PatientSessionController(patientId), tag: patientId)`.
+
+Owns every field currently listed under "per-patient view state" in §2.1, plus the current encounter id. The `ever(selectedPatient, ...)` block at `patient_controller.dart:107` and the three `bindEncounter*` methods at `:1047-1069` move here verbatim, with two changes:
+
+1. Stream binding happens in `onInit()` against the controller's own `patientId` — no `ever` watcher, because the patient never changes for the lifetime of the instance.
+2. The `_bound*Id` guards become per-instance fields, which is what makes them correct: each guard now protects exactly one patient's binds.
+
+`onClose()` cancels every subscription. Closing a tab therefore releases its Supabase streams deterministically.
+
+### 3.5 `PatientScope`
+
+`InheritedWidget` placed by the shell around each tab's content:
+
+```dart
+class PatientScope extends InheritedWidget {
+  final String patientId;
+
+  static PatientSessionController of(BuildContext context) {
+    final scope = context.dependOnInheritedWidgetOfExactType<PatientScope>();
+    assert(scope != null, 'PatientScope.of() called outside a patient tab');
+    return Get.find<PatientSessionController>(tag: scope!.patientId);
+  }
+}
+```
+
+This is the migration target for the ~286 `selected*` call sites. It also removes the wrong-patient fallback described in §2.3: a view can no longer silently inherit "whatever patient was last selected", because the patient is determined by its position in the widget tree.
+
+### 3.6 Routing
+
+Wrap all authenticated routes in a single `ShellRoute`; `Routes.LOGIN` stays outside it.
+
+```dart
+ShellRoute(
+  builder: (context, state, child) =>
+      WorkspaceShell(location: state.uri.toString(), child: child),
+  routes: [ /* all 51 existing GoRoutes, unchanged */ ],
+),
+```
+
+The existing `redirect` (auth + `_sectionPermissions`) and `refreshListenable` are untouched.
+
+### 3.7 Keep-alive strategy
+
+A plain `ShellRoute` renders only the active route's `child`, so inactive tabs would unmount and lose scroll and form state. Instead the shell renders an `IndexedStack` keyed by tab id.
+
+Each tab's content is produced by `TabContentFactory.build(location)` — a pure `String location -> Widget` function extracted from the existing 51 `pageBuilder` bodies. go_router and the `IndexedStack` then share one source of truth for what a location renders.
+
+In-tab navigation pushes onto that tab's `history` and rebuilds only that tab's slot. Other tabs stay mounted.
+
+**Nested `Navigator`s were considered and rejected.** They would give each tab a real back stack for free, but reconciling 51 routes and the browser URL across per-tab navigators is substantially more complex and more fragile than a per-tab `history` list. Revisit only if per-tab modal routes or transitions are needed later.
+
+---
+
+## 4. Migration plan
+
+Staged so that each stage compiles, ships, and is independently reviewable.
+
+### Stage 1 — Shell extraction (no behavior change)
+Move the sidebar out of `DashboardView` into `WorkspaceShell`; introduce the `ShellRoute`; delete the dead `app_pages.dart`. **Verify:** every existing route still renders, sidebar no longer rebuilds on navigation.
+
+### Stage 2 — Tab model and strip (visible, not yet isolated)
+Add `WorkspaceTab`, `TabsController`, `TabStrip`; wire `openPatient` at the patient-list and portal entry points. Tabs render, switch, close, reorder, and drive the URL. Content still comes from the `ShellRoute` child, so switching re-navigates and state is still shared. **Verify:** URL and tab selection stay consistent through deep links and browser back.
+
+### Stage 3 — `PatientSessionController` and `PatientScope`
+Extract the per-patient fields and stream binds. Introduce `TabContentFactory` and the `IndexedStack`. At the end of this stage tabs are genuinely isolated. **Verify:** two patients open, both showing live correct data; closing a tab cancels its subscriptions.
+
+### Stage 4 — Call-site migration (incremental, low risk)
+Do **not** rewrite 25 files up front. Leave forwarding getters on the global controller so everything keeps compiling:
+
+```dart
+@Deprecated('Use PatientScope.of(context) — see docs/patient-tabs-design.md')
+Rxn<Patient> get selectedPatient =>
+    Get.find<TabsController>().activeSession.selectedPatient;
+```
+
+Because the shim resolves through the *active* tab, behavior is correct from the moment Stage 3 lands. Migrate file by file behind the deprecation warning, largest consumers first:
+
+1. `patient_detail_view.dart`
+2. `encounter_detail_view.dart`
+3. `patient_timeline_view.dart`
+4. `vitals_form_view.dart`, `anthropometrics_form_view.dart`, `encounter_form_view.dart`
+5. `widgets/charts/*`
+6. Remainder
+
+Stage 4 is complete when the shims have no callers and can be deleted.
+
+### Stage 5 — Persistence and polish
+Serialize the tab list to `localStorage` and restore on load; `beforeunload` guard on web when any tab is dirty; keyboard shortcuts (`Ctrl/Cmd+W` close, `Ctrl/Cmd+1..8` select).
+
+---
+
+## 5. Risks and required mitigations
+
+### 5.1 Wrong-patient error — highest severity
+Multiple open charts is the textbook setup for documenting on the wrong patient, and a field hospital's tempo makes it more likely, not less.
+
+Required, not optional:
+- **Per-patient color coding** derived from `patientId`, applied to both the tab and a band on the content header.
+- **A persistent identity banner inside the content area** — name, national ID, age, sex — not only in the tab strip. The clinician must be able to confirm identity without looking away from where they are typing.
+- **Strong active-tab affordance.** The active tab must be unmistakable at a glance.
+- **Confirm destructive or clinically significant writes** (discharge, close encounter, medication order) with the patient name in the dialog text.
+
+### 5.2 Subscription load
+N open tabs means N sets of live Supabase subscriptions. This is inherent to the feature, which is why `maxTabs = 8` and LRU eviction are part of the design rather than a later optimization. Worth measuring on the target hardware before raising the cap.
+
+### 5.3 Memory
+`IndexedStack` keeps every tab's widget subtree mounted, including charts. The tab cap bounds this too. If it proves heavy, the fallback is to keep only the N most recent tabs mounted and rebuild older ones from their retained `PatientSessionController` — data is preserved even when the widget subtree is not.
+
+### 5.4 URL and history semantics
+One URL, many open tabs. The active tab owns the URL. Browser back navigates within the active tab's `history`, and only pops to a previous tab when the active tab's history is exhausted. This needs explicit test coverage; it is the most likely source of subtle bugs.
+
+### 5.5 Dirty-state detection
+`dirty` is only as good as the forms that report it. The large forms (`encounter_form_view.dart`, `vitals_form_view.dart`, `anthropometrics_form_view.dart`) must each call into the tab controller when they become dirty and when they save. Missing one produces silent data loss on close — the exact failure the feature exists to prevent.
+
+---
+
+## 6. Open questions
+
+1. **Should non-patient screens be tabbable?** Proposal: yes — portals and dashboard open as tabs too, so the model is uniform. Alternative is a single fixed "workspace" tab plus patient tabs.
+2. **Tab persistence across sessions**, or only across page refresh? Restoring yesterday's tabs may be undesirable in a shared-workstation setting.
+3. **Shared workstations and handover.** If several clinicians use one terminal, open tabs should almost certainly be cleared on logout. Needs a decision before Stage 5.
+4. **Should `dirty` block logout**, not just tab close?
