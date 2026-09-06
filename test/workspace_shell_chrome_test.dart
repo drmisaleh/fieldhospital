@@ -2,17 +2,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:icrc_fieldhospital/app/routes/app_routes.dart';
 import 'package:icrc_fieldhospital/ui/features/workspace/views/workspace_shell.dart';
 
-/// Stage 1 of the multi-patient tabs work moved the sidebar/header into a
-/// ShellRoute that now wraps *every* authenticated route. `hasChrome` is what
-/// preserves the pre-existing look: dashboard sections keep the chrome, detail
-/// and form screens stay full-bleed and supply their own Scaffold/AppBar.
-///
-/// Stage 2 deletes this predicate and renders chrome everywhere (a tab strip is
-/// only useful if it stays visible while a patient is open), so these tests
-/// exist to pin the Stage 1 behavior until that switch is deliberate.
+/// As of Stage 2 the sidebar and tab strip render on every authenticated
+/// route. The *header* — greeting, palette trigger, Schedule Visit — stays
+/// exclusive to dashboard sections, because detail and form screens supply
+/// their own AppBar and would otherwise show two stacked titles.
 /// See docs/patient-tabs-design.md.
 void main() {
-  group('WorkspaceShell.hasChrome', () {
+  group('WorkspaceShell.hasHeader', () {
     test('dashboard sections carry the chrome', () {
       for (final location in const [
         Routes.DASHBOARD,
@@ -27,14 +23,14 @@ void main() {
         Routes.USER_MANAGEMENT,
       ]) {
         expect(
-          WorkspaceShell.hasChrome(location),
+          WorkspaceShell.hasHeader(location),
           isTrue,
-          reason: '$location is a dashboard section and had chrome before Stage 1',
+          reason: '$location is a dashboard section and shows the header',
         );
       }
     });
 
-    test('detail and form screens stay full-bleed', () {
+    test('detail and form screens supply their own AppBar instead', () {
       for (final location in const [
         '/patients/p1',
         '/patients/p1/timeline',
@@ -50,7 +46,7 @@ void main() {
         '/login',
       ]) {
         expect(
-          WorkspaceShell.hasChrome(location),
+          WorkspaceShell.hasHeader(location),
           isFalse,
           reason: '$location renders its own Scaffold/AppBar',
         );
@@ -60,20 +56,20 @@ void main() {
     test('/er-portal with an encounterId renders a detail view, not the portal', () {
       // Mirrors the conditional pageBuilder for Routes.ER_PORTAL in AppRouter:
       // the query parameter swaps the portal out for EncounterDetailView.
-      expect(WorkspaceShell.hasChrome(Routes.ER_PORTAL), isTrue);
+      expect(WorkspaceShell.hasHeader(Routes.ER_PORTAL), isTrue);
       expect(
-        WorkspaceShell.hasChrome('${Routes.ER_PORTAL}?encounterId=e1'),
+        WorkspaceShell.hasHeader('${Routes.ER_PORTAL}?encounterId=e1'),
         isFalse,
       );
       // An empty value is not a real selection, so the portal still shows.
       expect(
-        WorkspaceShell.hasChrome('${Routes.ER_PORTAL}?encounterId='),
+        WorkspaceShell.hasHeader('${Routes.ER_PORTAL}?encounterId='),
         isTrue,
       );
     });
 
-    test('unrelated query parameters do not suppress the chrome', () {
-      expect(WorkspaceShell.hasChrome('${Routes.PATIENTS}?q=ahmed'), isTrue);
+    test('unrelated query parameters do not suppress the header', () {
+      expect(WorkspaceShell.hasHeader('${Routes.PATIENTS}?q=ahmed'), isTrue);
     });
   });
 

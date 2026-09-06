@@ -1,0 +1,260 @@
+import 'package:get/get.dart';
+
+import '../../../../app/routes/app_router.dart';
+import '../../../../app/routes/app_routes.dart';
+import '../../patient/controllers/patient_controller.dart';
+import '../models/workspace_tab.dart';
+
+/// Owns the set of records the clinician currently has open.
+///
+/// Tabs are *derived from the router location* rather than opened explicitly by
+/// each navigation call site — see [syncLocation]. That keeps the strip correct
+/// for deep links, browser back, and the 85 existing `context.go`/`context.push`
+/// calls without touching any of them.
+///
+/// Stage 2 of `docs/patient-tabs-design.md`: tabs render, switch, close and
+/// reorder, but the per-patient data they show still comes from the single
+/// [PatientController]. Isolating that is Stage 3.
+class TabsController extends GetxController {
+  /// How the controller navigates. Injectable so tab bookkeeping can be tested
+  /// without standing up a router.
+  final void Function(String location) _navigate;
+
+  /// Called when a new chart cannot be opened because every tab is pinned or
+  /// holds unsaved work. Injectable, and kept out of the controller body so tab
+  /// bookkeeping stays testable without a widget tree.
+  final void Function(String title, String message) _notify;
+
+  TabsController({
+    void Function(String location)? navigate,
+    void Function(String title, String message)? notify,
+  })  // Lazy on purpose: a direct `AppRouter.router.go` tear-off would build
+      // the router while InitialBinding is still registering dependencies.
+      : _navigate = navigate ?? ((location) => AppRouter.router.go(location)),
+        _notify = notify ?? Get.snackbar;
+
+  /// Open tabs, in strip order.
+  final RxList<WorkspaceTab> tabs = <WorkspaceTab>[].obs;
+
+  /// Id of the focused tab, or null while a workspace screen (dashboard, a
+  /// portal, settings) is showing. Tabs stay open in that case.
+  final RxnString activeId = RxnString();
+
+  /// Upper bound on concurrently open charts. Each tab will, from Stage 3, hold
+  /// its own live Supabase subscriptions, so this cap is a resource limit as
+  /// much as a UI one.
+  static const int maxTabs = 8;
+
+  WorkspaceTab? get active =>
+      tabs.firstWhereOrNull((t) => t.id == activeId.value);
+
+  bool get hasTabs => tabs.isNotEmpty;
+
+  @override
+  void onInit() {
+    super.onInit();
+    // Patient records stream in after the first frame, so a tab opened from a
+    // deep link is titled 'Patient' until its record arrives. Re-title when it
+    // does rather than leaving the strip unlabelled.
+    if (Get.isRegistered<PatientController>()) {
+      ever(Get.find<PatientController>().patients, (_) => _refreshTitles());
+    }
+  }
+
+  /// Reconcile the tab set with the location the router is showing.
+  ///
+  /// Must be called outside the build phase — the workspace shell defers it to
+  /// a post-frame callback.
+  void syncLocation(String location) {
+    final subject = LocationSubject.parse(location);
+
+    // A workspace screen: nothing is focused, but open tabs are untouched.
+    if (subject.isEmpty) {
+      if (activeId.value != null) activeId.value = null;
+      return;
+    }
+
+    final index = tabs.indexWhere((t) => t.matches(subject));
+    if (index >= 0) {
+      final existing = tabs[index];
+      final moved = existing.location != location;
+      final focusing = activeId.value != existing.id;
+      final learnedPatient =
+          existing.patientId == null && subject.patientId != null;
+      final learnedEncounter =
+          existing.encounterId == null && subject.encounterId != null;
+
+      // Write only on a real change. This runs from a post-frame callback on
+      // every build, so an unconditional write (a fresh lastActiveAt, say)
+      // would rebuild the shell, re-fire the callback, and spin forever.
+      if (moved || focusing || learnedPatient || learnedEncounter) {
+        tabs[index] = existing.copyWith(
+          location: location,
+          history: moved
+              ? [...existing.history, existing.location]
+              : existing.history,
+          lastActiveAt: DateTime.now(),
+          // A route naming the patient fills in a tab opened on a bare encounter.
+          patientId: existing.patientId ?? subject.patientId,
+          encounterId: existing.encounterId ?? subject.encounterId,
+        );
+      }
+      if (focusing) activeId.value = existing.id;
+      return;
+    }
+
+    if (!_makeRoom()) {
+      // Every tab is pinned or dirty. Focus nothing rather than silently
+      // discarding someone's unsaved work.
+      _notify(
+        'Too many open charts',
+        'Close a tab before opening another. Tabs with unsaved work are '
+            'never closed automatically.',
+      );
+      return;
+    }
+
+    final tab = _buildTab(subject: subject, location: location);
+    tabs.add(tab);
+    activeId.value = tab.id;
+  }
+
+  /// Focus [tabId] and navigate to the location it was last showing.
+  void activate(String tabId) {
+    final tab = tabs.firstWhereOrNull((t) => t.id == tabId);
+    if (tab == null || activeId.value == tabId) return;
+    _update(tabId, (t) => t.copyWith(lastActiveAt: DateTime.now()));
+    activeId.value = tabId;
+    _navigate(tab.location);
+  }
+
+  /// Close [tabId]. Callers are responsible for confirming when the tab is
+  /// [WorkspaceTab.dirty] — this method does not prompt.
+  void close(String tabId) {
+    final index = tabs.indexWhere((t) => t.id == tabId);
+    if (index < 0) return;
+
+    final wasActive = activeId.value == tabId;
+    tabs.removeAt(index);
+
+    if (!wasActive) return;
+
+    if (tabs.isEmpty) {
+      activeId.value = null;
+      _navigate(Routes.PATIENTS);
+      return;
+    }
+    // Focus the neighbour that took its place, matching browser tab behaviour.
+    final next = tabs[index.clamp(0, tabs.length - 1)];
+    activeId.value = next.id;
+    _navigate(next.location);
+  }
+
+  void closeAll({bool keepDirty = true}) {
+    tabs.removeWhere((t) => !t.pinned && (!keepDirty || !t.dirty));
+    if (tabs.every((t) => t.id != activeId.value)) {
+      activeId.value = null;
+      _navigate(Routes.PATIENTS);
+    }
+  }
+
+  /// Move a tab within the strip. [newIndex] is already adjusted for the
+  /// removal at [oldIndex] — this matches `onReorderItem`, not the older
+  /// `onReorder`, which handed over an unadjusted index.
+  void reorder(int oldIndex, int newIndex) {
+    if (oldIndex < 0 || oldIndex >= tabs.length) return;
+    final target = newIndex.clamp(0, tabs.length - 1);
+    if (target == oldIndex) return;
+    final tab = tabs.removeAt(oldIndex);
+    tabs.insert(target, tab);
+  }
+
+  void togglePinned(String tabId) =>
+      _update(tabId, (t) => t.copyWith(pinned: !t.pinned));
+
+  /// Flag unsaved work so the tab is protected from eviction and close.
+  /// Forms are expected to call this on first edit and clear it on save.
+  void setDirty(String tabId, bool dirty) =>
+      _update(tabId, (t) => t.copyWith(dirty: dirty));
+
+  /// Step back within a tab's own history. Returns false when the tab has none
+  /// left, so the caller can fall back to normal router behaviour.
+  bool goBackWithin(String tabId) {
+    final index = tabs.indexWhere((t) => t.id == tabId);
+    if (index < 0) return false;
+    final tab = tabs[index];
+    if (tab.history.isEmpty) return false;
+
+    final history = [...tab.history];
+    final previous = history.removeLast();
+    tabs[index] = tab.copyWith(location: previous, history: history);
+    _navigate(previous);
+    return true;
+  }
+
+  // --- internals -----------------------------------------------------------
+
+  void _update(String tabId, WorkspaceTab Function(WorkspaceTab) change) {
+    final index = tabs.indexWhere((t) => t.id == tabId);
+    if (index < 0) return;
+    tabs[index] = change(tabs[index]);
+  }
+
+  int _handleSeed = 0;
+
+  WorkspaceTab _buildTab({
+    required LocationSubject subject,
+    required String location,
+  }) {
+    final label = _labelFor(subject);
+    return WorkspaceTab(
+      // Opaque handle; the clinical ids live in their own fields.
+      id: 'tab-${DateTime.now().microsecondsSinceEpoch}-${_handleSeed++}',
+      patientId: subject.patientId,
+      encounterId: subject.encounterId,
+      location: location,
+      title: label.$1,
+      subtitle: label.$2,
+      lastActiveAt: DateTime.now(),
+    );
+  }
+
+  /// (title, subtitle) for a subject, best-effort from whatever the patient
+  /// corpus already holds. [_refreshTitles] fills in the rest once it loads.
+  (String, String?) _labelFor(LocationSubject subject) {
+    final patientId = subject.patientId;
+    if (patientId == null) return ('Encounter', null);
+
+    if (Get.isRegistered<PatientController>()) {
+      final patient = Get.find<PatientController>()
+          .patients
+          .firstWhereOrNull((p) => p.id == patientId);
+      if (patient != null) {
+        return (patient.name, '${patient.age}y ${patient.gender.symbol}');
+      }
+    }
+    return ('Patient', null);
+  }
+
+  void _refreshTitles() {
+    for (var i = 0; i < tabs.length; i++) {
+      final tab = tabs[i];
+      if (tab.patientId == null) continue;
+      final label = _labelFor(LocationSubject(patientId: tab.patientId));
+      if (label.$1 != tab.title || label.$2 != tab.subtitle) {
+        tabs[i] = tab.copyWith(title: label.$1, subtitle: label.$2);
+      }
+    }
+  }
+
+  /// Ensure there is room for one more tab, evicting the least recently active
+  /// tab that is neither pinned nor dirty. Returns false when none qualifies.
+  bool _makeRoom() {
+    if (tabs.length < maxTabs) return true;
+    final evictable = tabs.where((t) => !t.pinned && !t.dirty).toList()
+      ..sort((a, b) => a.lastActiveAt.compareTo(b.lastActiveAt));
+    if (evictable.isEmpty) return false;
+    tabs.remove(evictable.first);
+    return true;
+  }
+}

@@ -10,6 +10,7 @@ import '../../ui/features/auth/controllers/auth_controller.dart';
 import '../../ui/features/patient/controllers/patient_controller.dart';
 import '../../ui/features/surgery/controllers/surgery_controller.dart';
 import '../../ui/features/dashboard/controllers/dashboard_controller.dart';
+import '../../ui/features/workspace/controllers/tabs_controller.dart';
 
 class InitialBinding extends Bindings {
   @override
@@ -32,5 +33,7 @@ class InitialBinding extends Bindings {
     Get.put<PatientController>(PatientController(Get.find<PatientRepository>()), permanent: true);
     Get.put<SurgeryController>(SurgeryController(Get.find<SurgeryRepository>()), permanent: true);
     Get.put<DashboardController>(DashboardController(), permanent: true);
+    // Registered after PatientController: it titles tabs from the patient corpus.
+    Get.put<TabsController>(TabsController(), permanent: true);
   }
 }

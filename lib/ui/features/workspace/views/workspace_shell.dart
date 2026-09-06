@@ -10,6 +10,8 @@ import '../../auth/controllers/auth_controller.dart';
 import '../../common/command_palette/command_palette.dart';
 import '../../dashboard/controllers/dashboard_controller.dart';
 import '../../dashboard/widgets/schedule_visit_dialog.dart';
+import '../controllers/tabs_controller.dart';
+import '../widgets/tab_strip.dart';
 import '../../../widgets/attachment_section.dart';
 
 /// Persistent application chrome: the sidebar, the workspace header, and — from
@@ -42,14 +44,14 @@ class WorkspaceShell extends StatelessWidget {
     Routes.USER_MANAGEMENT: 9,
   };
 
-  /// Whether the current location shows the chrome.
+  /// Whether this location shows the workspace header — the greeting, command
+  /// palette trigger and Schedule Visit button.
   ///
-  /// Stage 1 deliberately preserves the existing split: detail and form screens
-  /// stay full-bleed and supply their own `Scaffold`/`AppBar`, exactly as before
-  /// this shell existed. Stage 2 deletes this predicate and renders the chrome
-  /// (plus the tab strip) on every authenticated route, because a tab strip is
-  /// only useful if it stays visible while a patient record is open.
-  static bool hasChrome(String location) {
+  /// Only dashboard sections do. Detail and form screens carry their own
+  /// `AppBar`, so adding the header there would stack two titles. The sidebar
+  /// and tab strip, by contrast, now render on *every* authenticated route:
+  /// a tab strip is only useful if it stays visible while a chart is open.
+  static bool hasHeader(String location) {
     final uri = Uri.parse(location);
     if (!_sectionIndexByLocation.containsKey(uri.path)) return false;
     // `/er-portal?encounterId=...` renders EncounterDetailView rather than the
@@ -70,17 +72,21 @@ class WorkspaceShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // The command palette shortcut now wraps every authenticated route rather
-    // than only the dashboard sections it reached before.
-    if (!hasChrome(location)) {
-      return CommandPaletteShortcutScope(child: child);
-    }
-
     final dashCtrl = Get.isRegistered<DashboardController>()
         ? Get.find<DashboardController>()
         : Get.put(DashboardController(), permanent: true);
+    final tabsCtrl = Get.find<TabsController>();
     final authCtrl = Get.find<AuthController>();
     final sp = Get.find<ServiceProvider>();
+
+    // Tabs are derived from the location the router settled on. Deferred to a
+    // post-frame callback because reconciling them mutates observable state,
+    // which must not happen during build.
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => tabsCtrl.syncLocation(location),
+    );
+
+    final showHeader = hasHeader(location);
 
     return Scaffold(
       drawer: MediaQuery.of(context).size.width <= 768
@@ -91,34 +97,29 @@ class WorkspaceShell extends StatelessWidget {
           builder: (context, constraints) {
             final isTablet = constraints.maxWidth > 768;
 
+            final workspace = Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (showHeader) _buildHeader(context, authCtrl, sp),
+                const TabStrip(),
+                Expanded(child: child),
+              ],
+            );
+
             if (isTablet) {
-              // Desktop/Tablet Grid: Sidebar + Main workspace
+              // Desktop/Tablet: persistent sidebar beside the workspace.
               return Obx(() {
                 final isCollapsed = dashCtrl.isSidebarCollapsed.value;
                 return Row(
                   children: [
                     _buildSidebar(context, authCtrl, isCollapsed),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          _buildHeader(context, authCtrl, sp),
-                          Expanded(child: child),
-                        ],
-                      ),
-                    ),
+                    Expanded(child: workspace),
                   ],
                 );
               });
-            } else {
-              // Mobile: Drawer + Main workspace
-              return Column(
-                children: [
-                  _buildHeader(context, authCtrl, sp),
-                  Expanded(child: child),
-                ],
-              );
             }
+            // Mobile: the sidebar lives in the drawer.
+            return workspace;
           },
         ),
       ),
