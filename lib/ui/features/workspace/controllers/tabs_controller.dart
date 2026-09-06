@@ -66,10 +66,14 @@ class TabsController extends GetxController {
   /// portal, settings) is showing. Tabs stay open in that case.
   final RxnString activeId = RxnString();
 
-  /// Bumped whenever a tab learns which patient it belongs to. The shell
-  /// watches this rather than the tab list, so reordering or closing a tab
-  /// does not rebuild the routed page underneath.
-  final RxInt ownersResolved = 0.obs;
+  /// Patient the currently routed screen belongs to.
+  ///
+  /// Published as its own observable and only ever written outside build, so
+  /// the shell can scope the page without reading the tab list. Reading the
+  /// list there meant reordering or closing a tab rebuilt the whole routed
+  /// page — under a drag that is a rebuild in the middle of the reorderable's
+  /// own layout pass.
+  final RxnString scopePatientId = RxnString();
 
   /// Upper bound on concurrently open charts. Each tab will, from Stage 3, hold
   /// its own live Supabase subscriptions, so this cap is a resource limit as
@@ -107,6 +111,7 @@ class TabsController extends GetxController {
   /// Must be called outside the build phase — the workspace shell defers it to
   /// a post-frame callback.
   void syncLocation(String location) {
+    _publishScope(location);
     final subject = LocationSubject.parse(location);
 
     // A workspace screen: nothing is focused, but open tabs are untouched.
@@ -440,10 +445,20 @@ class TabsController extends GetxController {
             );
       if (patientId == null) continue;
       tabs[i] = tab.copyWith(patientId: patientId);
-      ownersResolved.value++;
       if (tab.id == activeId.value) _focusSession(patientId);
     }
     _refreshTitles();
+    if (_lastLocation != null) _publishScope(_lastLocation!);
+  }
+
+  String? _lastLocation;
+
+  /// Recompute [scopePatientId]. Always called outside build — from
+  /// syncLocation's post-frame callback, or when ownership resolves late.
+  void _publishScope(String location) {
+    _lastLocation = location;
+    final patientId = patientIdForLocation(location);
+    if (scopePatientId.value != patientId) scopePatientId.value = patientId;
   }
 
   void _refreshTitles() {

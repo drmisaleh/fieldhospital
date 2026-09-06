@@ -139,11 +139,10 @@ class WorkspaceShell extends StatelessWidget {
   /// only once the encounter list loads.
   Widget _scoped(TabsController tabsCtrl, Widget content) {
     return Obx(() {
-      // Watch only late owner resolution — deliberately not the tab list, so
-      // dragging or closing a tab does not rebuild the whole routed page
-      // underneath it while the drag is still in flight.
-      tabsCtrl.ownersResolved.value;
-      final patientId = tabsCtrl.patientIdForLocation(location);
+      // Reads exactly one observable, which TabsController only ever writes
+      // outside build. Nothing about tab order or count reaches the page, so
+      // dragging a tab cannot rebuild it mid-layout.
+      final patientId = tabsCtrl.scopePatientId.value;
       if (patientId == null) return content;
       return PatientScope(patientId: patientId, child: content);
     });
