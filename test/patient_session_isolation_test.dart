@@ -149,6 +149,33 @@ void main() {
           reason: 'unfocusing must not leave the last patient readable');
     });
 
+    test('asking about drafts never creates a session', () {
+      // The tab strip asks this while building each chip. Creating a session
+      // there would run onInit and open that patient's Supabase subscriptions
+      // from inside a widget build; their first emissions then rebuild the
+      // routed page mid-layout, which threw
+      // "A _RenderLayoutBuilder was mutated in _RenderLayoutBuilder.performLayout"
+      // whenever a tab was dragged.
+      final registry = Get.put(PatientSessionRegistry());
+
+      expect(registry.hasUnsavedDrafts('never-opened'), isFalse);
+      expect(
+        registry.has('never-opened'),
+        isFalse,
+        reason: 'querying drafts must not open a chart',
+      );
+    });
+
+    test('reports drafts for a chart that is actually open', () {
+      final registry = Get.put(PatientSessionRegistry());
+      final session = registry.session('p1');
+      expect(registry.hasUnsavedDrafts('p1'), isFalse);
+
+      session.drafts.form('vitals:e1').setValue('hr', '96');
+
+      expect(registry.hasUnsavedDrafts('p1'), isTrue);
+    });
+
     test('releasing the focused chart unfocuses it', () {
       final registry = Get.put(PatientSessionRegistry());
       registry.session('p1');

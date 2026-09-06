@@ -50,8 +50,25 @@ class PatientSessionRegistry extends GetxService {
   bool has(String patientId) =>
       Get.isRegistered<PatientSessionController>(tag: patientId);
 
+  /// Whether [patientId]'s chart holds unsaved form input, **without creating
+  /// a session** for a chart that has none yet.
+  ///
+  /// The tab strip asks this while building each chip. Going through [session]
+  /// there would call `Get.put`, whose `onInit` opens this patient's Supabase
+  /// subscriptions — starting streams from inside a widget build, whose
+  /// emissions then rebuild the routed page mid-layout.
+  bool hasUnsavedDrafts(String patientId) =>
+      has(patientId) && session(patientId).drafts.hasUnsavedDrafts.value;
+
   /// Point the legacy shims at [patientId]. Null means no chart is focused.
+  ///
+  /// Also opens the session here, which is deliberate. TabsController calls
+  /// this from a post-frame callback, so the chart's streams start outside any
+  /// build; by the time the screen renders, `PatientScope.of` finds an
+  /// existing session instead of creating one — and starting subscriptions
+  /// during build is what rebuilt pages mid-layout.
   void focus(String? patientId) {
+    if (patientId != null) session(patientId);
     if (currentPatientId.value == patientId) return;
     currentPatientId.value = patientId;
   }

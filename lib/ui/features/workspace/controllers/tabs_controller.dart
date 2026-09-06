@@ -57,10 +57,7 @@ class TabsController extends GetxController {
                 Get.find<PatientSessionRegistry>().release(patientId)),
         _hasUnsavedWork = hasUnsavedWork ??
             ((patientId) => Get.find<PatientSessionRegistry>()
-                .session(patientId)
-                .drafts
-                .hasUnsavedDrafts
-                .value);
+                .hasUnsavedDrafts(patientId));
 
   /// Open tabs, in strip order.
   final RxList<WorkspaceTab> tabs = <WorkspaceTab>[].obs;
