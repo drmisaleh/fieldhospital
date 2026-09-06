@@ -4,6 +4,8 @@ import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:intl/intl.dart';
 import '../controllers/patient_controller.dart';
+import '../controllers/patient_session_controller.dart';
+import '../../workspace/widgets/patient_scope.dart';
 import '../controllers/diagnosis_controller.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../surgery/controllers/surgery_controller.dart';
@@ -25,7 +27,7 @@ import '../../../widgets/edit_triage_dialog.dart';
 import '../../../widgets/edit_anthropometrics_dialog.dart';
 import '../widgets/clinical_plan_dialog.dart';
 
-List<String> _resolveActiveDiagnoses(PatientController patientCtrl) {
+List<String> _resolveActiveDiagnoses(PatientSessionController session) {
   final Set<String> result = {};
   if (Get.isRegistered<DiagnosisController>()) {
     final dxCtrl = Get.find<DiagnosisController>();
@@ -39,7 +41,7 @@ List<String> _resolveActiveDiagnoses(PatientController patientCtrl) {
       if (d.diagnosisName.trim().isNotEmpty) result.add(d.diagnosisName.trim());
     }
   }
-  for (final e in patientCtrl.selectedEncounterClinicalEntries) {
+  for (final e in session.selectedEncounterClinicalEntries) {
     if (e.type == ClinicalEntryType.diagnosis && e.diagnosis != null) {
       if (e.diagnosis!.diagnosisName.trim().isNotEmpty) {
         result.add(e.diagnosis!.diagnosisName.trim());
@@ -116,20 +118,14 @@ class PatientDetailView extends StatelessWidget {
     final authCtrl = Get.find<AuthController>();
     final theme = Theme.of(context);
 
-    final String? targetId =
-        patientId ??
-        (Get.arguments is Map ? Get.arguments['patientId'] as String? : null) ??
-        patientCtrl.selectedPatient.value?.id;
-
-    if (targetId != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        patientCtrl.selectPatientById(targetId);
-      });
-    }
+    // The chart this screen belongs to. Previously the patient was resolved
+    // with a fallback to "whoever was selected last", which is unsafe once
+    // several charts are open — see docs/patient-tabs-design.md §5.1.
+    final session = PatientScope.maybeOf(context);
 
     return Obx(() {
-      final patient = patientCtrl.selectedPatient.value;
-      if (patient == null) {
+      final patient = session?.selectedPatient.value;
+      if (patient == null || session == null) {
         return Scaffold(
           appBar: AppBar(
             title: const Text('Patient Details'),
@@ -142,15 +138,15 @@ class PatientDetailView extends StatelessWidget {
         );
       }
 
-      final encounters = patientCtrl.selectedPatientEncounters.isNotEmpty
-          ? patientCtrl.selectedPatientEncounters
+      final encounters = session.selectedPatientEncounters.isNotEmpty
+          ? session.selectedPatientEncounters
           : patientCtrl.allEncounters
                 .where((e) => e.patientId == patient.id)
                 .toList();
 
       final anthropometrics =
-          patientCtrl.selectedPatientAnthropometrics.isNotEmpty
-          ? patientCtrl.selectedPatientAnthropometrics
+          session.selectedPatientAnthropometrics.isNotEmpty
+          ? session.selectedPatientAnthropometrics
           : patientCtrl.allAnthropometrics
                 .where((a) => a.patientId == patient.id)
                 .toList();
@@ -161,7 +157,8 @@ class PatientDetailView extends StatelessWidget {
           leading: IconButton(
             icon: const Icon(LucideIcons.arrowLeft),
             onPressed: () {
-              patientCtrl.selectedPatient.value = null;
+              // No global selection to clear any more; the chart stays open in
+              // its tab until the tab itself is closed.
               if (context.canPop()) {
                 context.pop();
               } else {
@@ -902,6 +899,7 @@ class PatientDetailView extends StatelessWidget {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final patientCtrl = Get.find<PatientController>();
+    final session = PatientScope.of(context);
     final authCtrl = Get.find<AuthController>();
     final role = authCtrl.user.value?.role;
 
@@ -1223,7 +1221,7 @@ class PatientDetailView extends StatelessWidget {
                                         encounterId: enc.id,
                                         patient: patient,
                                         encounter: enc,
-                                        activeDiagnoses: _resolveActiveDiagnoses(patientCtrl),
+                                        activeDiagnoses: _resolveActiveDiagnoses(session),
                                         initialCategory: ActionCategory.surgery,
                                         isErEncounter:
                                             enc.type == ServiceType.er,
@@ -1235,7 +1233,7 @@ class PatientDetailView extends StatelessWidget {
                                         encounterId: enc.id,
                                         patient: patient,
                                         encounter: enc,
-                                        activeDiagnoses: _resolveActiveDiagnoses(patientCtrl),
+                                        activeDiagnoses: _resolveActiveDiagnoses(session),
                                         initialCategory:
                                             ActionCategory.laboratory,
                                         isErEncounter:
@@ -1248,7 +1246,7 @@ class PatientDetailView extends StatelessWidget {
                                         encounterId: enc.id,
                                         patient: patient,
                                         encounter: enc,
-                                        activeDiagnoses: _resolveActiveDiagnoses(patientCtrl),
+                                        activeDiagnoses: _resolveActiveDiagnoses(session),
                                         initialCategory:
                                             ActionCategory.radiology,
                                         isErEncounter:
@@ -1525,7 +1523,7 @@ class PatientDetailView extends StatelessWidget {
                                             encounterId: enc.id,
                                             patient: patient,
                                             encounter: enc,
-                                            activeDiagnoses: _resolveActiveDiagnoses(patientCtrl),
+                                            activeDiagnoses: _resolveActiveDiagnoses(session),
                                             isErEncounter: enc.type == ServiceType.er,
                                             initialCategory: ActionCategory.surgery,
                                           );
@@ -1712,7 +1710,7 @@ class PatientDetailView extends StatelessWidget {
                                 Color dispColor;
                                 IconData dispIcon;
 
-                                final followUp = patientCtrl
+                                final followUp = session
                                     .selectedPatientEncounters
                                     .firstWhereOrNull(
                                       (e) => e.parentEncounterId == enc.id,
@@ -1913,7 +1911,7 @@ class PatientDetailView extends StatelessWidget {
                           if (!ev.isDischargeEvent) ...[
                             (() {
                               final allEncounters =
-                                  patientCtrl.selectedPatientEncounters;
+                                  session.selectedPatientEncounters;
                               final linkedChildren = allEncounters
                                   .where((e) => e.parentEncounterId == enc.id)
                                   .toList();
@@ -2357,11 +2355,12 @@ class PatientDetailView extends StatelessWidget {
     PatientController patientCtrl,
     String patientId,
   ) {
-    final patient = patientCtrl.selectedPatient.value;
+    final session = PatientScope.of(context);
+    final patient = session.selectedPatient.value;
     if (patient == null) return;
 
     final enc =
-        patientCtrl.selectedPatientEncounters.firstWhereOrNull((e) => true) ??
+        session.selectedPatientEncounters.firstWhereOrNull((e) => true) ??
         ClinicalService(
           id: '',
           patientId: patientId,
@@ -2421,7 +2420,7 @@ class PatientDetailView extends StatelessWidget {
       context,
       patientId: patientId,
       encounterId: enc.id,
-      patient: patientCtrl.selectedPatient.value,
+      patient: PatientScope.of(context).selectedPatient.value,
       encounter: enc,
       isErEncounter: enc.type == ServiceType.er,
       initialCategory: ActionCategory.disposition,
@@ -2584,6 +2583,7 @@ class PatientDetailView extends StatelessWidget {
     bool isDark,
   ) {
     final patientCtrl = Get.find<PatientController>();
+    final session = PatientScope.of(context);
     final authCtrl = Get.find<AuthController>();
     final List<EncounterSubEvent> subEvents = [];
 
@@ -2655,7 +2655,7 @@ class PatientDetailView extends StatelessWidget {
     }
 
     // Vitals
-    final encVitals = patientCtrl.selectedPatientVitals
+    final encVitals = session.selectedPatientVitals
         .where((v) => v.encounterId == enc.id)
         .toList();
     for (final v in encVitals) {
@@ -2753,7 +2753,7 @@ class PatientDetailView extends StatelessWidget {
                     clipBehavior: Clip.antiAlias,
                     child: InkWell(
                       onTap: () {
-                        final p = patientCtrl.selectedPatient.value!;
+                        final p = session.selectedPatient.value!;
                         if (ev.surgery != null) {
                           ClinicalPlanDialog.show(
                             context,
@@ -2761,7 +2761,7 @@ class PatientDetailView extends StatelessWidget {
                             encounterId: enc.id,
                             patient: p,
                             encounter: enc,
-                            activeDiagnoses: _resolveActiveDiagnoses(patientCtrl),
+                            activeDiagnoses: _resolveActiveDiagnoses(session),
                             isErEncounter: enc.type == ServiceType.er,
                             initialCategory: ActionCategory.surgery,
                           );

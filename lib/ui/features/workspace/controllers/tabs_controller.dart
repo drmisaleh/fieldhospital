@@ -72,7 +72,12 @@ class TabsController extends GetxController {
     // deep link is titled 'Patient' until its record arrives. Re-title when it
     // does rather than leaving the strip unlabelled.
     if (Get.isRegistered<PatientController>()) {
-      ever(Get.find<PatientController>().patients, (_) => _refreshTitles());
+      final patientCtrl = Get.find<PatientController>();
+      ever(patientCtrl.patients, (_) => _refreshTitles());
+      // A chart opened straight onto an encounter does not know its patient
+      // until the encounter list arrives. Adopt it when it does, so the tab
+      // stops being encounter-keyed and gets a real per-patient session.
+      ever(patientCtrl.allEncounters, (_) => _resolvePatientsFromEncounters());
     }
   }
 
@@ -253,6 +258,17 @@ class TabsController extends GetxController {
     required LocationSubject subject,
     required String location,
   }) {
+    // An encounter route still names a patient, indirectly. Resolving it now
+    // means the chart gets its own session rather than sharing the detached one.
+    if (subject.patientId == null && subject.encounterId != null) {
+      final patientId = _patientForEncounter(subject.encounterId!);
+      if (patientId != null) {
+        subject = LocationSubject(
+          patientId: patientId,
+          encounterId: subject.encounterId,
+        );
+      }
+    }
     final label = _labelFor(subject);
     return WorkspaceTab(
       // Opaque handle; the clinical ids live in their own fields.
@@ -281,6 +297,39 @@ class TabsController extends GetxController {
       }
     }
     return ('Patient', null);
+  }
+
+  /// Patient whose chart [location] belongs to, resolving an encounter route
+  /// through the open tab or the shared encounter list. Null for workspace
+  /// screens and for encounters whose patient is not known yet.
+  String? patientIdForLocation(String location) {
+    final subject = LocationSubject.parse(location);
+    if (subject.patientId != null) return subject.patientId;
+    final tab = tabs.firstWhereOrNull((t) => t.matches(subject));
+    if (tab?.patientId != null) return tab!.patientId;
+    final encounterId = subject.encounterId;
+    return encounterId == null ? null : _patientForEncounter(encounterId);
+  }
+
+  /// Patient behind [encounterId], if the shared encounter list knows it.
+  String? _patientForEncounter(String encounterId) {
+    if (!Get.isRegistered<PatientController>()) return null;
+    return Get.find<PatientController>()
+        .allEncounters
+        .firstWhereOrNull((e) => e.id == encounterId)
+        ?.patientId;
+  }
+
+  void _resolvePatientsFromEncounters() {
+    for (var i = 0; i < tabs.length; i++) {
+      final tab = tabs[i];
+      if (tab.patientId != null || tab.encounterId == null) continue;
+      final patientId = _patientForEncounter(tab.encounterId!);
+      if (patientId == null) continue;
+      tabs[i] = tab.copyWith(patientId: patientId);
+      if (tab.id == activeId.value) _focusSession(patientId);
+    }
+    _refreshTitles();
   }
 
   void _refreshTitles() {

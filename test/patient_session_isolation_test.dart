@@ -97,12 +97,23 @@ void main() {
       final detached = PatientSessionController.detached(repo: repo)..onInit();
       addTearDown(detached.onClose);
 
-      detached.bindEncounterVitals('enc-a');
-
       expect(detached.isDetached, isTrue);
       expect(detached.selectedPatient.value, isNull);
       expect(detached.selectedPatientEncounters, isEmpty);
-      expect(detached.boundVitalsEncounterId, isNull);
+    });
+
+    test('still binds encounter streams, so encounter-only routes work', () {
+      // `/encounter-details/e1` names no patient, and the encounter list that
+      // would resolve one may still be loading. Refusing to bind here left
+      // those screens blank — a regression this pins against.
+      final detached = PatientSessionController.detached(repo: repo)..onInit();
+      addTearDown(detached.onClose);
+
+      detached.bindEncounterVitals('enc-a');
+
+      expect(detached.boundVitalsEncounterId, 'enc-a');
+      expect(detached.selectedPatient.value, isNull,
+          reason: 'patient-scoped state must stay empty even so');
     });
   });
 

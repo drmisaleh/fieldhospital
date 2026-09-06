@@ -142,7 +142,11 @@ class PatientSessionController extends GetxController {
     Stream<List<T>> Function(String) source,
     RxList<T> target,
   ) {
-    if (isDetached) return;
+    // Deliberately allowed on the detached session. A location that names only
+    // an encounter (`/encounter-details/e1`) has no patient to key a chart on
+    // until TabsController resolves one from the encounter list, and that list
+    // may still be loading. Refusing to bind here left those screens blank.
+    // Patient-scoped state stays empty on the detached session regardless.
     if (_boundEncounterIds[kind] == encounterId) return;
     _boundEncounterIds[kind] = encounterId;
     // Cancel before replacing: the previous encounter's stream would otherwise

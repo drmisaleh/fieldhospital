@@ -11,6 +11,7 @@ import '../../common/command_palette/command_palette.dart';
 import '../../dashboard/controllers/dashboard_controller.dart';
 import '../../dashboard/widgets/schedule_visit_dialog.dart';
 import '../controllers/tabs_controller.dart';
+import '../widgets/patient_scope.dart';
 import '../widgets/tab_strip.dart';
 import '../../../widgets/attachment_section.dart';
 
@@ -102,7 +103,7 @@ class WorkspaceShell extends StatelessWidget {
               children: [
                 if (showHeader) _buildHeader(context, authCtrl, sp),
                 const TabStrip(),
-                Expanded(child: child),
+                Expanded(child: _scoped(tabsCtrl, child)),
               ],
             );
 
@@ -126,6 +127,22 @@ class WorkspaceShell extends StatelessWidget {
       extendBodyBehindAppBar: true,
       extendBody: true,
     );
+  }
+
+  /// Wrap the routed screen in the chart it belongs to, so widgets inside can
+  /// reach that patient's session with `PatientScope.of(context)` instead of
+  /// the shims, which resolve to whichever chart is focused.
+  ///
+  /// Wrapped in Obx because a chart opened on an encounter learns its patient
+  /// only once the encounter list loads.
+  Widget _scoped(TabsController tabsCtrl, Widget content) {
+    return Obx(() {
+      // Touch the tab list so this rebuilds when a patient is resolved late.
+      tabsCtrl.tabs.length;
+      final patientId = tabsCtrl.patientIdForLocation(location);
+      if (patientId == null) return content;
+      return PatientScope(patientId: patientId, child: content);
+    });
   }
 
   Widget _buildSidebar(
