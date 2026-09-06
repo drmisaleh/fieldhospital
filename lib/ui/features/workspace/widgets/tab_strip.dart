@@ -140,6 +140,15 @@ class TabStrip extends StatelessWidget {
   }
 }
 
+/// Glyph distinguishing a record tab from a patient chart. Charts get the
+/// plain colour dot instead.
+IconData? _kindIcon(TabKind kind) => switch (kind) {
+  TabKind.surgery => LucideIcons.scissors,
+  TabKind.labRequest => LucideIcons.beaker,
+  TabKind.radiologyRequest => LucideIcons.eye,
+  TabKind.patient || TabKind.encounter => null,
+};
+
 class _TabChip extends StatelessWidget {
   final WorkspaceTab tab;
   final bool isActive;
@@ -165,7 +174,12 @@ class _TabChip extends StatelessWidget {
 
     return Padding(
       padding: const EdgeInsets.only(right: 4),
-      child: Material(
+      child: Tooltip(
+        // A record tab is titled with its patient, so two dossiers for one
+        // patient read alike in the strip. The subtitle is what tells them
+        // apart, and it does not fit inline.
+        message: [tab.title, tab.subtitle].whereType<String>().join(' · '),
+        child: Material(
         color: isActive
             ? (isDark ? const Color(0xFF1E293B) : Colors.white)
             : Colors.transparent,
@@ -193,11 +207,15 @@ class _TabChip extends StatelessWidget {
               children: [
                 // Per-patient colour: the fastest way to notice you are on the
                 // wrong chart. See docs/patient-tabs-design.md §5.1.
-                Container(
-                  width: 8,
-                  height: 8,
-                  decoration: BoxDecoration(color: accent, shape: BoxShape.circle),
-                ),
+                if (_kindIcon(tab.kind) case final icon?)
+                  Icon(icon, size: 12, color: accent)
+                else
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration:
+                        BoxDecoration(color: accent, shape: BoxShape.circle),
+                  ),
                 const SizedBox(width: 8),
                 Flexible(
                   child: Text(
@@ -241,7 +259,8 @@ class _TabChip extends StatelessWidget {
                   icon: const Icon(LucideIcons.x),
                   onPressed: onClose,
                 ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

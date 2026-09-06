@@ -370,9 +370,33 @@ remaining write during the Stage 4 migration.
 
 ---
 
+### 3.9 Record tabs
+
+Surgical dossiers, lab requests and radiology requests open as tabs of their
+own. They are not really "non-patient": every `ClinicalAction` carries a
+`patientId`, so a record tab resolves its owner, gets a real session, and is
+titled with the patient plus the record ("Ahmed K." / "Laparotomy").
+
+`TabKind` distinguishes them. `patient` and `encounter` are two views of one
+chart and collapse into a single tab; the record kinds match only on their own
+id, so a dossier never folds into its patient's chart tab. Several tabs may
+therefore share a patient — which is safe, because sessions are keyed by
+patient, not by tab: they share one session, one set of streams, and closing
+one does not release it while another still reads it.
+
+In the strip a record tab carries a kind glyph instead of the plain colour dot,
+and the full label is on hover. Without that, two dossiers for one patient read
+identically, since both are titled with the patient's name.
+
+Sections — dashboard, portals, settings, user management — deliberately stay
+untabbed. The sidebar is how you move between them; tabbing them would make the
+strip accumulate entries from routine navigation and push against the tab cap.
+Only a record *under* a portal opens a tab, never the portal itself.
+
 ## 6. Open questions
 
-1. **Should non-patient screens be tabbable?** Proposal: yes — portals and dashboard open as tabs too, so the model is uniform. Alternative is a single fixed "workspace" tab plus patient tabs.
+1. ~~Should non-patient screens be tabbable?~~ **Decided.** Records (dossier,
+   lab, radiology) open as tabs; sections stay as navigation. See §3.9.
 2. **Tab persistence across sessions**, or only across page refresh? Restoring yesterday's tabs may be undesirable in a shared-workstation setting.
 3. **Shared workstations and handover.** If several clinicians use one terminal, open tabs should almost certainly be cleared on logout. Needs a decision before Stage 5.
 4. **Should `dirty` block logout**, not just tab close?

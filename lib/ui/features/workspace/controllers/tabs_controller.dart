@@ -2,8 +2,11 @@ import 'package:get/get.dart';
 
 import '../../../../app/routes/app_router.dart';
 import '../../../../app/routes/app_routes.dart';
+import '../../../../data/models/clinical_action_models.dart';
+import '../../../../data/models/patient.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../../patient/controllers/patient_session_registry.dart';
+import '../../surgery/controllers/surgery_controller.dart';
 import '../models/workspace_tab.dart';
 
 /// Owns the set of records the clinician currently has open.
@@ -88,7 +91,12 @@ class TabsController extends GetxController {
       // A chart opened straight onto an encounter does not know its patient
       // until the encounter list arrives. Adopt it when it does, so the tab
       // stops being encounter-keyed and gets a real per-patient session.
-      ever(patientCtrl.allEncounters, (_) => _resolvePatientsFromEncounters());
+      ever(patientCtrl.allEncounters, (_) => _resolveOwners());
+      ever(patientCtrl.allLabRequests, (_) => _resolveOwners());
+      ever(patientCtrl.allRadiologyRequests, (_) => _resolveOwners());
+    }
+    if (Get.isRegistered<SurgeryController>()) {
+      ever(Get.find<SurgeryController>().surgeries, (_) => _resolveOwners());
     }
   }
 
@@ -277,14 +285,21 @@ class TabsController extends GetxController {
     required LocationSubject subject,
     required String location,
   }) {
-    // An encounter route still names a patient, indirectly. Resolving it now
-    // means the chart gets its own session rather than sharing the detached one.
-    if (subject.patientId == null && subject.encounterId != null) {
-      final patientId = _patientForEncounter(subject.encounterId!);
+    // An encounter or record route still names a patient, indirectly.
+    // Resolving it now means the tab gets a real session rather than sharing
+    // the detached one.
+    if (subject.patientId == null) {
+      final patientId = subject.kind.isChart
+          ? (subject.encounterId == null
+                ? null
+                : _patientForEncounter(subject.encounterId!))
+          : _patientForRecord(subject);
       if (patientId != null) {
         subject = LocationSubject(
           patientId: patientId,
           encounterId: subject.encounterId,
+          recordId: subject.recordId,
+          kind: subject.kind,
         );
       }
     }
@@ -294,6 +309,8 @@ class TabsController extends GetxController {
       id: 'tab-${DateTime.now().microsecondsSinceEpoch}-${_handleSeed++}',
       patientId: subject.patientId,
       encounterId: subject.encounterId,
+      kind: subject.kind,
+      recordId: subject.recordId,
       location: location,
       title: label.$1,
       subtitle: label.$2,
@@ -301,21 +318,86 @@ class TabsController extends GetxController {
     );
   }
 
-  /// (title, subtitle) for a subject, best-effort from whatever the patient
-  /// corpus already holds. [_refreshTitles] fills in the rest once it loads.
+  /// (title, subtitle) for a subject, best-effort from whatever is loaded.
+  /// [_refreshTitles] fills in the rest once the corpus arrives.
   (String, String?) _labelFor(LocationSubject subject) {
-    final patientId = subject.patientId;
-    if (patientId == null) return ('Encounter', null);
+    final patientName = _patientName(subject.patientId);
 
-    if (Get.isRegistered<PatientController>()) {
-      final patient = Get.find<PatientController>()
-          .patients
-          .firstWhereOrNull((p) => p.id == patientId);
-      if (patient != null) {
+    switch (subject.kind) {
+      case TabKind.surgery:
+        final surgery = _surgery(subject.recordId);
+        return (
+          patientName ?? 'Dossier',
+          surgery?.procedureName ?? 'Surgical dossier',
+        );
+      case TabKind.labRequest:
+        final request = _labRequest(subject.recordId);
+        final tests = request?.tests ?? const <String>[];
+        return (
+          patientName ?? 'Lab request',
+          tests.isEmpty ? 'Laboratory' : tests.join(', '),
+        );
+      case TabKind.radiologyRequest:
+        final request = _radiologyRequest(subject.recordId);
+        return (
+          patientName ?? 'Imaging request',
+          request == null
+              ? 'Radiology'
+              : '${request.modality} · ${request.bodySite}',
+        );
+      case TabKind.patient:
+      case TabKind.encounter:
+        if (subject.patientId == null) return ('Encounter', null);
+        final patient = _patient(subject.patientId!);
+        if (patient == null) return ('Patient', null);
         return (patient.name, '${patient.age}y ${patient.gender.symbol}');
-      }
     }
-    return ('Patient', null);
+  }
+
+  Patient? _patient(String patientId) => Get.isRegistered<PatientController>()
+      ? Get.find<PatientController>()
+            .patients
+            .firstWhereOrNull((p) => p.id == patientId)
+      : null;
+
+  String? _patientName(String? patientId) =>
+      patientId == null ? null : _patient(patientId)?.name;
+
+  SurgeryActionOrder? _surgery(String? id) =>
+      id == null || !Get.isRegistered<SurgeryController>()
+      ? null
+      : Get.find<SurgeryController>().surgeries.firstWhereOrNull(
+          (s) => s.id == id,
+        );
+
+  LabActionOrder? _labRequest(String? id) =>
+      id == null || !Get.isRegistered<PatientController>()
+      ? null
+      : Get.find<PatientController>().allLabRequests.firstWhereOrNull(
+          (r) => r.id == id,
+        );
+
+  RadiologyActionOrder? _radiologyRequest(String? id) =>
+      id == null || !Get.isRegistered<PatientController>()
+      ? null
+      : Get.find<PatientController>().allRadiologyRequests.firstWhereOrNull(
+          (r) => r.id == id,
+        );
+
+  /// Patient a record belongs to. Every ClinicalAction carries one, so a
+  /// dossier tab gets a real session and shares it with that patient's chart.
+  String? _patientForRecord(LocationSubject subject) {
+    switch (subject.kind) {
+      case TabKind.surgery:
+        return _surgery(subject.recordId)?.patientId;
+      case TabKind.labRequest:
+        return _labRequest(subject.recordId)?.patientId;
+      case TabKind.radiologyRequest:
+        return _radiologyRequest(subject.recordId)?.patientId;
+      case TabKind.patient:
+      case TabKind.encounter:
+        return subject.patientId;
+    }
   }
 
   /// Patient whose chart [location] belongs to, resolving an encounter route
@@ -326,6 +408,7 @@ class TabsController extends GetxController {
     if (subject.patientId != null) return subject.patientId;
     final tab = tabs.firstWhereOrNull((t) => t.matches(subject));
     if (tab?.patientId != null) return tab!.patientId;
+    if (!subject.kind.isChart) return _patientForRecord(subject);
     final encounterId = subject.encounterId;
     return encounterId == null ? null : _patientForEncounter(encounterId);
   }
@@ -339,11 +422,20 @@ class TabsController extends GetxController {
         ?.patientId;
   }
 
-  void _resolvePatientsFromEncounters() {
+  /// Fill in the patient behind a tab opened on an encounter or a record, once
+  /// the list that names it has loaded. Until then such a tab has no session
+  /// of its own and reads the shared detached one.
+  void _resolveOwners() {
     for (var i = 0; i < tabs.length; i++) {
       final tab = tabs[i];
-      if (tab.patientId != null || tab.encounterId == null) continue;
-      final patientId = _patientForEncounter(tab.encounterId!);
+      if (tab.patientId != null) continue;
+      final patientId = tab.kind.isChart
+          ? (tab.encounterId == null
+                ? null
+                : _patientForEncounter(tab.encounterId!))
+          : _patientForRecord(
+              LocationSubject(kind: tab.kind, recordId: tab.recordId),
+            );
       if (patientId == null) continue;
       tabs[i] = tab.copyWith(patientId: patientId);
       if (tab.id == activeId.value) _focusSession(patientId);
@@ -354,8 +446,13 @@ class TabsController extends GetxController {
   void _refreshTitles() {
     for (var i = 0; i < tabs.length; i++) {
       final tab = tabs[i];
-      if (tab.patientId == null) continue;
-      final label = _labelFor(LocationSubject(patientId: tab.patientId));
+      if (tab.patientId == null && tab.recordId == null) continue;
+      final label = _labelFor(LocationSubject(
+        patientId: tab.patientId,
+        encounterId: tab.encounterId,
+        recordId: tab.recordId,
+        kind: tab.kind,
+      ));
       if (label.$1 != tab.title || label.$2 != tab.subtitle) {
         tabs[i] = tab.copyWith(title: label.$1, subtitle: label.$2);
       }

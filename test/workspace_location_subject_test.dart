@@ -136,15 +136,56 @@ void main() {
     });
   });
 
-  group('LocationSubject.parse — non-patient records', () {
-    test('surgical dossiers are keyed by surgery, so they own no tab yet', () {
-      expect(LocationSubject.parse('/dossier/s1'), LocationSubject.none);
-      expect(LocationSubject.parse('/ot-portal/dossier/s1').tabId, isNull);
+  group('LocationSubject.parse — record routes get their own tab', () {
+    test('surgical dossiers, by either path', () {
+      for (final location in const ['/dossier/s1', '/ot-portal/dossier/s1']) {
+        final subject = LocationSubject.parse(location);
+        expect(subject.kind, TabKind.surgery, reason: location);
+        expect(subject.recordId, 's1', reason: location);
+        expect(subject.tabId, 's1', reason: location);
+      }
     });
 
-    test('lab and radiology requests are not patient records', () {
-      expect(LocationSubject.parse('/lab-portal/r1'), LocationSubject.none);
-      expect(LocationSubject.parse('/radiology-portal/r1'), LocationSubject.none);
+    test('lab and radiology requests', () {
+      final lab = LocationSubject.parse('/lab-portal/r1');
+      expect(lab.kind, TabKind.labRequest);
+      expect(lab.recordId, 'r1');
+
+      final radiology = LocationSubject.parse('/radiology-portal/r9');
+      expect(radiology.kind, TabKind.radiologyRequest);
+      expect(radiology.recordId, 'r9');
+    });
+
+    test('the portals themselves stay untabbed navigation', () {
+      // Only a record *under* a portal opens a tab; the portal is where you
+      // navigate, not something you keep open.
+      for (final location in const [
+        '/lab-portal',
+        '/radiology-portal',
+        '/ot-portal',
+      ]) {
+        expect(LocationSubject.parse(location), LocationSubject.none,
+            reason: location);
+      }
+    });
+
+    test('a record route is not mistaken for a patient chart', () {
+      final subject = LocationSubject.parse('/dossier/s1');
+      expect(subject.patientId, isNull);
+      expect(subject.kind.isChart, isFalse);
+    });
+  });
+
+  group('kinds', () {
+    test('patient and encounter are two views of one chart', () {
+      expect(TabKind.patient.isChart, isTrue);
+      expect(TabKind.encounter.isChart, isTrue);
+    });
+
+    test('records are not charts', () {
+      expect(TabKind.surgery.isChart, isFalse);
+      expect(TabKind.labRequest.isChart, isFalse);
+      expect(TabKind.radiologyRequest.isChart, isFalse);
     });
   });
 

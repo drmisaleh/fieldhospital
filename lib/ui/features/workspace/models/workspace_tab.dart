@@ -1,5 +1,23 @@
 import 'package:flutter/material.dart';
 
+/// What kind of record a tab holds.
+///
+/// [patient] and [encounter] are two views of the same chart and collapse into
+/// one tab. The record kinds each get their own tab, even for a patient who
+/// already has a chart open: a surgeon working a dossier and a clinician
+/// reading the chart are different tasks. Tabs sharing a patient share one
+/// session, so that costs no extra streams.
+enum TabKind {
+  patient,
+  encounter,
+  surgery,
+  labRequest,
+  radiologyRequest;
+
+  /// Whether this kind is just another way of looking at the patient chart.
+  bool get isChart => this == TabKind.patient || this == TabKind.encounter;
+}
+
 /// One open record in the workspace — normally a patient chart.
 ///
 /// Tabs are derived from the router location rather than created explicitly at
@@ -21,6 +39,12 @@ class WorkspaceTab {
 
   /// Encounter this tab was opened on, when the location named one.
   final String? encounterId;
+
+  /// What this tab holds.
+  final TabKind kind;
+
+  /// Surgery or request id, for the record kinds.
+  final String? recordId;
 
   /// Location currently shown. Updated as the user navigates within the tab.
   final String location;
@@ -48,6 +72,8 @@ class WorkspaceTab {
     required this.lastActiveAt,
     this.patientId,
     this.encounterId,
+    this.kind = TabKind.patient,
+    this.recordId,
     this.history = const [],
     this.subtitle,
     this.pinned = false,
@@ -73,7 +99,7 @@ class WorkspaceTab {
     // Keyed on the patient (not the tab handle) so one patient always reads
     // as the same colour, in this session and the next.
     var hash = 0;
-    for (final unit in (patientId ?? encounterId ?? id).codeUnits) {
+    for (final unit in (patientId ?? recordId ?? encounterId ?? id).codeUnits) {
       hash = (hash * 31 + unit) & 0x7fffffff;
     }
     return palette[hash % palette.length];
@@ -90,6 +116,13 @@ class WorkspaceTab {
   /// (`/encounter-details/e1`) and then by name (`/patients/p1/encounter/e1`)
   /// from opening two charts for one person.
   bool matches(LocationSubject subject) {
+    // A record kind is its own tab, matched only by its own id. Without this
+    // a dossier would fold into its patient's chart tab.
+    if (!kind.isChart || !subject.kind.isChart) {
+      return kind == subject.kind &&
+          recordId != null &&
+          recordId == subject.recordId;
+    }
     if (patientId != null && patientId == subject.patientId) return true;
     if (encounterId != null && encounterId == subject.encounterId) return true;
     return false;
@@ -98,6 +131,8 @@ class WorkspaceTab {
   WorkspaceTab copyWith({
     String? patientId,
     String? encounterId,
+    TabKind? kind,
+    String? recordId,
     String? location,
     List<String>? history,
     String? title,
@@ -110,6 +145,8 @@ class WorkspaceTab {
       id: id,
       patientId: patientId ?? this.patientId,
       encounterId: encounterId ?? this.encounterId,
+      kind: kind ?? this.kind,
+      recordId: recordId ?? this.recordId,
       location: location ?? this.location,
       history: history ?? this.history,
       title: title ?? this.title,
@@ -142,20 +179,65 @@ class LocationSubject {
   final String? patientId;
   final String? encounterId;
 
-  const LocationSubject({this.patientId, this.encounterId});
+  /// Surgery or request id, for the record kinds.
+  final String? recordId;
+
+  final TabKind kind;
+
+  const LocationSubject({
+    this.patientId,
+    this.encounterId,
+    this.recordId,
+    this.kind = TabKind.patient,
+  });
 
   /// Identity of the tab that should own this location, or null when the
   /// location is not about a specific record (dashboard, portals, settings).
-  String? get tabId => patientId ?? encounterId;
+  String? get tabId => kind.isChart ? (patientId ?? encounterId) : recordId;
 
-  bool get isEmpty => patientId == null && encounterId == null;
+  bool get isEmpty => tabId == null;
 
   static const LocationSubject none = LocationSubject();
+
+  /// Record routes, matched before the patient/encounter parsing below because
+  /// `/lab-portal/:requestId` would otherwise look like a bare portal path.
+  static LocationSubject? _parseRecord(List<String> segments) {
+    String? after(String head, {int at = 0}) =>
+        segments.length > at + 1 && segments[at] == head
+            ? _nonEmpty(segments[at + 1])
+            : null;
+
+    // `/dossier/:id` and `/ot-portal/dossier/:id`
+    final dossier = after('dossier') ??
+        (segments.length > 2 && segments[0] == 'ot-portal'
+            ? after('dossier', at: 1)
+            : null);
+    if (dossier != null) {
+      return LocationSubject(kind: TabKind.surgery, recordId: dossier);
+    }
+
+    final lab = after('lab-portal');
+    if (lab != null) {
+      return LocationSubject(kind: TabKind.labRequest, recordId: lab);
+    }
+
+    final radiology = after('radiology-portal');
+    if (radiology != null) {
+      return LocationSubject(
+        kind: TabKind.radiologyRequest,
+        recordId: radiology,
+      );
+    }
+    return null;
+  }
 
   static LocationSubject parse(String location) {
     final uri = Uri.parse(location);
     final segments = uri.pathSegments;
     final query = uri.queryParameters;
+
+    final record = _parseRecord(segments);
+    if (record != null) return record;
 
     String? patientId = _nonEmpty(query['patientId']);
     String? encounterId = _nonEmpty(query['encounterId']);
@@ -185,7 +267,11 @@ class LocationSubject {
 
     if (patientId == null && encounterId == null) return none;
 
-    return LocationSubject(patientId: patientId, encounterId: encounterId);
+    return LocationSubject(
+      patientId: patientId,
+      encounterId: encounterId,
+      kind: patientId != null ? TabKind.patient : TabKind.encounter,
+    );
   }
 
   static String? _nonEmpty(String? value) =>
@@ -195,11 +281,14 @@ class LocationSubject {
   bool operator ==(Object other) =>
       other is LocationSubject &&
       other.patientId == patientId &&
-      other.encounterId == encounterId;
+      other.encounterId == encounterId &&
+      other.recordId == recordId &&
+      other.kind == kind;
 
   @override
-  int get hashCode => Object.hash(patientId, encounterId);
+  int get hashCode => Object.hash(patientId, encounterId, recordId, kind);
 
   @override
-  String toString() => 'LocationSubject(p=$patientId, e=$encounterId)';
+  String toString() =>
+      'LocationSubject($kind, p=$patientId, e=$encounterId, r=$recordId)';
 }

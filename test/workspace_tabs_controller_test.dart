@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icrc_fieldhospital/ui/features/workspace/controllers/tabs_controller.dart';
+import 'package:icrc_fieldhospital/ui/features/workspace/models/workspace_tab.dart';
 
 /// Stage 2 of docs/patient-tabs-design.md. Tabs are derived from the router
 /// location, so these tests drive [TabsController.syncLocation] the way the
@@ -414,6 +415,86 @@ void main() {
 
       expect(tabs.tabs.map((t) => t.patientId), isNot(contains('newcomer')));
       expect(notices, ['Too many open charts']);
+    });
+  });
+
+  group('record tabs', () {
+    test('a dossier opens its own tab', () {
+      tabs.syncLocation('/dossier/s1');
+
+      final tab = tabs.tabs.single;
+      expect(tab.kind, TabKind.surgery);
+      expect(tab.recordId, 's1');
+      expect(tabs.activeId.value, tab.id);
+    });
+
+    test('the same dossier reached by either path reuses one tab', () {
+      tabs.syncLocation('/dossier/s1');
+      tabs.syncLocation('/ot-portal/dossier/s1');
+
+      expect(tabs.tabs, hasLength(1));
+      expect(tabs.tabs.single.location, '/ot-portal/dossier/s1');
+    });
+
+    test('different dossiers get different tabs', () {
+      tabs.syncLocation('/dossier/s1');
+      tabs.syncLocation('/dossier/s2');
+
+      expect(tabs.tabs.map((t) => t.recordId), ['s1', 's2']);
+    });
+
+    test('a dossier does not fold into its patient chart tab', () {
+      // Both belong to one patient, but they are different tasks — a surgeon
+      // in the dossier, a clinician in the chart.
+      tabs.syncLocation('/patients/p1');
+      tabs.syncLocation('/dossier/s1');
+      tabs.tabs[1] = tabs.tabs[1].copyWith(patientId: 'p1');
+
+      tabs.syncLocation('/patients/p1');
+
+      expect(tabs.tabs, hasLength(2), reason: 'the chart tab is reused, not the dossier');
+      expect(tabs.tabs.first.kind, TabKind.patient);
+      expect(tabs.tabs.last.kind, TabKind.surgery);
+    });
+
+    test('closing a dossier keeps the session its patient chart still uses', () {
+      tabs.syncLocation('/patients/p1');
+      tabs.syncLocation('/dossier/s1');
+      tabs.tabs[1] = tabs.tabs[1].copyWith(patientId: 'p1');
+      released.clear();
+
+      tabs.close(tabs.tabs[1].id);
+
+      expect(released, isEmpty,
+          reason: 'the chart tab is still reading that patient');
+    });
+
+    test('lab and radiology requests each open a tab', () {
+      tabs.syncLocation('/lab-portal/r1');
+      tabs.syncLocation('/radiology-portal/r2');
+
+      expect(tabs.tabs.map((t) => t.kind),
+          [TabKind.labRequest, TabKind.radiologyRequest]);
+    });
+
+    test('a portal itself opens no tab and focuses nothing', () {
+      tabs.syncLocation('/dossier/s1');
+      tabs.syncLocation('/ot-portal');
+
+      expect(tabs.tabs, hasLength(1), reason: 'the dossier stays open');
+      expect(tabs.activeId.value, isNull, reason: 'the portal is not a tab');
+    });
+
+    test('record tabs count against the cap like any other', () {
+      for (var i = 0; i < TabsController.maxTabs; i++) {
+        tabs.syncLocation('/dossier/s$i');
+      }
+      tabs.syncLocation('/dossier/s1');
+
+      tabs.syncLocation('/dossier/newcomer');
+
+      expect(tabs.tabs, hasLength(TabsController.maxTabs));
+      expect(tabs.tabs.map((t) => t.recordId), isNot(contains('s0')));
     });
   });
 }
