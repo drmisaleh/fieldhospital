@@ -51,6 +51,17 @@ class SurgicalDossierDashboardTab extends StatelessWidget {
 
   double get dossierCompletionPercent => completedModulesCount / 5.0;
 
+  /// "Sign In: Dr Adeyemi · Time Out: N. Haddad", listing only phases that
+  /// have actually been attested.
+  static String _phaseSignatures(WhoSurgicalChecklist who) {
+    final parts = <String>[
+      if (who.signInBy != null) 'Sign In: ${who.signInBy}',
+      if (who.timeOutBy != null) 'Time Out: ${who.timeOutBy}',
+      if (who.signOutBy != null) 'Sign Out: ${who.signOutBy}',
+    ];
+    return parts.isEmpty ? 'No phase attested yet' : parts.join(' · ');
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -602,9 +613,17 @@ class SurgicalDossierDashboardTab extends StatelessWidget {
             children: [
               Icon(LucideIcons.userCheck, size: 13, color: isDark ? Colors.grey[400] : Colors.grey[600]),
               const SizedBox(width: 6),
-              Text(
-                'Recorded By: ${who?.completedBy ?? "System"} • Last Updated: ${who != null ? DateFormat('HH:mm').format(who.updatedAt) : "Not saved yet"}',
-                style: TextStyle(fontSize: 11, color: isDark ? Colors.grey[400] : Colors.grey[600]),
+              Expanded(
+                child: Text(
+                  // Each phase is attested separately, so name each signatory
+                  // rather than collapsing three attestations into one name.
+                  who == null
+                      ? 'Not saved yet'
+                      : '${_phaseSignatures(who)} • Last updated '
+                          '${DateFormat('HH:mm').format(who.updatedAt)}',
+                  style: TextStyle(fontSize: 11, color: isDark ? Colors.grey[400] : Colors.grey[600]),
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
               const Spacer(),
               TextButton.icon(

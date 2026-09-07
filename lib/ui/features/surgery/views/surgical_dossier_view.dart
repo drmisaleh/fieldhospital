@@ -660,6 +660,8 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
                 title: 'Phase 1: Sign In',
                 subtitle: 'Before induction of anesthesia',
                 isComplete: who.signInCompleted,
+                signedBy: who.signInBy,
+                signedAt: who.signInAt,
                 accentColor: const Color(0xFF06B6D4),
                 isDark: isDark,
                 items: [
@@ -696,6 +698,8 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
                 title: 'Phase 2: Time Out',
                 subtitle: 'Before skin incision',
                 isComplete: who.timeOutCompleted,
+                signedBy: who.timeOutBy,
+                signedAt: who.timeOutAt,
                 accentColor: const Color(0xFF3B82F6),
                 isDark: isDark,
                 items: [
@@ -722,6 +726,8 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
                 title: 'Phase 3: Sign Out',
                 subtitle: 'Before patient leaves OR',
                 isComplete: who.signOutCompleted,
+                signedBy: who.signOutBy,
+                signedAt: who.signOutAt,
                 accentColor: const Color(0xFF10B981),
                 isDark: isDark,
                 items: [
@@ -751,6 +757,8 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
     required Color accentColor,
     required bool isDark,
     required List<_ChecklistItem> items,
+    String? signedBy,
+    DateTime? signedAt,
   }) {
     return _buildCardContainer(
       isDark: isDark,
@@ -796,6 +804,69 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
           ),
           const Divider(height: 20),
           for (final item in items) _buildChecklistRow(item, isDark),
+          if (isComplete) ...[
+            const Divider(height: 18),
+            Row(
+              children: [
+                Icon(
+                  signedBy != null ? LucideIcons.penLine : LucideIcons.alertCircle,
+                  size: 12,
+                  color: signedBy != null
+                      ? (isDark ? Colors.grey[400] : Colors.grey[600])
+                      : const Color(0xFFF59E0B),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    signedBy != null && signedAt != null
+                        ? 'Attested by $signedBy • '
+                            '${DateFormat('dd MMM HH:mm').format(signedAt)}'
+                        : 'Attestation not recorded',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontStyle: signedBy != null
+                          ? FontStyle.normal
+                          : FontStyle.italic,
+                      color: signedBy != null
+                          ? (isDark ? Colors.grey[400] : Colors.grey[600])
+                          : const Color(0xFFF59E0B),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// Who wrote a module record and who last changed it. Records saved before
+  /// attribution was wired up read 'System'.
+  Widget _buildAuditLine({
+    required String createdBy,
+    required String? updatedBy,
+    required DateTime updatedAt,
+    required bool isDark,
+  }) {
+    final editor = updatedBy ?? createdBy;
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Row(
+        children: [
+          Icon(LucideIcons.userCheck,
+              size: 12, color: isDark ? Colors.grey[500] : Colors.grey[600]),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              'Recorded by $createdBy • Last edited by $editor '
+              '${DateFormat('dd MMM HH:mm').format(updatedAt)}',
+              style: TextStyle(
+                fontSize: 11,
+                color: isDark ? Colors.grey[500] : Colors.grey[600],
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -980,6 +1051,12 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
                     Text(
                       '${anes.primaryTechnique} • Airway: ${anes.airwayDevice}',
                       style: TextStyle(fontSize: 12, color: isDark ? Colors.grey[400] : Colors.grey[600]),
+                    ),
+                    _buildAuditLine(
+                      createdBy: anes.createdBy,
+                      updatedBy: anes.updatedBy,
+                      updatedAt: anes.updatedAt,
+                      isDark: isDark,
                     ),
                   ],
                 ),
@@ -1504,6 +1581,12 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
                       'Scrub: ${nurse.scrubNurseName ?? "Unassigned"} • Circulating: ${nurse.circulatingNurseName ?? "Unassigned"}',
                       style: TextStyle(fontSize: 12, color: isDark ? Colors.grey[400] : Colors.grey[600]),
                     ),
+                    _buildAuditLine(
+                      createdBy: nurse.createdBy,
+                      updatedBy: nurse.updatedBy,
+                      updatedAt: nurse.updatedAt,
+                      isDark: isDark,
+                    ),
                   ],
                 ),
               ),
@@ -2022,6 +2105,12 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
                     Text(
                       'Nurse: ${pacu.pacuNurseName ?? "Unassigned"} • Discharge Dest: ${pacu.dischargeDestination}',
                       style: TextStyle(fontSize: 12, color: isDark ? Colors.grey[400] : Colors.grey[600]),
+                    ),
+                    _buildAuditLine(
+                      createdBy: pacu.createdBy,
+                      updatedBy: pacu.updatedBy,
+                      updatedAt: pacu.updatedAt,
+                      isDark: isDark,
                     ),
                   ],
                 ),

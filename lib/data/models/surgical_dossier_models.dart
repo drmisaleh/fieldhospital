@@ -274,8 +274,25 @@ class WhoSurgicalChecklist {
   final bool signInCompleted;
   final bool timeOutCompleted;
   final bool signOutCompleted;
+
+  // Each phase is attested at a different moment by a different person: Sign
+  // In before induction, Time Out before incision, Sign Out before the patient
+  // leaves. A single completedBy for all three cannot express that, so each
+  // phase carries its own signature. See [withPhaseAttribution].
+  final String? signInBy;
+  final String? signInById;
+  final DateTime? signInAt;
+  final String? timeOutBy;
+  final String? timeOutById;
+  final DateTime? timeOutAt;
+  final String? signOutBy;
+  final String? signOutById;
+  final DateTime? signOutAt;
+
   final String completedBy;
   final String? completedById;
+  final String? updatedBy;
+  final String? updatedById;
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -290,14 +307,114 @@ class WhoSurgicalChecklist {
     this.signInCompleted = false,
     this.timeOutCompleted = false,
     this.signOutCompleted = false,
+    this.signInBy,
+    this.signInById,
+    this.signInAt,
+    this.timeOutBy,
+    this.timeOutById,
+    this.timeOutAt,
+    this.signOutBy,
+    this.signOutById,
+    this.signOutAt,
     this.completedBy = 'System',
     this.completedById,
+    this.updatedBy,
+    this.updatedById,
     required this.createdAt,
     required this.updatedAt,
   });
 
   bool get isFullyComplete =>
       signInCompleted && timeOutCompleted && signOutCompleted;
+
+  /// Signs off each phase that has just become complete.
+  ///
+  /// A phase is signed the moment it first completes, by whoever saved it, and
+  /// that signature is then carried forward untouched — a later edit by
+  /// somebody else must not rewrite who attested Sign In. If a phase is
+  /// reopened (a box unticked) its signature is cleared: an attestation must
+  /// never outlive the completion it attests to.
+  ///
+  /// [previous] is the checklist as currently stored, or null for a first save.
+  WhoSurgicalChecklist withPhaseAttribution({
+    required WhoSurgicalChecklist? previous,
+    required String actorName,
+    required DateTime at,
+    String? actorId,
+  }) {
+    (String?, String?, DateTime?) sign({
+      required bool completed,
+      required bool wasCompleted,
+      required String? existingBy,
+      required String? existingById,
+      required DateTime? existingAt,
+    }) {
+      if (!completed) return (null, null, null);
+      if (wasCompleted && existingAt != null) {
+        return (existingBy, existingById, existingAt);
+      }
+      return (actorName, actorId, at);
+    }
+
+    final signInSignature = sign(
+      completed: signInCompleted,
+      wasCompleted: previous?.signInCompleted == true,
+      existingBy: previous?.signInBy,
+      existingById: previous?.signInById,
+      existingAt: previous?.signInAt,
+    );
+    final timeOutSignature = sign(
+      completed: timeOutCompleted,
+      wasCompleted: previous?.timeOutCompleted == true,
+      existingBy: previous?.timeOutBy,
+      existingById: previous?.timeOutById,
+      existingAt: previous?.timeOutAt,
+    );
+    final signOutSignature = sign(
+      completed: signOutCompleted,
+      wasCompleted: previous?.signOutCompleted == true,
+      existingBy: previous?.signOutBy,
+      existingById: previous?.signOutById,
+      existingAt: previous?.signOutAt,
+    );
+
+    // Built explicitly because copyWith cannot write null, and clearing a
+    // reopened phase's signature requires exactly that.
+    return WhoSurgicalChecklist(
+      id: id,
+      surgeryId: surgeryId,
+      patientId: patientId,
+      encounterId: encounterId,
+      signIn: signIn,
+      timeOut: timeOut,
+      signOut: signOut,
+      signInCompleted: signInCompleted,
+      timeOutCompleted: timeOutCompleted,
+      signOutCompleted: signOutCompleted,
+      signInBy: signInSignature.$1,
+      signInById: signInSignature.$2,
+      signInAt: signInSignature.$3,
+      timeOutBy: timeOutSignature.$1,
+      timeOutById: timeOutSignature.$2,
+      timeOutAt: timeOutSignature.$3,
+      signOutBy: signOutSignature.$1,
+      signOutById: signOutSignature.$2,
+      signOutAt: signOutSignature.$3,
+      // The last person to attest a phase, for the record's summary line.
+      completedBy: signOutSignature.$1 ??
+          timeOutSignature.$1 ??
+          signInSignature.$1 ??
+          completedBy,
+      completedById: signOutSignature.$2 ??
+          timeOutSignature.$2 ??
+          signInSignature.$2 ??
+          completedById,
+      updatedBy: actorName,
+      updatedById: actorId,
+      createdAt: createdAt,
+      updatedAt: at,
+    );
+  }
 
   /// True once any part of the checklist has been documented.
   ///
@@ -318,8 +435,19 @@ class WhoSurgicalChecklist {
     'sign_in_completed': signInCompleted,
     'time_out_completed': timeOutCompleted,
     'sign_out_completed': signOutCompleted,
+    'sign_in_by': signInBy,
+    'sign_in_by_id': signInById,
+    'sign_in_at': signInAt?.toIso8601String(),
+    'time_out_by': timeOutBy,
+    'time_out_by_id': timeOutById,
+    'time_out_at': timeOutAt?.toIso8601String(),
+    'sign_out_by': signOutBy,
+    'sign_out_by_id': signOutById,
+    'sign_out_at': signOutAt?.toIso8601String(),
     'completed_by': completedBy,
     'completed_by_id': completedById,
+    'updated_by': updatedBy,
+    'updated_by_id': updatedById,
     'created_at': createdAt.toIso8601String(),
     'updated_at': updatedAt.toIso8601String(),
   };
@@ -336,8 +464,19 @@ class WhoSurgicalChecklist {
       signInCompleted: map['sign_in_completed'] == true,
       timeOutCompleted: map['time_out_completed'] == true,
       signOutCompleted: map['sign_out_completed'] == true,
+      signInBy: map['sign_in_by'],
+      signInById: map['sign_in_by_id'],
+      signInAt: DateTime.tryParse(map['sign_in_at']?.toString() ?? ''),
+      timeOutBy: map['time_out_by'],
+      timeOutById: map['time_out_by_id'],
+      timeOutAt: DateTime.tryParse(map['time_out_at']?.toString() ?? ''),
+      signOutBy: map['sign_out_by'],
+      signOutById: map['sign_out_by_id'],
+      signOutAt: DateTime.tryParse(map['sign_out_at']?.toString() ?? ''),
       completedBy: map['completed_by'] ?? 'System',
       completedById: map['completed_by_id'],
+      updatedBy: map['updated_by'],
+      updatedById: map['updated_by_id'],
       createdAt:
           DateTime.tryParse(map['created_at']?.toString() ?? '') ??
           DateTime.now(),
@@ -358,8 +497,19 @@ class WhoSurgicalChecklist {
     bool? signInCompleted,
     bool? timeOutCompleted,
     bool? signOutCompleted,
+    String? signInBy,
+    String? signInById,
+    DateTime? signInAt,
+    String? timeOutBy,
+    String? timeOutById,
+    DateTime? timeOutAt,
+    String? signOutBy,
+    String? signOutById,
+    DateTime? signOutAt,
     String? completedBy,
     String? completedById,
+    String? updatedBy,
+    String? updatedById,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) {
@@ -374,8 +524,19 @@ class WhoSurgicalChecklist {
       signInCompleted: signInCompleted ?? this.signInCompleted,
       timeOutCompleted: timeOutCompleted ?? this.timeOutCompleted,
       signOutCompleted: signOutCompleted ?? this.signOutCompleted,
+      signInBy: signInBy ?? this.signInBy,
+      signInById: signInById ?? this.signInById,
+      signInAt: signInAt ?? this.signInAt,
+      timeOutBy: timeOutBy ?? this.timeOutBy,
+      timeOutById: timeOutById ?? this.timeOutById,
+      timeOutAt: timeOutAt ?? this.timeOutAt,
+      signOutBy: signOutBy ?? this.signOutBy,
+      signOutById: signOutById ?? this.signOutById,
+      signOutAt: signOutAt ?? this.signOutAt,
       completedBy: completedBy ?? this.completedBy,
       completedById: completedById ?? this.completedById,
+      updatedBy: updatedBy ?? this.updatedBy,
+      updatedById: updatedById ?? this.updatedById,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );
@@ -431,6 +592,8 @@ class SurgicalAnesthesiaRecord {
   // Audit
   final String createdBy;
   final String? createdById;
+  final String? updatedBy;
+  final String? updatedById;
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -467,6 +630,8 @@ class SurgicalAnesthesiaRecord {
     this.postAnesthesiaPlan,
     this.createdBy = 'System',
     this.createdById,
+    this.updatedBy,
+    this.updatedById,
     required this.createdAt,
     required this.updatedAt,
   });
@@ -510,6 +675,8 @@ class SurgicalAnesthesiaRecord {
     'post_anesthesia_plan': postAnesthesiaPlan,
     'created_by': createdBy,
     'created_by_id': createdById,
+    'updated_by': updatedBy,
+    'updated_by_id': updatedById,
     'created_at': createdAt.toIso8601String(),
     'updated_at': updatedAt.toIso8601String(),
   };
@@ -555,6 +722,8 @@ class SurgicalAnesthesiaRecord {
       postAnesthesiaPlan: map['post_anesthesia_plan'],
       createdBy: map['created_by'] ?? 'System',
       createdById: map['created_by_id'],
+      updatedBy: map['updated_by'],
+      updatedById: map['updated_by_id'],
       createdAt:
           DateTime.tryParse(map['created_at']?.toString() ?? '') ??
           DateTime.now(),
@@ -597,6 +766,8 @@ class SurgicalAnesthesiaRecord {
     String? postAnesthesiaPlan,
     String? createdBy,
     String? createdById,
+    String? updatedBy,
+    String? updatedById,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) {
@@ -633,6 +804,8 @@ class SurgicalAnesthesiaRecord {
       postAnesthesiaPlan: postAnesthesiaPlan ?? this.postAnesthesiaPlan,
       createdBy: createdBy ?? this.createdBy,
       createdById: createdById ?? this.createdById,
+      updatedBy: updatedBy ?? this.updatedBy,
+      updatedById: updatedById ?? this.updatedById,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );
@@ -765,6 +938,8 @@ class PerioperativeNurseRecord {
   // Audit
   final String createdBy;
   final String? createdById;
+  final String? updatedBy;
+  final String? updatedById;
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -792,6 +967,8 @@ class PerioperativeNurseRecord {
     this.nurseNotes,
     this.createdBy = 'System',
     this.createdById,
+    this.updatedBy,
+    this.updatedById,
     required this.createdAt,
     required this.updatedAt,
   });
@@ -867,6 +1044,8 @@ class PerioperativeNurseRecord {
     'nurse_notes': nurseNotes,
     'created_by': createdBy,
     'created_by_id': createdById,
+    'updated_by': updatedBy,
+    'updated_by_id': updatedById,
     'created_at': createdAt.toIso8601String(),
     'updated_at': updatedAt.toIso8601String(),
   };
@@ -909,6 +1088,8 @@ class PerioperativeNurseRecord {
       nurseNotes: map['nurse_notes'],
       createdBy: map['created_by'] ?? 'System',
       createdById: map['created_by_id'],
+      updatedBy: map['updated_by'],
+      updatedById: map['updated_by_id'],
       createdAt:
           DateTime.tryParse(map['created_at']?.toString() ?? '') ??
           DateTime.now(),
@@ -942,6 +1123,8 @@ class PerioperativeNurseRecord {
     String? nurseNotes,
     String? createdBy,
     String? createdById,
+    String? updatedBy,
+    String? updatedById,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) {
@@ -972,6 +1155,8 @@ class PerioperativeNurseRecord {
       nurseNotes: nurseNotes ?? this.nurseNotes,
       createdBy: createdBy ?? this.createdBy,
       createdById: createdById ?? this.createdById,
+      updatedBy: updatedBy ?? this.updatedBy,
+      updatedById: updatedById ?? this.updatedById,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );
@@ -1072,6 +1257,8 @@ class PacuRecoveryRecord {
   // Audit
   final String createdBy;
   final String? createdById;
+  final String? updatedBy;
+  final String? updatedById;
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -1098,6 +1285,8 @@ class PacuRecoveryRecord {
     this.pacuClinicalNotes,
     this.createdBy = 'System',
     this.createdById,
+    this.updatedBy,
+    this.updatedById,
     required this.createdAt,
     required this.updatedAt,
   });
@@ -1144,6 +1333,8 @@ class PacuRecoveryRecord {
     'pacu_clinical_notes': pacuClinicalNotes,
     'created_by': createdBy,
     'created_by_id': createdById,
+    'updated_by': updatedBy,
+    'updated_by_id': updatedById,
     'created_at': createdAt.toIso8601String(),
     'updated_at': updatedAt.toIso8601String(),
   };
@@ -1172,6 +1363,8 @@ class PacuRecoveryRecord {
       pacuClinicalNotes: map['pacu_clinical_notes'],
       createdBy: map['created_by'] ?? 'System',
       createdById: map['created_by_id'],
+      updatedBy: map['updated_by'],
+      updatedById: map['updated_by_id'],
       createdAt:
           DateTime.tryParse(map['created_at']?.toString() ?? '') ??
           DateTime.now(),
@@ -1204,6 +1397,8 @@ class PacuRecoveryRecord {
     String? pacuClinicalNotes,
     String? createdBy,
     String? createdById,
+    String? updatedBy,
+    String? updatedById,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) {
@@ -1231,6 +1426,8 @@ class PacuRecoveryRecord {
       pacuClinicalNotes: pacuClinicalNotes ?? this.pacuClinicalNotes,
       createdBy: createdBy ?? this.createdBy,
       createdById: createdById ?? this.createdById,
+      updatedBy: updatedBy ?? this.updatedBy,
+      updatedById: updatedById ?? this.updatedById,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );

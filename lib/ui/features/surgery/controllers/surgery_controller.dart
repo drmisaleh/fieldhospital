@@ -658,6 +658,24 @@ class SurgeryController extends GetxController {
     return surgeryIdOf(record) == surgeryId ? record : null;
   }
 
+  /// The clinician a dossier write is attributed to.
+  ///
+  /// Attribution is applied here rather than in each dialog: every record
+  /// carried `createdBy: 'System'` because no call site remembered to set it,
+  /// and a clinical record that cannot say who wrote it is not much of a
+  /// record. A new write path gets attribution for free.
+  ({String name, String? id}) get _actor {
+    final user = Get.isRegistered<AuthService>()
+        ? Get.find<AuthService>().currentUser
+        : null;
+    return (name: user?.name ?? 'Clinician', id: user?.uid);
+  }
+
+  /// Records written before attribution existed say 'System'; treat those as
+  /// unattributed so the first real save adopts them.
+  static bool _isUnattributed(String createdBy) =>
+      createdBy.isEmpty || createdBy == 'System';
+
   @override
   void onClose() {
     _cancelDossierSubscriptions();
@@ -668,10 +686,17 @@ class SurgeryController extends GetxController {
   Future<void> saveWhoChecklist(WhoSurgicalChecklist checklist) async {
     try {
       isLoading.value = true;
-      await _surgeryRepo.saveWhoChecklist(checklist);
-      Get.snackbar('Checklist Saved', 'WHO Surgical Safety Checklist updated.');
+      final actor = _actor;
+      final stamped = checklist.withPhaseAttribution(
+        previous: whoChecklistFor(checklist.surgeryId),
+        actorName: actor.name,
+        actorId: actor.id,
+        at: DateTime.now(),
+      );
+      await _surgeryRepo.saveWhoChecklist(stamped);
+      _notify('Checklist Saved', 'WHO Surgical Safety Checklist updated.');
     } catch (e) {
-      Get.snackbar('Save Failed', 'Could not save WHO checklist: $e');
+      _notify('Save Failed', 'Could not save WHO checklist: $e');
     } finally {
       isLoading.value = false;
     }
@@ -680,10 +705,20 @@ class SurgeryController extends GetxController {
   Future<void> saveAnesthesiaRecord(SurgicalAnesthesiaRecord record) async {
     try {
       isLoading.value = true;
-      await _surgeryRepo.saveSurgicalAnesthesiaRecord(record);
-      Get.snackbar('Anesthesia Saved', 'Anesthesia record updated.');
+      final actor = _actor;
+      final isFirstWrite = _isUnattributed(record.createdBy);
+      await _surgeryRepo.saveSurgicalAnesthesiaRecord(
+        record.copyWith(
+          createdBy: isFirstWrite ? actor.name : record.createdBy,
+          createdById: isFirstWrite ? actor.id : record.createdById,
+          updatedBy: actor.name,
+          updatedById: actor.id,
+          updatedAt: DateTime.now(),
+        ),
+      );
+      _notify('Anesthesia Saved', 'Anesthesia record updated.');
     } catch (e) {
-      Get.snackbar('Save Failed', 'Could not save anesthesia record: $e');
+      _notify('Save Failed', 'Could not save anesthesia record: $e');
     } finally {
       isLoading.value = false;
     }
@@ -692,10 +727,20 @@ class SurgeryController extends GetxController {
   Future<void> saveNurseRecord(PerioperativeNurseRecord record) async {
     try {
       isLoading.value = true;
-      await _surgeryRepo.savePerioperativeNurseRecord(record);
-      Get.snackbar('Nursing Record Saved', 'Intra-op nursing & counts updated.');
+      final actor = _actor;
+      final isFirstWrite = _isUnattributed(record.createdBy);
+      await _surgeryRepo.savePerioperativeNurseRecord(
+        record.copyWith(
+          createdBy: isFirstWrite ? actor.name : record.createdBy,
+          createdById: isFirstWrite ? actor.id : record.createdById,
+          updatedBy: actor.name,
+          updatedById: actor.id,
+          updatedAt: DateTime.now(),
+        ),
+      );
+      _notify('Nursing Record Saved', 'Intra-op nursing & counts updated.');
     } catch (e) {
-      Get.snackbar('Save Failed', 'Could not save nurse record: $e');
+      _notify('Save Failed', 'Could not save nurse record: $e');
     } finally {
       isLoading.value = false;
     }
@@ -704,10 +749,20 @@ class SurgeryController extends GetxController {
   Future<void> savePacuRecord(PacuRecoveryRecord record) async {
     try {
       isLoading.value = true;
-      await _surgeryRepo.savePacuRecoveryRecord(record);
-      Get.snackbar('PACU Record Saved', 'PACU recovery record updated.');
+      final actor = _actor;
+      final isFirstWrite = _isUnattributed(record.createdBy);
+      await _surgeryRepo.savePacuRecoveryRecord(
+        record.copyWith(
+          createdBy: isFirstWrite ? actor.name : record.createdBy,
+          createdById: isFirstWrite ? actor.id : record.createdById,
+          updatedBy: actor.name,
+          updatedById: actor.id,
+          updatedAt: DateTime.now(),
+        ),
+      );
+      _notify('PACU Record Saved', 'PACU recovery record updated.');
     } catch (e) {
-      Get.snackbar('Save Failed', 'Could not save PACU record: $e');
+      _notify('Save Failed', 'Could not save PACU record: $e');
     } finally {
       isLoading.value = false;
     }

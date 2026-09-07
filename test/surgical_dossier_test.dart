@@ -406,6 +406,170 @@ void main() {
     });
   });
 
+  group('Dossier writes are attributed to the signed-in clinician', () {
+    late DatabaseService db;
+    late SurgeryRepository repo;
+    late SurgeryController ctrl;
+
+    const surgId = 'surg_attrib';
+
+    setUp(() {
+      Get.reset();
+      db = MockDatabaseService();
+      repo = SurgeryRepository(db);
+      Get.put<AuthService>(MockAuthService());
+      ctrl = Get.put<SurgeryController>(SurgeryController(repo));
+    });
+
+    test('the controller stamps attribution the call site omitted', () async {
+      // Built the way a dialog builds it: no attribution supplied at all.
+      final record = PerioperativeNurseRecord.seed(
+        surgeryId: surgId,
+        patientId: 'pat_attrib',
+        encounterId: 'enc_attrib',
+      );
+      expect(record.createdBy, 'System');
+
+      await ctrl.saveNurseRecord(record);
+
+      final saved = await repo.getPerioperativeNurseRecord(surgId).first;
+      expect(saved!.createdBy, 'Dr. Sarah Carter (Admin)');
+      expect(saved.createdById, 'admin1');
+      expect(saved.updatedBy, 'Dr. Sarah Carter (Admin)');
+    });
+
+    test('a later edit records the editor without rewriting the author', () async {
+      await repo.savePerioperativeNurseRecord(
+        PerioperativeNurseRecord(
+          id: 'nurse_attrib',
+          surgeryId: surgId,
+          patientId: 'pat_attrib',
+          encounterId: 'enc_attrib',
+          createdBy: 'N. Haddad',
+          createdById: 'nurse1',
+          createdAt: DateTime(2026, 4, 1),
+          updatedAt: DateTime(2026, 4, 1),
+        ),
+      );
+      final original = await repo.getPerioperativeNurseRecord(surgId).first;
+
+      await ctrl.saveNurseRecord(original!.copyWith(nurseNotes: 'Drain sited'));
+
+      final saved = await repo.getPerioperativeNurseRecord(surgId).first;
+      expect(saved!.createdBy, 'N. Haddad');
+      expect(saved.createdById, 'nurse1');
+      expect(saved.updatedBy, 'Dr. Sarah Carter (Admin)');
+      expect(saved.updatedById, 'admin1');
+    });
+
+    test('saving a completed phase signs it through the controller', () async {
+      final checklist = WhoSurgicalChecklist(
+        id: '',
+        surgeryId: surgId,
+        patientId: 'pat_attrib',
+        encounterId: 'enc_attrib',
+        signIn: const SignInChecklist(
+          patientConfirmed: true,
+          siteMarked: true,
+          anesthesiaCheckDone: true,
+          pulseOxOn: true,
+        ),
+        signInCompleted: true,
+        createdAt: DateTime.now(),
+        updatedAt: DateTime.now(),
+      );
+
+      await ctrl.saveWhoChecklist(checklist);
+
+      final saved = await repo.getWhoChecklist(surgId).first;
+      expect(saved!.signInBy, 'Dr. Sarah Carter (Admin)');
+      expect(saved.signInById, 'admin1');
+      expect(saved.signInAt, isNotNull);
+      expect(saved.timeOutBy, isNull);
+    });
+  });
+
+  group('WHO phase attestation', () {
+    WhoSurgicalChecklist blank() => WhoSurgicalChecklist(
+      id: 'who_sig',
+      surgeryId: 'surg_sig',
+      patientId: 'pat_sig',
+      encounterId: 'enc_sig',
+      createdAt: DateTime(2026, 4, 1),
+      updatedAt: DateTime(2026, 4, 1),
+    );
+
+    test('a phase is signed by whoever completes it', () {
+      final signed = blank()
+          .copyWith(signInCompleted: true)
+          .withPhaseAttribution(
+            previous: null,
+            actorName: 'N. Haddad',
+            actorId: 'nurse1',
+            at: DateTime(2026, 4, 1, 8, 15),
+          );
+
+      expect(signed.signInBy, 'N. Haddad');
+      expect(signed.signInById, 'nurse1');
+      expect(signed.signInAt, DateTime(2026, 4, 1, 8, 15));
+      // Phases that have not completed carry no signature.
+      expect(signed.timeOutBy, isNull);
+      expect(signed.signOutAt, isNull);
+    });
+
+    test('a later editor does not rewrite an earlier phase signature', () {
+      final afterSignIn = blank()
+          .copyWith(signInCompleted: true)
+          .withPhaseAttribution(
+            previous: null,
+            actorName: 'N. Haddad',
+            actorId: 'nurse1',
+            at: DateTime(2026, 4, 1, 8, 15),
+          );
+
+      // The surgeon completes Time Out later in the same case.
+      final afterTimeOut = afterSignIn
+          .copyWith(timeOutCompleted: true)
+          .withPhaseAttribution(
+            previous: afterSignIn,
+            actorName: 'Dr. Okonjo',
+            actorId: 'surgeon1',
+            at: DateTime(2026, 4, 1, 9, 5),
+          );
+
+      expect(afterTimeOut.signInBy, 'N. Haddad');
+      expect(afterTimeOut.signInAt, DateTime(2026, 4, 1, 8, 15));
+      expect(afterTimeOut.timeOutBy, 'Dr. Okonjo');
+      expect(afterTimeOut.timeOutAt, DateTime(2026, 4, 1, 9, 5));
+      expect(afterTimeOut.updatedBy, 'Dr. Okonjo');
+    });
+
+    test('reopening a phase clears the attestation it carried', () {
+      final signed = blank()
+          .copyWith(signInCompleted: true)
+          .withPhaseAttribution(
+            previous: null,
+            actorName: 'N. Haddad',
+            at: DateTime(2026, 4, 1, 8, 15),
+          );
+      expect(signed.signInBy, isNotNull);
+
+      // A box is unticked, so the phase is no longer complete.
+      final reopened = signed
+          .copyWith(signInCompleted: false)
+          .withPhaseAttribution(
+            previous: signed,
+            actorName: 'N. Haddad',
+            at: DateTime(2026, 4, 1, 8, 40),
+          );
+
+      expect(reopened.signInCompleted, isFalse);
+      expect(reopened.signInBy, isNull);
+      expect(reopened.signInById, isNull);
+      expect(reopened.signInAt, isNull);
+    });
+  });
+
   group('WHO checklist documentation state', () {
     test('a risk flagged on its own counts as documented', () {
       const blank = SignInChecklist();
