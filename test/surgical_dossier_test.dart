@@ -1,7 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
+import 'package:icrc_fieldhospital/data/models/app_permissions.dart';
 import 'package:icrc_fieldhospital/data/models/operation_theater.dart';
+import 'package:icrc_fieldhospital/data/models/role_definition.dart';
 import 'package:icrc_fieldhospital/data/models/surgical_dossier_models.dart';
 import 'package:icrc_fieldhospital/data/models/surgical_record.dart';
 import 'package:icrc_fieldhospital/data/repositories/surgery_repository.dart';
@@ -406,6 +408,154 @@ void main() {
     });
   });
 
+  group('Perioperative role scoping', () {
+    RoleDefinition role(String id) =>
+        MockAuthService.mockRoles.firstWhere((r) => r.id == id);
+
+    test('each dossier module is owned by a role that performs it', () {
+      // The scrub and circulating nurse document the nursing record and the
+      // count sheet, so the nurse role has to be able to reach the dossier.
+      final nurse = role('nurse');
+      expect(nurse.hasPermission(AppPermissions.accessOtPortal), isTrue);
+      expect(
+        nurse.hasPermission(AppPermissions.editPerioperativeNursing),
+        isTrue,
+      );
+      expect(nurse.hasPermission(AppPermissions.editSurgicalChecklist), isTrue);
+      // The operative note is the surgeon's.
+      expect(nurse.hasPermission(AppPermissions.editOperativeNote), isFalse);
+
+      for (final id in ['doctor', 'surgeon']) {
+        expect(
+          role(id).hasPermission(AppPermissions.editAnesthesiaRecord),
+          isTrue,
+          reason: '$id should be able to document the anesthesia record',
+        );
+      }
+    });
+
+    test('the new permission is in the catalogue roles are built from', () {
+      expect(
+        AppPermissions.all.map((p) => p.code),
+        contains(AppPermissions.editPerioperativeNursing),
+      );
+    });
+  });
+
+  group('Concurrent edits and closed cases', () {
+    late DatabaseService db;
+    late SurgeryRepository repo;
+    late SurgeryController ctrl;
+
+    const surgId = 'surg_conflict';
+
+    PerioperativeNurseRecord seed() => PerioperativeNurseRecord.seed(
+      surgeryId: surgId,
+      patientId: 'pat_conflict',
+      encounterId: 'enc_conflict',
+    );
+
+    setUp(() {
+      Get.reset();
+      db = MockDatabaseService();
+      repo = SurgeryRepository(db);
+      Get.put<AuthService>(MockAuthService());
+      ctrl = Get.put<SurgeryController>(SurgeryController(repo));
+    });
+
+    test('the store versions every write', () async {
+      await repo.savePerioperativeNurseRecord(seed());
+      final first = await repo.getPerioperativeNurseRecord(surgId).first;
+      expect(first!.version, 1);
+
+      await repo.savePerioperativeNurseRecord(
+        first.copyWith(nurseNotes: 'Drain sited'),
+      );
+      final second = await repo.getPerioperativeNurseRecord(surgId).first;
+      expect(second!.version, 2);
+      expect(second.nurseNotes, 'Drain sited');
+    });
+
+    test('a write against a superseded version is rejected', () async {
+      await repo.savePerioperativeNurseRecord(seed());
+      final shared = await repo.getPerioperativeNurseRecord(surgId).first;
+
+      // Two clinicians open the same record, both holding version 1.
+      final scrubNurseEdit = shared!.copyWith(nurseNotes: 'Sponge count 20');
+      final circulatorEdit = shared.copyWith(nurseNotes: 'Catheter sited');
+
+      await repo.savePerioperativeNurseRecord(scrubNurseEdit);
+
+      // The second write would silently discard the first.
+      expect(
+        () => repo.savePerioperativeNurseRecord(circulatorEdit),
+        throwsA(isA<StaleDossierRecordException>()),
+      );
+
+      final stored = await repo.getPerioperativeNurseRecord(surgId).first;
+      expect(stored!.nurseNotes, 'Sponge count 20');
+    });
+
+    test('the controller reports a conflict instead of overwriting', () async {
+      await repo.savePerioperativeNurseRecord(seed());
+      final shared = await repo.getPerioperativeNurseRecord(surgId).first;
+
+      await ctrl.saveNurseRecord(shared!.copyWith(nurseNotes: 'First edit'));
+      // Same stale copy, saved again: the controller must swallow the conflict
+      // rather than throwing, and must not clobber the stored entry.
+      await ctrl.saveNurseRecord(shared.copyWith(nurseNotes: 'Second edit'));
+
+      final stored = await repo.getPerioperativeNurseRecord(surgId).first;
+      expect(stored!.nurseNotes, 'First edit');
+      expect(ctrl.isLoading.value, isFalse);
+    });
+
+    test('a completed case refuses further documentation', () async {
+      final order = SurgeryActionOrder(
+        id: surgId,
+        patientId: 'pat_conflict',
+        encounterId: 'enc_conflict',
+        planId: 'plan_conflict',
+        requestedBy: 'Dr. Test',
+        procedureName: 'Exploratory Laparotomy',
+        status: SurgeryStatus.completed.name,
+        createdAt: DateTime.now(),
+        updatedAt: DateTime.now(),
+      );
+      await repo.scheduleSurgery(order);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+
+      expect(ctrl.isCaseLocked(surgId), isTrue);
+
+      await ctrl.saveNurseRecord(seed().copyWith(nurseNotes: 'Late entry'));
+
+      expect(await repo.getPerioperativeNurseRecord(surgId).first, isNull);
+    });
+
+    test('an in-progress case still accepts documentation', () async {
+      final order = SurgeryActionOrder(
+        id: surgId,
+        patientId: 'pat_conflict',
+        encounterId: 'enc_conflict',
+        planId: 'plan_conflict',
+        requestedBy: 'Dr. Test',
+        procedureName: 'Exploratory Laparotomy',
+        status: SurgeryStatus.inProgress.name,
+        createdAt: DateTime.now(),
+        updatedAt: DateTime.now(),
+      );
+      await repo.scheduleSurgery(order);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+
+      expect(ctrl.isCaseLocked(surgId), isFalse);
+
+      await ctrl.saveNurseRecord(seed().copyWith(nurseNotes: 'Counts started'));
+
+      final stored = await repo.getPerioperativeNurseRecord(surgId).first;
+      expect(stored!.nurseNotes, 'Counts started');
+    });
+  });
+
   group('Dossier writes are attributed to the signed-in clinician', () {
     late DatabaseService db;
     late SurgeryRepository repo;
@@ -795,9 +945,14 @@ void main() {
 
       await Get.delete<SurgeryController>();
 
+      // Edit the stored record, carrying its version, so this is a legitimate
+      // write rather than a stale one.
+      final stored = await repo.getPerioperativeNurseRecord(caseA).first;
       // A live subscription here would keep writing into a disposed
       // controller — which is exactly what Rx.bindStream used to do.
-      await repo.savePerioperativeNurseRecord(nurseFor(caseA, 'Nurse Casey'));
+      await repo.savePerioperativeNurseRecord(
+        stored!.copyWith(scrubNurseName: 'Nurse Casey'),
+      );
       await settle();
       expect(ctrl.activeNurseRecord.value?.scrubNurseName, 'Nurse Alex');
     });

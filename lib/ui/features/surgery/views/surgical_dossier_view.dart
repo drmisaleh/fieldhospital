@@ -5,9 +5,11 @@ import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../app/routes/app_routes.dart';
+import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/models/surgical_dossier_models.dart';
+import '../../auth/controllers/auth_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../controllers/surgery_controller.dart';
 import '../widgets/surgical_dossier_dashboard_tab.dart';
@@ -64,6 +66,18 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
       );
+
+  /// Whether the current user may write to [permission]'s module of this case.
+  ///
+  /// Two separate reasons to refuse: the case is closed to further
+  /// documentation, or this discipline does not own that module. The route
+  /// guard only checks that the user may open the OT portal at all.
+  bool _canWrite(String permission) =>
+      !_locked && Get.find<AuthController>().can(permission);
+
+  /// Whether this case is closed to further documentation. Write controls are
+  /// disabled when it is; the controller refuses the write regardless.
+  bool get _locked => _surgeryCtrl.isCaseLocked(surgery.id);
 
   /// Procedures streamed for *this* case, falling back to the snapshot carried
   /// on the surgery itself before the stream has emitted.
@@ -151,6 +165,45 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
               child: _buildHeroHeader(context, isDark, s, patient),
             ),
+
+            // 1b. CLOSED-CASE NOTICE
+            if (_locked)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF64748B).withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: const Color(0xFF64748B).withValues(alpha: 0.4),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(LucideIcons.lock,
+                          size: 16, color: Color(0xFF64748B)),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'This case is ${SurgeryStatus.fromString(s.status).displayName.toLowerCase()}. '
+                          'The dossier is read-only — correcting a closed record needs an addendum, not an edit.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: isDark
+                                ? Colors.grey[300]
+                                : const Color(0xFF475569),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
 
             // 2. PRIMARY 7-TAB NAVIGATION BAR
             Container(
@@ -547,7 +600,7 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
             'Conduct the perioperative 3-phase checklist: Sign In (before induction), Time Out (before skin incision), and Sign Out (before patient leaves OR) to protect patient safety.',
         actions: [
           ElevatedButton.icon(
-            onPressed: () {
+            onPressed: !_canWrite(AppPermissions.editSurgicalChecklist) ? null : () {
               WhoChecklistFormDialog.show(
                 context,
                 existingChecklist: who,
@@ -628,7 +681,7 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
                 ),
               ),
               ElevatedButton.icon(
-                onPressed: () {
+                onPressed: !_canWrite(AppPermissions.editSurgicalChecklist) ? null : () {
                   WhoChecklistFormDialog.show(
                     context,
                     existingChecklist: who,
@@ -976,7 +1029,7 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
             'Log intraoperative anesthetic technique, airway device, ASA classification, fasting status, fluid balance, blood loss, and intra-op events.',
         actions: [
           ElevatedButton.icon(
-            onPressed: () {
+            onPressed: !_canWrite(AppPermissions.editAnesthesiaRecord) ? null : () {
               AnesthesiaRecordFormDialog.show(
                 context,
                 existingRecord: anes,
@@ -1062,7 +1115,7 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
                 ),
               ),
               ElevatedButton.icon(
-                onPressed: () {
+                onPressed: !_canWrite(AppPermissions.editAnesthesiaRecord) ? null : () {
                   AnesthesiaRecordFormDialog.show(
                     context,
                     existingRecord: anes,
@@ -1203,7 +1256,7 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
             'Document surgical techniques, intraoperative anatomical findings, pre/post-operative diagnoses, specimen handling, and post-op care orders.',
         actions: [
           ElevatedButton.icon(
-            onPressed: () {
+            onPressed: !_canWrite(AppPermissions.editOperativeNote) ? null : () {
               OperativeReportFormDialog.show(
                 context,
                 primaryProcedure: primaryProc,
@@ -1223,7 +1276,7 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
           ),
           const SizedBox(width: 10),
           OutlinedButton.icon(
-            onPressed: () {
+            onPressed: !_canWrite(AppPermissions.editOperativeNote) ? null : () {
               AddProcedureModalDialog.show(
                 context,
                 surgeryId: s.id,
@@ -1303,7 +1356,7 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
                 ),
               ),
               OutlinedButton.icon(
-                onPressed: () {
+                onPressed: !_canWrite(AppPermissions.editOperativeNote) ? null : () {
                   AddProcedureModalDialog.show(
                     context,
                     surgeryId: s.id,
@@ -1322,7 +1375,7 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
               ),
               const SizedBox(width: 8),
               ElevatedButton.icon(
-                onPressed: () {
+                onPressed: !_canWrite(AppPermissions.editOperativeNote) ? null : () {
                   OperativeReportFormDialog.show(
                     context,
                     primaryProcedure: primaryProc,
@@ -1530,7 +1583,7 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
             'Document scrub and circulating nursing staff, patient positioning on the operating table, skin antisepsis prep solution, wound classification, and nursing intra-op notes.',
         actions: [
           ElevatedButton.icon(
-            onPressed: () {
+            onPressed: !_canWrite(AppPermissions.editPerioperativeNursing) ? null : () {
               NursingRecordFormDialog.show(
                 context,
                 existingRecord: nurse,
@@ -1591,7 +1644,7 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
                 ),
               ),
               ElevatedButton.icon(
-                onPressed: () {
+                onPressed: !_canWrite(AppPermissions.editPerioperativeNursing) ? null : () {
                   NursingRecordFormDialog.show(
                     context,
                     existingRecord: nurse,
@@ -1705,7 +1758,7 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
             'Reconcile surgical sponges, sharps, needles, instruments, and miscellaneous items before skin incision and after closure to prevent retained foreign objects.',
         actions: [
           ElevatedButton.icon(
-            onPressed: () => _initializeStandardCounts(s),
+            onPressed: !_canWrite(AppPermissions.editPerioperativeNursing) ? null : () => _initializeStandardCounts(s),
             icon: const Icon(LucideIcons.listPlus, size: 16),
             label: const Text('Initialize Standard Counts (5 Trays)'),
             style: ElevatedButton.styleFrom(
@@ -1716,7 +1769,7 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
           ),
           const SizedBox(width: 10),
           OutlinedButton.icon(
-            onPressed: () {
+            onPressed: !_canWrite(AppPermissions.editPerioperativeNursing) ? null : () {
               AddCountItemModalDialog.show(
                 context,
                 onAdd: (item) => _addCountItem(s, item),
@@ -1792,7 +1845,7 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
                 ),
               ),
               OutlinedButton.icon(
-                onPressed: () {
+                onPressed: !_canWrite(AppPermissions.editPerioperativeNursing) ? null : () {
                   CountsDiscrepancyDialog.show(
                     context,
                     initialNote: nurse?.countsDiscrepancyNote ?? '',
@@ -1809,7 +1862,7 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
               ),
               const SizedBox(width: 8),
               ElevatedButton.icon(
-                onPressed: () {
+                onPressed: !_canWrite(AppPermissions.editPerioperativeNursing) ? null : () {
                   AddCountItemModalDialog.show(
                     context,
                     onAdd: (item) => _addCountItem(s, item),
@@ -1914,7 +1967,7 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
                             IconButton(
                               icon: const Icon(LucideIcons.edit3, size: 16),
                               tooltip: 'Edit Count Item',
-                              onPressed: () {
+                              onPressed: !_canWrite(AppPermissions.editPerioperativeNursing) ? null : () {
                                 EditCountItemModalDialog.show(
                                   context,
                                   item: counts[i],
@@ -2016,7 +2069,7 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
             'Assess post-anesthesia recovery using Aldrete scoring (activity, respiration, circulation, consciousness, O₂ saturation), pain score, destination, and discharge criteria.',
         actions: [
           ElevatedButton.icon(
-            onPressed: () {
+            onPressed: !_canWrite(AppPermissions.managePacu) ? null : () {
               QuickAldreteModalDialog.show(
                 context,
                 existingRecord: pacu,
@@ -2116,7 +2169,7 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
                 ),
               ),
               OutlinedButton.icon(
-                onPressed: () {
+                onPressed: !_canWrite(AppPermissions.managePacu) ? null : () {
                   QuickAldreteModalDialog.show(
                     context,
                     existingRecord: pacu,
@@ -2163,7 +2216,7 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
                 )
               else
                 ElevatedButton.icon(
-                  onPressed: () => _confirmPacuDischarge(context, isDark, pacu),
+                  onPressed: !_canWrite(AppPermissions.managePacu) ? null : () => _confirmPacuDischarge(context, isDark, pacu),
                   icon: const Icon(LucideIcons.logOut, size: 15),
                   label: const Text('Record PACU Discharge'),
                   style: ElevatedButton.styleFrom(

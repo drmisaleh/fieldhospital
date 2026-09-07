@@ -2,12 +2,14 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/surgical_dossier_models.dart';
 import '../../../../data/models/operation_theater.dart';
 import '../../../../data/models/master_data_audit_event.dart';
 import '../../../../data/repositories/surgery_repository.dart';
 import '../../../../data/services/auth_service.dart';
+import '../../auth/controllers/auth_controller.dart';
 
 class SurgeryController extends GetxController {
   final SurgeryRepository _surgeryRepo;
@@ -676,6 +678,62 @@ class SurgeryController extends GetxController {
   static bool _isUnattributed(String createdBy) =>
       createdBy.isEmpty || createdBy == 'System';
 
+  /// Whether a case is closed to further documentation.
+  ///
+  /// Once a case is completed or cancelled its modules are the record of what
+  /// happened, and overwriting them after the fact is not editing, it is
+  /// rewriting history. Correcting a closed case needs an addendum that
+  /// appends rather than overwrites; until that exists, writes are refused.
+  bool isCaseLocked(String surgeryId) {
+    final surgery = surgeries.firstWhereOrNull((s) => s.id == surgeryId);
+    if (surgery == null) return false;
+    final status = SurgeryStatus.fromString(surgery.status);
+    return status == SurgeryStatus.completed ||
+        status == SurgeryStatus.cancelled;
+  }
+
+  /// Runs one dossier write with the rules every module shares: a closed case
+  /// is refused, a stale version is reported as a conflict rather than
+  /// silently overwriting, and failures never leave the spinner up.
+  Future<void> _writeDossierModule({
+    required String surgeryId,
+    required String module,
+    required String permission,
+    required String successTitle,
+    required String successMessage,
+    required Future<void> Function() write,
+  }) async {
+    // Backstop for the disabled controls in the view. The authoritative check
+    // is the database's own has_permission(); this only stops a programmatic
+    // write from slipping past the UI.
+    if (Get.isRegistered<AuthController>() &&
+        !Get.find<AuthController>().can(permission)) {
+      _notify(
+        'Not Permitted',
+        'Your role cannot edit the $module for this case.',
+      );
+      return;
+    }
+    if (isCaseLocked(surgeryId)) {
+      _notify(
+        'Case Closed',
+        'This case is completed or cancelled. Its $module is read-only.',
+      );
+      return;
+    }
+    try {
+      isLoading.value = true;
+      await write();
+      _notify(successTitle, successMessage);
+    } on StaleDossierRecordException catch (e) {
+      _notify('Save Rejected', e.toString());
+    } catch (e) {
+      _notify('Save Failed', 'Could not save $module: $e');
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
   @override
   void onClose() {
     _cancelDossierSubscriptions();
@@ -683,89 +741,94 @@ class SurgeryController extends GetxController {
     super.onClose();
   }
 
-  Future<void> saveWhoChecklist(WhoSurgicalChecklist checklist) async {
-    try {
-      isLoading.value = true;
-      final actor = _actor;
-      final stamped = checklist.withPhaseAttribution(
-        previous: whoChecklistFor(checklist.surgeryId),
-        actorName: actor.name,
-        actorId: actor.id,
-        at: DateTime.now(),
-      );
-      await _surgeryRepo.saveWhoChecklist(stamped);
-      _notify('Checklist Saved', 'WHO Surgical Safety Checklist updated.');
-    } catch (e) {
-      _notify('Save Failed', 'Could not save WHO checklist: $e');
-    } finally {
-      isLoading.value = false;
-    }
+  Future<void> saveWhoChecklist(WhoSurgicalChecklist checklist) {
+    return _writeDossierModule(
+      surgeryId: checklist.surgeryId,
+      module: 'WHO checklist',
+      permission: AppPermissions.editSurgicalChecklist,
+      successTitle: 'Checklist Saved',
+      successMessage: 'WHO Surgical Safety Checklist updated.',
+      write: () {
+        final actor = _actor;
+        return _surgeryRepo.saveWhoChecklist(
+          checklist.withPhaseAttribution(
+            previous: whoChecklistFor(checklist.surgeryId),
+            actorName: actor.name,
+            actorId: actor.id,
+            at: DateTime.now(),
+          ),
+        );
+      },
+    );
   }
 
-  Future<void> saveAnesthesiaRecord(SurgicalAnesthesiaRecord record) async {
-    try {
-      isLoading.value = true;
-      final actor = _actor;
-      final isFirstWrite = _isUnattributed(record.createdBy);
-      await _surgeryRepo.saveSurgicalAnesthesiaRecord(
-        record.copyWith(
-          createdBy: isFirstWrite ? actor.name : record.createdBy,
-          createdById: isFirstWrite ? actor.id : record.createdById,
-          updatedBy: actor.name,
-          updatedById: actor.id,
-          updatedAt: DateTime.now(),
-        ),
-      );
-      _notify('Anesthesia Saved', 'Anesthesia record updated.');
-    } catch (e) {
-      _notify('Save Failed', 'Could not save anesthesia record: $e');
-    } finally {
-      isLoading.value = false;
-    }
+  Future<void> saveAnesthesiaRecord(SurgicalAnesthesiaRecord record) {
+    return _writeDossierModule(
+      surgeryId: record.surgeryId,
+      module: 'anesthesia record',
+      permission: AppPermissions.editAnesthesiaRecord,
+      successTitle: 'Anesthesia Saved',
+      successMessage: 'Anesthesia record updated.',
+      write: () {
+        final actor = _actor;
+        final isFirstWrite = _isUnattributed(record.createdBy);
+        return _surgeryRepo.saveSurgicalAnesthesiaRecord(
+          record.copyWith(
+            createdBy: isFirstWrite ? actor.name : record.createdBy,
+            createdById: isFirstWrite ? actor.id : record.createdById,
+            updatedBy: actor.name,
+            updatedById: actor.id,
+            updatedAt: DateTime.now(),
+          ),
+        );
+      },
+    );
   }
 
-  Future<void> saveNurseRecord(PerioperativeNurseRecord record) async {
-    try {
-      isLoading.value = true;
-      final actor = _actor;
-      final isFirstWrite = _isUnattributed(record.createdBy);
-      await _surgeryRepo.savePerioperativeNurseRecord(
-        record.copyWith(
-          createdBy: isFirstWrite ? actor.name : record.createdBy,
-          createdById: isFirstWrite ? actor.id : record.createdById,
-          updatedBy: actor.name,
-          updatedById: actor.id,
-          updatedAt: DateTime.now(),
-        ),
-      );
-      _notify('Nursing Record Saved', 'Intra-op nursing & counts updated.');
-    } catch (e) {
-      _notify('Save Failed', 'Could not save nurse record: $e');
-    } finally {
-      isLoading.value = false;
-    }
+  Future<void> saveNurseRecord(PerioperativeNurseRecord record) {
+    return _writeDossierModule(
+      surgeryId: record.surgeryId,
+      module: 'nursing record',
+      permission: AppPermissions.editPerioperativeNursing,
+      successTitle: 'Nursing Record Saved',
+      successMessage: 'Intra-op nursing & counts updated.',
+      write: () {
+        final actor = _actor;
+        final isFirstWrite = _isUnattributed(record.createdBy);
+        return _surgeryRepo.savePerioperativeNurseRecord(
+          record.copyWith(
+            createdBy: isFirstWrite ? actor.name : record.createdBy,
+            createdById: isFirstWrite ? actor.id : record.createdById,
+            updatedBy: actor.name,
+            updatedById: actor.id,
+            updatedAt: DateTime.now(),
+          ),
+        );
+      },
+    );
   }
 
-  Future<void> savePacuRecord(PacuRecoveryRecord record) async {
-    try {
-      isLoading.value = true;
-      final actor = _actor;
-      final isFirstWrite = _isUnattributed(record.createdBy);
-      await _surgeryRepo.savePacuRecoveryRecord(
-        record.copyWith(
-          createdBy: isFirstWrite ? actor.name : record.createdBy,
-          createdById: isFirstWrite ? actor.id : record.createdById,
-          updatedBy: actor.name,
-          updatedById: actor.id,
-          updatedAt: DateTime.now(),
-        ),
-      );
-      _notify('PACU Record Saved', 'PACU recovery record updated.');
-    } catch (e) {
-      _notify('Save Failed', 'Could not save PACU record: $e');
-    } finally {
-      isLoading.value = false;
-    }
+  Future<void> savePacuRecord(PacuRecoveryRecord record) {
+    return _writeDossierModule(
+      surgeryId: record.surgeryId,
+      module: 'PACU record',
+      permission: AppPermissions.managePacu,
+      successTitle: 'PACU Record Saved',
+      successMessage: 'PACU recovery record updated.',
+      write: () {
+        final actor = _actor;
+        final isFirstWrite = _isUnattributed(record.createdBy);
+        return _surgeryRepo.savePacuRecoveryRecord(
+          record.copyWith(
+            createdBy: isFirstWrite ? actor.name : record.createdBy,
+            createdById: isFirstWrite ? actor.id : record.createdById,
+            updatedBy: actor.name,
+            updatedById: actor.id,
+            updatedAt: DateTime.now(),
+          ),
+        );
+      },
+    );
   }
 
   Stream<List<SurgicalProcedure>> getProceduresStream(String surgeryId) {

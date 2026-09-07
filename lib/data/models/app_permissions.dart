@@ -54,6 +54,7 @@ class AppPermissions {
   static const scheduleSurgery = 'schedule_surgery';
   static const editSurgicalChecklist = 'edit_surgical_checklist';
   static const editAnesthesiaRecord = 'edit_anesthesia_record';
+  static const editPerioperativeNursing = 'edit_perioperative_nursing';
   static const editOperativeNote = 'edit_operative_note';
   static const managePacu = 'manage_pacu';
 
@@ -196,6 +197,13 @@ class AppPermissions {
       label: 'Edit Anesthesia Record',
       category: 'Surgery & Perioperative',
       description: 'Document pre-op anesthesia assessment and intra-operative monitoring',
+    ),
+    AppPermissionItem(
+      code: editPerioperativeNursing,
+      label: 'Edit Perioperative Nursing Record',
+      category: 'Surgery & Perioperative',
+      description:
+          'Document intra-op nursing setup, drains, specimens and the surgical count sheet',
     ),
     AppPermissionItem(
       code: editOperativeNote,

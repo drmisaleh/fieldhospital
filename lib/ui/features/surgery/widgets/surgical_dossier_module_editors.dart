@@ -1131,18 +1131,27 @@ class _WhoChecklistFormDialogState extends State<WhoChecklistFormDialog>
         recoveryKeyConcernsReviewed: _signOut.recoveryKeyConcernsReviewed,
       );
 
-      final updated = WhoSurgicalChecklist(
-        id: widget.existingChecklist?.id ?? '',
-        surgeryId: widget.surgeryId,
-        patientId: widget.patientId,
-        encounterId: widget.encounterId,
+      // The three phase objects are built explicitly above because clearing a
+      // flag must clear its detail, and copyWith cannot write null. The
+      // checklist itself is then updated with copyWith so everything this form
+      // does not touch — attribution, phase signatures and, critically, the
+      // version this edit was made against — survives the save.
+      final base = widget.existingChecklist ??
+          WhoSurgicalChecklist(
+            id: '',
+            surgeryId: widget.surgeryId,
+            patientId: widget.patientId,
+            encounterId: widget.encounterId,
+            createdAt: DateTime.now(),
+            updatedAt: DateTime.now(),
+          );
+      final updated = base.copyWith(
         signIn: signIn,
         timeOut: timeOut,
         signOut: signOut,
         signInCompleted: signIn.isComplete,
         timeOutCompleted: timeOut.isComplete,
         signOutCompleted: signOut.isComplete,
-        createdAt: widget.existingChecklist?.createdAt ?? DateTime.now(),
         updatedAt: DateTime.now(),
       );
 
@@ -1713,11 +1722,20 @@ class _AnesthesiaRecordFormDialogState extends State<AnesthesiaRecordFormDialog>
     setState(() => _isSaving = true);
 
     try {
-      final updated = SurgicalAnesthesiaRecord(
-        id: widget.existingRecord?.id ?? '',
-        surgeryId: widget.surgeryId,
-        patientId: widget.patientId,
-        encounterId: widget.encounterId,
+      // Start from the existing record: this form shows a subset of the
+      // anesthesia chart, and rebuilding it field-by-field reset the airway
+      // detail, the induction/extubation times, attribution and the version
+      // this edit was made against.
+      final base = widget.existingRecord ??
+          SurgicalAnesthesiaRecord(
+            id: '',
+            surgeryId: widget.surgeryId,
+            patientId: widget.patientId,
+            encounterId: widget.encounterId,
+            createdAt: DateTime.now(),
+            updatedAt: DateTime.now(),
+          );
+      final updated = base.copyWith(
         asaGrade: _asaGrade,
         isEmergency: _isEmergency,
         mallampatiClass: _mallampatiClass,
@@ -1733,7 +1751,6 @@ class _AnesthesiaRecordFormDialogState extends State<AnesthesiaRecordFormDialog>
         estimatedBloodLossMl: int.tryParse(_eblCtrl.text) ?? 0,
         urineOutputMl: int.tryParse(_urineOutputCtrl.text) ?? 0,
         intraOpEvents: _anesthesiaNotesCtrl.text.trim(),
-        createdAt: widget.existingRecord?.createdAt ?? DateTime.now(),
         updatedAt: DateTime.now(),
       );
 

@@ -1,5 +1,30 @@
 import 'clinical_action_models.dart';
 
+/// Thrown when a dossier record is saved over a newer stored version.
+///
+/// The scrub nurse, anesthetist and surgeon document the same case at the same
+/// time, so a blind overwrite silently discards a colleague's entry. Every
+/// dossier write carries the version it was read at; the store rejects the
+/// write if that no longer matches.
+class StaleDossierRecordException implements Exception {
+  /// Human-readable name of the module, e.g. 'nursing record'.
+  final String module;
+  final int expectedVersion;
+  final int storedVersion;
+
+  const StaleDossierRecordException({
+    required this.module,
+    required this.expectedVersion,
+    required this.storedVersion,
+  });
+
+  @override
+  String toString() =>
+      'This $module was changed by someone else while you were editing it '
+      '(you loaded v$expectedVersion, the saved copy is now v$storedVersion). '
+      'Reopen it to see their changes, then reapply yours.';
+}
+
 // ============================================================================
 // 1. WHO SURGICAL SAFETY CHECKLIST MODELS
 // ============================================================================
@@ -296,6 +321,9 @@ class WhoSurgicalChecklist {
   final DateTime createdAt;
   final DateTime updatedAt;
 
+  /// Incremented by the store on every write. See [StaleDossierRecordException].
+  final int version;
+
   const WhoSurgicalChecklist({
     required this.id,
     required this.surgeryId,
@@ -322,6 +350,7 @@ class WhoSurgicalChecklist {
     this.updatedById,
     required this.createdAt,
     required this.updatedAt,
+    this.version = 0,
   });
 
   bool get isFullyComplete =>
@@ -413,6 +442,9 @@ class WhoSurgicalChecklist {
       updatedById: actorId,
       createdAt: createdAt,
       updatedAt: at,
+      // Carried through: this is the version the edit was made against, and
+      // dropping it would turn every attributed save into a blind overwrite.
+      version: version,
     );
   }
 
@@ -450,6 +482,7 @@ class WhoSurgicalChecklist {
     'updated_by_id': updatedById,
     'created_at': createdAt.toIso8601String(),
     'updated_at': updatedAt.toIso8601String(),
+    'version': version,
   };
 
   factory WhoSurgicalChecklist.fromMap(Map<String, dynamic> map) {
@@ -483,6 +516,7 @@ class WhoSurgicalChecklist {
       updatedAt:
           DateTime.tryParse(map['updated_at']?.toString() ?? '') ??
           DateTime.now(),
+      version: map['version'] is int ? map['version'] as int : 0,
     );
   }
 
@@ -512,6 +546,7 @@ class WhoSurgicalChecklist {
     String? updatedById,
     DateTime? createdAt,
     DateTime? updatedAt,
+    int? version,
   }) {
     return WhoSurgicalChecklist(
       id: id ?? this.id,
@@ -539,6 +574,7 @@ class WhoSurgicalChecklist {
       updatedById: updatedById ?? this.updatedById,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
+      version: version ?? this.version,
     );
   }
 }
@@ -597,6 +633,9 @@ class SurgicalAnesthesiaRecord {
   final DateTime createdAt;
   final DateTime updatedAt;
 
+  /// Incremented by the store on every write. See [StaleDossierRecordException].
+  final int version;
+
   const SurgicalAnesthesiaRecord({
     required this.id,
     required this.surgeryId,
@@ -634,6 +673,7 @@ class SurgicalAnesthesiaRecord {
     this.updatedById,
     required this.createdAt,
     required this.updatedAt,
+    this.version = 0,
   });
 
   String get effectiveAsaDisplay => isEmergency ? '$asaGrade (E)' : asaGrade;
@@ -679,6 +719,7 @@ class SurgicalAnesthesiaRecord {
     'updated_by_id': updatedById,
     'created_at': createdAt.toIso8601String(),
     'updated_at': updatedAt.toIso8601String(),
+    'version': version,
   };
 
   factory SurgicalAnesthesiaRecord.fromMap(Map<String, dynamic> map) {
@@ -730,6 +771,7 @@ class SurgicalAnesthesiaRecord {
       updatedAt:
           DateTime.tryParse(map['updated_at']?.toString() ?? '') ??
           DateTime.now(),
+      version: map['version'] is int ? map['version'] as int : 0,
     );
   }
 
@@ -770,6 +812,7 @@ class SurgicalAnesthesiaRecord {
     String? updatedById,
     DateTime? createdAt,
     DateTime? updatedAt,
+    int? version,
   }) {
     return SurgicalAnesthesiaRecord(
       id: id ?? this.id,
@@ -808,6 +851,7 @@ class SurgicalAnesthesiaRecord {
       updatedById: updatedById ?? this.updatedById,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
+      version: version ?? this.version,
     );
   }
 }
@@ -943,6 +987,9 @@ class PerioperativeNurseRecord {
   final DateTime createdAt;
   final DateTime updatedAt;
 
+  /// Incremented by the store on every write. See [StaleDossierRecordException].
+  final int version;
+
   const PerioperativeNurseRecord({
     required this.id,
     required this.surgeryId,
@@ -971,6 +1018,7 @@ class PerioperativeNurseRecord {
     this.updatedById,
     required this.createdAt,
     required this.updatedAt,
+    this.version = 0,
   });
 
   static List<SurgicalCountItem> get standardInitialCounts => const [
@@ -1048,6 +1096,7 @@ class PerioperativeNurseRecord {
     'updated_by_id': updatedById,
     'created_at': createdAt.toIso8601String(),
     'updated_at': updatedAt.toIso8601String(),
+    'version': version,
   };
 
   factory PerioperativeNurseRecord.fromMap(Map<String, dynamic> map) {
@@ -1096,6 +1145,7 @@ class PerioperativeNurseRecord {
       updatedAt:
           DateTime.tryParse(map['updated_at']?.toString() ?? '') ??
           DateTime.now(),
+      version: map['version'] is int ? map['version'] as int : 0,
     );
   }
 
@@ -1127,6 +1177,7 @@ class PerioperativeNurseRecord {
     String? updatedById,
     DateTime? createdAt,
     DateTime? updatedAt,
+    int? version,
   }) {
     return PerioperativeNurseRecord(
       id: id ?? this.id,
@@ -1159,6 +1210,7 @@ class PerioperativeNurseRecord {
       updatedById: updatedById ?? this.updatedById,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
+      version: version ?? this.version,
     );
   }
 }
@@ -1262,6 +1314,9 @@ class PacuRecoveryRecord {
   final DateTime createdAt;
   final DateTime updatedAt;
 
+  /// Incremented by the store on every write. See [StaleDossierRecordException].
+  final int version;
+
   const PacuRecoveryRecord({
     required this.id,
     required this.surgeryId,
@@ -1289,6 +1344,7 @@ class PacuRecoveryRecord {
     this.updatedById,
     required this.createdAt,
     required this.updatedAt,
+    this.version = 0,
   });
 
   /// An empty record for a case that has not reached PACU documentation yet.
@@ -1337,6 +1393,7 @@ class PacuRecoveryRecord {
     'updated_by_id': updatedById,
     'created_at': createdAt.toIso8601String(),
     'updated_at': updatedAt.toIso8601String(),
+    'version': version,
   };
 
   factory PacuRecoveryRecord.fromMap(Map<String, dynamic> map) {
@@ -1371,6 +1428,7 @@ class PacuRecoveryRecord {
       updatedAt:
           DateTime.tryParse(map['updated_at']?.toString() ?? '') ??
           DateTime.now(),
+      version: map['version'] is int ? map['version'] as int : 0,
     );
   }
 
@@ -1401,6 +1459,7 @@ class PacuRecoveryRecord {
     String? updatedById,
     DateTime? createdAt,
     DateTime? updatedAt,
+    int? version,
   }) {
     return PacuRecoveryRecord(
       id: id ?? this.id,
@@ -1430,6 +1489,7 @@ class PacuRecoveryRecord {
       updatedById: updatedById ?? this.updatedById,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
+      version: version ?? this.version,
     );
   }
 }

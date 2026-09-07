@@ -141,12 +141,18 @@ void main() {
         updatedAt: DateTime(2026, 3, 1, 8),
       );
       await real(tester, () => repo.savePacuRecoveryRecord(existing));
+      // Open the dialog on the stored record so it carries the stored version,
+      // the way the dossier hands it over from the live stream.
+      final stored = await real(
+        tester,
+        () => repo.getPacuRecoveryRecord(surgeryId).first,
+      );
 
       await openDialog(
         tester,
         (context) => QuickAldreteModalDialog.show(
           context,
-          existingRecord: existing,
+          existingRecord: stored,
           surgeryId: surgeryId,
           patientId: patientId,
           encounterId: encounterId,
@@ -164,6 +170,63 @@ void main() {
       );
       expect(saved!.dischargeTime, dischargedAt);
       expect(saved.dischargeAldreteScore, 9);
+    });
+  });
+
+  group('Editing twice does not trip the conflict check', () {
+    testWidgets('the anesthesia form preserves what it does not show', (
+      tester,
+    ) async {
+      final existing = SurgicalAnesthesiaRecord(
+        id: 'anes_1',
+        surgeryId: surgeryId,
+        patientId: patientId,
+        encounterId: encounterId,
+        asaGrade: 'ASA II',
+        airwaySize: '7.5',
+        intubationAttempts: 2,
+        difficultAirway: true,
+        extubationTime: DateTime(2026, 5, 1, 11, 20),
+        postAnesthesiaPlan: 'Ward, O2 via nasal cannula',
+        createdBy: 'Dr. Anaesthetist',
+        createdAt: DateTime(2026, 5, 1, 9),
+        updatedAt: DateTime(2026, 5, 1, 9),
+      );
+      await real(tester, () => repo.saveSurgicalAnesthesiaRecord(existing));
+      final stored = await real(
+        tester,
+        () => repo.getSurgicalAnesthesiaRecord(surgeryId).first,
+      );
+
+      await openDialog(
+        tester,
+        (context) => AnesthesiaRecordFormDialog.show(
+          context,
+          existingRecord: stored,
+          surgeryId: surgeryId,
+          patientId: patientId,
+          encounterId: encounterId,
+        ),
+      );
+
+      await tester.tap(
+        find.widgetWithText(ElevatedButton, 'Save Anesthesia Record'),
+      );
+      await settleWrite(tester);
+
+      final saved = await real(
+        tester,
+        () => repo.getSurgicalAnesthesiaRecord(surgeryId).first,
+      );
+      // The write was accepted rather than rejected as stale...
+      expect(saved!.version, greaterThan(stored!.version));
+      // ...and the fields this form never displays are still there.
+      expect(saved.airwaySize, '7.5');
+      expect(saved.intubationAttempts, 2);
+      expect(saved.difficultAirway, isTrue);
+      expect(saved.extubationTime, DateTime(2026, 5, 1, 11, 20));
+      expect(saved.postAnesthesiaPlan, 'Ward, O2 via nasal cannula');
+      expect(saved.createdBy, 'Dr. Anaesthetist');
     });
   });
 
@@ -253,12 +316,17 @@ void main() {
         updatedAt: DateTime(2026, 3, 1),
       );
       await real(tester, () => repo.saveWhoChecklist(existing));
+      // Open on the stored checklist so it carries the stored version.
+      final stored = await real(
+        tester,
+        () => repo.getWhoChecklist(surgeryId).first,
+      );
 
       await openDialog(
         tester,
         (context) => WhoChecklistFormDialog.show(
           context,
-          existingChecklist: existing,
+          existingChecklist: stored,
           surgeryId: surgeryId,
           patientId: patientId,
           encounterId: encounterId,

@@ -1427,12 +1427,23 @@ class MockDatabaseService implements DatabaseService {
       (w) => w.id == checklist.id || w.surgeryId == checklist.surgeryId,
     );
     if (idx != -1) {
-      _whoChecklists[idx] = checklist;
+      // Optimistic concurrency: reject a write made against a version that has
+      // since moved on, rather than silently discarding the other clinician's
+      // entry. A real backend does this as a conditional update on version.
+      final stored = _whoChecklists[idx];
+      if (stored.version != checklist.version) {
+        throw StaleDossierRecordException(
+          module: 'WHO checklist',
+          expectedVersion: checklist.version,
+          storedVersion: stored.version,
+        );
+      }
+      _whoChecklists[idx] = checklist.copyWith(id: stored.id, version: stored.version + 1);
     } else {
       final id = checklist.id.isEmpty
           ? 'who_${DateTime.now().millisecondsSinceEpoch}'
           : checklist.id;
-      _whoChecklists.add(checklist.copyWith(id: id));
+      _whoChecklists.add(checklist.copyWith(id: id, version: 1));
     }
   }
 
@@ -1459,12 +1470,23 @@ class MockDatabaseService implements DatabaseService {
       (a) => a.id == record.id || a.surgeryId == record.surgeryId,
     );
     if (idx != -1) {
-      _anesthesiaRecords[idx] = record;
+      // Optimistic concurrency: reject a write made against a version that has
+      // since moved on, rather than silently discarding the other clinician's
+      // entry. A real backend does this as a conditional update on version.
+      final stored = _anesthesiaRecords[idx];
+      if (stored.version != record.version) {
+        throw StaleDossierRecordException(
+          module: 'anesthesia record',
+          expectedVersion: record.version,
+          storedVersion: stored.version,
+        );
+      }
+      _anesthesiaRecords[idx] = record.copyWith(id: stored.id, version: stored.version + 1);
     } else {
       final id = record.id.isEmpty
           ? 'anes_${DateTime.now().millisecondsSinceEpoch}'
           : record.id;
-      _anesthesiaRecords.add(record.copyWith(id: id));
+      _anesthesiaRecords.add(record.copyWith(id: id, version: 1));
     }
   }
 
@@ -1491,12 +1513,23 @@ class MockDatabaseService implements DatabaseService {
       (n) => n.id == record.id || n.surgeryId == record.surgeryId,
     );
     if (idx != -1) {
-      _nurseRecords[idx] = record;
+      // Optimistic concurrency: reject a write made against a version that has
+      // since moved on, rather than silently discarding the other clinician's
+      // entry. A real backend does this as a conditional update on version.
+      final stored = _nurseRecords[idx];
+      if (stored.version != record.version) {
+        throw StaleDossierRecordException(
+          module: 'nursing record',
+          expectedVersion: record.version,
+          storedVersion: stored.version,
+        );
+      }
+      _nurseRecords[idx] = record.copyWith(id: stored.id, version: stored.version + 1);
     } else {
       final id = record.id.isEmpty
           ? 'nurse_${DateTime.now().millisecondsSinceEpoch}'
           : record.id;
-      _nurseRecords.add(record.copyWith(id: id));
+      _nurseRecords.add(record.copyWith(id: id, version: 1));
     }
   }
 
@@ -1521,12 +1554,23 @@ class MockDatabaseService implements DatabaseService {
       (p) => p.id == record.id || p.surgeryId == record.surgeryId,
     );
     if (idx != -1) {
-      _pacuRecords[idx] = record;
+      // Optimistic concurrency: reject a write made against a version that has
+      // since moved on, rather than silently discarding the other clinician's
+      // entry. A real backend does this as a conditional update on version.
+      final stored = _pacuRecords[idx];
+      if (stored.version != record.version) {
+        throw StaleDossierRecordException(
+          module: 'PACU record',
+          expectedVersion: record.version,
+          storedVersion: stored.version,
+        );
+      }
+      _pacuRecords[idx] = record.copyWith(id: stored.id, version: stored.version + 1);
     } else {
       final id = record.id.isEmpty
           ? 'pacu_${DateTime.now().millisecondsSinceEpoch}'
           : record.id;
-      _pacuRecords.add(record.copyWith(id: id));
+      _pacuRecords.add(record.copyWith(id: id, version: 1));
     }
   }
 
