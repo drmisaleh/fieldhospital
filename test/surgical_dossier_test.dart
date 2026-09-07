@@ -776,7 +776,9 @@ void main() {
   group('PACU recovery is a series, not a snapshot', () {
     PacuObservation obs(DateTime at, int activity, {int pain = 0}) =>
         PacuObservation(
+          observationId: 'obs_${at.microsecondsSinceEpoch}',
           recordedAt: at,
+          enteredAt: at,
           aldrete: AldreteScore(activity: activity),
           painScore: pain,
           recordedBy: 'N. Haddad',
@@ -789,7 +791,7 @@ void main() {
         encounterId: 'enc_obs',
       ).withObservation(obs(DateTime(2026, 7, 1, 10), 0, pain: 7));
 
-      expect(onArrival.observations, hasLength(1));
+      expect(onArrival.currentObservations, hasLength(1));
       expect(onArrival.aldreteDetails.totalScore, 8);
       expect(onArrival.initialAldreteScore, 8);
       expect(onArrival.painScore, 7);
@@ -800,7 +802,7 @@ void main() {
         obs(DateTime(2026, 7, 1, 10, 30), 2, pain: 2),
       );
 
-      expect(later.observations, hasLength(2));
+      expect(later.currentObservations, hasLength(2));
       // The summary tracks the latest assessment...
       expect(later.aldreteDetails.totalScore, 10);
       expect(later.painScore, 2);
@@ -820,7 +822,7 @@ void main() {
           .withObservation(obs(DateTime(2026, 7, 1, 10), 0));
 
       expect(
-        record.observations.map((o) => o.recordedAt),
+        record.currentObservations.map((o) => o.recordedAt),
         [DateTime(2026, 7, 1, 10), DateTime(2026, 7, 1, 11)],
       );
       // The summary follows the latest by time, not by insertion order.
@@ -836,10 +838,112 @@ void main() {
       ).withObservation(obs(DateTime(2026, 7, 1, 10), 1, pain: 4));
 
       final restored = PacuRecoveryRecord.fromMap(record.toMap());
-      expect(restored.observations, hasLength(1));
-      expect(restored.observations.first.painScore, 4);
-      expect(restored.observations.first.recordedBy, 'N. Haddad');
-      expect(restored.observations.first.aldrete.totalScore, 9);
+      expect(restored.currentObservations, hasLength(1));
+      expect(restored.currentObservations.first.painScore, 4);
+      expect(restored.currentObservations.first.recordedBy, 'N. Haddad');
+      expect(restored.currentObservations.first.aldrete.totalScore, 9);
+      expect(restored.currentObservations.first.version, 1);
+    });
+  });
+
+  group('Amending a PACU assessment keeps what it replaced', () {
+    PacuRecoveryRecord chartWith(PacuObservation o) =>
+        PacuRecoveryRecord.seed(
+          surgeryId: 'surg_amend',
+          patientId: 'pat_amend',
+          encounterId: 'enc_amend',
+        ).withObservation(o);
+
+    PacuObservation entry({int activity = 0, int pain = 7}) => PacuObservation(
+      observationId: 'obs_1',
+      recordedAt: DateTime(2026, 8, 1, 10),
+      enteredAt: DateTime(2026, 8, 1, 10),
+      aldrete: AldreteScore(activity: activity),
+      painScore: pain,
+      recordedBy: 'N. Haddad',
+    );
+
+    test('an amendment adds a version rather than replacing one', () {
+      final amended = chartWith(entry()).withAmendedObservation(
+        entry(activity: 2, pain: 2),
+        reason: 'Pain score transcribed from the wrong patient',
+        amendedBy: 'Dr. Okonjo',
+        amendedById: 'surgeon1',
+      );
+
+      // Both versions are in the record's own row...
+      expect(amended.observations, hasLength(2));
+      expect(amended.versionsOf('obs_1').map((o) => o.version), [1, 2]);
+      expect(amended.isAmended('obs_1'), isTrue);
+      // ...but the chart shows one assessment, at its latest version.
+      expect(amended.currentObservations, hasLength(1));
+      expect(amended.currentObservations.single.version, 2);
+      expect(amended.currentObservations.single.painScore, 2);
+
+      final superseded = amended.versionsOf('obs_1').first;
+      expect(superseded.painScore, 7, reason: 'the original is untouched');
+      expect(superseded.recordedBy, 'N. Haddad');
+
+      final current = amended.versionsOf('obs_1').last;
+      expect(
+        current.amendmentReason,
+        'Pain score transcribed from the wrong patient',
+      );
+      expect(current.recordedBy, 'Dr. Okonjo');
+      expect(current.recordedById, 'surgeon1');
+    });
+
+    test('the summary follows the amended values', () {
+      final amended = chartWith(entry()).withAmendedObservation(
+        entry(activity: 2, pain: 2),
+        reason: 'Corrected',
+        amendedBy: 'Dr. Okonjo',
+      );
+
+      expect(amended.aldreteDetails.totalScore, 10);
+      expect(amended.painScore, 2);
+      // The score on arrival is the arrival assessment as it now stands.
+      expect(amended.initialAldreteScore, 10);
+    });
+
+    test('amending an assessment that is not there changes nothing', () {
+      final chart = chartWith(entry());
+      final unchanged = chart.withAmendedObservation(
+        PacuObservation(
+          observationId: 'obs_not_here',
+          recordedAt: DateTime(2026, 8, 1, 11),
+          enteredAt: DateTime(2026, 8, 1, 11),
+        ),
+        reason: 'Nothing to amend',
+        amendedBy: 'Dr. Okonjo',
+      );
+      expect(unchanged.observations, hasLength(1));
+    });
+
+    test('the whole trail survives serialization', () {
+      final amended = chartWith(entry()).withAmendedObservation(
+        entry(activity: 2, pain: 2),
+        reason: 'Corrected',
+        amendedBy: 'Dr. Okonjo',
+      );
+
+      final restored = PacuRecoveryRecord.fromMap(amended.toMap());
+      expect(restored.observations, hasLength(2));
+      expect(restored.versionsOf('obs_1').first.painScore, 7);
+      expect(restored.versionsOf('obs_1').last.amendmentReason, 'Corrected');
+      expect(restored.currentObservations.single.version, 2);
+    });
+
+    test('entries written before versioning read as their own originals', () {
+      // A row saved by the previous schema: no observationId, no version.
+      final legacy = PacuObservation.fromMap({
+        'recordedAt': DateTime(2026, 8, 1, 9).toIso8601String(),
+        'painScore': 5,
+      });
+      expect(legacy.version, 1);
+      expect(legacy.observationId, isNotEmpty);
+      expect(legacy.enteredAt, legacy.recordedAt);
+      expect(legacy.amendmentReason, isNull);
     });
   });
 

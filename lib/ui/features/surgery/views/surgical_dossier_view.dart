@@ -2524,7 +2524,7 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
                           color: pacuAccent,
                         ),
                         const Divider(height: 20),
-                        if (pacu.observations.isEmpty)
+                        if (pacu.currentObservations.isEmpty)
                           Text(
                             'No assessments recorded yet. Each Aldrete '
                             'assessment is added here as its own entry.',
@@ -2534,8 +2534,8 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
                             ),
                           )
                         else
-                          for (final o in pacu.observations.reversed)
-                            _buildObservationRow(o, isDark),
+                          for (final o in pacu.currentObservations.reversed)
+                            _buildObservationRow(context, pacu, o, isDark),
                       ],
                     ),
                   ),
@@ -2708,13 +2708,24 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
     );
   }
 
-  Widget _buildObservationRow(PacuObservation o, bool isDark) {
+  Widget _buildObservationRow(
+    BuildContext context,
+    PacuRecoveryRecord pacu,
+    PacuObservation o,
+    bool isDark,
+  ) {
     final score = o.aldrete.totalScore;
     final ready = o.aldrete.isDischargeReady;
     final flags = [
       if (o.nauseaVomiting) 'N/V',
       if (o.shivering) 'shivering',
     ].join(', ');
+    // Superseded versions of this assessment, oldest first, excluding the one
+    // on the chart now.
+    final superseded = pacu
+        .versionsOf(o.observationId)
+        .where((v) => v.version < o.version)
+        .toList();
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
@@ -2742,12 +2753,38 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  DateFormat('dd MMM HH:mm').format(o.recordedAt),
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
+                Row(
+                  children: [
+                    Text(
+                      DateFormat('dd MMM HH:mm').format(o.recordedAt),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    if (superseded.isNotEmpty) ...[
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 1,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF59E0B)
+                              .withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          'AMENDED (v${o.version})',
+                          style: const TextStyle(
+                            fontSize: 9,
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFFF59E0B),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
                 Text(
                   'Pain ${o.painScore}/10 • ${o.oxygenTherapy}'
@@ -2757,8 +2794,39 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
                     color: isDark ? Colors.grey[400] : Colors.grey[600],
                   ),
                 ),
+                // The trail: what this entry replaced, and why.
+                for (final old in superseded)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 3, left: 2),
+                    child: Text(
+                      'v${old.version}: Aldrete ${old.aldrete.totalScore}/10, '
+                      'pain ${old.painScore}/10 — superseded'
+                      '${old.recordedBy == 'System' ? '' : ' (entered by ${old.recordedBy})'}'
+                      '. ${o.amendmentReason ?? ''}',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontStyle: FontStyle.italic,
+                        color: isDark ? Colors.grey[500] : Colors.grey[600],
+                      ),
+                    ),
+                  ),
               ],
             ),
+          ),
+          IconButton(
+            onPressed: !_canWrite(AppPermissions.managePacu)
+                ? null
+                : () => QuickAldreteModalDialog.show(
+                    context,
+                    existingRecord: pacu,
+                    surgeryId: pacu.surgeryId,
+                    patientId: pacu.patientId,
+                    encounterId: pacu.encounterId,
+                    amending: o,
+                  ),
+            icon: const Icon(LucideIcons.edit3, size: 14),
+            tooltip: 'Amend this assessment',
+            visualDensity: VisualDensity.compact,
           ),
         ],
       ),

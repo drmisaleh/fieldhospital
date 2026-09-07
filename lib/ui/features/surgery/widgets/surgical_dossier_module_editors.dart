@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -571,12 +572,17 @@ class QuickAldreteModalDialog extends StatefulWidget {
   final String patientId;
   final String encounterId;
 
+  /// The assessment being amended, if any. Amending appends a new version of
+  /// it rather than editing it in place, so a reason is required.
+  final PacuObservation? amending;
+
   const QuickAldreteModalDialog({
     super.key,
     this.existingRecord,
     required this.surgeryId,
     required this.patientId,
     required this.encounterId,
+    this.amending,
   });
 
   static Future<bool?> show(
@@ -585,6 +591,7 @@ class QuickAldreteModalDialog extends StatefulWidget {
     required String surgeryId,
     required String patientId,
     required String encounterId,
+    PacuObservation? amending,
   }) {
     return showDialog<bool>(
       context: context,
@@ -593,6 +600,7 @@ class QuickAldreteModalDialog extends StatefulWidget {
         surgeryId: surgeryId,
         patientId: patientId,
         encounterId: encounterId,
+        amending: amending,
       ),
     );
   }
@@ -613,18 +621,29 @@ class _QuickAldreteModalDialogState extends State<QuickAldreteModalDialog> {
   late String _destination;
   final TextEditingController _notesCtrl = TextEditingController();
   final TextEditingController _nurseNameCtrl = TextEditingController();
+  final TextEditingController _amendmentReasonCtrl = TextEditingController();
   bool _isSaving = false;
+  bool _reasonMissing = false;
+
+  bool get _isAmendment => widget.amending != null;
 
   @override
   void initState() {
     super.initState();
     final rec = widget.existingRecord;
-    _activity = rec?.aldreteDetails.activity ?? 2;
-    _respiration = rec?.aldreteDetails.respiration ?? 2;
-    _circulation = rec?.aldreteDetails.circulation ?? 2;
-    _consciousness = rec?.aldreteDetails.consciousness ?? 2;
-    _o2Sat = rec?.aldreteDetails.o2Saturation ?? 2;
-    _painScore = rec?.painScore ?? 0;
+    final amending = widget.amending;
+    _activity = amending?.aldrete.activity ?? rec?.aldreteDetails.activity ?? 2;
+    _respiration =
+        amending?.aldrete.respiration ?? rec?.aldreteDetails.respiration ?? 2;
+    _circulation =
+        amending?.aldrete.circulation ?? rec?.aldreteDetails.circulation ?? 2;
+    _consciousness = amending?.aldrete.consciousness ??
+        rec?.aldreteDetails.consciousness ??
+        2;
+    _o2Sat = amending?.aldrete.o2Saturation ??
+        rec?.aldreteDetails.o2Saturation ??
+        2;
+    _painScore = amending?.painScore ?? rec?.painScore ?? 0;
     _destination = rec?.dischargeDestination ?? 'Surgical Ward';
     _notesCtrl.text = rec?.pacuClinicalNotes ?? '';
     _nurseNameCtrl.text = rec?.pacuNurseName ?? '';
@@ -634,6 +653,7 @@ class _QuickAldreteModalDialogState extends State<QuickAldreteModalDialog> {
   void dispose() {
     _notesCtrl.dispose();
     _nurseNameCtrl.dispose();
+    _amendmentReasonCtrl.dispose();
     super.dispose();
   }
 
@@ -649,6 +669,12 @@ class _QuickAldreteModalDialogState extends State<QuickAldreteModalDialog> {
   bool get isDischargeReady => _score.isDischargeReady;
 
   Future<void> _handleSave() async {
+    if (_isAmendment && _amendmentReasonCtrl.text.trim().isEmpty) {
+      // An amendment without a reason is an unexplained change to a clinical
+      // record, which is what the trail exists to prevent.
+      setState(() => _reasonMissing = true);
+      return;
+    }
     setState(() => _isSaving = true);
     try {
       // Start from the existing record so fields this form does not show
@@ -665,29 +691,39 @@ class _QuickAldreteModalDialogState extends State<QuickAldreteModalDialog> {
       // tab — deriving them from the score marked a patient who arrived
       // already scoring 9 as discharged on arrival, and re-stamped the
       // discharge time on every later re-score.
-      // Appended, not overwritten: recovery is a series of assessments, and
-      // each save is another point on it. withObservation re-derives the
-      // record's "current" values from the latest entry.
-      final updated = base
-          .copyWith(
-            pacuNurseName: _nurseNameCtrl.text.trim(),
-            dischargeDestination: _destination,
-            pacuClinicalNotes: _notesCtrl.text.trim(),
-          )
-          .withObservation(
-            PacuObservation(
-              recordedAt: DateTime.now(),
-              aldrete: _score,
-              painScore: _painScore,
-              airwayPatency: base.airwayPatency,
-              oxygenTherapy: base.oxygenTherapy,
-              nauseaVomiting: base.nauseaVomiting,
-              shivering: base.shivering,
-              recordedBy: _nurseNameCtrl.text.trim().isEmpty
-                  ? 'Clinician'
-                  : _nurseNameCtrl.text.trim(),
-            ),
-          );
+      final clinician = _nurseNameCtrl.text.trim().isEmpty
+          ? 'Clinician'
+          : _nurseNameCtrl.text.trim();
+      final withHeader = base.copyWith(
+        pacuNurseName: _nurseNameCtrl.text.trim(),
+        dischargeDestination: _destination,
+        pacuClinicalNotes: _notesCtrl.text.trim(),
+      );
+
+      // Never edited in place: a new assessment is appended, and amending one
+      // appends a further version of it. The superseded version stays in the
+      // record so the chart can show what changed, by whom and why.
+      final amending = widget.amending;
+      final updated = amending == null
+          ? withHeader.withObservation(
+              PacuObservation(
+                observationId: PacuObservation.newId(),
+                recordedAt: DateTime.now(),
+                enteredAt: DateTime.now(),
+                aldrete: _score,
+                painScore: _painScore,
+                airwayPatency: base.airwayPatency,
+                oxygenTherapy: base.oxygenTherapy,
+                nauseaVomiting: base.nauseaVomiting,
+                shivering: base.shivering,
+                recordedBy: clinician,
+              ),
+            )
+          : withHeader.withAmendedObservation(
+              amending.copyWith(aldrete: _score, painScore: _painScore),
+              reason: _amendmentReasonCtrl.text.trim(),
+              amendedBy: clinician,
+            );
 
       await _surgeryCtrl.savePacuRecord(updated);
 
@@ -695,7 +731,9 @@ class _QuickAldreteModalDialogState extends State<QuickAldreteModalDialog> {
         Navigator.of(context).pop(true);
         Get.snackbar(
           'PACU Score Updated',
-          'Aldrete score ($totalScore/10) added to the recovery timeline.',
+          _isAmendment
+              ? 'Amendment saved. The original entry is kept in the record.'
+              : 'Aldrete score ($totalScore/10) added to the recovery timeline.',
           backgroundColor: const Color(0xFFF59E0B).withValues(alpha: 0.9),
           colorText: Colors.white,
           snackPosition: SnackPosition.BOTTOM,
@@ -771,6 +809,66 @@ class _QuickAldreteModalDialogState extends State<QuickAldreteModalDialog> {
                 child: SingleChildScrollView(
                   child: Column(
                     children: [
+                      if (_isAmendment) ...[
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF59E0B)
+                                .withValues(alpha: 0.10),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: const Color(0xFFF59E0B)
+                                  .withValues(alpha: 0.4),
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  const Icon(LucideIcons.history,
+                                      size: 15, color: Color(0xFFF59E0B)),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      'Amending the assessment taken '
+                                      '${DateFormat('dd MMM HH:mm').format(widget.amending!.recordedAt)}. '
+                                      'The original is kept in the record.',
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              TextField(
+                                controller: _amendmentReasonCtrl,
+                                minLines: 2,
+                                maxLines: 3,
+                                style: const TextStyle(fontSize: 13),
+                                onChanged: (_) {
+                                  if (_reasonMissing) {
+                                    setState(() => _reasonMissing = false);
+                                  }
+                                },
+                                decoration: InputDecoration(
+                                  labelText: 'Reason for amendment *',
+                                  hintText:
+                                      'What was wrong, and what is being corrected',
+                                  errorText: _reasonMissing
+                                      ? 'An amendment must say why'
+                                      : null,
+                                  isDense: true,
+                                  border: const OutlineInputBorder(),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                      ],
                       _buildAldreteCriteriaRow(
                         title: '1. Motor Activity',
                         currentValue: _activity,
@@ -914,7 +1012,13 @@ class _QuickAldreteModalDialogState extends State<QuickAldreteModalDialog> {
                             child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                           )
                         : const Icon(LucideIcons.save, size: 16),
-                    label: Text(_isSaving ? 'Saving...' : 'Record Observation'),
+                    label: Text(
+                      _isSaving
+                          ? 'Saving...'
+                          : (_isAmendment
+                                ? 'Save Amendment'
+                                : 'Record Observation'),
+                    ),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFFF59E0B),
                       foregroundColor: Colors.white,

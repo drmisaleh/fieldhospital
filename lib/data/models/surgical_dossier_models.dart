@@ -1289,13 +1289,32 @@ class AldreteScore {
   }
 }
 
-/// One PACU assessment, at the moment it was taken.
+/// One version of one PACU assessment.
 ///
 /// Recovery is a series, not a state: Aldrete is scored on arrival and at
 /// intervals until discharge, and the shape of that trend is the clinical
 /// signal. Keeping only the latest values threw the trend away and made a
 /// deteriorating patient indistinguishable from a stable one.
+///
+/// Assessments are never edited in place. Amending one appends a new version
+/// carrying the same [observationId], and every version stays in the record's
+/// own observations list — an amended entry must remain visible as amended,
+/// alongside what it replaced and why. [PacuRecoveryRecord.currentObservations]
+/// is the live chart; [PacuRecoveryRecord.versionsOf] is the audit trail.
 class PacuObservation {
+  /// Identity of the assessment, stable across its versions.
+  final String observationId;
+
+  /// 1 for the original entry, incremented by each amendment.
+  final int version;
+
+  /// When this version was written, as opposed to [recordedAt], which is when
+  /// the assessment was taken and may itself be corrected by an amendment.
+  final DateTime enteredAt;
+
+  /// Why this version replaced the one before it. Null on the original.
+  final String? amendmentReason;
+
   final DateTime recordedAt;
   final AldreteScore aldrete;
   final int painScore;
@@ -1308,7 +1327,11 @@ class PacuObservation {
   final String? recordedById;
 
   const PacuObservation({
+    required this.observationId,
     required this.recordedAt,
+    required this.enteredAt,
+    this.version = 1,
+    this.amendmentReason,
     this.aldrete = const AldreteScore(),
     this.painScore = 0,
     this.airwayPatency = 'Clear / Spontaneous',
@@ -1320,7 +1343,15 @@ class PacuObservation {
     this.recordedById,
   });
 
+  /// Ids follow the store's convention of a prefixed timestamp.
+  static String newId() =>
+      'obs_${DateTime.now().microsecondsSinceEpoch}';
+
   Map<String, dynamic> toMap() => {
+    'observationId': observationId,
+    'version': version,
+    'enteredAt': enteredAt.toIso8601String(),
+    'amendmentReason': amendmentReason,
     'recordedAt': recordedAt.toIso8601String(),
     'aldrete': aldrete.toMap(),
     'painScore': painScore,
@@ -1334,10 +1365,21 @@ class PacuObservation {
   };
 
   factory PacuObservation.fromMap(Map<String, dynamic> map) {
+    final recordedAt =
+        DateTime.tryParse(map['recordedAt']?.toString() ?? '') ??
+        DateTime.now();
     return PacuObservation(
-      recordedAt:
-          DateTime.tryParse(map['recordedAt']?.toString() ?? '') ??
-          DateTime.now(),
+      // Entries written before assessments were versioned carry neither an id
+      // nor a version; treat each as its own original.
+      observationId:
+          map['observationId']?.toString().isNotEmpty == true
+          ? map['observationId'].toString()
+          : 'obs_${recordedAt.microsecondsSinceEpoch}',
+      version: map['version'] is int ? map['version'] as int : 1,
+      enteredAt:
+          DateTime.tryParse(map['enteredAt']?.toString() ?? '') ?? recordedAt,
+      amendmentReason: map['amendmentReason'],
+      recordedAt: recordedAt,
       aldrete: AldreteScore.fromMap(map['aldrete']),
       painScore: map['painScore'] ?? 0,
       airwayPatency: map['airwayPatency'] ?? 'Clear / Spontaneous',
@@ -1347,6 +1389,36 @@ class PacuObservation {
       notes: map['notes'],
       recordedBy: map['recordedBy'] ?? 'System',
       recordedById: map['recordedById'],
+    );
+  }
+
+  PacuObservation copyWith({
+    DateTime? recordedAt,
+    AldreteScore? aldrete,
+    int? painScore,
+    String? airwayPatency,
+    String? oxygenTherapy,
+    bool? nauseaVomiting,
+    bool? shivering,
+    String? notes,
+    String? recordedBy,
+    String? recordedById,
+  }) {
+    return PacuObservation(
+      observationId: observationId,
+      version: version,
+      enteredAt: enteredAt,
+      amendmentReason: amendmentReason,
+      recordedAt: recordedAt ?? this.recordedAt,
+      aldrete: aldrete ?? this.aldrete,
+      painScore: painScore ?? this.painScore,
+      airwayPatency: airwayPatency ?? this.airwayPatency,
+      oxygenTherapy: oxygenTherapy ?? this.oxygenTherapy,
+      nauseaVomiting: nauseaVomiting ?? this.nauseaVomiting,
+      shivering: shivering ?? this.shivering,
+      notes: notes ?? this.notes,
+      recordedBy: recordedBy ?? this.recordedBy,
+      recordedById: recordedById ?? this.recordedById,
     );
   }
 }
@@ -1371,7 +1443,9 @@ class PacuRecoveryRecord {
   /// and kept as a field so existing readers do not each re-derive it.
   final AldreteScore aldreteDetails;
 
-  /// Every assessment taken in PACU, oldest first.
+  /// Every version of every assessment taken in PACU, held in this record's
+  /// own row. Read the chart through [currentObservations] and the audit trail
+  /// through [versionsOf]; this raw list contains superseded versions too.
   final List<PacuObservation> observations;
 
   // Clinical Parameters
@@ -1429,26 +1503,96 @@ class PacuRecoveryRecord {
     this.version = 0,
   });
 
-  /// Appends an assessment and re-derives the "current" values from it.
+  /// The chart as it currently stands: the latest version of each assessment,
+  /// in the order the assessments were taken.
+  List<PacuObservation> get currentObservations {
+    final latest = <String, PacuObservation>{};
+    for (final o in observations) {
+      final held = latest[o.observationId];
+      if (held == null || o.version > held.version) {
+        latest[o.observationId] = o;
+      }
+    }
+    return List<PacuObservation>.unmodifiable(
+      latest.values.toList()
+        ..sort((a, b) => a.recordedAt.compareTo(b.recordedAt)),
+    );
+  }
+
+  /// Every version of one assessment, oldest first. A single entry means it
+  /// has never been amended.
+  List<PacuObservation> versionsOf(String observationId) {
+    return List<PacuObservation>.unmodifiable(
+      observations.where((o) => o.observationId == observationId).toList()
+        ..sort((a, b) => a.version.compareTo(b.version)),
+    );
+  }
+
+  /// Whether this assessment has been amended since it was first entered.
+  bool isAmended(String observationId) =>
+      observations.where((o) => o.observationId == observationId).length > 1;
+
+  /// Records a new assessment.
+  PacuRecoveryRecord withObservation(PacuObservation observation) =>
+      _withObservations([...observations, observation]);
+
+  /// Amends an assessment by appending a new version of it.
   ///
-  /// The series is the record; the snapshot fields track its latest entry.
-  /// [initialAldreteScore] is fixed by the first observation — the score on
-  /// arrival does not change because the patient was reassessed later.
-  PacuRecoveryRecord withObservation(PacuObservation observation) {
-    final next = [...observations, observation]
-      ..sort((a, b) => a.recordedAt.compareTo(b.recordedAt));
-    final latest = next.last;
-    return copyWith(
-      observations: List<PacuObservation>.unmodifiable(next),
+  /// Nothing is removed: the superseded version stays in the record so the
+  /// chart can show what was changed, by whom and why. Amending an assessment
+  /// that is not in the record leaves it untouched.
+  PacuRecoveryRecord withAmendedObservation(
+    PacuObservation amended, {
+    required String reason,
+    required String amendedBy,
+    String? amendedById,
+  }) {
+    final existing = versionsOf(amended.observationId);
+    if (existing.isEmpty) return this;
+
+    final next = PacuObservation(
+      observationId: amended.observationId,
+      version: existing.last.version + 1,
+      enteredAt: DateTime.now(),
+      amendmentReason: reason,
+      recordedAt: amended.recordedAt,
+      aldrete: amended.aldrete,
+      painScore: amended.painScore,
+      airwayPatency: amended.airwayPatency,
+      oxygenTherapy: amended.oxygenTherapy,
+      nauseaVomiting: amended.nauseaVomiting,
+      shivering: amended.shivering,
+      notes: amended.notes,
+      recordedBy: amendedBy,
+      recordedById: amendedById,
+    );
+    return _withObservations([...observations, next]);
+  }
+
+  /// Re-derives the record's summary from the chart.
+  ///
+  /// The series is the record; the snapshot fields track the latest assessment
+  /// on it. [initialAldreteScore] is fixed by the earliest assessment — the
+  /// score on arrival does not change because the patient was reassessed, nor
+  /// because a later entry was amended.
+  PacuRecoveryRecord _withObservations(List<PacuObservation> all) {
+    final updated = copyWith(
+      observations: List<PacuObservation>.unmodifiable(all),
+      updatedAt: DateTime.now(),
+    );
+    final chart = updated.currentObservations;
+    if (chart.isEmpty) return updated;
+
+    final latest = chart.last;
+    return updated.copyWith(
       aldreteDetails: latest.aldrete,
       painScore: latest.painScore,
       airwayPatency: latest.airwayPatency,
       oxygenTherapy: latest.oxygenTherapy,
       nauseaVomiting: latest.nauseaVomiting,
       shivering: latest.shivering,
-      initialAldreteScore: next.first.aldrete.totalScore,
-      admissionTime: admissionTime ?? next.first.recordedAt,
-      updatedAt: DateTime.now(),
+      initialAldreteScore: chart.first.aldrete.totalScore,
+      admissionTime: admissionTime ?? chart.first.recordedAt,
     );
   }
 
