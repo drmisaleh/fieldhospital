@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
@@ -6,10 +7,13 @@ import 'package:icrc_fieldhospital/data/models/operation_theater.dart';
 import 'package:icrc_fieldhospital/data/models/role_definition.dart';
 import 'package:icrc_fieldhospital/data/models/surgical_dossier_models.dart';
 import 'package:icrc_fieldhospital/data/models/surgical_record.dart';
+import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
 import 'package:icrc_fieldhospital/data/repositories/surgery_repository.dart';
 import 'package:icrc_fieldhospital/data/services/auth_service.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/surgery/controllers/surgery_controller.dart';
+import 'package:icrc_fieldhospital/ui/features/surgery/views/surgical_dossier_view.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -405,6 +409,75 @@ void main() {
       expect(uri.path, '/dossier/surg_123');
       expect(uri.queryParameters['tab'], '2');
       expect(uri.pathSegments, ['dossier', 'surg_123']);
+    });
+  });
+
+  group('A dossier without a resolved case', () {
+    late DatabaseService db;
+    late SurgeryRepository repo;
+    late SurgeryController ctrl;
+
+    setUp(() {
+      Get.reset();
+      db = MockDatabaseService();
+      repo = SurgeryRepository(db);
+      Get.put<AuthService>(MockAuthService());
+      ctrl = Get.put<SurgeryController>(SurgeryController(repo));
+      Get.put<PatientController>(PatientController(PatientRepository(db)));
+    });
+
+    tearDown(Get.reset);
+
+    test('an unbound queue is unknown, not empty', () async {
+      // A controller whose streams have not been bound knows nothing yet, so
+      // its empty queue must not be read as "no cases scheduled".
+      final unbound = SurgeryController(repo);
+      expect(unbound.surgeriesLoaded.value, isFalse);
+      expect(unbound.surgeries, isEmpty);
+
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+
+      // Once the queue has reported, what it holds is a known fact.
+      expect(ctrl.surgeriesLoaded.value, isTrue);
+    });
+
+    test('a write without a case is refused rather than orphaned', () async {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+
+      await ctrl.saveNurseRecord(
+        PerioperativeNurseRecord.seed(
+          surgeryId: '',
+          patientId: '',
+          encounterId: '',
+        ).copyWith(nurseNotes: 'Written against nothing'),
+      );
+
+      expect(await repo.getPerioperativeNurseRecord('').first, isNull);
+    });
+
+    testWidgets('an unresolvable id shows "not found", not a blank dossier', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(1400, 1000));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      await tester.pumpWidget(
+        const GetMaterialApp(
+          home: SurgicalDossierView(surgeryId: 'surg_does_not_exist'),
+        ),
+      );
+      // Let the surgical queue report that it has loaded and holds no match.
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pump();
+
+      expect(find.text('Surgical case not found'), findsOneWidget);
+      expect(
+        find.textContaining('No case matches id "surg_does_not_exist"'),
+        findsOneWidget,
+      );
+      // None of the dossier chrome should be built for a case that is not there.
+      expect(find.text('Case Dashboard'), findsNothing);
+      expect(find.textContaining('WHO Safety'), findsNothing);
     });
   });
 

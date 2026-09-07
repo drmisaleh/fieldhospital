@@ -53,19 +53,13 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
         widget.surgery;
   }
 
-  SurgeryActionOrder get surgery =>
-      _activeSurgery ??
-      widget.surgery ??
-      SurgeryActionOrder(
-        id: widget.surgeryId ?? '',
-        planId: '',
-        patientId: '',
-        encounterId: '',
-        procedureName: '',
-        requestedBy: '',
-        createdAt: DateTime.now(),
-        updatedAt: DateTime.now(),
-      );
+  /// The case this dossier is for, or null while the queue is still loading
+  /// or if the id does not resolve.
+  ///
+  /// This used to fall back to a blank placeholder surgery, so a deep link
+  /// rendered a fully-populated-looking dossier for a patient with no name,
+  /// and anything saved in that window was written against an empty id.
+  SurgeryActionOrder? get surgery => _activeSurgery;
 
   /// Whether the current user may write to [permission]'s module of this case.
   ///
@@ -77,7 +71,12 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
 
   /// Whether this case is closed to further documentation. Write controls are
   /// disabled when it is; the controller refuses the write regardless.
-  bool get _locked => _surgeryCtrl.isCaseLocked(surgery.id);
+  bool get _locked {
+    final s = surgery;
+    // Nothing resolved: refuse writes rather than defaulting to editable.
+    if (s == null) return true;
+    return _surgeryCtrl.isCaseLocked(s.id);
+  }
 
   /// Procedures streamed for *this* case, falling back to the snapshot carried
   /// on the surgery itself before the stream has emitted.
@@ -141,6 +140,11 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
 
     return Obx(() {
       final s = surgery;
+      if (s == null) {
+        return _surgeryCtrl.surgeriesLoaded.value
+            ? _buildCaseNotFound(context, isDark)
+            : _buildLoadingCase(isDark);
+      }
       final patient = _patientCtrl.patients.firstWhereOrNull(
         (p) => p.id == s.patientId,
       );
@@ -301,6 +305,88 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
         ),
       );
     });
+  }
+
+  Widget _buildLoadingCase(bool isDark) {
+    return Scaffold(
+      backgroundColor:
+          isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+      appBar: AppBar(title: const Text('Surgical Case Dossier')),
+      body: const Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: 28,
+              height: 28,
+              child: CircularProgressIndicator(strokeWidth: 3),
+            ),
+            SizedBox(height: 14),
+            Text('Loading surgical case…', style: TextStyle(fontSize: 13)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCaseNotFound(BuildContext context, bool isDark) {
+    final id = widget.surgeryId ?? widget.surgery?.id ?? '';
+    return Scaffold(
+      backgroundColor:
+          isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+      appBar: AppBar(title: const Text('Surgical Case Dossier')),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF59E0B).withValues(alpha: 0.12),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(LucideIcons.fileQuestion,
+                    size: 30, color: Color(0xFFF59E0B)),
+              ),
+              const SizedBox(height: 16),
+              const Text(
+                'Surgical case not found',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                id.isEmpty
+                    ? 'No case was specified for this dossier.'
+                    : 'No case matches id "$id". It may have been cancelled '
+                        'and removed, or the link may be out of date.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 13,
+                  height: 1.4,
+                  color: isDark ? Colors.grey[400] : Colors.grey[600],
+                ),
+              ),
+              const SizedBox(height: 20),
+              ElevatedButton.icon(
+                onPressed: () => context.go(Routes.OT_PORTAL),
+                icon: const Icon(LucideIcons.arrowLeft, size: 16),
+                label: const Text('Back to OT Portal'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: otAccent,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 12,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Widget _wrapTabContent(Widget child) {

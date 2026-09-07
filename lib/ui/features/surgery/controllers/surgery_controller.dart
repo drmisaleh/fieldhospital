@@ -27,6 +27,14 @@ class SurgeryController extends GetxController {
   final RxString filterQuery = ''.obs;
 
   final RxBool isLoading = false.obs;
+
+  /// Whether the surgical queue has produced its first result.
+  ///
+  /// An empty [surgeries] means "none scheduled" only once this is true;
+  /// before that it means "not loaded yet". Callers that resolve a case by id
+  /// need to tell those apart, or a deep link renders as "case not found"
+  /// during the moment before the stream arrives.
+  final RxBool surgeriesLoaded = false.obs;
   final RxList<OperationTheater> operationTheaters = <OperationTheater>[].obs;
   final RxList<SurgicalProcedure> selectedSurgeryProcedures =
       <SurgicalProcedure>[].obs;
@@ -50,6 +58,7 @@ class SurgeryController extends GetxController {
   // would leave a live writer pointed at the same Rxn.
   final List<StreamSubscription<dynamic>> _dossierSubscriptions =
       <StreamSubscription<dynamic>>[];
+  StreamSubscription<List<SurgeryActionOrder>>? _queueSubscription;
   StreamSubscription<List<SurgicalProcedure>>? _proceduresSubscription;
 
   SurgeryController(this._surgeryRepo);
@@ -105,7 +114,11 @@ class SurgeryController extends GetxController {
 
   void _bindDataStreams() {
     _streamsBound = true;
-    surgeries.bindStream(_surgeryRepo.getSurgicalQueue());
+    _queueSubscription?.cancel();
+    _queueSubscription = _surgeryRepo.getSurgicalQueue().listen((value) {
+      surgeries.assignAll(value);
+      surgeriesLoaded.value = true;
+    });
     operationTheaters.bindStream(_surgeryRepo.getOTsStream());
   }
 
@@ -703,6 +716,12 @@ class SurgeryController extends GetxController {
     required String successMessage,
     required Future<void> Function() write,
   }) async {
+    if (surgeryId.isEmpty) {
+      // No case resolved: writing here would orphan the record against an
+      // empty surgery id.
+      _notify('No Case Selected', 'Cannot save a $module without a case.');
+      return;
+    }
     // Backstop for the disabled controls in the view. The authoritative check
     // is the database's own has_permission(); this only stops a programmatic
     // write from slipping past the UI.
@@ -738,6 +757,7 @@ class SurgeryController extends GetxController {
   void onClose() {
     _cancelDossierSubscriptions();
     _proceduresSubscription?.cancel();
+    _queueSubscription?.cancel();
     super.onClose();
   }
 
