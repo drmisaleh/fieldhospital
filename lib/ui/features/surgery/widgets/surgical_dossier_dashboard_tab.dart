@@ -44,7 +44,7 @@ class SurgicalDossierDashboardTab extends StatelessWidget {
     if (whoChecklist?.isFullyComplete == true) count++;
     if (anesthesiaRecord != null) count++;
     if (procedures.isNotEmpty || surgery.operativeReport != null) count++;
-    if (nurseRecord?.countsCorrect == true) count++;
+    if (nurseRecord?.countsReconciled == true) count++;
     if (pacuRecord?.dischargeCriteriaMet == true) count++;
     return count;
   }
@@ -285,9 +285,11 @@ class SurgicalDossierDashboardTab extends StatelessWidget {
     // 3. Operative Procedures
     final procCount = procedures.isNotEmpty ? procedures.length : (surgery.procedureName.isNotEmpty ? 1 : 0);
 
-    // 4. Nursing Counts
-    final countsCorrect = nurseRecord?.countsCorrect != false;
+    // 4. Nursing Counts. An undocumented count sheet is neither correct nor a
+    // discrepancy — reporting it as either one misleads the team.
     final itemsCount = nurseRecord?.countsData.length ?? 0;
+    final countsDocumented = itemsCount > 0;
+    final countsCorrect = nurseRecord?.countsReconciled == true;
 
     // 5. PACU Aldrete
     final aldreteScore = pacuRecord?.dischargeAldreteScore ?? (pacuRecord?.aldreteDetails.totalScore ?? 0);
@@ -295,11 +297,13 @@ class SurgicalDossierDashboardTab extends StatelessWidget {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final cardWidth = constraints.maxWidth > 1100
-            ? (constraints.maxWidth - (12 * 4)) / 5
-            : constraints.maxWidth > 700
-                ? (constraints.maxWidth - 12) / 2
-                : double.infinity;
+        final cardWidth = constraints.maxWidth > 1200
+            ? (constraints.maxWidth - (12 * 5)) / 6
+            : constraints.maxWidth > 800
+                ? (constraints.maxWidth - (12 * 2)) / 3
+                : constraints.maxWidth > 550
+                    ? (constraints.maxWidth - 12) / 2
+                    : double.infinity;
 
         return Wrap(
           spacing: 12,
@@ -349,21 +353,45 @@ class SurgicalDossierDashboardTab extends StatelessWidget {
               onTap: () => onNavigateToTab(3),
             ),
 
-            // KPI 4: Nursing & Counts
+            // KPI 4: Nursing Setup
             _buildKpiCard(
-              title: 'Surgical Counts',
-              value: countsCorrect ? 'All Verified' : 'Discrepancy!',
-              subtitle: itemsCount > 0 ? '$itemsCount items reconciled' : 'Standard 5 trays active',
+              title: 'Nursing Setup',
+              value: nurseRecord != null ? (nurseRecord!.scrubNurseName?.isNotEmpty == true ? nurseRecord!.scrubNurseName! : 'Documented') : 'Not Logged',
+              subtitle: nurseRecord != null ? '${nurseRecord!.patientPosition} • ${nurseRecord!.woundClassification}' : 'Setup pending',
               icon: LucideIcons.clipboardCheck,
               accentColor: nursingAccent,
-              badgeText: countsCorrect ? 'CORRECT' : 'ALERT',
-              badgeColor: countsCorrect ? const Color(0xFF10B981) : const Color(0xFFEF4444),
+              badgeText: nurseRecord != null ? 'LOGGED' : 'PENDING',
+              badgeColor: nurseRecord != null ? nursingAccent : Colors.grey,
               isDark: isDark,
               width: cardWidth,
               onTap: () => onNavigateToTab(4),
             ),
 
-            // KPI 5: PACU Recovery
+            // KPI 5: Surgical Counts
+            _buildKpiCard(
+              title: 'Surgical Counts',
+              value: !countsDocumented
+                  ? 'Not Documented'
+                  : (countsCorrect ? 'All Verified' : 'Discrepancy!'),
+              subtitle: countsDocumented
+                  ? '$itemsCount items reconciled'
+                  : 'No count sheet started',
+              icon: LucideIcons.table,
+              accentColor: const Color(0xFF0D9488),
+              badgeText: !countsDocumented
+                  ? 'PENDING'
+                  : (countsCorrect ? 'CORRECT' : 'ALERT'),
+              badgeColor: !countsDocumented
+                  ? const Color(0xFF64748B)
+                  : (countsCorrect
+                        ? const Color(0xFF10B981)
+                        : const Color(0xFFEF4444)),
+              isDark: isDark,
+              width: cardWidth,
+              onTap: () => onNavigateToTab(5),
+            ),
+
+            // KPI 6: PACU Recovery
             _buildKpiCard(
               title: 'PACU Recovery',
               value: 'Aldrete $aldreteScore / 10',
@@ -374,7 +402,7 @@ class SurgicalDossierDashboardTab extends StatelessWidget {
               badgeColor: isDischargeReady ? const Color(0xFF10B981) : pacuAccent,
               isDark: isDark,
               width: cardWidth,
-              onTap: () => onNavigateToTab(5),
+              onTap: () => onNavigateToTab(6),
             ),
           ],
         );
@@ -957,10 +985,11 @@ class SurgicalDossierDashboardTab extends StatelessWidget {
   // CARD 4: Perioperative Nursing & Surgical Counts
   Widget _buildNursingCountsModuleCard(BuildContext context, bool isDark) {
     final nurse = nurseRecord;
-    final counts = nurse?.countsData.isNotEmpty == true
+    final countsDocumented = nurse?.countsData.isNotEmpty == true;
+    final counts = countsDocumented
         ? nurse!.countsData
         : PerioperativeNurseRecord.standardInitialCounts;
-    final allCorrect = nurse?.countsCorrect != false;
+    final allCorrect = nurse?.countsReconciled == true;
 
     return _buildCardContainer(
       isDark: isDark,
@@ -973,8 +1002,14 @@ class SurgicalDossierDashboardTab extends StatelessWidget {
             icon: LucideIcons.clipboardCheck,
             color: nursingAccent,
             badge: _buildModuleStatusBadge(
-              allCorrect ? 'COUNTS CORRECT' : 'DISCREPANCY ALERT',
-              allCorrect ? const Color(0xFF10B981) : const Color(0xFFEF4444),
+              !countsDocumented
+                  ? 'COUNTS NOT DOCUMENTED'
+                  : (allCorrect ? 'COUNTS CORRECT' : 'DISCREPANCY ALERT'),
+              !countsDocumented
+                  ? const Color(0xFF64748B)
+                  : (allCorrect
+                        ? const Color(0xFF10B981)
+                        : const Color(0xFFEF4444)),
             ),
             onAction: () => onNavigateToTab(4),
             actionLabel: 'Open Nursing Tab',
@@ -1033,11 +1068,11 @@ class SurgicalDossierDashboardTab extends StatelessWidget {
                         Expanded(
                           flex: 2,
                           child: Text(
-                            item.isCorrect ? '✓ OK' : '✕ Discrepancy',
+                            item.reconciles ? '✓ OK' : '✕ Discrepancy',
                             style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.bold,
-                              color: item.isCorrect ? const Color(0xFF10B981) : const Color(0xFFEF4444),
+                              color: item.reconciles ? const Color(0xFF10B981) : const Color(0xFFEF4444),
                             ),
                           ),
                         ),
@@ -1086,7 +1121,7 @@ class SurgicalDossierDashboardTab extends StatelessWidget {
               isDischargeReady ? 'READY FOR DISCHARGE (≥9)' : 'IN PACU MONITORING',
               isDischargeReady ? const Color(0xFF10B981) : pacuAccent,
             ),
-            onAction: () => onNavigateToTab(5),
+            onAction: () => onNavigateToTab(6),
             actionLabel: 'Open PACU Tab',
           ),
           const Divider(height: 20),
@@ -1100,54 +1135,74 @@ class SurgicalDossierDashboardTab extends StatelessWidget {
                 height: 90,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: isDischargeReady
-                      ? const Color(0xFF10B981).withValues(alpha: 0.12)
-                      : pacuAccent.withValues(alpha: 0.12),
+                  color: (isDischargeReady ? const Color(0xFF10B981) : pacuAccent).withValues(alpha: 0.12),
                   border: Border.all(
                     color: isDischargeReady ? const Color(0xFF10B981) : pacuAccent,
-                    width: 2.5,
+                    width: 3,
                   ),
                 ),
                 child: Center(
                   child: Column(
-                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Text(
                         '$totalAldrete',
                         style: TextStyle(
-                          fontSize: 26,
+                          fontSize: 28,
                           fontWeight: FontWeight.bold,
                           color: isDischargeReady ? const Color(0xFF10B981) : pacuAccent,
                         ),
                       ),
-                      const Text('/ 10', style: TextStyle(fontSize: 11, color: Colors.grey)),
+                      const Text(
+                        '/ 10',
+                        style: TextStyle(fontSize: 11, color: Colors.grey, fontWeight: FontWeight.bold),
+                      ),
                     ],
                   ),
                 ),
               ),
-              const SizedBox(width: 16),
-              // Aldrete 5 breakdown pills
+              const SizedBox(width: 20),
+
+              // Aldrete details breakdown
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    Row(
+                      children: [
+                        Text(
+                          isDischargeReady ? '✓ Criteria Met for Ward Transfer' : '⏳ Recovery Monitoring in Progress',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.bold,
+                            color: isDischargeReady ? const Color(0xFF10B981) : pacuAccent,
+                          ),
+                        ),
+                        const Spacer(),
+                        if (pacu?.painScore != null)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: Colors.grey.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              'NRS Pain: ${pacu!.painScore} / 10',
+                              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
                     Wrap(
-                      spacing: 6,
+                      spacing: 8,
                       runSpacing: 6,
                       children: [
                         _buildAldreteCriteriaChip('Activity', aldrete.activity, 2, isDark),
                         _buildAldreteCriteriaChip('Respiration', aldrete.respiration, 2, isDark),
                         _buildAldreteCriteriaChip('Circulation', aldrete.circulation, 2, isDark),
                         _buildAldreteCriteriaChip('Consciousness', aldrete.consciousness, 2, isDark),
-                        _buildAldreteCriteriaChip('O₂ Saturation', aldrete.o2Saturation, 2, isDark),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        _buildParamRow('Destination', pacu?.dischargeDestination ?? 'Surgical Ward', isDark),
-                        const SizedBox(width: 16),
-                        _buildParamRow('Pain Score', '${pacu?.painScore ?? 0} / 10 NRS', isDark),
+                        _buildAldreteCriteriaChip('SpO₂', aldrete.o2Saturation, 2, isDark),
                       ],
                     ),
                   ],
@@ -1155,22 +1210,21 @@ class SurgicalDossierDashboardTab extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 12),
-          // Bottom actions
+          const SizedBox(height: 14),
+
+          // Bottom action
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            mainAxisAlignment: MainAxisAlignment.end,
             children: [
               ElevatedButton.icon(
                 onPressed: () {
                   QuickAldreteModalDialog.show(
                     context,
-                    existingRecord: pacu,
+                    existingRecord: pacuRecord,
                     surgeryId: surgery.id,
                     patientId: surgery.patientId,
                     encounterId: surgery.encounterId,
-                  ).then((saved) {
-                    if (saved == true) onRefresh();
-                  });
+                  );
                 },
                 icon: const Icon(LucideIcons.checkCheck, size: 14),
                 label: const Text('Update Aldrete Score', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
@@ -1182,7 +1236,7 @@ class SurgicalDossierDashboardTab extends StatelessWidget {
                 ),
               ),
               TextButton.icon(
-                onPressed: () => onNavigateToTab(5),
+                onPressed: () => onNavigateToTab(6),
                 icon: const Icon(LucideIcons.edit3, size: 14),
                 label: const Text('Edit Full PACU Record', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                 style: TextButton.styleFrom(foregroundColor: pacuAccent),

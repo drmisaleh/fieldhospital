@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import '../../../../data/models/clinical_action_models.dart';
@@ -40,6 +42,13 @@ class SurgeryController extends GetxController {
   String? _boundSurgeryId;
   String? _boundDossierSurgeryId;
   bool _streamsBound = false;
+
+  // Held explicitly rather than via Rx.bindStream: bindStream appends a
+  // subscription and never cancels the previous one, so every dossier opened
+  // would leave a live writer pointed at the same Rxn.
+  final List<StreamSubscription<dynamic>> _dossierSubscriptions =
+      <StreamSubscription<dynamic>>[];
+  StreamSubscription<List<SurgicalProcedure>>? _proceduresSubscription;
 
   SurgeryController(this._surgeryRepo);
 
@@ -569,9 +578,11 @@ class SurgeryController extends GetxController {
   void bindProceduresForSurgery(String surgeryId) {
     if (_boundSurgeryId == surgeryId) return;
     _boundSurgeryId = surgeryId;
-    selectedSurgeryProcedures.bindStream(
-      _surgeryRepo.getSurgeryProcedures(surgeryId),
-    );
+    _proceduresSubscription?.cancel();
+    selectedSurgeryProcedures.clear();
+    _proceduresSubscription = _surgeryRepo
+        .getSurgeryProcedures(surgeryId)
+        .listen(selectedSurgeryProcedures.assignAll);
   }
 
   void bindSurgicalDossier(String surgeryId) {
@@ -579,15 +590,79 @@ class SurgeryController extends GetxController {
     if (_boundDossierSurgeryId == surgeryId) return;
     _boundDossierSurgeryId = surgeryId;
 
-    activeWhoChecklist.bindStream(_surgeryRepo.getWhoChecklist(surgeryId));
-    activeAnesthesiaRecord.bindStream(
-      _surgeryRepo.getSurgicalAnesthesiaRecord(surgeryId),
-    );
-    activeNurseRecord.bindStream(
-      _surgeryRepo.getPerioperativeNurseRecord(surgeryId),
-    );
-    activePacuRecord.bindStream(_surgeryRepo.getPacuRecoveryRecord(surgeryId));
+    // Drop the previous case's subscriptions *and* its values before the new
+    // streams emit. Otherwise the dossier renders the last case's checklist,
+    // anesthesia record and Aldrete score under this patient's banner for as
+    // long as the first emission takes.
+    _cancelDossierSubscriptions();
+    activeWhoChecklist.value = null;
+    activeAnesthesiaRecord.value = null;
+    activeNurseRecord.value = null;
+    activePacuRecord.value = null;
+
+    _dossierSubscriptions.addAll([
+      _surgeryRepo
+          .getWhoChecklist(surgeryId)
+          .listen((v) => activeWhoChecklist.value = v),
+      _surgeryRepo
+          .getSurgicalAnesthesiaRecord(surgeryId)
+          .listen((v) => activeAnesthesiaRecord.value = v),
+      _surgeryRepo
+          .getPerioperativeNurseRecord(surgeryId)
+          .listen((v) => activeNurseRecord.value = v),
+      _surgeryRepo
+          .getPacuRecoveryRecord(surgeryId)
+          .listen((v) => activePacuRecord.value = v),
+    ]);
     bindProceduresForSurgery(surgeryId);
+  }
+
+  void _cancelDossierSubscriptions() {
+    for (final subscription in _dossierSubscriptions) {
+      subscription.cancel();
+    }
+    _dossierSubscriptions.clear();
+  }
+
+  /// The case the dossier streams are currently pointed at, or null if none.
+  String? get boundDossierSurgeryId => _boundDossierSurgeryId;
+
+  // --- Case-scoped dossier accessors ---
+  //
+  // Dossier state lives on this controller, which is a singleton, so a value
+  // can belong to a case other than the one being rendered. Read module state
+  // through these accessors and never off the Rxn directly: they return null
+  // rather than another patient's record.
+
+  WhoSurgicalChecklist? whoChecklistFor(String surgeryId) =>
+      _forSurgery(activeWhoChecklist.value, surgeryId, (r) => r.surgeryId);
+
+  SurgicalAnesthesiaRecord? anesthesiaRecordFor(String surgeryId) =>
+      _forSurgery(activeAnesthesiaRecord.value, surgeryId, (r) => r.surgeryId);
+
+  PerioperativeNurseRecord? nurseRecordFor(String surgeryId) =>
+      _forSurgery(activeNurseRecord.value, surgeryId, (r) => r.surgeryId);
+
+  PacuRecoveryRecord? pacuRecordFor(String surgeryId) =>
+      _forSurgery(activePacuRecord.value, surgeryId, (r) => r.surgeryId);
+
+  List<SurgicalProcedure> proceduresFor(String surgeryId) {
+    if (surgeryId.isEmpty) return const [];
+    return selectedSurgeryProcedures
+        .where((p) => p.surgeryId == surgeryId)
+        .toList();
+  }
+
+  T? _forSurgery<T>(T? record, String surgeryId, String Function(T) surgeryIdOf) {
+    if (record == null || surgeryId.isEmpty) return null;
+    return surgeryIdOf(record) == surgeryId ? record : null;
+  }
+
+  @override
+  void onClose() {
+    _cancelDossierSubscriptions();
+    _proceduresSubscription?.cancel();
+    super.onClose();
   }
 
   Future<void> saveWhoChecklist(WhoSurgicalChecklist checklist) async {

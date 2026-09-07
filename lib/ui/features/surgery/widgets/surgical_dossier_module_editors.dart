@@ -431,14 +431,16 @@ class _AddCountItemModalDialogState extends State<AddCountItemModalDialog> {
     final initial = int.tryParse(_initialCountCtrl.text) ?? 0;
     final added = int.tryParse(_addedCountCtrl.text) ?? 0;
     final finalCount = int.tryParse(_finalCountCtrl.text) ?? 0;
-    final isCorrect = _isCorrect && (initial + added == finalCount);
 
+    // [isCorrect] carries only the team's flag. The arithmetic is derived by
+    // SurgicalCountItem.reconciles, so baking it in here would leave a row
+    // permanently marked as a discrepancy even after the count is corrected.
     final item = SurgicalCountItem(
       itemName: name,
       initialCount: initial,
       addedCount: added,
       finalCount: finalCount,
-      isCorrect: isCorrect,
+      isCorrect: _isCorrect,
     );
 
     widget.onAdd(item);
@@ -641,14 +643,21 @@ class _QuickAldreteModalDialogState extends State<QuickAldreteModalDialog> {
   Future<void> _handleSave() async {
     setState(() => _isSaving = true);
     try {
-      final updated = PacuRecoveryRecord(
-        id: widget.existingRecord?.id ?? '',
-        surgeryId: widget.surgeryId,
-        patientId: widget.patientId,
-        encounterId: widget.encounterId,
+      // Start from the existing record so fields this form does not show
+      // (airway patency, oxygen therapy, nausea, shivering, handover nurse,
+      // attribution) survive the save.
+      final base = widget.existingRecord ??
+          PacuRecoveryRecord.seed(
+            surgeryId: widget.surgeryId,
+            patientId: widget.patientId,
+            encounterId: widget.encounterId,
+          );
+      final updated = base.copyWith(
         pacuNurseName: _nurseNameCtrl.text.trim(),
-        admissionTime: widget.existingRecord?.admissionTime ?? DateTime.now(),
-        dischargeTime: isDischargeReady ? DateTime.now() : widget.existingRecord?.dischargeTime,
+        admissionTime: base.admissionTime ?? DateTime.now(),
+        // NOTE: unchanged behaviour — still re-stamps discharge time on every
+        // save once the score reaches 9. Tracked separately; out of scope here.
+        dischargeTime: isDischargeReady ? DateTime.now() : base.dischargeTime,
         initialAldreteScore: widget.existingRecord?.initialAldreteScore ?? totalScore,
         dischargeAldreteScore: totalScore,
         aldreteDetails: AldreteScore(
@@ -662,7 +671,6 @@ class _QuickAldreteModalDialogState extends State<QuickAldreteModalDialog> {
         dischargeDestination: _destination,
         dischargeCriteriaMet: isDischargeReady,
         pacuClinicalNotes: _notesCtrl.text.trim(),
-        createdAt: widget.existingRecord?.createdAt ?? DateTime.now(),
         updatedAt: DateTime.now(),
       );
 
@@ -934,3 +942,1980 @@ class _QuickAldreteModalDialogState extends State<QuickAldreteModalDialog> {
     );
   }
 }
+
+// ============================================================================
+// 4. WHO SAFETY CHECKLIST MODAL DIALOG
+// ============================================================================
+
+class WhoChecklistFormDialog extends StatefulWidget {
+  final WhoSurgicalChecklist? existingChecklist;
+  final String surgeryId;
+  final String patientId;
+  final String encounterId;
+
+  const WhoChecklistFormDialog({
+    super.key,
+    this.existingChecklist,
+    required this.surgeryId,
+    required this.patientId,
+    required this.encounterId,
+  });
+
+  static Future<bool?> show(
+    BuildContext context, {
+    WhoSurgicalChecklist? existingChecklist,
+    required String surgeryId,
+    required String patientId,
+    required String encounterId,
+  }) {
+    return showDialog<bool>(
+      context: context,
+      builder: (ctx) => WhoChecklistFormDialog(
+        existingChecklist: existingChecklist,
+        surgeryId: surgeryId,
+        patientId: patientId,
+        encounterId: encounterId,
+      ),
+    );
+  }
+
+  @override
+  State<WhoChecklistFormDialog> createState() => _WhoChecklistFormDialogState();
+}
+
+class _WhoChecklistFormDialogState extends State<WhoChecklistFormDialog>
+    with SingleTickerProviderStateMixin {
+  final SurgeryController _surgeryCtrl = Get.find<SurgeryController>();
+  late TabController _phaseTabController;
+
+  late SignInChecklist _signIn;
+  late TimeOutChecklist _timeOut;
+  late SignOutChecklist _signOut;
+  bool _isSaving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _phaseTabController = TabController(length: 3, vsync: this);
+    final existing = widget.existingChecklist;
+    _signIn = existing?.signIn ?? const SignInChecklist();
+    _timeOut = existing?.timeOut ?? const TimeOutChecklist();
+    _signOut = existing?.signOut ?? const SignOutChecklist();
+  }
+
+  @override
+  void dispose() {
+    _phaseTabController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _handleSave() async {
+    setState(() => _isSaving = true);
+    try {
+      final updated = WhoSurgicalChecklist(
+        id: widget.existingChecklist?.id ?? '',
+        surgeryId: widget.surgeryId,
+        patientId: widget.patientId,
+        encounterId: widget.encounterId,
+        signIn: _signIn,
+        timeOut: _timeOut,
+        signOut: _signOut,
+        signInCompleted: _signIn.isComplete,
+        timeOutCompleted: _timeOut.isComplete,
+        signOutCompleted: _signOut.isComplete,
+        createdAt: widget.existingChecklist?.createdAt ?? DateTime.now(),
+        updatedAt: DateTime.now(),
+      );
+
+      await _surgeryCtrl.saveWhoChecklist(updated);
+
+      if (mounted) {
+        Navigator.of(context).pop(true);
+        Get.snackbar(
+          'WHO Checklist Saved',
+          'Safe Surgery checklist verified and saved.',
+          backgroundColor: const Color(0xFF10B981).withValues(alpha: 0.9),
+          colorText: Colors.white,
+          snackPosition: SnackPosition.BOTTOM,
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        Get.snackbar(
+          'Error',
+          'Could not save WHO checklist: $e',
+          backgroundColor: Colors.red.withValues(alpha: 0.9),
+          colorText: Colors.white,
+          snackPosition: SnackPosition.BOTTOM,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 720, maxHeight: 780),
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Header
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF06B6D4).withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Icon(LucideIcons.shieldCheck, color: Color(0xFF06B6D4), size: 20),
+                  ),
+                  const SizedBox(width: 12),
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'WHO Safe Surgery Checklist',
+                          style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                        ),
+                        Text(
+                          'World Health Organization Perioperative Patient Safety Protocol',
+                          style: TextStyle(fontSize: 12, color: Colors.grey),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(LucideIcons.x, size: 20),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+
+              // Sub-Tabs for the 3 phases
+              Container(
+                decoration: BoxDecoration(
+                  color: Colors.grey.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: TabBar(
+                  controller: _phaseTabController,
+                  indicatorSize: TabBarIndicatorSize.tab,
+                  indicator: BoxDecoration(
+                    color: const Color(0xFF06B6D4),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  labelColor: Colors.white,
+                  unselectedLabelColor: Colors.grey[700],
+                  labelStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                  tabs: [
+                    Tab(
+                      text: '1. Sign In (${_signIn.isComplete ? "✓ Done" : "Pending"})',
+                    ),
+                    Tab(
+                      text: '2. Time Out (${_timeOut.isComplete ? "✓ Done" : "Pending"})',
+                    ),
+                    Tab(
+                      text: '3. Sign Out (${_signOut.isComplete ? "✓ Done" : "Pending"})',
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+
+              // Tab Views
+              Expanded(
+                child: TabBarView(
+                  controller: _phaseTabController,
+                  children: [
+                    _buildSignInForm(),
+                    _buildTimeOutForm(),
+                    _buildSignOutForm(),
+                  ],
+                ),
+              ),
+              const Divider(height: 24),
+
+              // Actions
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    onPressed: _isSaving ? null : () => Navigator.of(context).pop(),
+                    child: const Text('Cancel'),
+                  ),
+                  const SizedBox(width: 12),
+                  ElevatedButton.icon(
+                    onPressed: _isSaving ? null : _handleSave,
+                    icon: _isSaving
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                          )
+                        : const Icon(LucideIcons.save, size: 16),
+                    label: Text(_isSaving ? 'Saving...' : 'Save WHO Checklist'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF06B6D4),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSignInForm() {
+    return SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: const Color(0xFF06B6D4).withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: const Row(
+              children: [
+                Icon(LucideIcons.clock, size: 16, color: Color(0xFF06B6D4)),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Phase 1: Sign In — Conducted Before Induction of Anesthesia (with nurse & anesthetist)',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF0E7490)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          _buildCheckTile(
+            title: 'Patient Confirmed Identity, Site, Procedure & Consent',
+            value: _signIn.patientConfirmed,
+            onChanged: (v) => setState(() => _signIn = _signIn.copyWith(patientConfirmed: v)),
+          ),
+          _buildCheckTile(
+            title: 'Surgical Site Marked / Not Applicable',
+            value: _signIn.siteMarked,
+            onChanged: (v) => setState(() => _signIn = _signIn.copyWith(siteMarked: v)),
+          ),
+          _buildCheckTile(
+            title: 'Pulse Oximeter on Patient and Functioning',
+            value: _signIn.pulseOxOn,
+            onChanged: (v) => setState(() => _signIn = _signIn.copyWith(pulseOxOn: v)),
+          ),
+          _buildCheckTile(
+            title: 'Anesthesia Machine & Medication Check Complete',
+            value: _signIn.anesthesiaCheckDone,
+            onChanged: (v) => setState(() => _signIn = _signIn.copyWith(anesthesiaCheckDone: v)),
+          ),
+          _buildCheckTile(
+            title: 'Does Patient Have a Known Allergy? (Verified & Noted)',
+            value: _signIn.knownAllergy,
+            onChanged: (v) => setState(() => _signIn = _signIn.copyWith(knownAllergy: v)),
+          ),
+          _buildCheckTile(
+            title: 'Difficult Airway or Aspiration Risk? (Equipment/Assistance Available)',
+            value: _signIn.difficultAirwayRisk,
+            onChanged: (v) => setState(() => _signIn = _signIn.copyWith(difficultAirwayRisk: v)),
+          ),
+          _buildCheckTile(
+            title: 'Risk of Blood Loss >500 mL (7 mL/kg in children)? (IV Access / Fluids Planned)',
+            value: _signIn.bloodLossRisk,
+            onChanged: (v) => setState(() => _signIn = _signIn.copyWith(bloodLossRisk: v)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTimeOutForm() {
+    return SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: const Color(0xFF3B82F6).withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: const Row(
+              children: [
+                Icon(LucideIcons.alertCircle, size: 16, color: Color(0xFF3B82F6)),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Phase 2: Time Out — Conducted Before Skin Incision (with entire surgical team)',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF1D4ED8)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          _buildCheckTile(
+            title: 'Team Members Introduced Themselves by Name and Role',
+            value: _timeOut.teamIntroduced,
+            onChanged: (v) => setState(() => _timeOut = _timeOut.copyWith(teamIntroduced: v)),
+          ),
+          _buildCheckTile(
+            title: 'Confirm Patient Identity, Procedure, and Incision Site',
+            value: _timeOut.patientProcedureConfirmed,
+            onChanged: (v) => setState(() => _timeOut = _timeOut.copyWith(patientProcedureConfirmed: v)),
+          ),
+          _buildCheckTile(
+            title: 'Surgeon Reviews Anticipated Critical Events, Steps & Duration',
+            value: _timeOut.surgeonCriticalReviewed,
+            onChanged: (v) => setState(() => _timeOut = _timeOut.copyWith(surgeonCriticalReviewed: v)),
+          ),
+          _buildCheckTile(
+            title: 'Anesthetist Reviews Patient-Specific Concerns & Resuscitation Plan',
+            value: _timeOut.anesthesiaCriticalReviewed,
+            onChanged: (v) => setState(() => _timeOut = _timeOut.copyWith(anesthesiaCriticalReviewed: v)),
+          ),
+          _buildCheckTile(
+            title: 'Nursing Team Reviews Sterility Indicators & Equipment Availability',
+            value: _timeOut.nurseSterilityReviewed,
+            onChanged: (v) => setState(() => _timeOut = _timeOut.copyWith(nurseSterilityReviewed: v)),
+          ),
+          _buildCheckTile(
+            title: 'Antibiotic Prophylaxis Given within the Last 60 Minutes',
+            value: _timeOut.antibioticWithin60Min,
+            onChanged: (v) => setState(() => _timeOut = _timeOut.copyWith(antibioticWithin60Min: v)),
+          ),
+          _buildCheckTile(
+            title: 'Essential Diagnostic Imaging Displayed in OR',
+            value: _timeOut.imagingDisplayed,
+            onChanged: (v) => setState(() => _timeOut = _timeOut.copyWith(imagingDisplayed: v)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSignOutForm() {
+    return SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: const Color(0xFF10B981).withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: const Row(
+              children: [
+                Icon(LucideIcons.checkCircle2, size: 16, color: Color(0xFF10B981)),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Phase 3: Sign Out — Conducted Before Patient Leaves Operating Room',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF047857)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          _buildCheckTile(
+            title: 'Nurse Verbally Confirms Recorded Name of the Procedure',
+            value: _signOut.procedureConfirmed,
+            onChanged: (v) => setState(() => _signOut = _signOut.copyWith(procedureConfirmed: v)),
+          ),
+          _buildCheckTile(
+            title: 'Instrument, Sponge, and Needle Counts are Correct & Reconciled',
+            value: _signOut.countsCorrect,
+            onChanged: (v) => setState(() => _signOut = _signOut.copyWith(countsCorrect: v)),
+          ),
+          _buildCheckTile(
+            title: 'Surgical Specimen Labeled Aloud (including patient name)',
+            value: _signOut.specimenLabeled,
+            onChanged: (v) => setState(() => _signOut = _signOut.copyWith(specimenLabeled: v)),
+          ),
+          _buildCheckTile(
+            title: 'Equipment Malfunctions or Issues Addressed / Reported',
+            value: _signOut.equipmentIssues,
+            onChanged: (v) => setState(() => _signOut = _signOut.copyWith(equipmentIssues: v)),
+          ),
+          _buildCheckTile(
+            title: 'Key Concerns for Recovery and Post-Op Management Reviewed',
+            value: _signOut.recoveryKeyConcernsReviewed,
+            onChanged: (v) => setState(() => _signOut = _signOut.copyWith(recoveryKeyConcernsReviewed: v)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCheckTile({
+    required String title,
+    required bool value,
+    required ValueChanged<bool> onChanged,
+  }) {
+    return Card(
+      elevation: 0,
+      margin: const EdgeInsets.only(bottom: 8),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+        side: BorderSide(
+          color: value ? const Color(0xFF10B981).withValues(alpha: 0.5) : Colors.grey.withValues(alpha: 0.25),
+        ),
+      ),
+      child: CheckboxListTile(
+        dense: true,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        title: Text(
+          title,
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: value ? FontWeight.w600 : FontWeight.normal,
+          ),
+        ),
+        activeColor: const Color(0xFF10B981),
+        value: value,
+        onChanged: (val) => onChanged(val ?? false),
+      ),
+    );
+  }
+}
+
+// ============================================================================
+// 5. INTRAOPERATIVE ANESTHESIA RECORD MODAL DIALOG
+// ============================================================================
+
+class AnesthesiaRecordFormDialog extends StatefulWidget {
+  final SurgicalAnesthesiaRecord? existingRecord;
+  final String surgeryId;
+  final String patientId;
+  final String encounterId;
+  final String defaultAnesthetist;
+
+  const AnesthesiaRecordFormDialog({
+    super.key,
+    this.existingRecord,
+    required this.surgeryId,
+    required this.patientId,
+    required this.encounterId,
+    this.defaultAnesthetist = '',
+  });
+
+  static Future<bool?> show(
+    BuildContext context, {
+    SurgicalAnesthesiaRecord? existingRecord,
+    required String surgeryId,
+    required String patientId,
+    required String encounterId,
+    String defaultAnesthetist = '',
+  }) {
+    return showDialog<bool>(
+      context: context,
+      builder: (ctx) => AnesthesiaRecordFormDialog(
+        existingRecord: existingRecord,
+        surgeryId: surgeryId,
+        patientId: patientId,
+        encounterId: encounterId,
+        defaultAnesthetist: defaultAnesthetist,
+      ),
+    );
+  }
+
+  @override
+  State<AnesthesiaRecordFormDialog> createState() => _AnesthesiaRecordFormDialogState();
+}
+
+class _AnesthesiaRecordFormDialogState extends State<AnesthesiaRecordFormDialog> {
+  final _formKey = GlobalKey<FormState>();
+  final SurgeryController _surgeryCtrl = Get.find<SurgeryController>();
+
+  final TextEditingController _anesthetistNameCtrl = TextEditingController();
+  late String _asaGrade;
+  late bool _isEmergency;
+  late String _mallampatiClass;
+  final TextEditingController _npoSolidsCtrl = TextEditingController();
+  final TextEditingController _npoLiquidsCtrl = TextEditingController();
+  late String _primaryTechnique;
+  late String _airwayDevice;
+  final TextEditingController _maintenanceAgentsCtrl = TextEditingController();
+  final TextEditingController _crystalloidsCtrl = TextEditingController();
+  final TextEditingController _colloidsCtrl = TextEditingController();
+  final TextEditingController _bloodProductsCtrl = TextEditingController();
+  final TextEditingController _eblCtrl = TextEditingController();
+  final TextEditingController _urineOutputCtrl = TextEditingController();
+  final TextEditingController _anesthesiaNotesCtrl = TextEditingController();
+  bool _isSaving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final rec = widget.existingRecord;
+    _anesthetistNameCtrl.text = rec?.anesthetistName ?? widget.defaultAnesthetist;
+    _asaGrade = rec?.asaGrade ?? 'ASA I';
+    _isEmergency = rec?.isEmergency ?? false;
+    _mallampatiClass = rec?.mallampatiClass ?? 'Class I';
+    _npoSolidsCtrl.text = rec?.npoHoursSolids?.toString() ?? '6';
+    _npoLiquidsCtrl.text = rec?.npoHoursLiquids?.toString() ?? '2';
+    _primaryTechnique = rec?.primaryTechnique ?? 'General Anesthesia (ETT)';
+    _airwayDevice = rec?.airwayDevice ?? 'Endotracheal Tube';
+    _maintenanceAgentsCtrl.text = rec?.maintenanceAgents ?? 'Sevoflurane, Fentanyl';
+    _crystalloidsCtrl.text = rec?.crystalloidsMl.toString() ?? '1000';
+    _colloidsCtrl.text = rec?.colloidsMl.toString() ?? '0';
+    _bloodProductsCtrl.text = rec?.bloodProductsMl.toString() ?? '0';
+    _eblCtrl.text = rec?.estimatedBloodLossMl.toString() ?? '100';
+    _urineOutputCtrl.text = rec?.urineOutputMl.toString() ?? '150';
+    _anesthesiaNotesCtrl.text = rec?.intraOpEvents ?? '';
+  }
+
+  @override
+  void dispose() {
+    _anesthetistNameCtrl.dispose();
+    _npoSolidsCtrl.dispose();
+    _npoLiquidsCtrl.dispose();
+    _maintenanceAgentsCtrl.dispose();
+    _crystalloidsCtrl.dispose();
+    _colloidsCtrl.dispose();
+    _bloodProductsCtrl.dispose();
+    _eblCtrl.dispose();
+    _urineOutputCtrl.dispose();
+    _anesthesiaNotesCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _handleSave() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() => _isSaving = true);
+
+    try {
+      final updated = SurgicalAnesthesiaRecord(
+        id: widget.existingRecord?.id ?? '',
+        surgeryId: widget.surgeryId,
+        patientId: widget.patientId,
+        encounterId: widget.encounterId,
+        asaGrade: _asaGrade,
+        isEmergency: _isEmergency,
+        mallampatiClass: _mallampatiClass,
+        npoHoursSolids: int.tryParse(_npoSolidsCtrl.text),
+        npoHoursLiquids: int.tryParse(_npoLiquidsCtrl.text),
+        primaryTechnique: _primaryTechnique,
+        airwayDevice: _airwayDevice,
+        anesthetistName: _anesthetistNameCtrl.text.trim(),
+        maintenanceAgents: _maintenanceAgentsCtrl.text.trim(),
+        crystalloidsMl: int.tryParse(_crystalloidsCtrl.text) ?? 0,
+        colloidsMl: int.tryParse(_colloidsCtrl.text) ?? 0,
+        bloodProductsMl: int.tryParse(_bloodProductsCtrl.text) ?? 0,
+        estimatedBloodLossMl: int.tryParse(_eblCtrl.text) ?? 0,
+        urineOutputMl: int.tryParse(_urineOutputCtrl.text) ?? 0,
+        intraOpEvents: _anesthesiaNotesCtrl.text.trim(),
+        createdAt: widget.existingRecord?.createdAt ?? DateTime.now(),
+        updatedAt: DateTime.now(),
+      );
+
+      await _surgeryCtrl.saveAnesthesiaRecord(updated);
+
+      if (mounted) {
+        Navigator.of(context).pop(true);
+        Get.snackbar(
+          'Anesthesia Record Saved',
+          'Intraoperative anesthesia record updated successfully.',
+          backgroundColor: const Color(0xFF8B5CF6).withValues(alpha: 0.9),
+          colorText: Colors.white,
+          snackPosition: SnackPosition.BOTTOM,
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        Get.snackbar(
+          'Error',
+          'Could not save anesthesia record: $e',
+          backgroundColor: Colors.red.withValues(alpha: 0.9),
+          colorText: Colors.white,
+          snackPosition: SnackPosition.BOTTOM,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 780, maxHeight: 820),
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Form(
+            key: _formKey,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Header
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF8B5CF6).withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: const Icon(LucideIcons.syringe, color: Color(0xFF8B5CF6), size: 20),
+                    ),
+                    const SizedBox(width: 12),
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Intraoperative Anesthesia Record',
+                            style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                          ),
+                          Text(
+                            'Pre-op risk grading, airway management, fluid balance & intraoperative vitals',
+                            style: TextStyle(fontSize: 12, color: Colors.grey),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(LucideIcons.x, size: 20),
+                      onPressed: () => Navigator.of(context).pop(),
+                    ),
+                  ],
+                ),
+                const Divider(height: 24),
+
+                // Form scrollable body
+                Expanded(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // Row 1: Anesthetist & Emergency
+                        Row(
+                          children: [
+                            Expanded(
+                              flex: 3,
+                              child: TextFormField(
+                                controller: _anesthetistNameCtrl,
+                                decoration: const InputDecoration(
+                                  labelText: 'Anesthetist / Provider Name',
+                                  prefixIcon: Icon(LucideIcons.user, size: 18),
+                                  border: OutlineInputBorder(),
+                                  isDense: true,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              flex: 2,
+                              child: SwitchListTile(
+                                contentPadding: EdgeInsets.zero,
+                                dense: true,
+                                title: const Text('Emergency (E)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                                subtitle: const Text('Add "E" suffix to ASA', style: TextStyle(fontSize: 11)),
+                                value: _isEmergency,
+                                activeThumbColor: Colors.red,
+                                onChanged: (val) => setState(() => _isEmergency = val),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+
+                        // Row 2: ASA Grade & Mallampati
+                        Row(
+                          children: [
+                            Expanded(
+                              child: DropdownButtonFormField<String>(
+                                initialValue: _asaGrade,
+                                decoration: const InputDecoration(
+                                  labelText: 'ASA Physical Status',
+                                  border: OutlineInputBorder(),
+                                  isDense: true,
+                                ),
+                                items: [
+                                  'ASA I',
+                                  'ASA II',
+                                  'ASA III',
+                                  'ASA IV',
+                                  'ASA V',
+                                  'ASA VI',
+                                ].map((a) => DropdownMenuItem(value: a, child: Text(a, style: const TextStyle(fontSize: 13)))).toList(),
+                                onChanged: (val) {
+                                  if (val != null) setState(() => _asaGrade = val);
+                                },
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: DropdownButtonFormField<String>(
+                                initialValue: _mallampatiClass,
+                                decoration: const InputDecoration(
+                                  labelText: 'Mallampati Airway Class',
+                                  border: OutlineInputBorder(),
+                                  isDense: true,
+                                ),
+                                items: [
+                                  'Class I',
+                                  'Class II',
+                                  'Class III',
+                                  'Class IV',
+                                ].map((m) => DropdownMenuItem(value: m, child: Text(m, style: const TextStyle(fontSize: 13)))).toList(),
+                                onChanged: (val) {
+                                  if (val != null) setState(() => _mallampatiClass = val);
+                                },
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: TextFormField(
+                                controller: _npoSolidsCtrl,
+                                keyboardType: TextInputType.number,
+                                decoration: const InputDecoration(
+                                  labelText: 'NPO Solids (hrs)',
+                                  border: OutlineInputBorder(),
+                                  isDense: true,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: TextFormField(
+                                controller: _npoLiquidsCtrl,
+                                keyboardType: TextInputType.number,
+                                decoration: const InputDecoration(
+                                  labelText: 'NPO Liquids (hrs)',
+                                  border: OutlineInputBorder(),
+                                  isDense: true,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+
+                        // Row 3: Technique & Airway
+                        Row(
+                          children: [
+                            Expanded(
+                              child: DropdownButtonFormField<String>(
+                                initialValue: _primaryTechnique,
+                                decoration: const InputDecoration(
+                                  labelText: 'Primary Anesthetic Technique',
+                                  border: OutlineInputBorder(),
+                                  isDense: true,
+                                ),
+                                items: [
+                                  'General Anesthesia (ETT)',
+                                  'General Anesthesia (LMA)',
+                                  'Spinal Anesthesia',
+                                  'Epidural Anesthesia',
+                                  'Combined Spinal-Epidural',
+                                  'Regional Nerve Block',
+                                  'MAC / Procedural Sedation',
+                                  'Local Infiltration Only',
+                                ].map((t) => DropdownMenuItem(value: t, child: Text(t, style: const TextStyle(fontSize: 13)))).toList(),
+                                onChanged: (val) {
+                                  if (val != null) setState(() => _primaryTechnique = val);
+                                },
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: DropdownButtonFormField<String>(
+                                initialValue: _airwayDevice,
+                                decoration: const InputDecoration(
+                                  labelText: 'Airway Device',
+                                  border: OutlineInputBorder(),
+                                  isDense: true,
+                                ),
+                                items: [
+                                  'Endotracheal Tube',
+                                  'Laryngeal Mask Airway',
+                                  'Face Mask / Oral Airway',
+                                  'Tracheostomy',
+                                  'Nasal Cannula / O2 Mask',
+                                  'None / Spontaneous',
+                                ].map((d) => DropdownMenuItem(value: d, child: Text(d, style: const TextStyle(fontSize: 13)))).toList(),
+                                onChanged: (val) {
+                                  if (val != null) setState(() => _airwayDevice = val);
+                                },
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+
+                        // Maintenance Agents
+                        TextFormField(
+                          controller: _maintenanceAgentsCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Maintenance Agents / Volatiles / Infusions',
+                            hintText: 'e.g., Sevoflurane 2%, Propofol TCI, Fentanyl, Rocuronium',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+
+                        // Fluids Section Header
+                        const Text(
+                          'Intraoperative Fluid Intake & Output',
+                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF8B5CF6)),
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextFormField(
+                                controller: _crystalloidsCtrl,
+                                keyboardType: TextInputType.number,
+                                decoration: const InputDecoration(
+                                  labelText: 'Crystalloids (mL)',
+                                  border: OutlineInputBorder(),
+                                  isDense: true,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: TextFormField(
+                                controller: _colloidsCtrl,
+                                keyboardType: TextInputType.number,
+                                decoration: const InputDecoration(
+                                  labelText: 'Colloids (mL)',
+                                  border: OutlineInputBorder(),
+                                  isDense: true,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: TextFormField(
+                                controller: _bloodProductsCtrl,
+                                keyboardType: TextInputType.number,
+                                decoration: const InputDecoration(
+                                  labelText: 'Blood Products (mL)',
+                                  border: OutlineInputBorder(),
+                                  isDense: true,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: TextFormField(
+                                controller: _eblCtrl,
+                                keyboardType: TextInputType.number,
+                                decoration: const InputDecoration(
+                                  labelText: 'Est. Blood Loss (mL)',
+                                  border: OutlineInputBorder(),
+                                  isDense: true,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: TextFormField(
+                                controller: _urineOutputCtrl,
+                                keyboardType: TextInputType.number,
+                                decoration: const InputDecoration(
+                                  labelText: 'Urine Output (mL)',
+                                  border: OutlineInputBorder(),
+                                  isDense: true,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 16),
+
+                        // Intra-Op Notes
+                        TextFormField(
+                          controller: _anesthesiaNotesCtrl,
+                          maxLines: 3,
+                          decoration: const InputDecoration(
+                            labelText: 'Intraoperative Events, Vitals Stability & Anesthesia Notes',
+                            hintText: 'Hemodynamic events, vasopressors, blood gas values, emergence details...',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const Divider(height: 24),
+
+                // Actions
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    TextButton(
+                      onPressed: _isSaving ? null : () => Navigator.of(context).pop(),
+                      child: const Text('Cancel'),
+                    ),
+                    const SizedBox(width: 12),
+                    ElevatedButton.icon(
+                      onPressed: _isSaving ? null : _handleSave,
+                      icon: _isSaving
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                            )
+                          : const Icon(LucideIcons.save, size: 16),
+                      label: Text(_isSaving ? 'Saving...' : 'Save Anesthesia Record'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF8B5CF6),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ============================================================================
+// 6. OPERATIVE REPORT & PROCEDURES MODAL DIALOG
+// ============================================================================
+
+class OperativeReportFormDialog extends StatefulWidget {
+  final SurgicalProcedure? primaryProcedure;
+  final SurgeryActionOrder surgery;
+  final String surgeryId;
+  final String patientId;
+  final String encounterId;
+
+  const OperativeReportFormDialog({
+    super.key,
+    this.primaryProcedure,
+    required this.surgery,
+    required this.surgeryId,
+    required this.patientId,
+    required this.encounterId,
+  });
+
+  static Future<bool?> show(
+    BuildContext context, {
+    SurgicalProcedure? primaryProcedure,
+    required SurgeryActionOrder surgery,
+    required String surgeryId,
+    required String patientId,
+    required String encounterId,
+  }) {
+    return showDialog<bool>(
+      context: context,
+      builder: (ctx) => OperativeReportFormDialog(
+        primaryProcedure: primaryProcedure,
+        surgery: surgery,
+        surgeryId: surgeryId,
+        patientId: patientId,
+        encounterId: encounterId,
+      ),
+    );
+  }
+
+  @override
+  State<OperativeReportFormDialog> createState() => _OperativeReportFormDialogState();
+}
+
+class _OperativeReportFormDialogState extends State<OperativeReportFormDialog> {
+  final _formKey = GlobalKey<FormState>();
+  final SurgeryController _surgeryCtrl = Get.find<SurgeryController>();
+
+  final TextEditingController _procNameCtrl = TextEditingController();
+  final TextEditingController _surgeonNameCtrl = TextEditingController();
+  final TextEditingController _assistantNameCtrl = TextEditingController();
+  final TextEditingController _preOpDiagCtrl = TextEditingController();
+  final TextEditingController _postOpDiagCtrl = TextEditingController();
+  final TextEditingController _findingsCtrl = TextEditingController();
+  final TextEditingController _procedureDescriptionCtrl = TextEditingController();
+  final TextEditingController _surgicalNotesCtrl = TextEditingController();
+  final TextEditingController _postOpPlanCtrl = TextEditingController();
+  bool _isSaving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final p = widget.primaryProcedure;
+    final s = widget.surgery;
+    _procNameCtrl.text = (p != null && p.procedureName.isNotEmpty) ? p.procedureName : s.procedureName;
+    _surgeonNameCtrl.text = (p != null && p.surgeonName != null && p.surgeonName!.isNotEmpty) ? p.surgeonName! : s.surgeonName;
+    _assistantNameCtrl.text = p?.assistantName ?? s.assistantSurgeon ?? '';
+    _preOpDiagCtrl.text = p?.preOpDiagnosis ?? s.preOpDiagnosis ?? '';
+    _postOpDiagCtrl.text = p?.postOpDiagnosis ?? s.postOpDiagnosis ?? '';
+    _findingsCtrl.text = p?.findings ?? s.findings ?? '';
+    _procedureDescriptionCtrl.text = p?.procedureDescription ?? s.procedureDescription ?? '';
+    _surgicalNotesCtrl.text = p?.surgicalNotes ?? s.surgicalNotes ?? '';
+    _postOpPlanCtrl.text = p?.postOpPlan ?? s.postOpPlan ?? '';
+  }
+
+  @override
+  void dispose() {
+    _procNameCtrl.dispose();
+    _surgeonNameCtrl.dispose();
+    _assistantNameCtrl.dispose();
+    _preOpDiagCtrl.dispose();
+    _postOpDiagCtrl.dispose();
+    _findingsCtrl.dispose();
+    _procedureDescriptionCtrl.dispose();
+    _surgicalNotesCtrl.dispose();
+    _postOpPlanCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _handleSave() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() => _isSaving = true);
+
+    try {
+      final p = widget.primaryProcedure;
+      if (p != null) {
+        final updated = p.copyWith(
+          procedureName: _procNameCtrl.text.trim().isNotEmpty ? _procNameCtrl.text.trim() : p.procedureName,
+          surgeonName: _surgeonNameCtrl.text.trim().isNotEmpty ? _surgeonNameCtrl.text.trim() : p.surgeonName,
+          assistantName: _assistantNameCtrl.text.trim(),
+          preOpDiagnosis: _preOpDiagCtrl.text.trim(),
+          postOpDiagnosis: _postOpDiagCtrl.text.trim(),
+          findings: _findingsCtrl.text.trim(),
+          procedureDescription: _procedureDescriptionCtrl.text.trim(),
+          surgicalNotes: _surgicalNotesCtrl.text.trim(),
+          postOpPlan: _postOpPlanCtrl.text.trim(),
+        );
+        await _surgeryCtrl.updateProcedure(updated);
+      } else {
+        await _surgeryCtrl.addProcedure(
+          surgeryId: widget.surgeryId,
+          patientId: widget.patientId,
+          encounterId: widget.encounterId,
+          procedureName: _procNameCtrl.text.trim().isNotEmpty ? _procNameCtrl.text.trim() : 'Surgical Procedure',
+          isPrimary: true,
+          surgeonName: _surgeonNameCtrl.text.trim(),
+          assistantName: _assistantNameCtrl.text.trim(),
+          preOpDiagnosis: _preOpDiagCtrl.text.trim(),
+          postOpDiagnosis: _postOpDiagCtrl.text.trim(),
+          findings: _findingsCtrl.text.trim(),
+          procedureDescription: _procedureDescriptionCtrl.text.trim(),
+          surgicalNotes: _surgicalNotesCtrl.text.trim(),
+          postOpPlan: _postOpPlanCtrl.text.trim(),
+        );
+      }
+
+      if (mounted) {
+        Navigator.of(context).pop(true);
+        Get.snackbar(
+          'Operative Report Saved',
+          'Surgeon operative report updated successfully.',
+          backgroundColor: const Color(0xFF3B82F6).withValues(alpha: 0.9),
+          colorText: Colors.white,
+          snackPosition: SnackPosition.BOTTOM,
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        Get.snackbar(
+          'Error',
+          'Could not save operative report: $e',
+          backgroundColor: Colors.red.withValues(alpha: 0.9),
+          colorText: Colors.white,
+          snackPosition: SnackPosition.BOTTOM,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 820, maxHeight: 860),
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Form(
+            key: _formKey,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Header
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF3B82F6).withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: const Icon(LucideIcons.fileText, color: Color(0xFF3B82F6), size: 20),
+                    ),
+                    const SizedBox(width: 12),
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Surgeon Operative Report',
+                            style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                          ),
+                          Text(
+                            'Surgical procedure details, intra-op findings, technique & post-op instructions',
+                            style: TextStyle(fontSize: 12, color: Colors.grey),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(LucideIcons.x, size: 20),
+                      onPressed: () => Navigator.of(context).pop(),
+                    ),
+                  ],
+                ),
+                const Divider(height: 24),
+
+                // Body
+                Expanded(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // Procedure Name
+                        TextFormField(
+                          controller: _procNameCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Procedure Name *',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                          validator: (val) => (val == null || val.trim().isEmpty) ? 'Please enter procedure name' : null,
+                        ),
+                        const SizedBox(height: 14),
+
+                        // Surgeons
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextFormField(
+                                controller: _surgeonNameCtrl,
+                                decoration: const InputDecoration(
+                                  labelText: 'Lead Surgeon *',
+                                  prefixIcon: Icon(LucideIcons.user, size: 18),
+                                  border: OutlineInputBorder(),
+                                  isDense: true,
+                                ),
+                                validator: (val) => (val == null || val.trim().isEmpty) ? 'Please enter surgeon name' : null,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: TextFormField(
+                                controller: _assistantNameCtrl,
+                                decoration: const InputDecoration(
+                                  labelText: 'Assistant Surgeon(s)',
+                                  prefixIcon: Icon(LucideIcons.users, size: 18),
+                                  border: OutlineInputBorder(),
+                                  isDense: true,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+
+                        // Diagnoses
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextFormField(
+                                controller: _preOpDiagCtrl,
+                                decoration: const InputDecoration(
+                                  labelText: 'Pre-operative Diagnosis',
+                                  border: OutlineInputBorder(),
+                                  isDense: true,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: TextFormField(
+                                controller: _postOpDiagCtrl,
+                                decoration: const InputDecoration(
+                                  labelText: 'Post-operative Diagnosis',
+                                  border: OutlineInputBorder(),
+                                  isDense: true,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+
+                        // Findings
+                        TextFormField(
+                          controller: _findingsCtrl,
+                          maxLines: 2,
+                          decoration: const InputDecoration(
+                            labelText: 'Intraoperative Findings',
+                            hintText: 'Tissue appearance, lesions, bleeding sources, anatomical anomalies...',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+
+                        // Operative Technique
+                        TextFormField(
+                          controller: _procedureDescriptionCtrl,
+                          maxLines: 4,
+                          decoration: const InputDecoration(
+                            labelText: 'Operative Technique & Procedure Description',
+                            hintText: 'Incision, approach, dissection, resection/repair, hemostasis, closure technique...',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+
+                        // Surgical Notes
+                        TextFormField(
+                          controller: _surgicalNotesCtrl,
+                          maxLines: 2,
+                          decoration: const InputDecoration(
+                            labelText: 'Intraoperative Surgical Notes & Specimen Handled',
+                            hintText: 'Specimens sent for histology, frozen sections, implants inserted...',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+
+                        // Post-Op Plan
+                        TextFormField(
+                          controller: _postOpPlanCtrl,
+                          maxLines: 3,
+                          decoration: const InputDecoration(
+                            labelText: 'Post-operative Plan, Orders & Drain Management',
+                            hintText: 'Antibiotics, DVT prophylaxis, drain removal criteria, dressing changes, ward follow-up...',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const Divider(height: 24),
+
+                // Actions
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    TextButton(
+                      onPressed: _isSaving ? null : () => Navigator.of(context).pop(),
+                      child: const Text('Cancel'),
+                    ),
+                    const SizedBox(width: 12),
+                    ElevatedButton.icon(
+                      onPressed: _isSaving ? null : _handleSave,
+                      icon: _isSaving
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                            )
+                          : const Icon(LucideIcons.save, size: 16),
+                      label: Text(_isSaving ? 'Saving...' : 'Save Operative Report'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF3B82F6),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ============================================================================
+// 7. PERIOPERATIVE NURSING MODAL DIALOG
+// ============================================================================
+
+class NursingRecordFormDialog extends StatefulWidget {
+  final PerioperativeNurseRecord? existingRecord;
+  final String surgeryId;
+  final String patientId;
+  final String encounterId;
+  final List<SurgicalCountItem>? currentCounts;
+
+  const NursingRecordFormDialog({
+    super.key,
+    this.existingRecord,
+    required this.surgeryId,
+    required this.patientId,
+    required this.encounterId,
+    this.currentCounts,
+  });
+
+  static Future<bool?> show(
+    BuildContext context, {
+    PerioperativeNurseRecord? existingRecord,
+    required String surgeryId,
+    required String patientId,
+    required String encounterId,
+    List<SurgicalCountItem>? currentCounts,
+  }) {
+    return showDialog<bool>(
+      context: context,
+      builder: (ctx) => NursingRecordFormDialog(
+        existingRecord: existingRecord,
+        surgeryId: surgeryId,
+        patientId: patientId,
+        encounterId: encounterId,
+        currentCounts: currentCounts,
+      ),
+    );
+  }
+
+  @override
+  State<NursingRecordFormDialog> createState() => _NursingRecordFormDialogState();
+}
+
+class _NursingRecordFormDialogState extends State<NursingRecordFormDialog> {
+  final _formKey = GlobalKey<FormState>();
+  final SurgeryController _surgeryCtrl = Get.find<SurgeryController>();
+
+  final TextEditingController _scrubNurseCtrl = TextEditingController();
+  final TextEditingController _circulatingNurseCtrl = TextEditingController();
+  late String _patientPosition;
+  late String _skinPrep;
+  late String _woundClass;
+  final TextEditingController _nurseNotesCtrl = TextEditingController();
+  bool _isSaving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final rec = widget.existingRecord;
+    _scrubNurseCtrl.text = rec?.scrubNurseName ?? '';
+    _circulatingNurseCtrl.text = rec?.circulatingNurseName ?? '';
+    _patientPosition = rec?.patientPosition ?? 'Supine';
+    _skinPrep = rec?.skinPrepSolution ?? 'Chlorhexidine 2% in Alcohol';
+    _woundClass = rec?.woundClassification ?? 'Class I (Clean)';
+    _nurseNotesCtrl.text = rec?.nurseNotes ?? '';
+  }
+
+  @override
+  void dispose() {
+    _scrubNurseCtrl.dispose();
+    _circulatingNurseCtrl.dispose();
+    _nurseNotesCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _handleSave() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() => _isSaving = true);
+
+    try {
+      final counts = widget.currentCounts ??
+          widget.existingRecord?.countsData ??
+          PerioperativeNurseRecord.standardInitialCounts;
+      // Start from the existing record so fields this form does not show
+      // (drains, specimens, dressing, catheter, pad site, nurse ids,
+      // attribution) survive the save.
+      final base = widget.existingRecord ??
+          PerioperativeNurseRecord.seed(
+            surgeryId: widget.surgeryId,
+            patientId: widget.patientId,
+            encounterId: widget.encounterId,
+          );
+      final updated = base
+          .copyWith(
+            scrubNurseName: _scrubNurseCtrl.text.trim(),
+            circulatingNurseName: _circulatingNurseCtrl.text.trim(),
+            patientPosition: _patientPosition,
+            skinPrepSolution: _skinPrep,
+            woundClassification: _woundClass,
+            nurseNotes: _nurseNotesCtrl.text.trim(),
+          )
+          .withCounts(counts);
+
+      await _surgeryCtrl.saveNurseRecord(updated);
+
+      if (mounted) {
+        Navigator.of(context).pop(true);
+        Get.snackbar(
+          'Nursing Record Saved',
+          'Perioperative nursing setup and notes saved successfully.',
+          backgroundColor: const Color(0xFF10B981).withValues(alpha: 0.9),
+          colorText: Colors.white,
+          snackPosition: SnackPosition.BOTTOM,
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        Get.snackbar(
+          'Error',
+          'Could not save nursing record: $e',
+          backgroundColor: Colors.red.withValues(alpha: 0.9),
+          colorText: Colors.white,
+          snackPosition: SnackPosition.BOTTOM,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 680, maxHeight: 700),
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Form(
+            key: _formKey,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Header
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF10B981).withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: const Icon(LucideIcons.userCheck, color: Color(0xFF10B981), size: 20),
+                    ),
+                    const SizedBox(width: 12),
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Perioperative Nursing Record',
+                            style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                          ),
+                          Text(
+                            'Nursing personnel, patient positioning, skin antisepsis & wound classification',
+                            style: TextStyle(fontSize: 12, color: Colors.grey),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(LucideIcons.x, size: 20),
+                      onPressed: () => Navigator.of(context).pop(),
+                    ),
+                  ],
+                ),
+                const Divider(height: 24),
+
+                // Body
+                Expanded(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // Staff Row
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextFormField(
+                                controller: _scrubNurseCtrl,
+                                decoration: const InputDecoration(
+                                  labelText: 'Scrub Nurse Name',
+                                  prefixIcon: Icon(LucideIcons.user, size: 18),
+                                  border: OutlineInputBorder(),
+                                  isDense: true,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: TextFormField(
+                                controller: _circulatingNurseCtrl,
+                                decoration: const InputDecoration(
+                                  labelText: 'Circulating Nurse Name',
+                                  prefixIcon: Icon(LucideIcons.userCheck, size: 18),
+                                  border: OutlineInputBorder(),
+                                  isDense: true,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+
+                        // Position & Prep
+                        Row(
+                          children: [
+                            Expanded(
+                              child: DropdownButtonFormField<String>(
+                                initialValue: _patientPosition,
+                                decoration: const InputDecoration(
+                                  labelText: 'Patient Position',
+                                  border: OutlineInputBorder(),
+                                  isDense: true,
+                                ),
+                                items: [
+                                  'Supine',
+                                  'Prone',
+                                  'Lateral (Left)',
+                                  'Lateral (Right)',
+                                  'Lithotomy',
+                                  'Trendelenburg',
+                                  'Reverse Trendelenburg',
+                                  'Fowler / Semi-Fowler',
+                                  'Jackknife',
+                                ].map((p) => DropdownMenuItem(value: p, child: Text(p, style: const TextStyle(fontSize: 13)))).toList(),
+                                onChanged: (val) {
+                                  if (val != null) setState(() => _patientPosition = val);
+                                },
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: DropdownButtonFormField<String>(
+                                initialValue: _skinPrep,
+                                decoration: const InputDecoration(
+                                  labelText: 'Skin Prep Solution',
+                                  border: OutlineInputBorder(),
+                                  isDense: true,
+                                ),
+                                items: [
+                                  'Chlorhexidine 2% in Alcohol',
+                                  'Povidone-Iodine 10% Aqueous',
+                                  'Alcohol 70% Isopropyl',
+                                  'Aqueous Chlorhexidine 0.05%',
+                                  'Sterile Saline Irrigation',
+                                ].map((s) => DropdownMenuItem(value: s, child: Text(s, style: const TextStyle(fontSize: 13)))).toList(),
+                                onChanged: (val) {
+                                  if (val != null) setState(() => _skinPrep = val);
+                                },
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+
+                        // Wound Classification
+                        DropdownButtonFormField<String>(
+                          initialValue: _woundClass,
+                          decoration: const InputDecoration(
+                            labelText: 'Wound Classification',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                          items: [
+                            'Class I (Clean)',
+                            'Class II (Clean-Contaminated)',
+                            'Class III (Contaminated)',
+                            'Class IV (Dirty-Infected)',
+                          ].map((w) => DropdownMenuItem(value: w, child: Text(w, style: const TextStyle(fontSize: 13)))).toList(),
+                          onChanged: (val) {
+                            if (val != null) setState(() => _woundClass = val);
+                          },
+                        ),
+                        const SizedBox(height: 14),
+
+                        // Nursing Notes
+                        TextFormField(
+                          controller: _nurseNotesCtrl,
+                          maxLines: 4,
+                          decoration: const InputDecoration(
+                            labelText: 'Intraoperative Nursing Care Notes',
+                            hintText: 'Skin integrity checks, warming blanket active, grounding pad placement, catheterization, drains...',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const Divider(height: 24),
+
+                // Actions
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    TextButton(
+                      onPressed: _isSaving ? null : () => Navigator.of(context).pop(),
+                      child: const Text('Cancel'),
+                    ),
+                    const SizedBox(width: 12),
+                    ElevatedButton.icon(
+                      onPressed: _isSaving ? null : _handleSave,
+                      icon: _isSaving
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                            )
+                          : const Icon(LucideIcons.save, size: 16),
+                      label: Text(_isSaving ? 'Saving...' : 'Save Nursing Record'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF10B981),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ============================================================================
+// 8. COUNTS DISCREPANCY NOTE MODAL DIALOG
+// ============================================================================
+
+class CountsDiscrepancyDialog extends StatefulWidget {
+  final String initialNote;
+  final ValueChanged<String> onSave;
+
+  const CountsDiscrepancyDialog({
+    super.key,
+    required this.initialNote,
+    required this.onSave,
+  });
+
+  static Future<String?> show(
+    BuildContext context, {
+    required String initialNote,
+    required ValueChanged<String> onSave,
+  }) {
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => CountsDiscrepancyDialog(
+        initialNote: initialNote,
+        onSave: onSave,
+      ),
+    );
+  }
+
+  @override
+  State<CountsDiscrepancyDialog> createState() => _CountsDiscrepancyDialogState();
+}
+
+class _CountsDiscrepancyDialogState extends State<CountsDiscrepancyDialog> {
+  late final TextEditingController _noteCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _noteCtrl = TextEditingController(text: widget.initialNote);
+  }
+
+  @override
+  void dispose() {
+    _noteCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 520),
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Row(
+                children: [
+                  Icon(LucideIcons.alertTriangle, color: Colors.orange, size: 20),
+                  SizedBox(width: 10),
+                  Text(
+                    'Counts Discrepancy & Resolution',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  ),
+                ],
+              ),
+              const Divider(height: 20),
+              const Text(
+                'Document the search steps taken, wound exploration, team notification, and portable radiograph confirmation (if performed):',
+                style: TextStyle(fontSize: 12, color: Colors.grey),
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _noteCtrl,
+                maxLines: 4,
+                decoration: const InputDecoration(
+                  labelText: 'Discrepancy & Resolution Notes',
+                  hintText: 'e.g., Missing Ray-Tec sponge searched in cavity, found in kick bucket; count recounted and reconciled.',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 16),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: const Text('Cancel'),
+                  ),
+                  const SizedBox(width: 8),
+                  ElevatedButton(
+                    onPressed: () {
+                      final note = _noteCtrl.text.trim();
+                      widget.onSave(note);
+                      Navigator.of(context).pop(note);
+                    },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF10B981),
+                      foregroundColor: Colors.white,
+                    ),
+                    child: const Text('Save Note'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ============================================================================
+// 9. EDIT COUNT ITEM MODAL DIALOG
+// ============================================================================
+
+class EditCountItemModalDialog extends StatefulWidget {
+  final SurgicalCountItem item;
+  final ValueChanged<SurgicalCountItem> onSave;
+  final VoidCallback onDelete;
+
+  const EditCountItemModalDialog({
+    super.key,
+    required this.item,
+    required this.onSave,
+    required this.onDelete,
+  });
+
+  static Future<void> show(
+    BuildContext context, {
+    required SurgicalCountItem item,
+    required ValueChanged<SurgicalCountItem> onSave,
+    required VoidCallback onDelete,
+  }) {
+    return showDialog(
+      context: context,
+      builder: (ctx) => EditCountItemModalDialog(
+        item: item,
+        onSave: onSave,
+        onDelete: onDelete,
+      ),
+    );
+  }
+
+  @override
+  State<EditCountItemModalDialog> createState() => _EditCountItemModalDialogState();
+}
+
+class _EditCountItemModalDialogState extends State<EditCountItemModalDialog> {
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _initialCtrl;
+  late final TextEditingController _addedCtrl;
+  late final TextEditingController _finalCtrl;
+  late bool _isCorrect;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameCtrl = TextEditingController(text: widget.item.itemName);
+    _initialCtrl = TextEditingController(text: '${widget.item.initialCount}');
+    _addedCtrl = TextEditingController(text: '${widget.item.addedCount}');
+    _finalCtrl = TextEditingController(text: '${widget.item.finalCount}');
+    _isCorrect = widget.item.isCorrect;
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _initialCtrl.dispose();
+    _addedCtrl.dispose();
+    _finalCtrl.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final name = _nameCtrl.text.trim();
+    if (name.isEmpty) return;
+    final initial = int.tryParse(_initialCtrl.text) ?? 0;
+    final added = int.tryParse(_addedCtrl.text) ?? 0;
+    final finalCount = int.tryParse(_finalCtrl.text) ?? 0;
+
+    final updated = widget.item.copyWith(
+      itemName: name,
+      initialCount: initial,
+      addedCount: added,
+      finalCount: finalCount,
+      isCorrect: _isCorrect,
+    );
+    widget.onSave(updated);
+    Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 480),
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    'Edit Count Item',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  ),
+                  IconButton(
+                    icon: const Icon(LucideIcons.trash2, color: Colors.red, size: 18),
+                    tooltip: 'Delete Count Item',
+                    onPressed: () {
+                      widget.onDelete();
+                      Navigator.of(context).pop();
+                    },
+                  ),
+                ],
+              ),
+              const Divider(height: 20),
+              TextFormField(
+                controller: _nameCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Item Name',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextFormField(
+                      controller: _initialCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'Initial Count',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextFormField(
+                      controller: _addedCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'Added',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextFormField(
+                      controller: _finalCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'Final Count',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: const Text('Reconciled and Verified Correct', style: TextStyle(fontSize: 13)),
+                value: _isCorrect,
+                onChanged: (v) => setState(() => _isCorrect = v ?? true),
+              ),
+              const SizedBox(height: 16),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: const Text('Cancel'),
+                  ),
+                  const SizedBox(width: 8),
+                  ElevatedButton(
+                    onPressed: _save,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF10B981),
+                      foregroundColor: Colors.white,
+                    ),
+                    child: const Text('Update Item'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+

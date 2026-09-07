@@ -623,6 +623,14 @@ class SurgicalCountItem {
 
   int get totalExpected => initialCount + addedCount;
 
+  /// A count item reconciles only when the closing count matches everything
+  /// that went onto the field AND the team has not flagged it.
+  ///
+  /// This is the single definition of "count correct" for the whole dossier —
+  /// never re-derive it at a call site, or the reconciliation table and the
+  /// stored record end up disagreeing about the same case.
+  bool get reconciles => isCorrect && finalCount == totalExpected;
+
   Map<String, dynamic> toMap() => {
     'itemName': itemName,
     'initialCount': initialCount,
@@ -758,6 +766,45 @@ class PerioperativeNurseRecord {
     SurgicalCountItem(itemName: 'Scalpel Blades'),
     SurgicalCountItem(itemName: 'Instruments / Clamps'),
   ];
+
+  /// An empty record for a case with no nursing documentation yet.
+  ///
+  /// Every write path must start from either the existing record or this seed
+  /// and then [copyWith] — building a fresh record field-by-field silently
+  /// resets whatever the caller did not think to list (drains, specimens,
+  /// dressing, catheter, pad site, nurse ids).
+  factory PerioperativeNurseRecord.seed({
+    required String surgeryId,
+    required String patientId,
+    required String encounterId,
+  }) {
+    final now = DateTime.now();
+    return PerioperativeNurseRecord(
+      id: '',
+      surgeryId: surgeryId,
+      patientId: patientId,
+      encounterId: encounterId,
+      createdAt: now,
+      updatedAt: now,
+    );
+  }
+
+  /// True only once counts have actually been documented and every item
+  /// reconciles. A case with no count sheet is not "correct", it is undocumented.
+  bool get countsReconciled =>
+      countsData.isNotEmpty && countsData.every((c) => c.reconciles);
+
+  /// Replaces the count sheet, keeping the persisted [countsCorrect] flag in
+  /// step with [countsReconciled] so the stored value can never contradict the
+  /// reconciliation table. All count writes go through here.
+  PerioperativeNurseRecord withCounts(List<SurgicalCountItem> counts) {
+    final next = List<SurgicalCountItem>.unmodifiable(counts);
+    return copyWith(
+      countsData: next,
+      countsCorrect: next.isNotEmpty && next.every((c) => c.reconciles),
+      updatedAt: DateTime.now(),
+    );
+  }
 
   Map<String, dynamic> toMap() => {
     'id': id,
@@ -1017,6 +1064,25 @@ class PacuRecoveryRecord {
     required this.createdAt,
     required this.updatedAt,
   });
+
+  /// An empty record for a case that has not reached PACU documentation yet.
+  /// See [PerioperativeNurseRecord.seed] for why write paths must start here
+  /// rather than constructing a record field-by-field.
+  factory PacuRecoveryRecord.seed({
+    required String surgeryId,
+    required String patientId,
+    required String encounterId,
+  }) {
+    final now = DateTime.now();
+    return PacuRecoveryRecord(
+      id: '',
+      surgeryId: surgeryId,
+      patientId: patientId,
+      encounterId: encounterId,
+      createdAt: now,
+      updatedAt: now,
+    );
+  }
 
   Map<String, dynamic> toMap() => {
     'id': id,

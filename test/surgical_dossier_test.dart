@@ -405,4 +405,203 @@ void main() {
       expect(uri.pathSegments, ['dossier', 'surg_123']);
     });
   });
+
+  group('Surgical Count Reconciliation (single source of truth)', () {
+    test('reconciles requires both the flag and the arithmetic', () {
+      const balanced = SurgicalCountItem(
+        itemName: 'Ray-Tec Gauze 4x4',
+        initialCount: 10,
+        addedCount: 5,
+        finalCount: 15,
+      );
+      expect(balanced.reconciles, isTrue);
+
+      // Arithmetic short by one: a sponge is unaccounted for, even though
+      // nobody has flagged the row.
+      const short = SurgicalCountItem(
+        itemName: 'Ray-Tec Gauze 4x4',
+        initialCount: 10,
+        addedCount: 5,
+        finalCount: 14,
+      );
+      expect(short.reconciles, isFalse);
+
+      // Flagged by the team even though the numbers add up.
+      const flagged = SurgicalCountItem(
+        itemName: 'Suture Needles',
+        initialCount: 4,
+        finalCount: 4,
+        isCorrect: false,
+      );
+      expect(flagged.reconciles, isFalse);
+    });
+
+    test('an undocumented count sheet is not "correct"', () {
+      final record = PerioperativeNurseRecord.seed(
+        surgeryId: 'surg_1',
+        patientId: 'pat_1',
+        encounterId: 'enc_1',
+      );
+      expect(record.countsData, isEmpty);
+      expect(record.countsReconciled, isFalse);
+    });
+
+    test('withCounts keeps the stored flag in step with the table', () {
+      final record = PerioperativeNurseRecord.seed(
+        surgeryId: 'surg_1',
+        patientId: 'pat_1',
+        encounterId: 'enc_1',
+      );
+
+      final balanced = record.withCounts(const [
+        SurgicalCountItem(itemName: 'Sponges', initialCount: 5, finalCount: 5),
+      ]);
+      expect(balanced.countsReconciled, isTrue);
+      expect(balanced.countsCorrect, isTrue);
+
+      // The stored flag must never claim "correct" while the reconciliation
+      // table shows a discrepancy.
+      final unbalanced = balanced.withCounts(const [
+        SurgicalCountItem(itemName: 'Sponges', initialCount: 5, finalCount: 4),
+      ]);
+      expect(unbalanced.countsReconciled, isFalse);
+      expect(unbalanced.countsCorrect, isFalse);
+    });
+
+    test('count writes preserve documentation the count sheet does not show', () {
+      final record = PerioperativeNurseRecord(
+        id: 'nurse_1',
+        surgeryId: 'surg_1',
+        patientId: 'pat_1',
+        encounterId: 'enc_1',
+        scrubNurseId: 'staff_7',
+        urinaryCatheter: true,
+        electrosurgicalPadSite: 'Right thigh',
+        drainsPlaced: const [
+          DrainItem(drainType: 'Jackson-Pratt', anatomicalLocation: 'Left pelvis'),
+        ],
+        specimensCollected: const ['Appendix'],
+        dressingApplied: 'Dry gauze + island dressing',
+        countsDiscrepancyNote: 'Recount performed at closure.',
+        createdBy: 'Nurse Alex',
+        createdById: 'staff_7',
+        createdAt: DateTime(2026, 1, 1),
+        updatedAt: DateTime(2026, 1, 1),
+      );
+
+      final afterCountEdit = record.withCounts(
+        PerioperativeNurseRecord.standardInitialCounts,
+      );
+
+      expect(afterCountEdit.drainsPlaced, hasLength(1));
+      expect(afterCountEdit.specimensCollected, ['Appendix']);
+      expect(afterCountEdit.dressingApplied, 'Dry gauze + island dressing');
+      expect(afterCountEdit.urinaryCatheter, isTrue);
+      expect(afterCountEdit.electrosurgicalPadSite, 'Right thigh');
+      expect(afterCountEdit.scrubNurseId, 'staff_7');
+      expect(afterCountEdit.countsDiscrepancyNote, 'Recount performed at closure.');
+      expect(afterCountEdit.createdBy, 'Nurse Alex');
+      expect(afterCountEdit.createdById, 'staff_7');
+      expect(afterCountEdit.createdAt, DateTime(2026, 1, 1));
+      expect(afterCountEdit.countsData, hasLength(5));
+    });
+  });
+
+  group('Dossier state is scoped to one case', () {
+    late DatabaseService db;
+    late SurgeryRepository repo;
+    late SurgeryController ctrl;
+
+    const caseA = 'surg_case_a';
+    const caseB = 'surg_case_b';
+
+    Future<void> settle() =>
+        Future<void>.delayed(const Duration(milliseconds: 100));
+
+    PerioperativeNurseRecord nurseFor(String surgeryId, String name) =>
+        PerioperativeNurseRecord(
+          id: 'nurse_$surgeryId',
+          surgeryId: surgeryId,
+          patientId: 'pat_$surgeryId',
+          encounterId: 'enc_$surgeryId',
+          scrubNurseName: name,
+          createdAt: DateTime.now(),
+          updatedAt: DateTime.now(),
+        );
+
+    setUp(() {
+      Get.reset();
+      db = MockDatabaseService();
+      repo = SurgeryRepository(db);
+      Get.put<AuthService>(MockAuthService());
+      ctrl = Get.put<SurgeryController>(SurgeryController(repo));
+    });
+
+    test('rebinding clears the previous case before the new streams emit', () async {
+      await repo.savePerioperativeNurseRecord(nurseFor(caseA, 'Nurse Alex'));
+
+      ctrl.bindSurgicalDossier(caseA);
+      await settle();
+      expect(ctrl.nurseRecordFor(caseA)?.scrubNurseName, 'Nurse Alex');
+
+      // Synchronously after switching cases — no awaits — case A's record must
+      // already be gone, or it renders under case B's patient banner.
+      ctrl.bindSurgicalDossier(caseB);
+      expect(ctrl.activeNurseRecord.value, isNull);
+      expect(ctrl.boundDossierSurgeryId, caseB);
+    });
+
+    test('accessors never hand back another case\'s records', () async {
+      await repo.savePerioperativeNurseRecord(nurseFor(caseA, 'Nurse Alex'));
+      await repo.savePerioperativeNurseRecord(nurseFor(caseB, 'Nurse Bea'));
+
+      ctrl.bindSurgicalDossier(caseA);
+      await settle();
+      expect(ctrl.nurseRecordFor(caseA)?.scrubNurseName, 'Nurse Alex');
+      expect(ctrl.nurseRecordFor(caseB), isNull);
+
+      ctrl.bindSurgicalDossier(caseB);
+      await settle();
+      expect(ctrl.nurseRecordFor(caseB)?.scrubNurseName, 'Nurse Bea');
+      expect(ctrl.nurseRecordFor(caseA), isNull);
+    });
+
+    test('proceduresFor only returns procedures belonging to the case', () async {
+      await repo.addProcedure(
+        SurgicalProcedure(
+          id: 'proc_a',
+          surgeryId: caseA,
+          patientId: 'pat_a',
+          encounterId: 'enc_a',
+          procedureName: 'Laparotomy',
+          createdBy: 'Dr. Surgeon',
+          createdAt: DateTime.now(),
+          updatedAt: DateTime.now(),
+        ),
+      );
+
+      ctrl.bindSurgicalDossier(caseA);
+      await settle();
+
+      expect(ctrl.proceduresFor(caseA), hasLength(1));
+      expect(ctrl.proceduresFor(caseB), isEmpty);
+      expect(ctrl.proceduresFor(''), isEmpty);
+    });
+
+    test('disposing the controller cancels its dossier subscriptions', () async {
+      await repo.savePerioperativeNurseRecord(nurseFor(caseA, 'Nurse Alex'));
+
+      ctrl.bindSurgicalDossier(caseA);
+      await settle();
+      expect(ctrl.activeNurseRecord.value?.scrubNurseName, 'Nurse Alex');
+
+      await Get.delete<SurgeryController>();
+
+      // A live subscription here would keep writing into a disposed
+      // controller — which is exactly what Rx.bindStream used to do.
+      await repo.savePerioperativeNurseRecord(nurseFor(caseA, 'Nurse Casey'));
+      await settle();
+      expect(ctrl.activeNurseRecord.value?.scrubNurseName, 'Nurse Alex');
+    });
+  });
 }
