@@ -665,17 +665,29 @@ class _QuickAldreteModalDialogState extends State<QuickAldreteModalDialog> {
       // tab — deriving them from the score marked a patient who arrived
       // already scoring 9 as discharged on arrival, and re-stamped the
       // discharge time on every later re-score.
-      final updated = base.copyWith(
-        pacuNurseName: _nurseNameCtrl.text.trim(),
-        admissionTime: base.admissionTime ?? DateTime.now(),
-        initialAldreteScore:
-            widget.existingRecord?.initialAldreteScore ?? totalScore,
-        aldreteDetails: _score,
-        painScore: _painScore,
-        dischargeDestination: _destination,
-        pacuClinicalNotes: _notesCtrl.text.trim(),
-        updatedAt: DateTime.now(),
-      );
+      // Appended, not overwritten: recovery is a series of assessments, and
+      // each save is another point on it. withObservation re-derives the
+      // record's "current" values from the latest entry.
+      final updated = base
+          .copyWith(
+            pacuNurseName: _nurseNameCtrl.text.trim(),
+            dischargeDestination: _destination,
+            pacuClinicalNotes: _notesCtrl.text.trim(),
+          )
+          .withObservation(
+            PacuObservation(
+              recordedAt: DateTime.now(),
+              aldrete: _score,
+              painScore: _painScore,
+              airwayPatency: base.airwayPatency,
+              oxygenTherapy: base.oxygenTherapy,
+              nauseaVomiting: base.nauseaVomiting,
+              shivering: base.shivering,
+              recordedBy: _nurseNameCtrl.text.trim().isEmpty
+                  ? 'Clinician'
+                  : _nurseNameCtrl.text.trim(),
+            ),
+          );
 
       await _surgeryCtrl.savePacuRecord(updated);
 
@@ -683,7 +695,7 @@ class _QuickAldreteModalDialogState extends State<QuickAldreteModalDialog> {
         Navigator.of(context).pop(true);
         Get.snackbar(
           'PACU Score Updated',
-          'Aldrete score ($totalScore/10) logged modularly.',
+          'Aldrete score ($totalScore/10) added to the recovery timeline.',
           backgroundColor: const Color(0xFFF59E0B).withValues(alpha: 0.9),
           colorText: Colors.white,
           snackPosition: SnackPosition.BOTTOM,
@@ -902,7 +914,7 @@ class _QuickAldreteModalDialogState extends State<QuickAldreteModalDialog> {
                             child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                           )
                         : const Icon(LucideIcons.save, size: 16),
-                    label: Text(_isSaving ? 'Saving...' : 'Save PACU Score Only'),
+                    label: Text(_isSaving ? 'Saving...' : 'Record Observation'),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFFF59E0B),
                       foregroundColor: Colors.white,

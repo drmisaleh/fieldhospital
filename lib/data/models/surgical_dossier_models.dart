@@ -1,5 +1,3 @@
-import 'clinical_action_models.dart';
-
 /// Thrown when a dossier record is saved over a newer stored version.
 ///
 /// The scrub nurse, anesthetist and surgeon document the same case at the same
@@ -813,6 +811,13 @@ class SurgicalAnesthesiaRecord {
     DateTime? createdAt,
     DateTime? updatedAt,
     int? version,
+    // A timestamp entered against the wrong patient or the wrong case has to
+    // be retractable. copyWith cannot write null, so clearing is explicit —
+    // the same convention SurgeryActionOrder.copyWith already uses.
+    bool clearInductionTime = false,
+    bool clearIntubationTime = false,
+    bool clearExtubationTime = false,
+    bool clearAnesthesiaEndTime = false,
   }) {
     return SurgicalAnesthesiaRecord(
       id: id ?? this.id,
@@ -833,10 +838,15 @@ class SurgicalAnesthesiaRecord {
       difficultAirway: difficultAirway ?? this.difficultAirway,
       anesthetistName: anesthetistName ?? this.anesthetistName,
       anesthetistId: anesthetistId ?? this.anesthetistId,
-      inductionTime: inductionTime ?? this.inductionTime,
-      intubationTime: intubationTime ?? this.intubationTime,
-      extubationTime: extubationTime ?? this.extubationTime,
-      anesthesiaEndTime: anesthesiaEndTime ?? this.anesthesiaEndTime,
+      inductionTime:
+          clearInductionTime ? null : (inductionTime ?? this.inductionTime),
+      intubationTime:
+          clearIntubationTime ? null : (intubationTime ?? this.intubationTime),
+      extubationTime:
+          clearExtubationTime ? null : (extubationTime ?? this.extubationTime),
+      anesthesiaEndTime: clearAnesthesiaEndTime
+          ? null
+          : (anesthesiaEndTime ?? this.anesthesiaEndTime),
       maintenanceAgents: maintenanceAgents ?? this.maintenanceAgents,
       crystalloidsMl: crystalloidsMl ?? this.crystalloidsMl,
       colloidsMl: colloidsMl ?? this.colloidsMl,
@@ -1178,6 +1188,8 @@ class PerioperativeNurseRecord {
     DateTime? createdAt,
     DateTime? updatedAt,
     int? version,
+    /// Withdraws a discrepancy note recorded against the wrong case.
+    bool clearCountsDiscrepancyNote = false,
   }) {
     return PerioperativeNurseRecord(
       id: id ?? this.id,
@@ -1197,8 +1209,9 @@ class PerioperativeNurseRecord {
           electrosurgicalPadSite ?? this.electrosurgicalPadSite,
       countsCorrect: countsCorrect ?? this.countsCorrect,
       countsData: countsData ?? this.countsData,
-      countsDiscrepancyNote:
-          countsDiscrepancyNote ?? this.countsDiscrepancyNote,
+      countsDiscrepancyNote: clearCountsDiscrepancyNote
+          ? null
+          : (countsDiscrepancyNote ?? this.countsDiscrepancyNote),
       woundClassification: woundClassification ?? this.woundClassification,
       drainsPlaced: drainsPlaced ?? this.drainsPlaced,
       specimensCollected: specimensCollected ?? this.specimensCollected,
@@ -1276,6 +1289,68 @@ class AldreteScore {
   }
 }
 
+/// One PACU assessment, at the moment it was taken.
+///
+/// Recovery is a series, not a state: Aldrete is scored on arrival and at
+/// intervals until discharge, and the shape of that trend is the clinical
+/// signal. Keeping only the latest values threw the trend away and made a
+/// deteriorating patient indistinguishable from a stable one.
+class PacuObservation {
+  final DateTime recordedAt;
+  final AldreteScore aldrete;
+  final int painScore;
+  final String airwayPatency;
+  final String oxygenTherapy;
+  final bool nauseaVomiting;
+  final bool shivering;
+  final String? notes;
+  final String recordedBy;
+  final String? recordedById;
+
+  const PacuObservation({
+    required this.recordedAt,
+    this.aldrete = const AldreteScore(),
+    this.painScore = 0,
+    this.airwayPatency = 'Clear / Spontaneous',
+    this.oxygenTherapy = 'Room Air',
+    this.nauseaVomiting = false,
+    this.shivering = false,
+    this.notes,
+    this.recordedBy = 'System',
+    this.recordedById,
+  });
+
+  Map<String, dynamic> toMap() => {
+    'recordedAt': recordedAt.toIso8601String(),
+    'aldrete': aldrete.toMap(),
+    'painScore': painScore,
+    'airwayPatency': airwayPatency,
+    'oxygenTherapy': oxygenTherapy,
+    'nauseaVomiting': nauseaVomiting,
+    'shivering': shivering,
+    'notes': notes,
+    'recordedBy': recordedBy,
+    'recordedById': recordedById,
+  };
+
+  factory PacuObservation.fromMap(Map<String, dynamic> map) {
+    return PacuObservation(
+      recordedAt:
+          DateTime.tryParse(map['recordedAt']?.toString() ?? '') ??
+          DateTime.now(),
+      aldrete: AldreteScore.fromMap(map['aldrete']),
+      painScore: map['painScore'] ?? 0,
+      airwayPatency: map['airwayPatency'] ?? 'Clear / Spontaneous',
+      oxygenTherapy: map['oxygenTherapy'] ?? 'Room Air',
+      nauseaVomiting: map['nauseaVomiting'] == true,
+      shivering: map['shivering'] == true,
+      notes: map['notes'],
+      recordedBy: map['recordedBy'] ?? 'System',
+      recordedById: map['recordedById'],
+    );
+  }
+}
+
 class PacuRecoveryRecord {
   final String id;
   final String surgeryId;
@@ -1291,7 +1366,13 @@ class PacuRecoveryRecord {
   // Scores
   final int initialAldreteScore;
   final int dischargeAldreteScore;
+
+  /// The latest assessment. Derived from [observations] whenever one is added,
+  /// and kept as a field so existing readers do not each re-derive it.
   final AldreteScore aldreteDetails;
+
+  /// Every assessment taken in PACU, oldest first.
+  final List<PacuObservation> observations;
 
   // Clinical Parameters
   final String airwayPatency;
@@ -1329,6 +1410,7 @@ class PacuRecoveryRecord {
     this.initialAldreteScore = 0,
     this.dischargeAldreteScore = 0,
     this.aldreteDetails = const AldreteScore(),
+    this.observations = const [],
     this.airwayPatency = 'Clear / Spontaneous',
     this.oxygenTherapy = 'Room Air',
     this.painScore = 0,
@@ -1346,6 +1428,29 @@ class PacuRecoveryRecord {
     required this.updatedAt,
     this.version = 0,
   });
+
+  /// Appends an assessment and re-derives the "current" values from it.
+  ///
+  /// The series is the record; the snapshot fields track its latest entry.
+  /// [initialAldreteScore] is fixed by the first observation — the score on
+  /// arrival does not change because the patient was reassessed later.
+  PacuRecoveryRecord withObservation(PacuObservation observation) {
+    final next = [...observations, observation]
+      ..sort((a, b) => a.recordedAt.compareTo(b.recordedAt));
+    final latest = next.last;
+    return copyWith(
+      observations: List<PacuObservation>.unmodifiable(next),
+      aldreteDetails: latest.aldrete,
+      painScore: latest.painScore,
+      airwayPatency: latest.airwayPatency,
+      oxygenTherapy: latest.oxygenTherapy,
+      nauseaVomiting: latest.nauseaVomiting,
+      shivering: latest.shivering,
+      initialAldreteScore: next.first.aldrete.totalScore,
+      admissionTime: admissionTime ?? next.first.recordedAt,
+      updatedAt: DateTime.now(),
+    );
+  }
 
   /// An empty record for a case that has not reached PACU documentation yet.
   /// See [PerioperativeNurseRecord.seed] for why write paths must start here
@@ -1378,6 +1483,7 @@ class PacuRecoveryRecord {
     'initial_aldrete_score': initialAldreteScore,
     'discharge_aldrete_score': dischargeAldreteScore,
     'aldrete_details': aldreteDetails.toMap(),
+    'observations': observations.map((o) => o.toMap()).toList(),
     'airway_patency': airwayPatency,
     'oxygen_therapy': oxygenTherapy,
     'pain_score': painScore,
@@ -1409,6 +1515,11 @@ class PacuRecoveryRecord {
       initialAldreteScore: map['initial_aldrete_score'] ?? 0,
       dischargeAldreteScore: map['discharge_aldrete_score'] ?? 0,
       aldreteDetails: AldreteScore.fromMap(map['aldrete_details']),
+      observations:
+          (map['observations'] as List<dynamic>?)
+              ?.map((o) => PacuObservation.fromMap(o))
+              .toList() ??
+          const [],
       airwayPatency: map['airway_patency'] ?? 'Clear / Spontaneous',
       oxygenTherapy: map['oxygen_therapy'] ?? 'Room Air',
       painScore: map['pain_score'] ?? 0,
@@ -1444,6 +1555,7 @@ class PacuRecoveryRecord {
     int? initialAldreteScore,
     int? dischargeAldreteScore,
     AldreteScore? aldreteDetails,
+    List<PacuObservation>? observations,
     String? airwayPatency,
     String? oxygenTherapy,
     int? painScore,
@@ -1460,6 +1572,9 @@ class PacuRecoveryRecord {
     DateTime? createdAt,
     DateTime? updatedAt,
     int? version,
+    /// Withdraws a discharge recorded in error, returning the patient to PACU.
+    bool clearDischargeTime = false,
+    bool clearAdmissionTime = false,
   }) {
     return PacuRecoveryRecord(
       id: id ?? this.id,
@@ -1468,12 +1583,15 @@ class PacuRecoveryRecord {
       encounterId: encounterId ?? this.encounterId,
       pacuNurseName: pacuNurseName ?? this.pacuNurseName,
       pacuNurseId: pacuNurseId ?? this.pacuNurseId,
-      admissionTime: admissionTime ?? this.admissionTime,
-      dischargeTime: dischargeTime ?? this.dischargeTime,
+      admissionTime:
+          clearAdmissionTime ? null : (admissionTime ?? this.admissionTime),
+      dischargeTime:
+          clearDischargeTime ? null : (dischargeTime ?? this.dischargeTime),
       initialAldreteScore: initialAldreteScore ?? this.initialAldreteScore,
       dischargeAldreteScore:
           dischargeAldreteScore ?? this.dischargeAldreteScore,
       aldreteDetails: aldreteDetails ?? this.aldreteDetails,
+      observations: observations ?? this.observations,
       airwayPatency: airwayPatency ?? this.airwayPatency,
       oxygenTherapy: oxygenTherapy ?? this.oxygenTherapy,
       painScore: painScore ?? this.painScore,
@@ -1491,43 +1609,5 @@ class PacuRecoveryRecord {
       updatedAt: updatedAt ?? this.updatedAt,
       version: version ?? this.version,
     );
-  }
-}
-
-// ============================================================================
-// 5. AGGREGATED SURGICAL CASE DOSSIER
-// ============================================================================
-
-class SurgicalCaseDossier {
-  final SurgeryActionOrder surgery;
-  final List<SurgicalProcedure> procedures;
-  final WhoSurgicalChecklist? whoChecklist;
-  final SurgicalAnesthesiaRecord? anesthesiaRecord;
-  final PerioperativeNurseRecord? nurseRecord;
-  final PacuRecoveryRecord? pacuRecord;
-
-  const SurgicalCaseDossier({
-    required this.surgery,
-    this.procedures = const [],
-    this.whoChecklist,
-    this.anesthesiaRecord,
-    this.nurseRecord,
-    this.pacuRecord,
-  });
-
-  bool get hasWhoChecklist => whoChecklist != null;
-  bool get hasAnesthesiaRecord => anesthesiaRecord != null;
-  bool get hasNurseRecord => nurseRecord != null;
-  bool get hasPacuRecord => pacuRecord != null;
-  bool get hasOpReport => surgery.operativeReport != null;
-
-  int get completedModulesCount {
-    var count = 0;
-    if (whoChecklist?.isFullyComplete == true) count++;
-    if (anesthesiaRecord != null) count++;
-    if (hasOpReport) count++;
-    if (nurseRecord?.countsCorrect == true) count++;
-    if (pacuRecord?.dischargeCriteriaMet == true) count++;
-    return count;
   }
 }

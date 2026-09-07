@@ -1229,8 +1229,7 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
       );
     }
 
-    final netFluid = (anes.crystalloidsMl + anes.colloidsMl + anes.bloodProductsMl) -
-        (anes.estimatedBloodLossMl + anes.urineOutputMl);
+    final netFluid = anes.netFluidBalanceMl;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2390,6 +2389,16 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
                           color: Color(0xFF10B981),
                         ),
                       ),
+                      const SizedBox(width: 6),
+                      IconButton(
+                        onPressed: !_canWrite(AppPermissions.managePacu)
+                            ? null
+                            : () => _undoPacuDischarge(context, pacu),
+                        icon: const Icon(LucideIcons.undo2, size: 15),
+                        tooltip: 'Undo discharge',
+                        visualDensity: VisualDensity.compact,
+                        color: const Color(0xFF10B981),
+                      ),
                     ],
                   ),
                 )
@@ -2510,6 +2519,33 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         _buildSectionHeader(
+                          title: 'Recovery Timeline',
+                          icon: LucideIcons.activity,
+                          color: pacuAccent,
+                        ),
+                        const Divider(height: 20),
+                        if (pacu.observations.isEmpty)
+                          Text(
+                            'No assessments recorded yet. Each Aldrete '
+                            'assessment is added here as its own entry.',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: isDark ? Colors.grey[400] : Colors.grey[600],
+                            ),
+                          )
+                        else
+                          for (final o in pacu.observations.reversed)
+                            _buildObservationRow(o, isDark),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  _buildCardContainer(
+                    isDark: isDark,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _buildSectionHeader(
                           title: 'PACU Recovery & Handover Notes',
                           icon: LucideIcons.fileText,
                           color: pacuAccent,
@@ -2620,6 +2656,111 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
         dischargeAldreteScore: score.totalScore,
         dischargeCriteriaMet: meetsCriteria,
         updatedAt: DateTime.now(),
+      ),
+    );
+  }
+
+  /// Withdraws a PACU discharge recorded in error.
+  ///
+  /// Discharge is a single explicit act, so a mis-click used to be permanent:
+  /// copyWith cannot write null, and once the case completed the whole dossier
+  /// locked. The discharge fields are cleared together — a discharge time
+  /// without its score, or the reverse, is not a coherent record.
+  Future<void> _undoPacuDischarge(
+    BuildContext context,
+    PacuRecoveryRecord pacu,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Undo PACU Discharge'),
+        content: const Text(
+          'This withdraws the recorded discharge and returns the patient to '
+          'PACU. The Aldrete assessment itself is kept.',
+          style: TextStyle(fontSize: 13, height: 1.4),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: pacuAccent,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Undo Discharge'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true) return;
+
+    await _surgeryCtrl.savePacuRecord(
+      pacu.copyWith(
+        clearDischargeTime: true,
+        dischargeAldreteScore: 0,
+        dischargeCriteriaMet: false,
+        updatedAt: DateTime.now(),
+      ),
+    );
+  }
+
+  Widget _buildObservationRow(PacuObservation o, bool isDark) {
+    final score = o.aldrete.totalScore;
+    final ready = o.aldrete.isDischargeReady;
+    final flags = [
+      if (o.nauseaVomiting) 'N/V',
+      if (o.shivering) 'shivering',
+    ].join(', ');
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: (ready ? const Color(0xFF10B981) : pacuAccent)
+                  .withValues(alpha: 0.15),
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Text(
+              '$score/10',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+                color: ready ? const Color(0xFF10B981) : pacuAccent,
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  DateFormat('dd MMM HH:mm').format(o.recordedAt),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                Text(
+                  'Pain ${o.painScore}/10 • ${o.oxygenTherapy}'
+                  '${flags.isEmpty ? '' : ' • $flags'} • ${o.recordedBy}',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: isDark ? Colors.grey[400] : Colors.grey[600],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

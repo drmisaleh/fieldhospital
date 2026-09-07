@@ -773,6 +773,149 @@ void main() {
     });
   });
 
+  group('PACU recovery is a series, not a snapshot', () {
+    PacuObservation obs(DateTime at, int activity, {int pain = 0}) =>
+        PacuObservation(
+          recordedAt: at,
+          aldrete: AldreteScore(activity: activity),
+          painScore: pain,
+          recordedBy: 'N. Haddad',
+        );
+
+    test('each assessment is kept, and the latest drives the summary', () {
+      final onArrival = PacuRecoveryRecord.seed(
+        surgeryId: 'surg_obs',
+        patientId: 'pat_obs',
+        encounterId: 'enc_obs',
+      ).withObservation(obs(DateTime(2026, 7, 1, 10), 0, pain: 7));
+
+      expect(onArrival.observations, hasLength(1));
+      expect(onArrival.aldreteDetails.totalScore, 8);
+      expect(onArrival.initialAldreteScore, 8);
+      expect(onArrival.painScore, 7);
+      // Admission is taken from the first assessment when not already set.
+      expect(onArrival.admissionTime, DateTime(2026, 7, 1, 10));
+
+      final later = onArrival.withObservation(
+        obs(DateTime(2026, 7, 1, 10, 30), 2, pain: 2),
+      );
+
+      expect(later.observations, hasLength(2));
+      // The summary tracks the latest assessment...
+      expect(later.aldreteDetails.totalScore, 10);
+      expect(later.painScore, 2);
+      // ...while the score on arrival stays what it was.
+      expect(later.initialAldreteScore, 8);
+      expect(later.admissionTime, DateTime(2026, 7, 1, 10));
+    });
+
+    test('assessments are held oldest first, whatever order they arrive in', () {
+      final record = PacuRecoveryRecord.seed(
+        surgeryId: 'surg_obs',
+        patientId: 'pat_obs',
+        encounterId: 'enc_obs',
+      )
+          .withObservation(obs(DateTime(2026, 7, 1, 11), 2))
+          // A late entry for an earlier time, written up after the fact.
+          .withObservation(obs(DateTime(2026, 7, 1, 10), 0));
+
+      expect(
+        record.observations.map((o) => o.recordedAt),
+        [DateTime(2026, 7, 1, 10), DateTime(2026, 7, 1, 11)],
+      );
+      // The summary follows the latest by time, not by insertion order.
+      expect(record.aldreteDetails.totalScore, 10);
+      expect(record.initialAldreteScore, 8);
+    });
+
+    test('the timeline survives serialization', () {
+      final record = PacuRecoveryRecord.seed(
+        surgeryId: 'surg_obs',
+        patientId: 'pat_obs',
+        encounterId: 'enc_obs',
+      ).withObservation(obs(DateTime(2026, 7, 1, 10), 1, pain: 4));
+
+      final restored = PacuRecoveryRecord.fromMap(record.toMap());
+      expect(restored.observations, hasLength(1));
+      expect(restored.observations.first.painScore, 4);
+      expect(restored.observations.first.recordedBy, 'N. Haddad');
+      expect(restored.observations.first.aldrete.totalScore, 9);
+    });
+  });
+
+  group('Retracting a field entered in error', () {
+    test('a discharge can be withdrawn, keeping the assessment', () {
+      final discharged = PacuRecoveryRecord(
+        id: 'pacu_undo',
+        surgeryId: 'surg_undo',
+        patientId: 'pat_undo',
+        encounterId: 'enc_undo',
+        admissionTime: DateTime(2026, 6, 1, 8),
+        dischargeTime: DateTime(2026, 6, 1, 10),
+        dischargeAldreteScore: 10,
+        dischargeCriteriaMet: true,
+        aldreteDetails: const AldreteScore(),
+        createdAt: DateTime(2026, 6, 1, 8),
+        updatedAt: DateTime(2026, 6, 1, 10),
+      );
+
+      final withdrawn = discharged.copyWith(
+        clearDischargeTime: true,
+        dischargeAldreteScore: 0,
+        dischargeCriteriaMet: false,
+      );
+
+      expect(withdrawn.dischargeTime, isNull);
+      expect(withdrawn.dischargeCriteriaMet, isFalse);
+      // The patient is back in PACU, not un-admitted, and still scored.
+      expect(withdrawn.admissionTime, DateTime(2026, 6, 1, 8));
+      expect(withdrawn.aldreteDetails.totalScore, 10);
+    });
+
+    test('an ordinary copyWith still cannot null a field by accident', () {
+      final record = PacuRecoveryRecord(
+        id: 'pacu_keep',
+        surgeryId: 'surg_keep',
+        patientId: 'pat_keep',
+        encounterId: 'enc_keep',
+        dischargeTime: DateTime(2026, 6, 1, 10),
+        createdAt: DateTime(2026, 6, 1),
+        updatedAt: DateTime(2026, 6, 1),
+      );
+
+      expect(
+        record.copyWith(painScore: 3).dischargeTime,
+        DateTime(2026, 6, 1, 10),
+      );
+    });
+
+    test('anesthesia timestamps and a discrepancy note are retractable', () {
+      final anes = SurgicalAnesthesiaRecord(
+        id: 'anes_undo',
+        surgeryId: 'surg_undo',
+        patientId: 'pat_undo',
+        encounterId: 'enc_undo',
+        inductionTime: DateTime(2026, 6, 1, 9),
+        extubationTime: DateTime(2026, 6, 1, 11),
+        createdAt: DateTime(2026, 6, 1),
+        updatedAt: DateTime(2026, 6, 1),
+      );
+      final corrected = anes.copyWith(clearExtubationTime: true);
+      expect(corrected.extubationTime, isNull);
+      expect(corrected.inductionTime, DateTime(2026, 6, 1, 9));
+
+      final nurse = PerioperativeNurseRecord.seed(
+        surgeryId: 'surg_undo',
+        patientId: 'pat_undo',
+        encounterId: 'enc_undo',
+      ).copyWith(countsDiscrepancyNote: 'Logged against the wrong case');
+      expect(
+        nurse.copyWith(clearCountsDiscrepancyNote: true).countsDiscrepancyNote,
+        isNull,
+      );
+    });
+  });
+
   group('WHO phase attestation', () {
     WhoSurgicalChecklist blank() => WhoSurgicalChecklist(
       id: 'who_sig',

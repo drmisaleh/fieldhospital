@@ -106,7 +106,7 @@ void main() {
 
       // Defaults are 2 across all five criteria, i.e. a discharge-ready 10/10.
       await tester.tap(
-        find.widgetWithText(ElevatedButton, 'Save PACU Score Only'),
+        find.widgetWithText(ElevatedButton, 'Record Observation'),
       );
       await settleWrite(tester);
 
@@ -161,7 +161,7 @@ void main() {
       );
 
       await tester.tap(
-        find.widgetWithText(ElevatedButton, 'Save PACU Score Only'),
+        find.widgetWithText(ElevatedButton, 'Record Observation'),
       );
       await settleWrite(tester);
 

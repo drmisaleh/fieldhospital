@@ -291,14 +291,7 @@ class SurgicalDossierDashboardTab extends StatelessWidget {
         (whoChecklist?.signOutCompleted == true ? 1 : 0);
 
     // 2. Anesthesia & Fluids
-    final crystalloids = anesthesiaRecord?.crystalloidsMl ?? 0;
-    final colloids = anesthesiaRecord?.colloidsMl ?? 0;
-    final bloodProducts = anesthesiaRecord?.bloodProductsMl ?? 0;
-    final totalIn = crystalloids + colloids + bloodProducts;
-    final ebl = anesthesiaRecord?.estimatedBloodLossMl ?? 0;
-    final urine = anesthesiaRecord?.urineOutputMl ?? 0;
-    final totalOut = ebl + urine;
-    final netFluid = totalIn - totalOut;
+    final netFluid = anesthesiaRecord?.netFluidBalanceMl ?? 0;
 
     // 3. Operative Procedures
     final procCount = procedures.isNotEmpty ? procedures.length : (surgery.procedureName.isNotEmpty ? 1 : 0);
@@ -714,11 +707,9 @@ class SurgicalDossierDashboardTab extends StatelessWidget {
     final crystalloids = anes?.crystalloidsMl ?? 0;
     final colloids = anes?.colloidsMl ?? 0;
     final bloodProducts = anes?.bloodProductsMl ?? 0;
-    final totalIn = crystalloids + colloids + bloodProducts;
     final ebl = anes?.estimatedBloodLossMl ?? 0;
     final urine = anes?.urineOutputMl ?? 0;
-    final totalOut = ebl + urine;
-    final netFluid = totalIn - totalOut;
+    final netFluid = anes?.netFluidBalanceMl ?? 0;
 
     return _buildCardContainer(
       isDark: isDark,
