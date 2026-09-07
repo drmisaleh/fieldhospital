@@ -559,13 +559,7 @@ void main() {
       // The operative note is the surgeon's.
       expect(nurse.hasPermission(AppPermissions.editOperativeNote), isFalse);
 
-      for (final id in ['doctor', 'surgeon']) {
-        expect(
-          role(id).hasPermission(AppPermissions.editAnesthesiaRecord),
-          isTrue,
-          reason: '$id should be able to document the anesthesia record',
-        );
-      }
+      // Who owns the anesthesia record is asserted on its own below.
     });
 
     test('the new permission is in the catalogue roles are built from', () {
@@ -573,6 +567,55 @@ void main() {
         AppPermissions.all.map((p) => p.code),
         contains(AppPermissions.editPerioperativeNursing),
       );
+    });
+
+    test('the offline roles mirror the ones public.roles defines', () {
+      // MockAuthService.mockRoles is a fallback, not the permission matrix.
+      // It previously omitted anesthetist and pharmacist, and reasoning about
+      // who may do what from the shortened list produced a wrong answer about
+      // who owns the anesthesia record.
+      expect(
+        MockAuthService.mockRoles.map((r) => r.id),
+        containsAll([
+          'admin',
+          'doctor',
+          'surgeon',
+          'anesthetist',
+          'nurse',
+          'pharmacist',
+          'labTech',
+          'xrayTech',
+        ]),
+      );
+    });
+
+    test('the anesthesia record belongs to the anesthetist', () {
+      expect(
+        role('anesthetist').hasPermission(AppPermissions.editAnesthesiaRecord),
+        isTrue,
+      );
+      // Admin bypasses every check, so it is not a counter-example.
+      final others = MockAuthService.mockRoles.where(
+        (r) => r.id != 'anesthetist' && r.id != AppRoles.admin,
+      );
+      for (final r in others) {
+        expect(
+          r.hasPermission(AppPermissions.editAnesthesiaRecord),
+          isFalse,
+          reason: '${r.id} should not own the anesthesia record',
+        );
+      }
+    });
+
+    test('admin holds every permission in the catalogue', () {
+      final admin = role(AppRoles.admin);
+      for (final permission in AppPermissions.all) {
+        expect(
+          admin.hasPermission(permission.code),
+          isTrue,
+          reason: 'admin is missing ${permission.code}',
+        );
+      }
     });
   });
 

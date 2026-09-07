@@ -43,6 +43,13 @@ class MockAuthService implements AuthService {
   final _currentUser = Rxn<UserProfile>();
   final _authController = StreamController<UserProfile?>.broadcast();
 
+  /// Offline stand-in for `public.roles`, which is the real permission matrix.
+  ///
+  /// This list is NOT authoritative and does not mirror the deployed one: the
+  /// database also defines `anesthetist` (which owns `edit_anesthesia_record`)
+  /// and `pharmacist`. Change grants in a migration against `public.roles`
+  /// first, and treat anything inferred from this list about who may do what
+  /// as a guess.
   static final List<RoleDefinition> mockRoles = [
     RoleDefinition(
       id: AppRoles.admin,
@@ -76,7 +83,6 @@ class MockAuthService implements AuthService {
         AppPermissions.accessOtPortal,
         AppPermissions.scheduleSurgery,
         AppPermissions.editSurgicalChecklist,
-        AppPermissions.editAnesthesiaRecord,
         AppPermissions.editOperativeNote,
         AppPermissions.managePacu,
       ],
@@ -99,8 +105,26 @@ class MockAuthService implements AuthService {
         AppPermissions.accessInpatientPortal,
         AppPermissions.scheduleSurgery,
         AppPermissions.editSurgicalChecklist,
-        AppPermissions.editAnesthesiaRecord,
         AppPermissions.editOperativeNote,
+        AppPermissions.managePacu,
+      ],
+    ),
+    const RoleDefinition(
+      id: 'anesthetist',
+      name: 'Anesthesiologist / Anesthetist',
+      description: 'Pre-op assessment, intra-op anesthesia monitoring, and PACU care',
+      isSystem: false,
+      permissions: [
+        AppPermissions.createEncounter,
+        AppPermissions.editEncounter,
+        AppPermissions.recordVitals,
+        AppPermissions.recordFluids,
+        AppPermissions.enterProgressNote,
+        AppPermissions.prescribeMedication,
+        AppPermissions.administerMedication,
+        AppPermissions.accessOtPortal,
+        AppPermissions.editSurgicalChecklist,
+        AppPermissions.editAnesthesiaRecord,
         AppPermissions.managePacu,
       ],
     ),
@@ -122,10 +146,21 @@ class MockAuthService implements AuthService {
         AppPermissions.accessErPortal,
         AppPermissions.accessOpdPortal,
         AppPermissions.accessInpatientPortal,
+        AppPermissions.managePacu,
         AppPermissions.accessOtPortal,
         AppPermissions.editSurgicalChecklist,
         AppPermissions.editPerioperativeNursing,
-        AppPermissions.managePacu,
+      ],
+    ),
+    const RoleDefinition(
+      id: 'pharmacist',
+      name: 'Pharmacist',
+      description: 'Medication dispensing, pharmacy inventory, and verification',
+      isSystem: false,
+      permissions: [
+        AppPermissions.dispenseMedication,
+        AppPermissions.administerMedication,
+        AppPermissions.accessInpatientPortal,
       ],
     ),
     const RoleDefinition(
