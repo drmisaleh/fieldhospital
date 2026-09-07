@@ -455,6 +455,67 @@ void main() {
       expect(await repo.getPerioperativeNurseRecord('').first, isNull);
     });
 
+    testWidgets('only the selected tab is built', (tester) async {
+      // The dossier lays out tightly and flutter_test's stand-in font measures
+      // wider than the real one, so it overflows horizontally under test. That
+      // is a harness artifact, not the behaviour under test; every other error
+      // still fails the test.
+      final onError = FlutterError.onError;
+      FlutterError.onError = (details) {
+        if (details.exceptionAsString().contains('A RenderFlex overflowed')) {
+          return;
+        }
+        onError?.call(details);
+      };
+      addTearDown(() => FlutterError.onError = onError);
+
+      await tester.binding.setSurfaceSize(const Size(1400, 1000));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final order = SurgeryActionOrder(
+        id: 'surg_render',
+        patientId: 'pat_render',
+        encounterId: 'enc_render',
+        planId: 'plan_render',
+        requestedBy: 'Dr. Test',
+        procedureName: 'Exploratory Laparotomy',
+        status: SurgeryStatus.inProgress.name,
+        createdAt: DateTime.now(),
+        updatedAt: DateTime.now(),
+      );
+      // Outside the fake clock: the mock database delays every write, and
+      // inside testWidgets that delay only advances when the tester pumps.
+      await tester.runAsync(() async {
+        await repo.scheduleSurgery(order);
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      });
+
+      await tester.pumpWidget(
+        const GetMaterialApp(
+          home: SurgicalDossierView(surgeryId: 'surg_render'),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      // Every tab's label is in the strip...
+      expect(find.text('Nursing Count'), findsOneWidget);
+      // ...but only the dashboard's body is built. The PACU tab's empty state
+      // would be on screen too if every child were constructed eagerly.
+      expect(
+        find.text('No PACU Recovery Record Documented'),
+        findsNothing,
+      );
+
+      // Bounded pumps rather than pumpAndSettle: the dossier can hold an
+      // indeterminate progress indicator, which never settles.
+      await tester.tap(find.text('PACU Recovery (0/10)'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+
+      expect(find.text('No PACU Recovery Record Documented'), findsOneWidget);
+    });
+
     testWidgets('an unresolvable id shows "not found", not a blank dossier', (
       tester,
     ) async {

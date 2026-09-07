@@ -66,8 +66,14 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
   /// Two separate reasons to refuse: the case is closed to further
   /// documentation, or this discipline does not own that module. The route
   /// guard only checks that the user may open the OT portal at all.
-  bool _canWrite(String permission) =>
-      !_locked && Get.find<AuthController>().can(permission);
+  bool _canWrite(String permission) {
+    if (_locked) return false;
+    // Deny rather than throw when auth is not available: an unknown role is
+    // not a permitted one, and a missing controller must not take the dossier
+    // down with it.
+    if (!Get.isRegistered<AuthController>()) return false;
+    return Get.find<AuthController>().can(permission);
+  }
 
   /// Whether this case is closed to further documentation. Write controls are
   /// disabled when it is; the controller refuses the write regardless.
@@ -95,9 +101,13 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
     );
 
     _tabController.addListener(() {
-      if (_tabController.indexIsChanging) return;
       if (!mounted) return;
+      // Rebuild as soon as the index changes rather than waiting for the
+      // indicator animation to settle: the body is built from
+      // _tabController.index now, so waiting would leave the previous tab on
+      // screen for the length of the transition.
       setState(() {});
+      if (_tabController.indexIsChanging) return;
       try {
         final currentUri = GoRouterState.of(context).uri;
         final queryParams = Map<String, String>.from(currentUri.queryParameters);
@@ -138,6 +148,9 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
+    // Only case resolution and the patient lookup are observed here. The tab
+    // strip and the tab body observe their own modules below, so documenting
+    // one module no longer rebuilds the entire dossier.
     return Obx(() {
       final s = surgery;
       if (s == null) {
@@ -149,18 +162,9 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
         (p) => p.id == s.patientId,
       );
 
-      final who = _surgeryCtrl.whoChecklistFor(s.id);
-      final whoCompletedCount = (who?.signInCompleted == true ? 1 : 0) +
-          (who?.timeOutCompleted == true ? 1 : 0) +
-          (who?.signOutCompleted == true ? 1 : 0);
-
-      final pacu = _surgeryCtrl.pacuRecordFor(s.id);
-      // The live assessment. dischargeAldreteScore is only stamped at
-      // discharge now, so reading it here would show 0 for a scored patient.
-      final aldreteScore = pacu?.aldreteDetails.totalScore ?? 0;
-
       return Scaffold(
-        backgroundColor: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+        backgroundColor:
+            isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
         appBar: _buildTopAppBar(context, isDark, s, patient),
         body: Column(
           children: [
@@ -209,102 +213,122 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
                 ),
               ),
 
-            // 2. PRIMARY 7-TAB NAVIGATION BAR
-            Container(
-              decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF1E293B) : Colors.white,
-                border: Border(
-                  bottom: BorderSide(
-                    color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-                  ),
-                ),
-              ),
-              child: TabBar(
-                controller: _tabController,
-                isScrollable: true,
-                tabAlignment: TabAlignment.start,
-                labelColor: otAccent,
-                unselectedLabelColor: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
-                indicatorColor: otAccent,
-                indicatorWeight: 3,
-                labelStyle: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 13,
-                ),
-                tabs: [
-                  const Tab(
-                    icon: Icon(LucideIcons.layoutDashboard, size: 17),
-                    text: 'Case Dashboard',
-                  ),
-                  Tab(
-                    icon: const Icon(LucideIcons.shieldCheck, size: 17),
-                    text: 'WHO Safety ($whoCompletedCount/3)',
-                  ),
-                  const Tab(
-                    icon: Icon(LucideIcons.syringe, size: 17),
-                    text: 'Anesthesia',
-                  ),
-                  Tab(
-                    icon: const Icon(LucideIcons.fileText, size: 17),
-                    text: s.isDamageControl ? 'Surgical (DCS)' : 'Surgical',
-                  ),
-                  const Tab(
-                    icon: Icon(LucideIcons.userCheck, size: 17),
-                    text: 'Nursing',
-                  ),
-                  const Tab(
-                    icon: Icon(LucideIcons.table, size: 17),
-                    text: 'Nursing Count',
-                  ),
-                  Tab(
-                    icon: const Icon(LucideIcons.heartPulse, size: 17),
-                    text: 'PACU Recovery ($aldreteScore/10)',
-                  ),
-                ],
-              ),
-            ),
+            // 2. PRIMARY 7-TAB NAVIGATION BAR. Its labels count WHO phases and
+            // the Aldrete score, so it observes those two modules only.
+            Obx(() => _buildTabStrip(isDark, s)),
 
-            // 3. TAB VIEWS (NO FORM INPUTS ON MAIN PAGE)
+            // 3. THE ACTIVE TAB, AND ONLY THE ACTIVE TAB. A TabBarView builds
+            // every child eagerly, so all seven tab bodies were constructed on
+            // every rebuild of the dossier.
             Expanded(
-              child: TabBarView(
-                physics: const NeverScrollableScrollPhysics(),
-                controller: _tabController,
-                children: [
-                  // Tab 0: Case Dashboard
-                  SurgicalDossierDashboardTab(
-                    surgery: s,
-                    patient: patient,
-                    whoChecklist: _surgeryCtrl.whoChecklistFor(s.id),
-                    anesthesiaRecord: _surgeryCtrl.anesthesiaRecordFor(s.id),
-                    procedures: _proceduresFor(s),
-                    nurseRecord: _surgeryCtrl.nurseRecordFor(s.id),
-                    pacuRecord: _surgeryCtrl.pacuRecordFor(s.id),
-                    onNavigateToTab: (idx) {
-                      setState(() {
-                        _tabController.animateTo(idx);
-                      });
-                    },
-                    onRefresh: () {},
-                  ),
-                  // Tab 1: WHO Safety Checklist
-                  _wrapTabContent(_buildWhoChecklistTab(context, isDark, s)),
-                  // Tab 2: Anesthesia Record
-                  _wrapTabContent(_buildAnesthesiaTab(context, isDark, s)),
-                  // Tab 3: Surgeon Operative Report
-                  _wrapTabContent(_buildOpReportAndProceduresTab(context, isDark, s)),
-                  // Tab 4: Perioperative Nursing
-                  _wrapTabContent(_buildNursingTab(context, isDark, s)),
-                  // Tab 5: Nursing Count
-                  _wrapTabContent(_buildNursingCountTab(context, isDark, s)),
-                  // Tab 6: PACU Recovery
-                  _wrapTabContent(_buildPacuRecoveryTab(context, isDark, s)),
-                ],
-              ),
+              child: Obx(() => _buildActiveTab(context, isDark, s, patient)),
             ),
           ],
         ),
       );
     });
+  }
+
+  Widget _buildTabStrip(bool isDark, SurgeryActionOrder s) {
+    final who = _surgeryCtrl.whoChecklistFor(s.id);
+    final whoCompletedCount = (who?.signInCompleted == true ? 1 : 0) +
+        (who?.timeOutCompleted == true ? 1 : 0) +
+        (who?.signOutCompleted == true ? 1 : 0);
+
+    // The live assessment. dischargeAldreteScore is only stamped at discharge,
+    // so reading it here would show 0 for a scored patient.
+    final aldreteScore =
+        _surgeryCtrl.pacuRecordFor(s.id)?.aldreteDetails.totalScore ?? 0;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF1E293B) : Colors.white,
+        border: Border(
+          bottom: BorderSide(
+            color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+          ),
+        ),
+      ),
+      child: TabBar(
+        controller: _tabController,
+        isScrollable: true,
+        tabAlignment: TabAlignment.start,
+        labelColor: otAccent,
+        unselectedLabelColor:
+            isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+        indicatorColor: otAccent,
+        indicatorWeight: 3,
+        labelStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+        tabs: [
+          const Tab(
+            icon: Icon(LucideIcons.layoutDashboard, size: 17),
+            text: 'Case Dashboard',
+          ),
+          Tab(
+            icon: const Icon(LucideIcons.shieldCheck, size: 17),
+            text: 'WHO Safety ($whoCompletedCount/3)',
+          ),
+          const Tab(
+            icon: Icon(LucideIcons.syringe, size: 17),
+            text: 'Anesthesia',
+          ),
+          Tab(
+            icon: const Icon(LucideIcons.fileText, size: 17),
+            text: s.isDamageControl ? 'Surgical (DCS)' : 'Surgical',
+          ),
+          const Tab(
+            icon: Icon(LucideIcons.userCheck, size: 17),
+            text: 'Nursing',
+          ),
+          const Tab(
+            icon: Icon(LucideIcons.table, size: 17),
+            text: 'Nursing Count',
+          ),
+          Tab(
+            icon: const Icon(LucideIcons.heartPulse, size: 17),
+            text: 'PACU Recovery ($aldreteScore/10)',
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildActiveTab(
+    BuildContext context,
+    bool isDark,
+    SurgeryActionOrder s,
+    Patient? patient,
+  ) {
+    switch (_tabController.index) {
+      case 1:
+        return _wrapTabContent(_buildWhoChecklistTab(context, isDark, s));
+      case 2:
+        return _wrapTabContent(_buildAnesthesiaTab(context, isDark, s));
+      case 3:
+        return _wrapTabContent(
+          _buildOpReportAndProceduresTab(context, isDark, s),
+        );
+      case 4:
+        return _wrapTabContent(_buildNursingTab(context, isDark, s));
+      case 5:
+        return _wrapTabContent(_buildNursingCountTab(context, isDark, s));
+      case 6:
+        return _wrapTabContent(_buildPacuRecoveryTab(context, isDark, s));
+      case 0:
+      default:
+        return SurgicalDossierDashboardTab(
+          surgery: s,
+          patient: patient,
+          whoChecklist: _surgeryCtrl.whoChecklistFor(s.id),
+          anesthesiaRecord: _surgeryCtrl.anesthesiaRecordFor(s.id),
+          procedures: _proceduresFor(s),
+          nurseRecord: _surgeryCtrl.nurseRecordFor(s.id),
+          pacuRecord: _surgeryCtrl.pacuRecordFor(s.id),
+          onNavigateToTab: _tabController.animateTo,
+          onRefresh: () {},
+          canWrite: _canWrite,
+        );
+    }
   }
 
   Widget _buildLoadingCase(bool isDark) {

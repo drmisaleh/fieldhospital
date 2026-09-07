@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/models/surgical_dossier_models.dart';
@@ -29,7 +30,13 @@ class SurgicalDossierDashboardTab extends StatelessWidget {
     this.pacuRecord,
     required this.onNavigateToTab,
     required this.onRefresh,
+    required this.canWrite,
   });
+
+  /// Whether the current user may write to the module owning [permission] on
+  /// this case. Supplied by the dossier, which owns both the closed-case lock
+  /// and the per-module permission check.
+  final bool Function(String permission) canWrite;
 
   // Discipline Brand Colors
   static const Color otAccent = Color(0xFF06B6D4); // Cyan / OT Teal
@@ -971,7 +978,9 @@ class SurgicalDossierDashboardTab extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               ElevatedButton.icon(
-                onPressed: () {
+                onPressed: !canWrite(AppPermissions.editOperativeNote)
+                    ? null
+                    : () {
                   AddProcedureModalDialog.show(
                     context,
                     surgeryId: surgery.id,
@@ -1240,7 +1249,9 @@ class SurgicalDossierDashboardTab extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
               ElevatedButton.icon(
-                onPressed: () {
+                onPressed: !canWrite(AppPermissions.managePacu)
+                    ? null
+                    : () {
                   QuickAldreteModalDialog.show(
                     context,
                     existingRecord: pacuRecord,
