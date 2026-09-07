@@ -137,7 +137,9 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
           (who?.signOutCompleted == true ? 1 : 0);
 
       final pacu = _surgeryCtrl.pacuRecordFor(s.id);
-      final aldreteScore = pacu?.dischargeAldreteScore ?? (pacu?.aldreteDetails.totalScore ?? 0);
+      // The live assessment. dischargeAldreteScore is only stamped at
+      // discharge now, so reading it here would show 0 for a scored patient.
+      final aldreteScore = pacu?.aldreteDetails.totalScore ?? 0;
 
       return Scaffold(
         backgroundColor: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
@@ -533,14 +535,9 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
 
   Widget _buildWhoChecklistTab(BuildContext context, bool isDark, SurgeryActionOrder s) {
     final who = _surgeryCtrl.whoChecklistFor(s.id);
-    final hasData = who != null &&
-        (who.signInCompleted ||
-            who.timeOutCompleted ||
-            who.signOutCompleted ||
-            who.signIn.patientConfirmed ||
-            who.timeOut.teamIntroduced);
-
-    if (!hasData) {
+    // Structured as a null check rather than a bool so `who` promotes to
+    // non-null for the rest of the method.
+    if (who == null || !who.hasAnyEntry) {
       return _buildEmptyStateCard(
         isDark: isDark,
         icon: LucideIcons.shieldCheck,
@@ -670,9 +667,24 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
                   _ChecklistItem('Surgical site marked / NA', who.signIn.siteMarked),
                   _ChecklistItem('Pulse oximeter functioning on patient', who.signIn.pulseOxOn),
                   _ChecklistItem('Anesthesia machine & medication check done', who.signIn.anesthesiaCheckDone),
-                  _ChecklistItem('Known allergy verified', who.signIn.knownAllergy),
-                  _ChecklistItem('Difficult airway / aspiration risk assessed', who.signIn.difficultAirwayRisk),
-                  _ChecklistItem('Risk of >500 mL blood loss addressed', who.signIn.bloodLossRisk),
+                  _ChecklistItem.risk(
+                    present: 'Known allergy',
+                    absent: 'No known allergy',
+                    flagged: who.signIn.knownAllergy,
+                    detail: who.signIn.allergyDetails,
+                  ),
+                  _ChecklistItem.risk(
+                    present: 'Difficult airway / aspiration risk',
+                    absent: 'No difficult airway or aspiration risk',
+                    flagged: who.signIn.difficultAirwayRisk,
+                    detail: who.signIn.difficultAirwayPlan,
+                  ),
+                  _ChecklistItem.risk(
+                    present: 'Risk of >500 mL blood loss',
+                    absent: 'No anticipated blood loss >500 mL',
+                    flagged: who.signIn.bloodLossRisk,
+                    detail: who.signIn.bloodAccessPlan,
+                  ),
                 ],
               ),
             ),
@@ -692,7 +704,12 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
                   _ChecklistItem('Surgeon critical events & duration reviewed', who.timeOut.surgeonCriticalReviewed),
                   _ChecklistItem('Anesthetist critical concerns reviewed', who.timeOut.anesthesiaCriticalReviewed),
                   _ChecklistItem('Nursing sterility & equipment indicators confirmed', who.timeOut.nurseSterilityReviewed),
-                  _ChecklistItem('Antibiotic prophylaxis given <60 min', who.timeOut.antibioticWithin60Min),
+                  _ChecklistItem(
+                    who.timeOut.antibioticDetails?.isNotEmpty == true
+                        ? 'Antibiotic prophylaxis given <60 min — ${who.timeOut.antibioticDetails}'
+                        : 'Antibiotic prophylaxis given <60 min',
+                    who.timeOut.antibioticWithin60Min,
+                  ),
                   _ChecklistItem('Essential imaging displayed in OR', who.timeOut.imagingDisplayed),
                 ],
               ),
@@ -711,7 +728,12 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
                   _ChecklistItem('Procedure name verbally confirmed by nurse', who.signOut.procedureConfirmed),
                   _ChecklistItem('Instrument, sponge, needle counts reconciled', who.signOut.countsCorrect),
                   _ChecklistItem('Surgical specimen correctly labeled aloud', who.signOut.specimenLabeled),
-                  _ChecklistItem('Equipment malfunctions or issues addressed', who.signOut.equipmentIssues),
+                  _ChecklistItem.risk(
+                    present: 'Equipment problem reported',
+                    absent: 'No equipment problems',
+                    flagged: who.signOut.equipmentIssues,
+                    detail: who.signOut.equipmentIssuesDetails,
+                  ),
                   _ChecklistItem('Key recovery & post-op management concerns reviewed', who.signOut.recoveryKeyConcernsReviewed),
                 ],
               ),
@@ -773,33 +795,94 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
             ],
           ),
           const Divider(height: 20),
-          for (final item in items)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Row(
+          for (final item in items) _buildChecklistRow(item, isDark),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildChecklistRow(_ChecklistItem item, bool isDark) {
+    const riskColor = Color(0xFFF59E0B);
+    const doneColor = Color(0xFF10B981);
+    const missingColor = Color(0xFFEF4444);
+
+    if (item.isRisk) {
+      final flagged = item.isChecked;
+      // A cleared risk is a neutral statement of fact, not a pending step.
+      final color = flagged ? riskColor : Colors.grey[500];
+      final hasPlan = item.detail?.trim().isNotEmpty == true;
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(
+              flagged ? LucideIcons.alertTriangle : LucideIcons.shieldCheck,
+              size: 15,
+              color: color,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(
-                    item.isChecked ? LucideIcons.checkCircle2 : LucideIcons.circle,
-                    size: 15,
-                    color: item.isChecked ? const Color(0xFF10B981) : Colors.grey[400],
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      item.label,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: item.isChecked ? FontWeight.w600 : FontWeight.normal,
-                        color: item.isChecked
-                            ? (isDark ? Colors.white : const Color(0xFF0F172A))
-                            : Colors.grey[500],
-                      ),
+                  Text(
+                    flagged ? item.label : (item.clearedLabel ?? item.label),
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: flagged ? FontWeight.w600 : FontWeight.normal,
+                      color: flagged
+                          ? riskColor
+                          : (isDark ? Colors.grey[400] : Colors.grey[600]),
                     ),
                   ),
+                  if (flagged)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(
+                        hasPlan ? item.detail!.trim() : 'No plan documented',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontStyle: hasPlan ? FontStyle.normal : FontStyle.italic,
+                          fontWeight:
+                              hasPlan ? FontWeight.normal : FontWeight.w600,
+                          color: hasPlan
+                              ? (isDark ? Colors.grey[300] : Colors.grey[700])
+                              : missingColor,
+                        ),
+                      ),
+                    ),
                 ],
               ),
             ),
+          ],
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            item.isChecked ? LucideIcons.checkCircle2 : LucideIcons.circle,
+            size: 15,
+            color: item.isChecked ? doneColor : Colors.grey[400],
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              item.label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: item.isChecked ? FontWeight.w600 : FontWeight.normal,
+                color: item.isChecked
+                    ? (isDark ? Colors.white : const Color(0xFF0F172A))
+                    : Colors.grey[500],
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -1873,7 +1956,8 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
 
     final aldrete = pacu.aldreteDetails;
     final total = aldrete.totalScore;
-    final isDischargeReady = total >= 9;
+    final isDischargeReady = aldrete.isDischargeReady;
+    final isDischarged = pacu.dischargeTime != null;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1942,7 +2026,7 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
                   ],
                 ),
               ),
-              ElevatedButton.icon(
+              OutlinedButton.icon(
                 onPressed: () {
                   QuickAldreteModalDialog.show(
                     context,
@@ -1954,12 +2038,51 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
                 },
                 icon: const Icon(LucideIcons.edit3, size: 15),
                 label: const Text('Edit PACU Assessment'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: pacuAccent,
-                  foregroundColor: Colors.white,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: pacuAccent,
+                  side: const BorderSide(color: pacuAccent),
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                 ),
               ),
+              const SizedBox(width: 8),
+              if (isDischarged)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF10B981).withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: const Color(0xFF10B981).withValues(alpha: 0.5),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(LucideIcons.checkCircle2,
+                          size: 15, color: Color(0xFF10B981)),
+                      const SizedBox(width: 6),
+                      Text(
+                        'Discharged ${DateFormat('dd MMM HH:mm').format(pacu.dischargeTime!)}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF10B981),
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              else
+                ElevatedButton.icon(
+                  onPressed: () => _confirmPacuDischarge(context, isDark, pacu),
+                  icon: const Icon(LucideIcons.logOut, size: 15),
+                  label: const Text('Record PACU Discharge'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: pacuAccent,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  ),
+                ),
             ],
           ),
         ),
@@ -2033,7 +2156,29 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
                         _buildDataRow('PACU Nurse', pacu.pacuNurseName ?? 'Unassigned', isDark),
                         _buildDataRow('Destination', pacu.dischargeDestination, isDark),
                         _buildDataRow('NRS Pain Score', '${pacu.painScore} / 10', isDark),
-                        _buildDataRow('Discharge Met', isDischargeReady ? 'Yes (Score ≥9)' : 'No (Requires Monitoring)', isDark),
+                        _buildDataRow(
+                          'Criteria Met (live)',
+                          isDischargeReady
+                              ? 'Yes (Score ≥9)'
+                              : 'No (Requires Monitoring)',
+                          isDark,
+                        ),
+                        _buildDataRow(
+                          'Admitted to PACU',
+                          pacu.admissionTime != null
+                              ? DateFormat('dd MMM yyyy HH:mm')
+                                  .format(pacu.admissionTime!)
+                              : 'Not recorded',
+                          isDark,
+                        ),
+                        _buildDataRow(
+                          'Discharged from PACU',
+                          isDischarged
+                              ? '${DateFormat('dd MMM yyyy HH:mm').format(pacu.dischargeTime!)} '
+                                  '(Aldrete ${pacu.dischargeAldreteScore}/10)'
+                              : 'Still in PACU',
+                          isDark,
+                        ),
                       ],
                     ),
                   ),
@@ -2064,6 +2209,97 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
           ],
         ),
       ],
+    );
+  }
+
+  /// Records the patient actually leaving PACU.
+  ///
+  /// Discharge is an event someone performs, not something the Aldrete score
+  /// implies: the score is re-assessed repeatedly during recovery, so deriving
+  /// the discharge stamp from it marked a patient who arrived already scoring
+  /// 9 as discharged on arrival and moved the timestamp on every re-score.
+  Future<void> _confirmPacuDischarge(
+    BuildContext context,
+    bool isDark,
+    PacuRecoveryRecord pacu,
+  ) async {
+    final score = pacu.aldreteDetails;
+    final meetsCriteria = score.isDischargeReady;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Record PACU Discharge'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Aldrete score ${score.totalScore}/10 will be recorded as the '
+              'discharge score, with the discharge time set to now.',
+              style: const TextStyle(fontSize: 13, height: 1.4),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'Destination: ${pacu.dischargeDestination}',
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+            ),
+            if (!meetsCriteria) ...[
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEF4444).withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: const Color(0xFFEF4444).withValues(alpha: 0.4),
+                  ),
+                ),
+                child: const Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(LucideIcons.alertTriangle,
+                        size: 16, color: Color(0xFFEF4444)),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Discharge criteria are not met (score below 9). This '
+                        'will be recorded as a discharge against criteria.',
+                        style: TextStyle(fontSize: 12, height: 1.3),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: meetsCriteria ? pacuAccent : const Color(0xFFEF4444),
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Record Discharge'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true) return;
+
+    await _surgeryCtrl.savePacuRecord(
+      pacu.copyWith(
+        dischargeTime: DateTime.now(),
+        dischargeAldreteScore: score.totalScore,
+        dischargeCriteriaMet: meetsCriteria,
+        updatedAt: DateTime.now(),
+      ),
     );
   }
 
@@ -2364,8 +2600,36 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
   }
 }
 
+/// A row in a WHO phase summary card.
+///
+/// Steps and risks are different things and must not look alike: a ticked step
+/// is work done, a ticked risk is a hazard present. Rendering both as a green
+/// check made "no known allergy" read as an unperformed check, and "equipment
+/// failed" read as an achievement.
 class _ChecklistItem {
   final String label;
   final bool isChecked;
-  const _ChecklistItem(this.label, this.isChecked);
+  final bool isRisk;
+
+  /// Shown in place of [label] when a risk is answered "no".
+  final String? clearedLabel;
+
+  /// The plan or explanation captured alongside a flagged risk.
+  final String? detail;
+
+  const _ChecklistItem(this.label, this.isChecked)
+      : isRisk = false,
+        clearedLabel = null,
+        detail = null;
+
+  /// A yes/no hazard question. [flagged] true means the hazard is present.
+  const _ChecklistItem.risk({
+    required String present,
+    required String absent,
+    required bool flagged,
+    this.detail,
+  })  : label = present,
+        clearedLabel = absent,
+        isChecked = flagged,
+        isRisk = true;
 }

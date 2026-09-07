@@ -637,8 +637,16 @@ class _QuickAldreteModalDialogState extends State<QuickAldreteModalDialog> {
     super.dispose();
   }
 
-  int get totalScore => _activity + _respiration + _circulation + _consciousness + _o2Sat;
-  bool get isDischargeReady => totalScore >= 9;
+  AldreteScore get _score => AldreteScore(
+    activity: _activity,
+    respiration: _respiration,
+    circulation: _circulation,
+    consciousness: _consciousness,
+    o2Saturation: _o2Sat,
+  );
+
+  int get totalScore => _score.totalScore;
+  bool get isDischargeReady => _score.isDischargeReady;
 
   Future<void> _handleSave() async {
     setState(() => _isSaving = true);
@@ -652,24 +660,19 @@ class _QuickAldreteModalDialogState extends State<QuickAldreteModalDialog> {
             patientId: widget.patientId,
             encounterId: widget.encounterId,
           );
+      // Scoring the patient is an assessment, not a discharge. The discharge
+      // fields are stamped once by the explicit discharge action in the PACU
+      // tab — deriving them from the score marked a patient who arrived
+      // already scoring 9 as discharged on arrival, and re-stamped the
+      // discharge time on every later re-score.
       final updated = base.copyWith(
         pacuNurseName: _nurseNameCtrl.text.trim(),
         admissionTime: base.admissionTime ?? DateTime.now(),
-        // NOTE: unchanged behaviour — still re-stamps discharge time on every
-        // save once the score reaches 9. Tracked separately; out of scope here.
-        dischargeTime: isDischargeReady ? DateTime.now() : base.dischargeTime,
-        initialAldreteScore: widget.existingRecord?.initialAldreteScore ?? totalScore,
-        dischargeAldreteScore: totalScore,
-        aldreteDetails: AldreteScore(
-          activity: _activity,
-          respiration: _respiration,
-          circulation: _circulation,
-          consciousness: _consciousness,
-          o2Saturation: _o2Sat,
-        ),
+        initialAldreteScore:
+            widget.existingRecord?.initialAldreteScore ?? totalScore,
+        aldreteDetails: _score,
         painScore: _painScore,
         dischargeDestination: _destination,
-        dischargeCriteriaMet: isDischargeReady,
         pacuClinicalNotes: _notesCtrl.text.trim(),
         updatedAt: DateTime.now(),
       );
@@ -993,6 +996,15 @@ class _WhoChecklistFormDialogState extends State<WhoChecklistFormDialog>
   late SignOutChecklist _signOut;
   bool _isSaving = false;
 
+  // A flagged risk with no plan defeats the point of the checkbox, so these
+  // are captured here and required before the checklist can be saved.
+  final TextEditingController _allergyCtrl = TextEditingController();
+  final TextEditingController _airwayPlanCtrl = TextEditingController();
+  final TextEditingController _bloodAccessCtrl = TextEditingController();
+  final TextEditingController _antibioticCtrl = TextEditingController();
+  final TextEditingController _equipmentIssuesCtrl = TextEditingController();
+  bool _validationAttempted = false;
+
   @override
   void initState() {
     super.initState();
@@ -1001,28 +1013,135 @@ class _WhoChecklistFormDialogState extends State<WhoChecklistFormDialog>
     _signIn = existing?.signIn ?? const SignInChecklist();
     _timeOut = existing?.timeOut ?? const TimeOutChecklist();
     _signOut = existing?.signOut ?? const SignOutChecklist();
+    _allergyCtrl.text = _signIn.allergyDetails ?? '';
+    _airwayPlanCtrl.text = _signIn.difficultAirwayPlan ?? '';
+    _bloodAccessCtrl.text = _signIn.bloodAccessPlan ?? '';
+    _antibioticCtrl.text = _timeOut.antibioticDetails ?? '';
+    _equipmentIssuesCtrl.text = _signOut.equipmentIssuesDetails ?? '';
   }
 
   @override
   void dispose() {
     _phaseTabController.dispose();
+    _allergyCtrl.dispose();
+    _airwayPlanCtrl.dispose();
+    _bloodAccessCtrl.dispose();
+    _antibioticCtrl.dispose();
+    _equipmentIssuesCtrl.dispose();
     super.dispose();
   }
 
+  static String? _trimmedOrNull(TextEditingController c) {
+    final text = c.text.trim();
+    return text.isEmpty ? null : text;
+  }
+
+  bool _needsDetail(bool flagged, TextEditingController c) =>
+      flagged && _trimmedOrNull(c) == null;
+
+  /// The first flagged item whose supporting detail is still missing, or null.
+  _MissingChecklistDetail? _firstMissingDetail() {
+    if (_needsDetail(_signIn.knownAllergy, _allergyCtrl)) {
+      return const _MissingChecklistDetail(
+        0,
+        'Record the allergy and how it is being managed.',
+      );
+    }
+    if (_needsDetail(_signIn.difficultAirwayRisk, _airwayPlanCtrl)) {
+      return const _MissingChecklistDetail(
+        0,
+        'Record the difficult-airway plan: equipment and assistance available.',
+      );
+    }
+    if (_needsDetail(_signIn.bloodLossRisk, _bloodAccessCtrl)) {
+      return const _MissingChecklistDetail(
+        0,
+        'Record the IV access and fluid/blood plan for the expected loss.',
+      );
+    }
+    if (_needsDetail(_timeOut.antibioticWithin60Min, _antibioticCtrl)) {
+      return const _MissingChecklistDetail(
+        1,
+        'Record the antibiotic given: drug, dose and time.',
+      );
+    }
+    if (_needsDetail(_signOut.equipmentIssues, _equipmentIssuesCtrl)) {
+      return const _MissingChecklistDetail(
+        2,
+        'Record the equipment problem and what was done about it.',
+      );
+    }
+    return null;
+  }
+
   Future<void> _handleSave() async {
+    final missing = _firstMissingDetail();
+    if (missing != null) {
+      setState(() => _validationAttempted = true);
+      _phaseTabController.animateTo(missing.phaseIndex);
+      Get.snackbar(
+        'Supporting Detail Required',
+        missing.message,
+        backgroundColor: const Color(0xFFF59E0B).withValues(alpha: 0.9),
+        colorText: Colors.white,
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return;
+    }
+
     setState(() => _isSaving = true);
     try {
+      // Built explicitly rather than with copyWith: clearing a flag has to
+      // clear its detail too, and copyWith cannot write null.
+      final signIn = SignInChecklist(
+        patientConfirmed: _signIn.patientConfirmed,
+        siteMarked: _signIn.siteMarked,
+        anesthesiaCheckDone: _signIn.anesthesiaCheckDone,
+        pulseOxOn: _signIn.pulseOxOn,
+        knownAllergy: _signIn.knownAllergy,
+        allergyDetails:
+            _signIn.knownAllergy ? _trimmedOrNull(_allergyCtrl) : null,
+        difficultAirwayRisk: _signIn.difficultAirwayRisk,
+        difficultAirwayPlan:
+            _signIn.difficultAirwayRisk ? _trimmedOrNull(_airwayPlanCtrl) : null,
+        bloodLossRisk: _signIn.bloodLossRisk,
+        bloodAccessPlan:
+            _signIn.bloodLossRisk ? _trimmedOrNull(_bloodAccessCtrl) : null,
+      );
+      final timeOut = TimeOutChecklist(
+        teamIntroduced: _timeOut.teamIntroduced,
+        patientProcedureConfirmed: _timeOut.patientProcedureConfirmed,
+        surgeonCriticalReviewed: _timeOut.surgeonCriticalReviewed,
+        anesthesiaCriticalReviewed: _timeOut.anesthesiaCriticalReviewed,
+        nurseSterilityReviewed: _timeOut.nurseSterilityReviewed,
+        antibioticWithin60Min: _timeOut.antibioticWithin60Min,
+        antibioticDetails: _timeOut.antibioticWithin60Min
+            ? _trimmedOrNull(_antibioticCtrl)
+            : null,
+        imagingDisplayed: _timeOut.imagingDisplayed,
+      );
+      final signOut = SignOutChecklist(
+        procedureConfirmed: _signOut.procedureConfirmed,
+        countsCorrect: _signOut.countsCorrect,
+        specimenLabeled: _signOut.specimenLabeled,
+        equipmentIssues: _signOut.equipmentIssues,
+        equipmentIssuesDetails: _signOut.equipmentIssues
+            ? _trimmedOrNull(_equipmentIssuesCtrl)
+            : null,
+        recoveryKeyConcernsReviewed: _signOut.recoveryKeyConcernsReviewed,
+      );
+
       final updated = WhoSurgicalChecklist(
         id: widget.existingChecklist?.id ?? '',
         surgeryId: widget.surgeryId,
         patientId: widget.patientId,
         encounterId: widget.encounterId,
-        signIn: _signIn,
-        timeOut: _timeOut,
-        signOut: _signOut,
-        signInCompleted: _signIn.isComplete,
-        timeOutCompleted: _timeOut.isComplete,
-        signOutCompleted: _signOut.isComplete,
+        signIn: signIn,
+        timeOut: timeOut,
+        signOut: signOut,
+        signInCompleted: signIn.isComplete,
+        timeOutCompleted: timeOut.isComplete,
+        signOutCompleted: signOut.isComplete,
         createdAt: widget.existingChecklist?.createdAt ?? DateTime.now(),
         updatedAt: DateTime.now(),
       );
@@ -1225,19 +1344,40 @@ class _WhoChecklistFormDialogState extends State<WhoChecklistFormDialog>
             onChanged: (v) => setState(() => _signIn = _signIn.copyWith(anesthesiaCheckDone: v)),
           ),
           _buildCheckTile(
-            title: 'Does Patient Have a Known Allergy? (Verified & Noted)',
+            title: 'Does Patient Have a Known Allergy?',
             value: _signIn.knownAllergy,
+            isRisk: true,
             onChanged: (v) => setState(() => _signIn = _signIn.copyWith(knownAllergy: v)),
           ),
-          _buildCheckTile(
-            title: 'Difficult Airway or Aspiration Risk? (Equipment/Assistance Available)',
-            value: _signIn.difficultAirwayRisk,
-            onChanged: (v) => setState(() => _signIn = _signIn.copyWith(difficultAirwayRisk: v)),
+          _buildDetailField(
+            visible: _signIn.knownAllergy,
+            controller: _allergyCtrl,
+            label: 'Allergy & management plan',
+            hint: 'Allergen, reaction, and precautions taken',
           ),
           _buildCheckTile(
-            title: 'Risk of Blood Loss >500 mL (7 mL/kg in children)? (IV Access / Fluids Planned)',
+            title: 'Difficult Airway or Aspiration Risk?',
+            value: _signIn.difficultAirwayRisk,
+            isRisk: true,
+            onChanged: (v) => setState(() => _signIn = _signIn.copyWith(difficultAirwayRisk: v)),
+          ),
+          _buildDetailField(
+            visible: _signIn.difficultAirwayRisk,
+            controller: _airwayPlanCtrl,
+            label: 'Difficult airway plan',
+            hint: 'Equipment prepared and assistance available',
+          ),
+          _buildCheckTile(
+            title: 'Risk of Blood Loss >500 mL (7 mL/kg in children)?',
             value: _signIn.bloodLossRisk,
+            isRisk: true,
             onChanged: (v) => setState(() => _signIn = _signIn.copyWith(bloodLossRisk: v)),
+          ),
+          _buildDetailField(
+            visible: _signIn.bloodLossRisk,
+            controller: _bloodAccessCtrl,
+            label: 'IV access & fluid/blood plan',
+            hint: 'Access sited, cross-matched units, fluids planned',
           ),
         ],
       ),
@@ -1299,6 +1439,12 @@ class _WhoChecklistFormDialogState extends State<WhoChecklistFormDialog>
             value: _timeOut.antibioticWithin60Min,
             onChanged: (v) => setState(() => _timeOut = _timeOut.copyWith(antibioticWithin60Min: v)),
           ),
+          _buildDetailField(
+            visible: _timeOut.antibioticWithin60Min,
+            controller: _antibioticCtrl,
+            label: 'Antibiotic given',
+            hint: 'Drug, dose and time administered',
+          ),
           _buildCheckTile(
             title: 'Essential Diagnostic Imaging Displayed in OR',
             value: _timeOut.imagingDisplayed,
@@ -1350,9 +1496,16 @@ class _WhoChecklistFormDialogState extends State<WhoChecklistFormDialog>
             onChanged: (v) => setState(() => _signOut = _signOut.copyWith(specimenLabeled: v)),
           ),
           _buildCheckTile(
-            title: 'Equipment Malfunctions or Issues Addressed / Reported',
+            title: 'Any Equipment Malfunctions or Problems to Report?',
             value: _signOut.equipmentIssues,
+            isRisk: true,
             onChanged: (v) => setState(() => _signOut = _signOut.copyWith(equipmentIssues: v)),
+          ),
+          _buildDetailField(
+            visible: _signOut.equipmentIssues,
+            controller: _equipmentIssuesCtrl,
+            label: 'Equipment problem & action taken',
+            hint: 'What failed, and how it was addressed or reported',
           ),
           _buildCheckTile(
             title: 'Key Concerns for Recovery and Post-Op Management Reviewed',
@@ -1368,32 +1521,90 @@ class _WhoChecklistFormDialogState extends State<WhoChecklistFormDialog>
     required String title,
     required bool value,
     required ValueChanged<bool> onChanged,
+    bool isRisk = false,
   }) {
+    // A risk question answered "yes" is an alert, not a completed step, so it
+    // must not be tinted the same green as the steps beside it.
+    final accent = isRisk ? const Color(0xFFF59E0B) : const Color(0xFF10B981);
     return Card(
       elevation: 0,
       margin: const EdgeInsets.only(bottom: 8),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(8),
         side: BorderSide(
-          color: value ? const Color(0xFF10B981).withValues(alpha: 0.5) : Colors.grey.withValues(alpha: 0.25),
+          color: value ? accent.withValues(alpha: 0.5) : Colors.grey.withValues(alpha: 0.25),
         ),
       ),
       child: CheckboxListTile(
         dense: true,
         contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-        title: Text(
-          title,
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: value ? FontWeight.w600 : FontWeight.normal,
-          ),
+        title: Row(
+          children: [
+            if (isRisk) ...[
+              Icon(
+                value ? LucideIcons.alertTriangle : LucideIcons.shieldCheck,
+                size: 14,
+                color: value ? accent : Colors.grey,
+              ),
+              const SizedBox(width: 6),
+            ],
+            Expanded(
+              child: Text(
+                title,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: value ? FontWeight.w600 : FontWeight.normal,
+                ),
+              ),
+            ),
+          ],
         ),
-        activeColor: const Color(0xFF10B981),
+        activeColor: accent,
         value: value,
         onChanged: (val) => onChanged(val ?? false),
       ),
     );
   }
+
+  /// Supporting detail for a flagged item. Shown only while the flag is set,
+  /// and required before the checklist can be saved.
+  Widget _buildDetailField({
+    required bool visible,
+    required TextEditingController controller,
+    required String label,
+    required String hint,
+  }) {
+    if (!visible) return const SizedBox.shrink();
+    final showError =
+        _validationAttempted && _trimmedOrNull(controller) == null;
+    return Padding(
+      padding: const EdgeInsets.only(left: 12, right: 4, bottom: 10),
+      child: TextField(
+        controller: controller,
+        minLines: 2,
+        maxLines: 3,
+        style: const TextStyle(fontSize: 13),
+        onChanged: (_) {
+          if (_validationAttempted) setState(() {});
+        },
+        decoration: InputDecoration(
+          labelText: '$label *',
+          hintText: hint,
+          errorText: showError ? 'Required once this item is flagged' : null,
+          isDense: true,
+          border: const OutlineInputBorder(),
+        ),
+      ),
+    );
+  }
+}
+
+/// A flagged checklist item whose supporting detail has not been filled in.
+class _MissingChecklistDetail {
+  final int phaseIndex;
+  final String message;
+
+  const _MissingChecklistDetail(this.phaseIndex, this.message);
 }
 
 // ============================================================================

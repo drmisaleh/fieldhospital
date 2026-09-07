@@ -1,0 +1,285 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart';
+import 'package:icrc_fieldhospital/data/models/surgical_dossier_models.dart';
+import 'package:icrc_fieldhospital/data/repositories/surgery_repository.dart';
+import 'package:icrc_fieldhospital/data/services/auth_service.dart';
+import 'package:icrc_fieldhospital/data/services/database_service.dart';
+import 'package:icrc_fieldhospital/ui/features/surgery/controllers/surgery_controller.dart';
+import 'package:icrc_fieldhospital/ui/features/surgery/widgets/surgical_dossier_module_editors.dart';
+
+/// Behaviour of the dossier's write dialogs.
+///
+/// These cover two rules that are easy to regress because both live in a
+/// dialog's save handler rather than in a model:
+///  * scoring a patient in PACU is an assessment, never a discharge;
+///  * a flagged WHO risk must carry the plan that justifies the flag.
+void main() {
+  const surgeryId = 'surg_editor_1';
+  const patientId = 'pat_editor_1';
+  const encounterId = 'enc_editor_1';
+
+  late DatabaseService db;
+  late SurgeryRepository repo;
+
+  setUp(() {
+    Get.reset();
+    db = MockDatabaseService();
+    repo = SurgeryRepository(db);
+    Get.put<AuthService>(MockAuthService());
+    Get.put<SurgeryController>(SurgeryController(repo));
+  });
+
+  tearDown(Get.reset);
+
+  /// These dialogs lay out tightly, and flutter_test's stand-in font measures
+  /// wider than the real one, so they overflow horizontally under test. That is
+  /// a rendering artifact of the harness, not the behaviour under test, so only
+  /// overflow errors are suppressed — everything else still fails the test.
+  void ignoreLayoutOverflow() {
+    final original = FlutterError.onError;
+    FlutterError.onError = (details) {
+      if (details.exceptionAsString().contains('A RenderFlex overflowed')) {
+        return;
+      }
+      original?.call(details);
+    };
+    addTearDown(() => FlutterError.onError = original);
+  }
+
+  /// Opens a dialog the way the app does — as a route — because the save
+  /// handlers pop themselves when they finish.
+  Future<void> openDialog(
+    WidgetTester tester,
+    void Function(BuildContext context) open,
+  ) async {
+    ignoreLayoutOverflow();
+    await tester.binding.setSurfaceSize(const Size(1400, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      GetMaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => ElevatedButton(
+              onPressed: () => open(context),
+              child: const Text('open dialog'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open dialog'));
+    await tester.pumpAndSettle();
+  }
+
+  /// Pumps past the mock database's write latency and the success snackbar,
+  /// so no timer is left pending when the test ends.
+  Future<void> settleWrite(WidgetTester tester) async {
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+  }
+
+  /// Runs repository work outside the fake clock. The mock database delays
+  /// every write, and inside testWidgets that delay only advances when the
+  /// tester pumps — awaiting it directly deadlocks the test.
+  Future<T> real<T>(WidgetTester tester, Future<T> Function() body) async {
+    final result = await tester.runAsync(body);
+    return result as T;
+  }
+
+  group('PACU scoring never records a discharge', () {
+    testWidgets('a full Aldrete score saves as an assessment only', (
+      tester,
+    ) async {
+      await openDialog(
+        tester,
+        (context) => QuickAldreteModalDialog.show(
+          context,
+          surgeryId: surgeryId,
+          patientId: patientId,
+          encounterId: encounterId,
+        ),
+      );
+
+      // Defaults are 2 across all five criteria, i.e. a discharge-ready 10/10.
+      await tester.tap(
+        find.widgetWithText(ElevatedButton, 'Save PACU Score Only'),
+      );
+      await settleWrite(tester);
+
+      final saved = await real(
+        tester,
+        () => repo.getPacuRecoveryRecord(surgeryId).first,
+      );
+      expect(saved, isNotNull);
+      expect(saved!.aldreteDetails.totalScore, 10);
+      expect(saved.aldreteDetails.isDischargeReady, isTrue);
+
+      // The patient is scored, not discharged.
+      expect(saved.dischargeTime, isNull);
+      expect(saved.dischargeCriteriaMet, isFalse);
+      expect(saved.dischargeAldreteScore, 0);
+      expect(saved.admissionTime, isNotNull);
+    });
+
+    testWidgets('re-scoring does not move an existing discharge time', (
+      tester,
+    ) async {
+      final dischargedAt = DateTime(2026, 3, 1, 9, 30);
+      final existing = PacuRecoveryRecord(
+        id: 'pacu_1',
+        surgeryId: surgeryId,
+        patientId: patientId,
+        encounterId: encounterId,
+        admissionTime: DateTime(2026, 3, 1, 8),
+        dischargeTime: dischargedAt,
+        dischargeAldreteScore: 9,
+        dischargeCriteriaMet: true,
+        createdAt: DateTime(2026, 3, 1, 8),
+        updatedAt: DateTime(2026, 3, 1, 8),
+      );
+      await real(tester, () => repo.savePacuRecoveryRecord(existing));
+
+      await openDialog(
+        tester,
+        (context) => QuickAldreteModalDialog.show(
+          context,
+          existingRecord: existing,
+          surgeryId: surgeryId,
+          patientId: patientId,
+          encounterId: encounterId,
+        ),
+      );
+
+      await tester.tap(
+        find.widgetWithText(ElevatedButton, 'Save PACU Score Only'),
+      );
+      await settleWrite(tester);
+
+      final saved = await real(
+        tester,
+        () => repo.getPacuRecoveryRecord(surgeryId).first,
+      );
+      expect(saved!.dischargeTime, dischargedAt);
+      expect(saved.dischargeAldreteScore, 9);
+    });
+  });
+
+  group('WHO checklist requires a plan for every flagged risk', () {
+    Finder allergyCheckbox() => find.widgetWithText(
+      CheckboxListTile,
+      'Does Patient Have a Known Allergy?',
+    );
+
+    Finder saveButton() =>
+        find.widgetWithText(ElevatedButton, 'Save WHO Checklist');
+
+    testWidgets('flagging a risk with no plan blocks the save', (tester) async {
+      await openDialog(
+        tester,
+        (context) => WhoChecklistFormDialog.show(
+          context,
+          surgeryId: surgeryId,
+          patientId: patientId,
+          encounterId: encounterId,
+        ),
+      );
+
+      await tester.ensureVisible(allergyCheckbox());
+      await tester.tap(allergyCheckbox());
+      await tester.pump();
+
+      await tester.tap(saveButton());
+      await settleWrite(tester);
+
+      expect(
+        await real(tester, () => repo.getWhoChecklist(surgeryId).first),
+        isNull,
+      );
+      expect(find.text('Required once this item is flagged'), findsOneWidget);
+    });
+
+    testWidgets('the plan is stored once it is supplied', (tester) async {
+      await openDialog(
+        tester,
+        (context) => WhoChecklistFormDialog.show(
+          context,
+          surgeryId: surgeryId,
+          patientId: patientId,
+          encounterId: encounterId,
+        ),
+      );
+
+      await tester.ensureVisible(allergyCheckbox());
+      await tester.tap(allergyCheckbox());
+      await tester.pump();
+
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Allergy & management plan *'),
+        'Penicillin - anaphylaxis. Cefazolin avoided, clindamycin given.',
+      );
+      await tester.pump();
+
+      await tester.tap(saveButton());
+      await settleWrite(tester);
+
+      final saved = await real(
+        tester,
+        () => repo.getWhoChecklist(surgeryId).first,
+      );
+      expect(saved, isNotNull);
+      expect(saved!.signIn.knownAllergy, isTrue);
+      expect(
+        saved.signIn.allergyDetails,
+        'Penicillin - anaphylaxis. Cefazolin avoided, clindamycin given.',
+      );
+    });
+
+    testWidgets('clearing the flag clears the plan it justified', (
+      tester,
+    ) async {
+      final existing = WhoSurgicalChecklist(
+        id: 'who_1',
+        surgeryId: surgeryId,
+        patientId: patientId,
+        encounterId: encounterId,
+        signIn: const SignInChecklist(
+          knownAllergy: true,
+          allergyDetails: 'Penicillin - anaphylaxis',
+        ),
+        createdAt: DateTime(2026, 3, 1),
+        updatedAt: DateTime(2026, 3, 1),
+      );
+      await real(tester, () => repo.saveWhoChecklist(existing));
+
+      await openDialog(
+        tester,
+        (context) => WhoChecklistFormDialog.show(
+          context,
+          existingChecklist: existing,
+          surgeryId: surgeryId,
+          patientId: patientId,
+          encounterId: encounterId,
+        ),
+      );
+
+      await tester.ensureVisible(allergyCheckbox());
+      await tester.tap(allergyCheckbox());
+      await tester.pump();
+
+      await tester.tap(saveButton());
+      await settleWrite(tester);
+
+      final saved = await real(
+        tester,
+        () => repo.getWhoChecklist(surgeryId).first,
+      );
+      expect(saved!.signIn.knownAllergy, isFalse);
+      // copyWith cannot write null, so a stale plan used to survive the
+      // un-flagging and keep claiming an allergy that is no longer recorded.
+      expect(saved.signIn.allergyDetails, isNull);
+    });
+  });
+}

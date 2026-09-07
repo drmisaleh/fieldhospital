@@ -406,6 +406,40 @@ void main() {
     });
   });
 
+  group('WHO checklist documentation state', () {
+    test('a risk flagged on its own counts as documented', () {
+      const blank = SignInChecklist();
+      expect(blank.hasAnyEntry, isFalse);
+
+      // Only an allergy recorded: no step ticked yet, but this is real
+      // documentation and must not be hidden behind "not started".
+      const allergyOnly = SignInChecklist(
+        knownAllergy: true,
+        allergyDetails: 'Penicillin - anaphylaxis',
+      );
+      expect(allergyOnly.hasAnyEntry, isTrue);
+      expect(allergyOnly.isComplete, isFalse);
+
+      const equipmentOnly = SignOutChecklist(equipmentIssues: true);
+      expect(equipmentOnly.hasAnyEntry, isTrue);
+
+      final checklist = WhoSurgicalChecklist(
+        id: 'who_doc',
+        surgeryId: 'surg_doc',
+        patientId: 'pat_doc',
+        encounterId: 'enc_doc',
+        signIn: allergyOnly,
+        createdAt: DateTime.now(),
+        updatedAt: DateTime.now(),
+      );
+      expect(checklist.hasAnyEntry, isTrue);
+      expect(checklist.isFullyComplete, isFalse);
+
+      final untouched = checklist.copyWith(signIn: const SignInChecklist());
+      expect(untouched.hasAnyEntry, isFalse);
+    });
+  });
+
   group('Surgical Count Reconciliation (single source of truth)', () {
     test('reconciles requires both the flag and the arithmetic', () {
       const balanced = SurgicalCountItem(

@@ -32,6 +32,16 @@ class SignInChecklist {
   bool get isComplete =>
       patientConfirmed && siteMarked && anesthesiaCheckDone && pulseOxOn;
 
+  /// Whether anything at all has been recorded — a flagged risk counts.
+  bool get hasAnyEntry =>
+      patientConfirmed ||
+      siteMarked ||
+      anesthesiaCheckDone ||
+      pulseOxOn ||
+      knownAllergy ||
+      difficultAirwayRisk ||
+      bloodLossRisk;
+
   Map<String, dynamic> toMap() => {
     'patientConfirmed': patientConfirmed,
     'siteMarked': siteMarked,
@@ -116,6 +126,16 @@ class TimeOutChecklist {
       anesthesiaCriticalReviewed &&
       nurseSterilityReviewed;
 
+  /// Whether anything at all has been recorded.
+  bool get hasAnyEntry =>
+      teamIntroduced ||
+      patientProcedureConfirmed ||
+      surgeonCriticalReviewed ||
+      anesthesiaCriticalReviewed ||
+      nurseSterilityReviewed ||
+      antibioticWithin60Min ||
+      imagingDisplayed;
+
   Map<String, dynamic> toMap() => {
     'teamIntroduced': teamIntroduced,
     'patientProcedureConfirmed': patientProcedureConfirmed,
@@ -190,6 +210,15 @@ class SignOutChecklist {
       procedureConfirmed &&
       countsCorrect &&
       specimenLabeled &&
+      recoveryKeyConcernsReviewed;
+
+  /// Whether anything at all has been recorded — a reported equipment problem
+  /// counts.
+  bool get hasAnyEntry =>
+      procedureConfirmed ||
+      countsCorrect ||
+      specimenLabeled ||
+      equipmentIssues ||
       recoveryKeyConcernsReviewed;
 
   Map<String, dynamic> toMap() => {
@@ -269,6 +298,14 @@ class WhoSurgicalChecklist {
 
   bool get isFullyComplete =>
       signInCompleted && timeOutCompleted && signOutCompleted;
+
+  /// True once any part of the checklist has been documented.
+  ///
+  /// Decides between the "not started" prompt and the phase cards. A risk
+  /// flagged on its own — an allergy, a difficult airway — is real
+  /// documentation and must never be hidden behind "not started".
+  bool get hasAnyEntry =>
+      signIn.hasAnyEntry || timeOut.hasAnyEntry || signOut.hasAnyEntry;
 
   Map<String, dynamic> toMap() => {
     'id': id,

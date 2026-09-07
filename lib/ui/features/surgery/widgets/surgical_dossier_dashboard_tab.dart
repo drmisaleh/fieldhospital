@@ -292,8 +292,10 @@ class SurgicalDossierDashboardTab extends StatelessWidget {
     final countsCorrect = nurseRecord?.countsReconciled == true;
 
     // 5. PACU Aldrete
-    final aldreteScore = pacuRecord?.dischargeAldreteScore ?? (pacuRecord?.aldreteDetails.totalScore ?? 0);
-    final isDischargeReady = aldreteScore >= 9;
+    // The live assessment; dischargeAldreteScore is only stamped at discharge.
+    final aldreteScore = pacuRecord?.aldreteDetails.totalScore ?? 0;
+    final isDischargeReady =
+        pacuRecord?.aldreteDetails.isDischargeReady == true;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -552,8 +554,9 @@ class SurgicalDossierDashboardTab extends StatelessWidget {
                   keyDetails: [
                     'Patient ID & Consent: ${signIn?.patientConfirmed == true ? "✓" : "Pending"}',
                     'Site Marked: ${signIn?.siteMarked == true ? "✓" : "Pending"}',
-                    'Allergies: ${signIn?.knownAllergy == true ? "Alert (${signIn?.allergyDetails ?? 'Documented'})" : "None"}',
-                    'Airway Risk: ${signIn?.difficultAirwayRisk == true ? "Alert" : "Assessed"}',
+                    // An absent checklist means undocumented, not "no risk".
+                    'Allergies: ${signIn == null ? "Not documented" : signIn.knownAllergy ? "Alert (${signIn.allergyDetails ?? 'no plan recorded'})" : "None"}',
+                    'Airway Risk: ${signIn == null ? "Not documented" : signIn.difficultAirwayRisk ? "Alert (${signIn.difficultAirwayPlan ?? 'no plan recorded'})" : "None"}',
                   ],
                 ),
               ),
@@ -569,7 +572,7 @@ class SurgicalDossierDashboardTab extends StatelessWidget {
                   keyDetails: [
                     'Team Introduced: ${timeOut?.teamIntroduced == true ? "✓" : "Pending"}',
                     'Procedure Check: ${timeOut?.patientProcedureConfirmed == true ? "✓" : "Pending"}',
-                    'Antibiotic ≤60m: ${timeOut?.antibioticWithin60Min == true ? "✓ Given" : "Pending"}',
+                    'Antibiotic ≤60m: ${timeOut?.antibioticWithin60Min == true ? "✓ Given${timeOut?.antibioticDetails != null ? " (${timeOut!.antibioticDetails})" : ""}" : "Pending"}',
                     'Sterility & Implants: ${timeOut?.nurseSterilityReviewed == true ? "✓" : "Pending"}',
                   ],
                 ),
@@ -1105,7 +1108,7 @@ class SurgicalDossierDashboardTab extends StatelessWidget {
     final pacu = pacuRecord;
     final aldrete = pacu?.aldreteDetails ?? const AldreteScore();
     final totalAldrete = aldrete.totalScore;
-    final isDischargeReady = totalAldrete >= 9;
+    final isDischargeReady = aldrete.isDischargeReady;
 
     return _buildCardContainer(
       isDark: isDark,
