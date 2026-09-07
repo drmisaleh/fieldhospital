@@ -1122,7 +1122,9 @@ class _WhoChecklistFormDialogState extends State<WhoChecklistFormDialog>
       );
       final signOut = SignOutChecklist(
         procedureConfirmed: _signOut.procedureConfirmed,
-        countsCorrect: _signOut.countsCorrect,
+        // Mirrors the count sheet so the stored checklist cannot claim
+        // something the reconciliation table contradicts.
+        countsCorrect: _countsReconciled,
         specimenLabeled: _signOut.specimenLabeled,
         equipmentIssues: _signOut.equipmentIssues,
         equipmentIssuesDetails: _signOut.equipmentIssues
@@ -1494,11 +1496,7 @@ class _WhoChecklistFormDialogState extends State<WhoChecklistFormDialog>
             value: _signOut.procedureConfirmed,
             onChanged: (v) => setState(() => _signOut = _signOut.copyWith(procedureConfirmed: v)),
           ),
-          _buildCheckTile(
-            title: 'Instrument, Sponge, and Needle Counts are Correct & Reconciled',
-            value: _signOut.countsCorrect,
-            onChanged: (v) => setState(() => _signOut = _signOut.copyWith(countsCorrect: v)),
-          ),
+          _buildDerivedCountsTile(),
           _buildCheckTile(
             title: 'Surgical Specimen Labeled Aloud (including patient name)',
             value: _signOut.specimenLabeled,
@@ -1571,6 +1569,72 @@ class _WhoChecklistFormDialogState extends State<WhoChecklistFormDialog>
         activeColor: accent,
         value: value,
         onChanged: (val) => onChanged(val ?? false),
+      ),
+    );
+  }
+
+  /// The count sheet as the nursing record actually holds it.
+  PerioperativeNurseRecord? get _nurseRecord =>
+      _surgeryCtrl.nurseRecordFor(widget.surgeryId);
+
+  bool get _countsReconciled => _nurseRecord?.countsReconciled == true;
+
+  /// Sign Out's counts item, read from the nursing count sheet rather than
+  /// typed here.
+  ///
+  /// This used to be a free checkbox, so Sign Out could be signed off as
+  /// "counts correct" while the reconciliation table showed a discrepancy —
+  /// two records of the same fact, disagreeing. The count sheet is the record;
+  /// this reports it.
+  Widget _buildDerivedCountsTile() {
+    final record = _nurseRecord;
+    final documented = record?.countsData.isNotEmpty == true;
+    final reconciled = _countsReconciled;
+
+    final (Color accent, IconData icon, String status) = !documented
+        ? (const Color(0xFF64748B), LucideIcons.fileQuestion,
+            'No count sheet documented yet')
+        : reconciled
+            ? (const Color(0xFF10B981), LucideIcons.checkCircle2,
+                'All ${record!.countsData.length} count items reconciled')
+            : (const Color(0xFFEF4444), LucideIcons.alertTriangle,
+                'Count discrepancy on the reconciliation table');
+
+    return Card(
+      elevation: 0,
+      margin: const EdgeInsets.only(bottom: 8),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+        side: BorderSide(color: accent.withValues(alpha: 0.5)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        child: Row(
+          children: [
+            Icon(icon, size: 18, color: accent),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Instrument, Sponge, and Needle Counts are Correct & Reconciled',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '$status — recorded on the Nursing Count tab, not here.',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: accent,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

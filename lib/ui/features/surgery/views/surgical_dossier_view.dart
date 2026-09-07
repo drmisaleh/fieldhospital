@@ -588,6 +588,11 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
 
   Widget _buildWhoChecklistTab(BuildContext context, bool isDark, SurgeryActionOrder s) {
     final who = _surgeryCtrl.whoChecklistFor(s.id);
+    // Sign Out's counts item is reported from the nursing record, so it stays
+    // true to the reconciliation table even after the checklist was signed.
+    final nurse = _surgeryCtrl.nurseRecordFor(s.id);
+    final countsDocumented = nurse?.countsData.isNotEmpty == true;
+    final countsReconciled = nurse?.countsReconciled == true;
     // Structured as a null check rather than a bool so `who` promotes to
     // non-null for the rest of the method.
     if (who == null || !who.hasAnyEntry) {
@@ -703,6 +708,64 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
         ),
         const SizedBox(height: 16),
 
+        // Sign Out and the count sheet are two records of the same fact. If
+        // they drift apart — the sheet edited after Sign Out was signed — say
+        // so rather than letting the checklist quietly assert the count was
+        // correct.
+        if (who.signOutCompleted && !countsReconciled) ...[
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: const Color(0xFFEF4444).withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: const Color(0xFFEF4444).withValues(alpha: 0.4),
+              ),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(LucideIcons.alertTriangle,
+                    size: 20, color: Color(0xFFEF4444)),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Sign Out conflicts with the count sheet',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFFEF4444),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        countsDocumented
+                            ? 'Sign Out is signed off, but the reconciliation '
+                                'table still shows a count discrepancy.'
+                            : 'Sign Out is signed off, but no surgical count '
+                                'sheet has been documented for this case.',
+                        style: const TextStyle(fontSize: 13),
+                      ),
+                    ],
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: () => _tabController.animateTo(5),
+                  icon: const Icon(LucideIcons.table, size: 15),
+                  label: const Text('Open Nursing Count'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: const Color(0xFFEF4444),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+        ],
+
         // Phase Cards
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -785,7 +848,13 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
                 isDark: isDark,
                 items: [
                   _ChecklistItem('Procedure name verbally confirmed by nurse', who.signOut.procedureConfirmed),
-                  _ChecklistItem('Instrument, sponge, needle counts reconciled', who.signOut.countsCorrect),
+                  _ChecklistItem(
+                    countsDocumented
+                        ? 'Instrument, sponge, needle counts reconciled '
+                            '(${nurse!.countsData.length} items)'
+                        : 'Instrument, sponge, needle counts — no count sheet documented',
+                    countsReconciled,
+                  ),
                   _ChecklistItem('Surgical specimen correctly labeled aloud', who.signOut.specimenLabeled),
                   _ChecklistItem.risk(
                     present: 'Equipment problem reported',

@@ -599,7 +599,8 @@ class SurgicalDossierDashboardTab extends StatelessWidget {
                   color: const Color(0xFF10B981),
                   keyDetails: [
                     'Procedure Logged: ${signOut?.procedureConfirmed == true ? "✓" : "Pending"}',
-                    'Counts Correct: ${signOut?.countsCorrect == true ? "✓ Correct" : "Pending"}',
+                    // Read from the count sheet, not the checklist's copy of it.
+                    'Counts Correct: ${nurseRecord?.countsReconciled == true ? "✓ Correct" : nurseRecord?.countsData.isNotEmpty == true ? "✕ Discrepancy" : "Not documented"}',
                     'Specimen Labeled: ${signOut?.specimenLabeled == true ? "✓" : "Pending"}',
                     'PACU Plan: ${signOut?.recoveryKeyConcernsReviewed == true ? "✓" : "Pending"}',
                   ],

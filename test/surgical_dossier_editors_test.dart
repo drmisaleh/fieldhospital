@@ -21,13 +21,14 @@ void main() {
 
   late DatabaseService db;
   late SurgeryRepository repo;
+  late SurgeryController ctrl;
 
   setUp(() {
     Get.reset();
     db = MockDatabaseService();
     repo = SurgeryRepository(db);
     Get.put<AuthService>(MockAuthService());
-    Get.put<SurgeryController>(SurgeryController(repo));
+    ctrl = Get.put<SurgeryController>(SurgeryController(repo));
   });
 
   tearDown(Get.reset);
@@ -170,6 +171,124 @@ void main() {
       );
       expect(saved!.dischargeTime, dischargedAt);
       expect(saved.dischargeAldreteScore, 9);
+    });
+  });
+
+  group('Sign Out reports the count sheet rather than a typed tick', () {
+    Finder saveButton() =>
+        find.widgetWithText(ElevatedButton, 'Save WHO Checklist');
+
+    /// Ticks the four Sign Out steps that are still the team's to confirm.
+    /// Counts are deliberately not among them any more.
+    Future<void> completeSignOutSteps(WidgetTester tester) async {
+      for (final label in [
+        'Nurse Verbally Confirms Recorded Name of the Procedure',
+        'Surgical Specimen Labeled Aloud (including patient name)',
+        'Key Concerns for Recovery and Post-Op Management Reviewed',
+      ]) {
+        final tile = find.widgetWithText(CheckboxListTile, label);
+        await tester.ensureVisible(tile);
+        await tester.tap(tile);
+        await tester.pump();
+      }
+    }
+
+    Future<void> openSignOutTab(WidgetTester tester) async {
+      await tester.tap(find.textContaining('3. Sign Out'));
+      await tester.pumpAndSettle();
+    }
+
+    /// The dialog reads the count sheet through the controller's dossier
+    /// streams, which the dossier binds when it opens the case.
+    Future<void> bindCase(WidgetTester tester) async {
+      ctrl.bindSurgicalDossier(surgeryId);
+      await real(
+        tester,
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+    }
+
+    testWidgets('counts cannot be ticked independently of the sheet', (
+      tester,
+    ) async {
+      await bindCase(tester);
+      await openDialog(
+        tester,
+        (context) => WhoChecklistFormDialog.show(
+          context,
+          surgeryId: surgeryId,
+          patientId: patientId,
+          encounterId: encounterId,
+        ),
+      );
+      await openSignOutTab(tester);
+
+      // There is no checkbox for counts at all — it reports the sheet.
+      expect(
+        find.widgetWithText(
+          CheckboxListTile,
+          'Instrument, Sponge, and Needle Counts are Correct & Reconciled',
+        ),
+        findsNothing,
+      );
+      expect(find.textContaining('No count sheet documented yet'), findsOneWidget);
+
+      await completeSignOutSteps(tester);
+      await tester.tap(saveButton());
+      await settleWrite(tester);
+
+      final saved = await real(
+        tester,
+        () => repo.getWhoChecklist(surgeryId).first,
+      );
+      // With no count sheet, Sign Out cannot claim the counts were correct,
+      // and so cannot be complete.
+      expect(saved!.signOut.countsCorrect, isFalse);
+      expect(saved.signOutCompleted, isFalse);
+    });
+
+    testWidgets('a reconciled sheet lets Sign Out complete', (tester) async {
+      await real(
+        tester,
+        () => repo.savePerioperativeNurseRecord(
+          PerioperativeNurseRecord.seed(
+            surgeryId: surgeryId,
+            patientId: patientId,
+            encounterId: encounterId,
+          ).withCounts(const [
+            SurgicalCountItem(
+              itemName: 'Laparotomy Sponges',
+              initialCount: 10,
+              finalCount: 10,
+            ),
+          ]),
+        ),
+      );
+
+      await bindCase(tester);
+      await openDialog(
+        tester,
+        (context) => WhoChecklistFormDialog.show(
+          context,
+          surgeryId: surgeryId,
+          patientId: patientId,
+          encounterId: encounterId,
+        ),
+      );
+      await openSignOutTab(tester);
+
+      expect(find.textContaining('1 count items reconciled'), findsOneWidget);
+
+      await completeSignOutSteps(tester);
+      await tester.tap(saveButton());
+      await settleWrite(tester);
+
+      final saved = await real(
+        tester,
+        () => repo.getWhoChecklist(surgeryId).first,
+      );
+      expect(saved!.signOut.countsCorrect, isTrue);
+      expect(saved.signOutCompleted, isTrue);
     });
   });
 
