@@ -725,7 +725,16 @@ class _QuickAldreteModalDialogState extends State<QuickAldreteModalDialog> {
               amendedBy: clinician,
             );
 
-      await _surgeryCtrl.savePacuRecord(updated);
+      final saved = await _surgeryCtrl.savePacuRecord(updated);
+
+      // Only report success if the record was actually written. The write is
+      // refused for a closed case, a role without the permission, or a stale
+      // version, and reporting "Saved" for those left the user believing an
+      // entry existed that the dossier would never show.
+      if (!saved) {
+        if (mounted) setState(() => _isSaving = false);
+        return;
+      }
 
       if (mounted) {
         Navigator.of(context).pop(true);
@@ -1273,7 +1282,16 @@ class _WhoChecklistFormDialogState extends State<WhoChecklistFormDialog>
         updatedAt: DateTime.now(),
       );
 
-      await _surgeryCtrl.saveWhoChecklist(updated);
+      final saved = await _surgeryCtrl.saveWhoChecklist(updated);
+
+      // Only report success if the record was actually written. The write is
+      // refused for a closed case, a role without the permission, or a stale
+      // version, and reporting "Saved" for those left the user believing an
+      // entry existed that the dossier would never show.
+      if (!saved) {
+        if (mounted) setState(() => _isSaving = false);
+        return;
+      }
 
       if (mounted) {
         Navigator.of(context).pop(true);
@@ -1934,7 +1952,16 @@ class _AnesthesiaRecordFormDialogState extends State<AnesthesiaRecordFormDialog>
         updatedAt: DateTime.now(),
       );
 
-      await _surgeryCtrl.saveAnesthesiaRecord(updated);
+      final saved = await _surgeryCtrl.saveAnesthesiaRecord(updated);
+
+      // Only report success if the record was actually written. The write is
+      // refused for a closed case, a role without the permission, or a stale
+      // version, and reporting "Saved" for those left the user believing an
+      // entry existed that the dossier would never show.
+      if (!saved) {
+        if (mounted) setState(() => _isSaving = false);
+        return;
+      }
 
       if (mounted) {
         Navigator.of(context).pop(true);
@@ -2781,7 +2808,16 @@ class _NursingRecordFormDialogState extends State<NursingRecordFormDialog> {
           )
           .withCounts(counts);
 
-      await _surgeryCtrl.saveNurseRecord(updated);
+      final saved = await _surgeryCtrl.saveNurseRecord(updated);
+
+      // Only report success if the record was actually written. The write is
+      // refused for a closed case, a role without the permission, or a stale
+      // version, and reporting "Saved" for those left the user believing an
+      // entry existed that the dossier would never show.
+      if (!saved) {
+        if (mounted) setState(() => _isSaving = false);
+        return;
+      }
 
       if (mounted) {
         Navigator.of(context).pop(true);

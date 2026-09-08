@@ -734,7 +734,12 @@ class SupabaseDatabaseService implements DatabaseService {
         .eq('surgery_id', surgeryId)
         .map((rows) {
           if (rows.isEmpty) return null;
-          return WhoSurgicalChecklist.fromMap(_toModelMap(rows.first));
+          // Raw row, not _toModelMap: the dossier models read the same
+          // snake_case keys their toMap writes, which are the column
+          // names. Converting them to camelCase matched nothing, so
+          // every record loaded blank — no surgery id, no phases, all
+          // flags false — and the dossier showed its empty state.
+          return WhoSurgicalChecklist.fromMap(rows.first);
         });
   }
 
@@ -757,7 +762,12 @@ class SupabaseDatabaseService implements DatabaseService {
         .eq('surgery_id', surgeryId)
         .map((rows) {
           if (rows.isEmpty) return null;
-          return SurgicalAnesthesiaRecord.fromMap(_toModelMap(rows.first));
+          // Raw row, not _toModelMap: the dossier models read the same
+          // snake_case keys their toMap writes, which are the column
+          // names. Converting them to camelCase matched nothing, so
+          // every record loaded blank — no surgery id, no phases, all
+          // flags false — and the dossier showed its empty state.
+          return SurgicalAnesthesiaRecord.fromMap(rows.first);
         });
   }
 
@@ -782,7 +792,12 @@ class SupabaseDatabaseService implements DatabaseService {
         .eq('surgery_id', surgeryId)
         .map((rows) {
           if (rows.isEmpty) return null;
-          return PerioperativeNurseRecord.fromMap(_toModelMap(rows.first));
+          // Raw row, not _toModelMap: the dossier models read the same
+          // snake_case keys their toMap writes, which are the column
+          // names. Converting them to camelCase matched nothing, so
+          // every record loaded blank — no surgery id, no phases, all
+          // flags false — and the dossier showed its empty state.
+          return PerioperativeNurseRecord.fromMap(rows.first);
         });
   }
 
@@ -807,7 +822,12 @@ class SupabaseDatabaseService implements DatabaseService {
         .eq('surgery_id', surgeryId)
         .map((rows) {
           if (rows.isEmpty) return null;
-          return PacuRecoveryRecord.fromMap(_toModelMap(rows.first));
+          // Raw row, not _toModelMap: the dossier models read the same
+          // snake_case keys their toMap writes, which are the column
+          // names. Converting them to camelCase matched nothing, so
+          // every record loaded blank — no surgery id, no phases, all
+          // flags false — and the dossier showed its empty state.
+          return PacuRecoveryRecord.fromMap(rows.first);
         });
   }
 

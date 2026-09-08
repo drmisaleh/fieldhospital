@@ -708,7 +708,12 @@ class SurgeryController extends GetxController {
   /// Runs one dossier write with the rules every module shares: a closed case
   /// is refused, a stale version is reported as a conflict rather than
   /// silently overwriting, and failures never leave the spinner up.
-  Future<void> _writeDossierModule({
+  ///
+  /// Returns whether the record was actually written. Callers must not report
+  /// success on their own: this used to swallow every failure and return
+  /// normally, so a dialog would close saying "Saved" while the write had been
+  /// refused or rejected, and the entry never appeared in the dossier.
+  Future<bool> _writeDossierModule({
     required String surgeryId,
     required String module,
     required String permission,
@@ -720,7 +725,7 @@ class SurgeryController extends GetxController {
       // No case resolved: writing here would orphan the record against an
       // empty surgery id.
       _notify('No Case Selected', 'Cannot save a $module without a case.');
-      return;
+      return false;
     }
     // Backstop for the disabled controls in the view. The authoritative check
     // is the database's own has_permission(); this only stops a programmatic
@@ -731,23 +736,26 @@ class SurgeryController extends GetxController {
         'Not Permitted',
         'Your role cannot edit the $module for this case.',
       );
-      return;
+      return false;
     }
     if (isCaseLocked(surgeryId)) {
       _notify(
         'Case Closed',
         'This case is completed or cancelled. Its $module is read-only.',
       );
-      return;
+      return false;
     }
     try {
       isLoading.value = true;
       await write();
       _notify(successTitle, successMessage);
+      return true;
     } on StaleDossierRecordException catch (e) {
       _notify('Save Rejected', e.toString());
+      return false;
     } catch (e) {
       _notify('Save Failed', 'Could not save $module: $e');
+      return false;
     } finally {
       isLoading.value = false;
     }
@@ -761,7 +769,7 @@ class SurgeryController extends GetxController {
     super.onClose();
   }
 
-  Future<void> saveWhoChecklist(WhoSurgicalChecklist checklist) {
+  Future<bool> saveWhoChecklist(WhoSurgicalChecklist checklist) {
     return _writeDossierModule(
       surgeryId: checklist.surgeryId,
       module: 'WHO checklist',
@@ -782,7 +790,7 @@ class SurgeryController extends GetxController {
     );
   }
 
-  Future<void> saveAnesthesiaRecord(SurgicalAnesthesiaRecord record) {
+  Future<bool> saveAnesthesiaRecord(SurgicalAnesthesiaRecord record) {
     return _writeDossierModule(
       surgeryId: record.surgeryId,
       module: 'anesthesia record',
@@ -805,7 +813,7 @@ class SurgeryController extends GetxController {
     );
   }
 
-  Future<void> saveNurseRecord(PerioperativeNurseRecord record) {
+  Future<bool> saveNurseRecord(PerioperativeNurseRecord record) {
     return _writeDossierModule(
       surgeryId: record.surgeryId,
       module: 'nursing record',
@@ -828,7 +836,7 @@ class SurgeryController extends GetxController {
     );
   }
 
-  Future<void> savePacuRecord(PacuRecoveryRecord record) {
+  Future<bool> savePacuRecord(PacuRecoveryRecord record) {
     return _writeDossierModule(
       surgeryId: record.surgeryId,
       module: 'PACU record',

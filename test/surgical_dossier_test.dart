@@ -412,6 +412,196 @@ void main() {
     });
   });
 
+  group('Dossier rows survive the trip through the database', () {
+    // The mock stores model objects, so it never exercised toMap/fromMap
+    // against a row. SupabaseDatabaseService does, and it was converting the
+    // keys to camelCase on the way in — which matched nothing, so every record
+    // came back blank and the dossier showed its empty state for data that had
+    // saved perfectly well.
+    //
+    // A row is what the columns are named: exactly what toMap emits.
+    test('a WHO checklist read back from its own row is intact', () {
+      final saved = WhoSurgicalChecklist(
+        id: 'who_row',
+        surgeryId: 'surg_row',
+        patientId: 'pat_row',
+        encounterId: 'enc_row',
+        signIn: const SignInChecklist(
+          patientConfirmed: true,
+          siteMarked: true,
+          anesthesiaCheckDone: true,
+          pulseOxOn: true,
+          knownAllergy: true,
+          allergyDetails: 'Penicillin - anaphylaxis',
+        ),
+        signInCompleted: true,
+        signInBy: 'N. Haddad',
+        signInAt: DateTime(2026, 9, 1, 8, 15),
+        createdAt: DateTime(2026, 9, 1, 8),
+        updatedAt: DateTime(2026, 9, 1, 8, 15),
+        version: 3,
+      );
+
+      final row = saved.toMap();
+      final loaded = WhoSurgicalChecklist.fromMap(row);
+
+      // The identifiers the dossier matches on must survive: the view resolves
+      // a record to a case by surgeryId, so losing it hides the record.
+      expect(loaded.surgeryId, 'surg_row');
+      expect(loaded.patientId, 'pat_row');
+      expect(loaded.encounterId, 'enc_row');
+      expect(loaded.signInCompleted, isTrue);
+      expect(loaded.signIn.patientConfirmed, isTrue);
+      expect(loaded.signIn.allergyDetails, 'Penicillin - anaphylaxis');
+      expect(loaded.signInBy, 'N. Haddad');
+      expect(loaded.signInAt, DateTime(2026, 9, 1, 8, 15));
+      expect(loaded.version, 3);
+      expect(loaded.hasAnyEntry, isTrue);
+    });
+
+    test('every dossier record keeps its surgery id through a row', () {
+      final now = DateTime(2026, 9, 1);
+      final records = <String, Map<String, dynamic>>{
+        'anesthesia': SurgicalAnesthesiaRecord(
+          id: 'a',
+          surgeryId: 'surg_row',
+          patientId: 'pat_row',
+          encounterId: 'enc_row',
+          asaGrade: 'ASA III',
+          createdAt: now,
+          updatedAt: now,
+        ).toMap(),
+        'nursing': PerioperativeNurseRecord.seed(
+          surgeryId: 'surg_row',
+          patientId: 'pat_row',
+          encounterId: 'enc_row',
+        ).toMap(),
+        'pacu': PacuRecoveryRecord.seed(
+          surgeryId: 'surg_row',
+          patientId: 'pat_row',
+          encounterId: 'enc_row',
+        ).toMap(),
+      };
+
+      expect(
+        SurgicalAnesthesiaRecord.fromMap(records['anesthesia']!).surgeryId,
+        'surg_row',
+      );
+      expect(
+        SurgicalAnesthesiaRecord.fromMap(records['anesthesia']!).asaGrade,
+        'ASA III',
+      );
+      expect(
+        PerioperativeNurseRecord.fromMap(records['nursing']!).surgeryId,
+        'surg_row',
+      );
+      expect(
+        PacuRecoveryRecord.fromMap(records['pacu']!).surgeryId,
+        'surg_row',
+      );
+    });
+
+    test('camelCased keys are not what these models read', () {
+      // Guards the specific mistake: a row whose keys were converted to
+      // camelCase loses everything, which is why the conversion must not be
+      // applied to dossier rows.
+      final row = WhoSurgicalChecklist(
+        id: 'who_row',
+        surgeryId: 'surg_row',
+        patientId: 'pat_row',
+        encounterId: 'enc_row',
+        createdAt: DateTime(2026, 9, 1),
+        updatedAt: DateTime(2026, 9, 1),
+      ).toMap();
+
+      final camelised = {
+        for (final e in row.entries)
+          e.key.replaceAllMapped(
+            RegExp(r'_([a-z])'),
+            (m) => m.group(1)!.toUpperCase(),
+          ): e.value,
+      };
+
+      expect(
+        WhoSurgicalChecklist.fromMap(camelised).surgeryId,
+        isEmpty,
+        reason: 'converted keys match nothing, so the record loads blank',
+      );
+    });
+  });
+
+  group('A refused write is reported as refused', () {
+    late DatabaseService db;
+    late SurgeryRepository repo;
+    late SurgeryController ctrl;
+
+    const surgId = 'surg_refused';
+
+    PerioperativeNurseRecord seed(String surgeryId) =>
+        PerioperativeNurseRecord.seed(
+          surgeryId: surgeryId,
+          patientId: 'pat_refused',
+          encounterId: 'enc_refused',
+        );
+
+    setUp(() {
+      Get.reset();
+      db = MockDatabaseService();
+      repo = SurgeryRepository(db);
+      Get.put<AuthService>(MockAuthService());
+      ctrl = Get.put<SurgeryController>(SurgeryController(repo));
+    });
+
+    test('a written record reports true', () async {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(await ctrl.saveNurseRecord(seed(surgId)), isTrue);
+    });
+
+    test('a write with no case reports false', () async {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(await ctrl.saveNurseRecord(seed('')), isFalse);
+    });
+
+    test('a closed case reports false', () async {
+      await repo.scheduleSurgery(
+        SurgeryActionOrder(
+          id: surgId,
+          patientId: 'pat_refused',
+          encounterId: 'enc_refused',
+          planId: 'plan_refused',
+          requestedBy: 'Dr. Test',
+          procedureName: 'Exploratory Laparotomy',
+          status: SurgeryStatus.completed.name,
+          createdAt: DateTime.now(),
+          updatedAt: DateTime.now(),
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+
+      // Callers show "Saved" off the back of this, so a refusal that returned
+      // normally left the user believing an entry existed that the dossier
+      // would never show.
+      expect(await ctrl.saveNurseRecord(seed(surgId)), isFalse);
+      expect(await repo.getPerioperativeNurseRecord(surgId).first, isNull);
+    });
+
+    test('a stale write reports false', () async {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      await ctrl.saveNurseRecord(seed(surgId));
+      final stored = await repo.getPerioperativeNurseRecord(surgId).first;
+
+      expect(
+        await ctrl.saveNurseRecord(stored!.copyWith(nurseNotes: 'First')),
+        isTrue,
+      );
+      // Same stale copy again: rejected, and the caller is told.
+      expect(
+        await ctrl.saveNurseRecord(stored.copyWith(nurseNotes: 'Second')),
+        isFalse,
+      );
+    });
+  });
+
   group('A dossier without a resolved case', () {
     late DatabaseService db;
     late SurgeryRepository repo;

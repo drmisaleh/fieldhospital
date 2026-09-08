@@ -2184,9 +2184,12 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
 
   Future<void> _initializeStandardCounts(SurgeryActionOrder s) async {
     final record = _nurseRecordFor(s);
-    await _surgeryCtrl.saveNurseRecord(
+    final saved = await _surgeryCtrl.saveNurseRecord(
       record.withCounts(PerioperativeNurseRecord.standardInitialCounts),
     );
+    // The controller has already said why if this failed; do not follow a
+    // refusal with a success message.
+    if (!saved) return;
     Get.snackbar(
       'Counts Initialized',
       'Standard surgical trays added for reconciliation.',
