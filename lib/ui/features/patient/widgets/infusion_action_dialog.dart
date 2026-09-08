@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../data/models/medication_models.dart';
+import '../../../../data/models/user_profile.dart';
 import '../../auth/controllers/auth_controller.dart';
 
 enum InfusionActionMode {
@@ -266,7 +267,12 @@ class _InfusionActionDialogState extends State<InfusionActionDialog> {
                       Builder(
                         builder: (context) {
                           final authCtrl = Get.isRegistered<AuthController>() ? Get.find<AuthController>() : null;
-                          final users = authCtrl != null ? authCtrl.userCache.values.toList() : [];
+                          // Typed explicitly: an untyped [] fallback made this
+                          // List<dynamic>, and displayName is a String extension,
+                          // which the compiler cannot resolve on a dynamic receiver.
+                          // The call below then failed at runtime instead of here.
+                          final List<UserProfile> users =
+                              authCtrl?.userCache.values.toList() ?? <UserProfile>[];
                           users.sort((a, b) => a.name.compareTo(b.name));
 
                           return DropdownButtonFormField<String?>(
