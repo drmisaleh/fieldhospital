@@ -84,10 +84,19 @@ class _InboxPanel extends StatelessWidget {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+            // Expanded rather than a Spacer: the menu is clamped to the
+            // screen when the bell sits near the right edge, and a Spacer
+            // leaves the title at its natural width and overflows the row
+            // instead of letting it shrink.
             child: Row(
               children: [
-                Text('Notifications', style: theme.textTheme.titleMedium),
-                const Spacer(),
+                Expanded(
+                  child: Text(
+                    'Notifications',
+                    style: theme.textTheme.titleMedium,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
                 Obx(
                   () => TextButton(
                     onPressed: ctrl.unreadCount == 0 ? null : ctrl.markAllRead,
@@ -133,14 +142,33 @@ class _InboxPanel extends StatelessWidget {
                   ),
                 );
               }
-              return ListView.separated(
-                shrinkWrap: true,
-                padding: EdgeInsets.zero,
-                itemCount: ctrl.items.length,
-                separatorBuilder: (_, _) => const Divider(height: 1),
-                itemBuilder: (context, i) => _NotificationTile(
-                  notification: ctrl.items[i],
-                  onTap: () => _open(context, ctrl.items[i]),
+              // Eager Column rather than a ListView, deliberately. MenuAnchor
+              // measures its menu's intrinsic width to size the panel, and a
+              // lazy viewport cannot answer that without building every child
+              // - a shrink-wrapped ListView here throws
+              // "RenderShrinkWrappingViewport does not support returning
+              // intrinsic dimensions" the moment the bell is tapped. The
+              // inbox is capped at 50 rows by the subscription, so building
+              // them all costs nothing; SingleChildScrollView keeps the
+              // scrolling and can report intrinsics because its single child
+              // is always instantiated.
+              return SingleChildScrollView(
+                // MenuAnchor's own menu panel is itself a scroll view with a
+                // scrollbar, and on platforms where vertical scrollables
+                // adopt the PrimaryScrollController by default both would
+                // attach to it - which that scrollbar rejects outright.
+                primary: false,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (var i = 0; i < ctrl.items.length; i++) ...[
+                      if (i > 0) const Divider(height: 1),
+                      _NotificationTile(
+                        notification: ctrl.items[i],
+                        onTap: () => _open(context, ctrl.items[i]),
+                      ),
+                    ],
+                  ],
                 ),
               );
             }),

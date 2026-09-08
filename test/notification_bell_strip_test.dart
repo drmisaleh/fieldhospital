@@ -104,6 +104,42 @@ void main() {
     expect(tester.getSize(find.byType(TabStrip)).height, equals(40.0));
   });
 
+  testWidgets('opening the panel renders the inbox without throwing', (
+    tester,
+  ) async {
+    // Regression: the panel first used a shrink-wrapped ListView, and
+    // MenuAnchor measures its menu's intrinsic width - which a lazy viewport
+    // refuses to answer. Tapping the bell threw on every platform. Two more
+    // faults sat behind that one and only surfaced once it was fixed: the
+    // header Row overflowed when the menu was clamped near the screen edge,
+    // and this scroll view fought MenuAnchor's own for the
+    // PrimaryScrollController. All three are only reachable by actually
+    // opening the panel, so this test does that.
+    service.inbox.add(
+      List.generate(
+        6,
+        (i) => AppNotification(
+          id: 'n$i',
+          recipientId: 'u1',
+          category: 'lab_result',
+          severity: NotificationSeverity.info,
+          title: 'Lab result ready: FBC',
+          body: 'Amina Yusuf - full blood count is reported.',
+          createdAt: DateTime(2026, 9, 8, 10),
+        ),
+      ),
+    );
+    await pumpStrip(tester);
+
+    await tester.tap(find.byType(IconButton).first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('Notifications'), findsOneWidget);
+    expect(find.textContaining('Lab result ready'), findsWidgets);
+  });
+
   testWidgets('the bell is present with no chart open', (tester) async {
     await pumpStrip(tester);
 
