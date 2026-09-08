@@ -13,6 +13,9 @@ import '../models/clinical_plan_model.dart';
 import '../models/clinical_action_models.dart';
 import '../models/surgical_dossier_models.dart';
 import '../models/fluid_record.dart';
+import '../models/roster_models.dart';
+import '../models/user_profile.dart';
+import '../models/roster_board.dart';
 import '../models/master_data_audit_event.dart';
 import 'medication_scheduler_service.dart';
 import '../../app/utils/app_datetime_utils.dart';
@@ -276,6 +279,96 @@ abstract class DatabaseService {
   Future<String> addFluidRecord(FluidRecord record);
   Future<void> updateFluidRecord(FluidRecord record);
   Future<void> deleteFluidRecord(String id);
+
+  // ===========================================================================
+  // Duty Roster: Shift -> Department -> Duty Role -> Staff
+  //
+  // The configuration tables (departments, duty roles, templates, shift types)
+  // are streamed because they are small, shared and edited rarely; the roster
+  // itself is streamed per date range so a reassignment reaches every screen
+  // showing that day without a refresh.
+  // ===========================================================================
+
+  // --- Configuration ---
+  Stream<List<Department>> getDepartmentsStream();
+  Future<String> addDepartment(Department department);
+  Future<void> updateDepartment(Department department);
+  Future<void> archiveDepartment(String departmentId, {String? reason});
+
+  Stream<List<ShiftType>> getShiftTypesStream();
+
+  Stream<List<DutyRole>> getDutyRolesStream();
+  Future<String> addDutyRole(DutyRole role);
+  Future<void> updateDutyRole(DutyRole role);
+  Future<void> archiveDutyRole(String dutyRoleId, {String? reason});
+
+  /// Department staffing templates. Streamed whole: there are a few dozen rows
+  /// at most, and every roster screen needs all of them to expand a template.
+  Stream<List<DepartmentRole>> getDepartmentRolesStream();
+  Future<String> addDepartmentRole(DepartmentRole template);
+  Future<void> updateDepartmentRole(DepartmentRole template);
+  Future<void> deleteDepartmentRole(String id);
+
+  // --- Shifts ---
+  Stream<List<DutyShift>> getShiftsStream({DateTime? from, DateTime? to});
+  Future<DutyShift?> getShift(String shiftId);
+  Future<String> addShift(DutyShift shift);
+  Future<void> updateShift(DutyShift shift);
+  Future<void> deleteShift(String shiftId);
+
+  /// Moves a shift to a new [status]. Publishing is guarded in the database by
+  /// publish_roster, so an unauthorized caller is refused there rather than
+  /// merely hidden in the UI.
+  Future<void> setShiftStatus(String shiftId, ShiftStatus status);
+
+  // --- Shift composition ---
+  Stream<List<ShiftDepartment>> getShiftDepartmentsStream(String shiftId);
+  Future<String> addShiftDepartment(ShiftDepartment shiftDepartment);
+  Future<void> updateShiftDepartment(ShiftDepartment shiftDepartment);
+  Future<void> removeShiftDepartment(String shiftDepartmentId);
+
+  Stream<List<ShiftAssignment>> getShiftAssignmentsStream(String shiftId);
+  Future<String> addShiftAssignment(ShiftAssignment assignment);
+
+  /// Updates one slot. [changeReason] rides along with the write so the
+  /// database trigger can record *why* a published roster changed; it is never
+  /// stored on the row itself.
+  Future<void> updateShiftAssignment(
+    ShiftAssignment assignment, {
+    String? changeReason,
+  });
+  Future<void> deleteShiftAssignment(String assignmentId, {String? reason});
+
+  /// Creates several slots at once — what expanding a department template does.
+  Future<void> addShiftAssignments(List<ShiftAssignment> assignments);
+
+  // --- Queries ---
+
+  /// Assignments for one staff member, for the "My Duty" view.
+  Stream<List<ShiftAssignment>> getAssignmentsForStaffStream(
+    String staffId, {
+    DateTime? from,
+    DateTime? to,
+  });
+
+  /// Other duty this staff member already holds in an overlapping window.
+  /// [excludeShiftId] omits the roster being edited.
+  Future<List<StaffConflict>> findStaffConflicts({
+    required String staffId,
+    required DateTime startsAt,
+    required DateTime endsAt,
+    String? excludeShiftId,
+  });
+
+  /// Staff eligible for a duty role, filtered by the role's RBAC eligibility.
+  Future<List<UserProfile>> getEligibleStaff(String dutyRoleId);
+
+  /// Recorded staff changes, newest first. Pass [shiftId] or [assignmentId].
+  Future<List<ShiftAssignmentHistoryEntry>> getAssignmentHistory({
+    String? shiftId,
+    String? assignmentId,
+    int limit = 200,
+  });
 }
 
 class MockDatabaseService implements DatabaseService {
@@ -3336,5 +3429,425 @@ class MockDatabaseService implements DatabaseService {
   @override
   Future<void> deleteFluidRecord(String id) async {
     _fluidRecords.removeWhere((r) => r.id == id);
+  }
+
+  // ===========================================================================
+  // Duty Roster (Mock)
+  //
+  // A working in-memory roster rather than a set of stubs: the validation and
+  // template-expansion logic is the interesting part of this feature, and tests
+  // exercising it should not need Postgres. Behaviours the database enforces
+  // with constraints and triggers are reproduced here deliberately —
+  // denormalised shift ids, the draft-vs-published audit rule, and the
+  // duplicate-person refusal — so a test passing against the mock means the
+  // same thing as one passing against Supabase.
+  // ===========================================================================
+
+  final RxList<Department> _departments = <Department>[].obs;
+  final RxList<ShiftType> _shiftTypes = <ShiftType>[].obs;
+  final RxList<DutyRole> _dutyRoles = <DutyRole>[].obs;
+  final RxList<DepartmentRole> _departmentRoles = <DepartmentRole>[].obs;
+  final RxList<DutyShift> _shifts = <DutyShift>[].obs;
+  final RxList<ShiftDepartment> _shiftDepartments = <ShiftDepartment>[].obs;
+  final RxList<ShiftAssignment> _shiftAssignments = <ShiftAssignment>[].obs;
+  final List<ShiftAssignmentHistoryEntry> _assignmentHistory = [];
+
+  int _rosterSeq = 0;
+  String _rosterId(String prefix) => '${prefix}_${++_rosterSeq}';
+
+  /// Emits the current value, then every subsequent change.
+  ///
+  /// `RxList.stream` fires only on mutation, so a subscriber that arrives after
+  /// the data does would hang. Supabase's `.stream()` opens with a snapshot;
+  /// this keeps the mock honest about that, and is what lets a caller `await`
+  /// the first value.
+  Stream<R> _seeded<T, R>(RxList<T> source, R Function(List<T>) project) async* {
+    yield project(source);
+    yield* source.stream.map(project);
+  }
+
+  @override
+  Stream<List<Department>> getDepartmentsStream() => _seeded(
+        _departments,
+        (list) => list.toList()
+          ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder)),
+      );
+
+  @override
+  Future<String> addDepartment(Department department) async {
+    final id = _rosterId('dept');
+    _departments.add(department.copyWith(id: id));
+    return id;
+  }
+
+  @override
+  Future<void> updateDepartment(Department department) async {
+    final i = _departments.indexWhere((d) => d.id == department.id);
+    if (i != -1) _departments[i] = department;
+  }
+
+  @override
+  Future<void> archiveDepartment(String departmentId, {String? reason}) async {
+    final i = _departments.indexWhere((d) => d.id == departmentId);
+    if (i != -1) _departments[i] = _departments[i].copyWith(isActive: false);
+  }
+
+  @override
+  Stream<List<ShiftType>> getShiftTypesStream() => _seeded(
+        _shiftTypes,
+        (list) => list.toList()
+          ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder)),
+      );
+
+  @override
+  Stream<List<DutyRole>> getDutyRolesStream() => _seeded(
+        _dutyRoles,
+        (list) => list.toList()..sort((a, b) => a.name.compareTo(b.name)),
+      );
+
+  @override
+  Future<String> addDutyRole(DutyRole role) async {
+    final id = _rosterId('duty_role');
+    _dutyRoles.add(role.copyWith(id: id));
+    return id;
+  }
+
+  @override
+  Future<void> updateDutyRole(DutyRole role) async {
+    final i = _dutyRoles.indexWhere((r) => r.id == role.id);
+    if (i != -1) _dutyRoles[i] = role;
+  }
+
+  @override
+  Future<void> archiveDutyRole(String dutyRoleId, {String? reason}) async {
+    final i = _dutyRoles.indexWhere((r) => r.id == dutyRoleId);
+    if (i != -1) _dutyRoles[i] = _dutyRoles[i].copyWith(isActive: false);
+  }
+
+  @override
+  Stream<List<DepartmentRole>> getDepartmentRolesStream() => _seeded(
+        _departmentRoles,
+        (list) => list.toList()
+          ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder)),
+      );
+
+  @override
+  Future<String> addDepartmentRole(DepartmentRole template) async {
+    final id = _rosterId('dept_role');
+    _departmentRoles.add(template.copyWith(id: id));
+    return id;
+  }
+
+  @override
+  Future<void> updateDepartmentRole(DepartmentRole template) async {
+    final i = _departmentRoles.indexWhere((t) => t.id == template.id);
+    if (i != -1) _departmentRoles[i] = template;
+  }
+
+  @override
+  Future<void> deleteDepartmentRole(String id) async {
+    _departmentRoles.removeWhere((t) => t.id == id);
+  }
+
+  @override
+  Stream<List<DutyShift>> getShiftsStream({DateTime? from, DateTime? to}) {
+    return _seeded(_shifts, (list) {
+      final filtered = list.where((s) {
+        if (from != null && s.shiftDate.isBefore(_dayStart(from))) return false;
+        if (to != null && s.shiftDate.isAfter(_dayEnd(to))) return false;
+        return true;
+      }).toList();
+      filtered.sort((a, b) => b.startsAt.compareTo(a.startsAt));
+      return filtered;
+    });
+  }
+
+  static DateTime _dayStart(DateTime d) => DateTime(d.year, d.month, d.day);
+  static DateTime _dayEnd(DateTime d) =>
+      DateTime(d.year, d.month, d.day, 23, 59, 59);
+
+  @override
+  Future<DutyShift?> getShift(String shiftId) async {
+    final i = _shifts.indexWhere((s) => s.id == shiftId);
+    return i == -1 ? null : _shifts[i];
+  }
+
+  @override
+  Future<String> addShift(DutyShift shift) async {
+    final id = _rosterId('shift');
+    _shifts.add(shift.copyWith(id: id));
+    return id;
+  }
+
+  @override
+  Future<void> updateShift(DutyShift shift) async {
+    final i = _shifts.indexWhere((s) => s.id == shift.id);
+    if (i != -1) _shifts[i] = shift;
+  }
+
+  @override
+  Future<void> deleteShift(String shiftId) async {
+    final departmentIds = _shiftDepartments
+        .where((sd) => sd.shiftId == shiftId)
+        .map((sd) => sd.id)
+        .toSet();
+    _shiftAssignments
+        .removeWhere((a) => departmentIds.contains(a.shiftDepartmentId));
+    _shiftDepartments.removeWhere((sd) => sd.shiftId == shiftId);
+    _shifts.removeWhere((s) => s.id == shiftId);
+  }
+
+  @override
+  Future<void> setShiftStatus(String shiftId, ShiftStatus status) async {
+    final i = _shifts.indexWhere((s) => s.id == shiftId);
+    if (i == -1) return;
+    final shift = _shifts[i];
+    _shifts[i] = shift.copyWith(
+      status: status,
+      publishedAt: status == ShiftStatus.published
+          ? (shift.publishedAt ?? DateTime.now())
+          : shift.publishedAt,
+    );
+  }
+
+  @override
+  Stream<List<ShiftDepartment>> getShiftDepartmentsStream(String shiftId) {
+    return _seeded(
+      _shiftDepartments,
+      (list) => list.where((sd) => sd.shiftId == shiftId).toList()
+        ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder)),
+    );
+  }
+
+  @override
+  Future<String> addShiftDepartment(ShiftDepartment shiftDepartment) async {
+    final duplicate = _shiftDepartments.any((sd) =>
+        sd.shiftId == shiftDepartment.shiftId &&
+        sd.departmentId == shiftDepartment.departmentId);
+    if (duplicate) {
+      throw StateError('That department is already on this shift.');
+    }
+    final id = _rosterId('shift_dept');
+    _shiftDepartments.add(shiftDepartment.copyWith(id: id));
+    return id;
+  }
+
+  @override
+  Future<void> updateShiftDepartment(ShiftDepartment shiftDepartment) async {
+    final i = _shiftDepartments.indexWhere((sd) => sd.id == shiftDepartment.id);
+    if (i != -1) _shiftDepartments[i] = shiftDepartment;
+  }
+
+  @override
+  Future<void> removeShiftDepartment(String shiftDepartmentId) async {
+    _shiftAssignments
+        .removeWhere((a) => a.shiftDepartmentId == shiftDepartmentId);
+    _shiftDepartments.removeWhere((sd) => sd.id == shiftDepartmentId);
+  }
+
+  @override
+  Stream<List<ShiftAssignment>> getShiftAssignmentsStream(String shiftId) {
+    return _seeded(
+      _shiftAssignments,
+      (list) => list.where((a) => a.shiftId == shiftId).toList()
+        ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder)),
+    );
+  }
+
+  @override
+  Future<String> addShiftAssignment(ShiftAssignment assignment) async {
+    final stored = _prepareAssignment(assignment);
+    _guardDuplicateStaff(stored);
+    _shiftAssignments.add(stored);
+    _recordAssignmentChange(
+      assignment: stored,
+      action: 'assigned',
+      previousStaffId: null,
+      newStaffId: stored.staffId,
+      reason: assignment.changeReason,
+    );
+    return stored.id;
+  }
+
+  @override
+  Future<void> addShiftAssignments(List<ShiftAssignment> assignments) async {
+    for (final assignment in assignments) {
+      await addShiftAssignment(assignment);
+    }
+  }
+
+  @override
+  Future<void> updateShiftAssignment(
+    ShiftAssignment assignment, {
+    String? changeReason,
+  }) async {
+    final i = _shiftAssignments.indexWhere((a) => a.id == assignment.id);
+    if (i == -1) return;
+    final previous = _shiftAssignments[i];
+    final stored = _prepareAssignment(assignment);
+    if (stored.staffId != previous.staffId) _guardDuplicateStaff(stored);
+    _shiftAssignments[i] = stored;
+
+    if (stored.staffId != previous.staffId) {
+      _recordAssignmentChange(
+        assignment: stored,
+        action: stored.staffId == null
+            ? 'cleared'
+            : (previous.staffId == null ? 'assigned' : 'reassigned'),
+        previousStaffId: previous.staffId,
+        newStaffId: stored.staffId,
+        reason: changeReason,
+      );
+    }
+  }
+
+  @override
+  Future<void> deleteShiftAssignment(String assignmentId, {String? reason}) async {
+    final i = _shiftAssignments.indexWhere((a) => a.id == assignmentId);
+    if (i == -1) return;
+    final removed = _shiftAssignments.removeAt(i);
+    _recordAssignmentChange(
+      assignment: removed,
+      action: 'removed',
+      previousStaffId: removed.staffId,
+      newStaffId: null,
+      reason: reason,
+    );
+  }
+
+  /// Assigns an id where missing and fills the denormalised shift id, matching
+  /// what the database trigger does on write.
+  ShiftAssignment _prepareAssignment(ShiftAssignment assignment) {
+    final parent = _shiftDepartments
+        .firstWhereOrNull((sd) => sd.id == assignment.shiftDepartmentId);
+    return assignment.copyWith(
+      id: assignment.id.isEmpty ? _rosterId('assignment') : assignment.id,
+      shiftId: parent?.shiftId,
+    );
+  }
+
+  /// Mirrors the partial unique index: one person may not hold the same duty
+  /// role twice in the same department on the same shift.
+  void _guardDuplicateStaff(ShiftAssignment assignment) {
+    if (!assignment.isFilled) return;
+    final clash = _shiftAssignments.any((a) =>
+        a.id != assignment.id &&
+        a.shiftDepartmentId == assignment.shiftDepartmentId &&
+        a.dutyRoleId == assignment.dutyRoleId &&
+        a.staffId == assignment.staffId);
+    if (clash) {
+      throw StateError(
+          'That staff member already holds this duty role in this department.');
+    }
+  }
+
+  /// Draft rosters are not audited — the same rule the database trigger applies.
+  void _recordAssignmentChange({
+    required ShiftAssignment assignment,
+    required String action,
+    String? previousStaffId,
+    String? newStaffId,
+    String? reason,
+  }) {
+    if (previousStaffId == null && newStaffId == null) return;
+    final shift = _shifts.firstWhereOrNull((s) => s.id == assignment.shiftId);
+    if (shift == null || !shift.status.isAudited) return;
+    final parent = _shiftDepartments
+        .firstWhereOrNull((sd) => sd.id == assignment.shiftDepartmentId);
+    _assignmentHistory.add(ShiftAssignmentHistoryEntry(
+      id: _rosterId('assignment_history'),
+      assignmentId: assignment.id,
+      shiftId: assignment.shiftId,
+      departmentId: parent?.departmentId,
+      dutyRoleId: assignment.dutyRoleId,
+      action: action,
+      previousStaffId: previousStaffId,
+      newStaffId: newStaffId,
+      reason: (reason == null || reason.trim().isEmpty) ? null : reason.trim(),
+      changedAt: DateTime.now(),
+    ));
+  }
+
+  @override
+  Stream<List<ShiftAssignment>> getAssignmentsForStaffStream(
+    String staffId, {
+    DateTime? from,
+    DateTime? to,
+  }) {
+    return _seeded(
+      _shiftAssignments,
+      (list) => list.where((a) => a.staffId == staffId).toList(),
+    );
+  }
+
+  @override
+  Future<List<StaffConflict>> findStaffConflicts({
+    required String staffId,
+    required DateTime startsAt,
+    required DateTime endsAt,
+    String? excludeShiftId,
+  }) async {
+    final conflicts = <StaffConflict>[];
+    for (final assignment in _shiftAssignments) {
+      if (assignment.staffId != staffId) continue;
+      final shift = _shifts.firstWhereOrNull((s) => s.id == assignment.shiftId);
+      if (shift == null) continue;
+      if (shift.status == ShiftStatus.cancelled) continue;
+      if (excludeShiftId != null && shift.id == excludeShiftId) continue;
+      if (!shift.overlapsWindow(startsAt, endsAt)) continue;
+
+      final parent = _shiftDepartments
+          .firstWhereOrNull((sd) => sd.id == assignment.shiftDepartmentId);
+      final department =
+          _departments.firstWhereOrNull((d) => d.id == parent?.departmentId);
+      final role =
+          _dutyRoles.firstWhereOrNull((r) => r.id == assignment.dutyRoleId);
+      conflicts.add(StaffConflict(
+        staffId: staffId,
+        shiftId: shift.id,
+        startsAt: shift.startsAt,
+        endsAt: shift.endsAt,
+        departmentId: department?.id,
+        departmentName: department?.name ?? 'another department',
+        dutyRoleName: role?.name ?? 'a duty role',
+      ));
+    }
+    return conflicts;
+  }
+
+  @override
+  Future<List<UserProfile>> getEligibleStaff(String dutyRoleId) async {
+    // The mock has no staff directory of its own; callers in tests filter the
+    // profiles they injected. Returning empty rather than throwing keeps a
+    // widget test that never opens a staff picker working.
+    return const [];
+  }
+
+  @override
+  Future<List<ShiftAssignmentHistoryEntry>> getAssignmentHistory({
+    String? shiftId,
+    String? assignmentId,
+    int limit = 200,
+  }) async {
+    final matches = _assignmentHistory.where((h) {
+      if (shiftId != null && h.shiftId != shiftId) return false;
+      if (assignmentId != null && h.assignmentId != assignmentId) return false;
+      return true;
+    }).toList()
+      ..sort((a, b) => b.changedAt.compareTo(a.changedAt));
+    return matches.take(limit).toList();
+  }
+
+  // Test seams: the mock has no migration to seed it from.
+  void seedRosterConfiguration({
+    List<Department> departments = const [],
+    List<DutyRole> dutyRoles = const [],
+    List<DepartmentRole> templates = const [],
+    List<ShiftType> shiftTypes = const [],
+  }) {
+    _departments.addAll(departments);
+    _dutyRoles.addAll(dutyRoles);
+    _departmentRoles.addAll(templates);
+    _shiftTypes.addAll(shiftTypes);
   }
 }

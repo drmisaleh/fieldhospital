@@ -176,6 +176,12 @@ class DashboardController extends GetxController {
       case 9:
         route = Routes.USER_MANAGEMENT;
         break;
+      case 10:
+        route = Routes.ROSTER;
+        break;
+      case 11:
+        route = Routes.ROSTER_CONFIG;
+        break;
     }
 
     if (context != null) {

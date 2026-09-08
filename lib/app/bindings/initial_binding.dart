@@ -6,12 +6,14 @@ import '../../data/services/service_provider.dart';
 import '../../data/repositories/auth_repository.dart';
 import '../../data/repositories/patient_repository.dart';
 import '../../data/repositories/surgery_repository.dart';
+import '../../data/repositories/roster_repository.dart';
 import '../../ui/features/auth/controllers/auth_controller.dart';
 import '../../ui/features/patient/controllers/patient_controller.dart';
 import '../../ui/features/patient/controllers/patient_session_registry.dart';
 import '../../ui/features/surgery/controllers/surgery_controller.dart';
 import '../../ui/features/dashboard/controllers/dashboard_controller.dart';
 import '../../ui/features/workspace/controllers/tabs_controller.dart';
+import '../../ui/features/roster/controllers/roster_controller.dart';
 
 class InitialBinding extends Bindings {
   @override
@@ -28,6 +30,7 @@ class InitialBinding extends Bindings {
     Get.put<AuthRepository>(AuthRepository(Get.find<AuthService>()), permanent: true);
     Get.put<PatientRepository>(PatientRepository(Get.find<DatabaseService>()), permanent: true);
     Get.put<SurgeryRepository>(SurgeryRepository(Get.find<DatabaseService>()), permanent: true);
+    Get.put<RosterRepository>(RosterRepository(Get.find<DatabaseService>()), permanent: true);
 
     // 4. Register Feature Controllers
     // Owns one chart session per open tab; both PatientController's legacy
@@ -37,6 +40,10 @@ class InitialBinding extends Bindings {
     Get.put<PatientController>(PatientController(Get.find<PatientRepository>()), permanent: true);
     Get.put<SurgeryController>(SurgeryController(Get.find<SurgeryRepository>()), permanent: true);
     Get.put<DashboardController>(DashboardController(), permanent: true);
+    Get.put<RosterController>(
+      RosterController(Get.find<RosterRepository>(), Get.find<AuthRepository>()),
+      permanent: true,
+    );
     // Registered after PatientController: it titles tabs from the patient corpus.
     Get.put<TabsController>(TabsController(), permanent: true);
   }

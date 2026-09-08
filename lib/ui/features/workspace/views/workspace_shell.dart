@@ -43,6 +43,8 @@ class WorkspaceShell extends StatelessWidget {
     Routes.LAB_PORTAL: 7,
     Routes.RADIOLOGY_PORTAL: 8,
     Routes.USER_MANAGEMENT: 9,
+    Routes.ROSTER: 10,
+    Routes.ROSTER_CONFIG: 11,
   };
 
   /// Whether this location shows the workspace header — the greeting, command
@@ -304,6 +306,25 @@ class WorkspaceShell extends StatelessWidget {
                       8,
                       LucideIcons.eye,
                       'Radiology Portal',
+                      isCollapsed,
+                      isDrawer: isDrawer,
+                    ),
+                  // No permission gate: every signed-in user needs to see who
+                  // is on duty, and their own assignments.
+                  _sidebarItem(
+                    context,
+                    10,
+                    LucideIcons.calendarClock,
+                    'Duty Roster',
+                    isCollapsed,
+                    isDrawer: isDrawer,
+                  ),
+                  if (authCtrl.can(AppPermissions.configureRoster))
+                    _sidebarItem(
+                      context,
+                      11,
+                      LucideIcons.settings2,
+                      'Roster Setup',
                       isCollapsed,
                       isDrawer: isDrawer,
                     ),

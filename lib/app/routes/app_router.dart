@@ -18,6 +18,8 @@ import '../../ui/features/patient/views/clinical_entry_form_view.dart';
 import '../../ui/features/lab/views/lab_form_view.dart';
 import '../../ui/features/radiology/views/radiology_form_view.dart';
 import '../../ui/features/surgery/views/surgical_dossier_view.dart';
+import '../../ui/features/roster/views/roster_view.dart';
+import '../../ui/features/roster/views/roster_config_view.dart';
 import '../../data/models/app_permissions.dart';
 import '../../data/models/clinical_action_models.dart';
 import '../../ui/features/workspace/views/workspace_shell.dart';
@@ -51,6 +53,9 @@ class AppRouter {
   /// hold the action permission. Those are gated per-page by [_guard] instead.
   static const Map<String, String> _sectionPermissions = {
     Routes.USER_MANAGEMENT: AppPermissions.manageUsers,
+    // Routes.ROSTER is deliberately absent: reading the roster is open to
+    // every signed-in user, matching the database's own select policy.
+    Routes.ROSTER_CONFIG: AppPermissions.configureRoster,
     Routes.OT_PORTAL: AppPermissions.accessOtPortal,
     Routes.LAB_PORTAL: AppPermissions.accessLabPortal,
     Routes.RADIOLOGY_PORTAL: AppPermissions.accessRadiologyPortal,
@@ -301,6 +306,23 @@ class AppRouter {
           pageBuilder: (context, state) => NoTransitionPage<void>(
             key: state.pageKey,
             child: DashboardView.userManagement(),
+          ),
+        ),
+        GoRoute(
+          path: Routes.ROSTER,
+          pageBuilder: (context, state) => NoTransitionPage<void>(
+            key: state.pageKey,
+            child: const RosterView(),
+          ),
+        ),
+        GoRoute(
+          path: Routes.ROSTER_CONFIG,
+          pageBuilder: (context, state) => NoTransitionPage<void>(
+            key: state.pageKey,
+            child: const Authorized.page(
+              permission: AppPermissions.configureRoster,
+              child: RosterConfigView(),
+            ),
           ),
         ),
         GoRoute(

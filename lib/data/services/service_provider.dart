@@ -21,6 +21,8 @@ import '../models/clinical_plan_model.dart';
 import '../models/clinical_action_models.dart';
 import '../models/surgical_dossier_models.dart';
 import '../models/fluid_record.dart';
+import '../models/roster_models.dart';
+import '../models/roster_board.dart';
 
 class ServiceProvider extends GetxController {
   final RxBool isMockMode = false.obs;
@@ -701,6 +703,150 @@ class DelegatingDatabaseService implements DatabaseService {
 
   @override
   Future<void> deleteFluidRecord(String id) => _sp.db.deleteFluidRecord(id);
+
+  // --- Duty Roster ---
+  @override
+  Stream<List<Department>> getDepartmentsStream() => _sp.db.getDepartmentsStream();
+
+  @override
+  Future<String> addDepartment(Department department) =>
+      _sp.db.addDepartment(department);
+
+  @override
+  Future<void> updateDepartment(Department department) =>
+      _sp.db.updateDepartment(department);
+
+  @override
+  Future<void> archiveDepartment(String departmentId, {String? reason}) =>
+      _sp.db.archiveDepartment(departmentId, reason: reason);
+
+  @override
+  Stream<List<ShiftType>> getShiftTypesStream() => _sp.db.getShiftTypesStream();
+
+  @override
+  Stream<List<DutyRole>> getDutyRolesStream() => _sp.db.getDutyRolesStream();
+
+  @override
+  Future<String> addDutyRole(DutyRole role) => _sp.db.addDutyRole(role);
+
+  @override
+  Future<void> updateDutyRole(DutyRole role) => _sp.db.updateDutyRole(role);
+
+  @override
+  Future<void> archiveDutyRole(String dutyRoleId, {String? reason}) =>
+      _sp.db.archiveDutyRole(dutyRoleId, reason: reason);
+
+  @override
+  Stream<List<DepartmentRole>> getDepartmentRolesStream() =>
+      _sp.db.getDepartmentRolesStream();
+
+  @override
+  Future<String> addDepartmentRole(DepartmentRole template) =>
+      _sp.db.addDepartmentRole(template);
+
+  @override
+  Future<void> updateDepartmentRole(DepartmentRole template) =>
+      _sp.db.updateDepartmentRole(template);
+
+  @override
+  Future<void> deleteDepartmentRole(String id) => _sp.db.deleteDepartmentRole(id);
+
+  @override
+  Stream<List<DutyShift>> getShiftsStream({DateTime? from, DateTime? to}) =>
+      _sp.db.getShiftsStream(from: from, to: to);
+
+  @override
+  Future<DutyShift?> getShift(String shiftId) => _sp.db.getShift(shiftId);
+
+  @override
+  Future<String> addShift(DutyShift shift) => _sp.db.addShift(shift);
+
+  @override
+  Future<void> updateShift(DutyShift shift) => _sp.db.updateShift(shift);
+
+  @override
+  Future<void> deleteShift(String shiftId) => _sp.db.deleteShift(shiftId);
+
+  @override
+  Future<void> setShiftStatus(String shiftId, ShiftStatus status) =>
+      _sp.db.setShiftStatus(shiftId, status);
+
+  @override
+  Stream<List<ShiftDepartment>> getShiftDepartmentsStream(String shiftId) =>
+      _sp.db.getShiftDepartmentsStream(shiftId);
+
+  @override
+  Future<String> addShiftDepartment(ShiftDepartment shiftDepartment) =>
+      _sp.db.addShiftDepartment(shiftDepartment);
+
+  @override
+  Future<void> updateShiftDepartment(ShiftDepartment shiftDepartment) =>
+      _sp.db.updateShiftDepartment(shiftDepartment);
+
+  @override
+  Future<void> removeShiftDepartment(String shiftDepartmentId) =>
+      _sp.db.removeShiftDepartment(shiftDepartmentId);
+
+  @override
+  Stream<List<ShiftAssignment>> getShiftAssignmentsStream(String shiftId) =>
+      _sp.db.getShiftAssignmentsStream(shiftId);
+
+  @override
+  Future<String> addShiftAssignment(ShiftAssignment assignment) =>
+      _sp.db.addShiftAssignment(assignment);
+
+  @override
+  Future<void> addShiftAssignments(List<ShiftAssignment> assignments) =>
+      _sp.db.addShiftAssignments(assignments);
+
+  @override
+  Future<void> updateShiftAssignment(
+    ShiftAssignment assignment, {
+    String? changeReason,
+  }) =>
+      _sp.db.updateShiftAssignment(assignment, changeReason: changeReason);
+
+  @override
+  Future<void> deleteShiftAssignment(String assignmentId, {String? reason}) =>
+      _sp.db.deleteShiftAssignment(assignmentId, reason: reason);
+
+  @override
+  Stream<List<ShiftAssignment>> getAssignmentsForStaffStream(
+    String staffId, {
+    DateTime? from,
+    DateTime? to,
+  }) =>
+      _sp.db.getAssignmentsForStaffStream(staffId, from: from, to: to);
+
+  @override
+  Future<List<StaffConflict>> findStaffConflicts({
+    required String staffId,
+    required DateTime startsAt,
+    required DateTime endsAt,
+    String? excludeShiftId,
+  }) =>
+      _sp.db.findStaffConflicts(
+        staffId: staffId,
+        startsAt: startsAt,
+        endsAt: endsAt,
+        excludeShiftId: excludeShiftId,
+      );
+
+  @override
+  Future<List<UserProfile>> getEligibleStaff(String dutyRoleId) =>
+      _sp.db.getEligibleStaff(dutyRoleId);
+
+  @override
+  Future<List<ShiftAssignmentHistoryEntry>> getAssignmentHistory({
+    String? shiftId,
+    String? assignmentId,
+    int limit = 200,
+  }) =>
+      _sp.db.getAssignmentHistory(
+        shiftId: shiftId,
+        assignmentId: assignmentId,
+        limit: limit,
+      );
 }
 
 class DelegatingStorageService implements StorageService {

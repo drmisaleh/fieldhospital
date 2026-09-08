@@ -67,6 +67,19 @@ class AppPermissions {
   static const accessRadiologyPortal = 'access_radiology_portal';
   static const uploadImaging = 'upload_imaging';
 
+  // --- Staffing & Duty Roster ---
+  /// Build and edit rosters: create shifts, add departments, assign staff.
+  static const manageRoster = 'manage_roster';
+
+  /// Move a roster out of draft. Deliberately separate from [manageRoster]:
+  /// a ward clerk may draft the roster that only a matron publishes.
+  static const publishRoster = 'publish_roster';
+
+  /// Maintain the roster's vocabulary — departments, duty roles and the
+  /// per-department templates. Changing these reshapes every future roster,
+  /// so it is not the same privilege as filling in this week's.
+  static const configureRoster = 'configure_roster';
+
   // --- Administration & Safety ---
   static const manageUsers = 'manage_users';
   static const manageRoles = 'manage_roles';
@@ -260,6 +273,26 @@ class AppPermissions {
       label: 'Upload / Report Imaging',
       category: 'Portals & Diagnostics',
       description: 'Upload imaging studies, X-ray captures, and radiologist impressions',
+    ),
+
+    // Staffing & Duty Roster
+    AppPermissionItem(
+      code: manageRoster,
+      label: 'Manage Duty Roster',
+      category: 'Staffing & Duty Roster',
+      description: 'Create shifts, add departments, and assign staff to duty roles',
+    ),
+    AppPermissionItem(
+      code: publishRoster,
+      label: 'Publish Duty Roster',
+      category: 'Staffing & Duty Roster',
+      description: 'Move a roster out of draft so staff can rely on it',
+    ),
+    AppPermissionItem(
+      code: configureRoster,
+      label: 'Configure Departments & Duty Roles',
+      category: 'Staffing & Duty Roster',
+      description: 'Maintain departments, duty roles, and department staffing templates',
     ),
 
     // Administration & Safety

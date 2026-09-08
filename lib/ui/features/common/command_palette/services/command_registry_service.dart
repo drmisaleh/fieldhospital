@@ -83,6 +83,18 @@ class CommandRegistryService extends GetxService {
         onExecute: () => navigate(Routes.OPD_PORTAL),
       ),
       CommandItem(
+        id: 'nav_roster',
+        title: 'Go to Duty Roster',
+        subtitle: 'Who is on duty now, upcoming shifts, and your own assignments',
+        icon: LucideIcons.calendarClock,
+        category: CommandCategory.navigation,
+        keywords: const [
+          'roster', 'duty', 'shift', 'rota', 'on call', 'schedule', 'staffing',
+        ],
+        shortcut: 'G D',
+        onExecute: () => navigate(Routes.ROSTER),
+      ),
+      CommandItem(
         id: 'nav_ot',
         title: 'Go to Operating Theatre (OT)',
         subtitle: 'Live surgical pipeline, booking calendar, and PACU',

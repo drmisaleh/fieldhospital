@@ -19,4 +19,6 @@ abstract class Routes {
   static const USER_MANAGEMENT = '/user-management';
   static const ANTHROPOMETRIC = '/anthropometric';
   static const CLINICAL_ENTRY_FORM = '/clinical-entry-form';
+  static const ROSTER = '/roster';
+  static const ROSTER_CONFIG = '/roster-config';
 }

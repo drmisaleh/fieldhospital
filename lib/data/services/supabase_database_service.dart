@@ -11,6 +11,9 @@ import '../models/clinical_plan_model.dart';
 import '../models/clinical_service.dart';
 import '../models/diagnosis_model.dart' hide DiagnosisPriority;
 import '../models/fluid_record.dart';
+import '../models/roster_models.dart';
+import '../models/roster_board.dart';
+import '../models/user_profile.dart';
 import '../models/operation_theater.dart';
 import '../models/outpatient_clinic.dart';
 import '../models/patient.dart';
@@ -2444,5 +2447,390 @@ class SupabaseDatabaseService implements DatabaseService {
   @override
   Future<void> deleteFluidRecord(String id) async {
     await _db.from('fluid_records').delete().eq('id', id);
+  }
+
+  // ===========================================================================
+  // Duty Roster
+  //
+  // Realtime streams here filter one column on the base table — that is all
+  // Supabase's stream API supports, and the reason shift_assignments carries a
+  // denormalised shift_id maintained by a database trigger. Date-range
+  // narrowing uses the one available server-side bound and trims the other end
+  // in Dart.
+  // ===========================================================================
+
+  @override
+  Stream<List<Department>> getDepartmentsStream() {
+    return _db
+        .from('departments')
+        .stream(primaryKey: ['id'])
+        .order('sort_order', ascending: true)
+        .map((rows) => rows
+            .map((r) => Department.fromMap(_toModelMap(r), docId: r['id'] as String))
+            .toList());
+  }
+
+  @override
+  Future<String> addDepartment(Department department) async {
+    final row = _toRow(department.toMap(), drop: {'id'});
+    final inserted =
+        await _db.from('departments').insert(row).select('id').single();
+    return inserted['id'] as String;
+  }
+
+  @override
+  Future<void> updateDepartment(Department department) async {
+    await _db
+        .from('departments')
+        .update(_toRow(department.toMap(), drop: {'id'}))
+        .eq('id', department.id);
+  }
+
+  @override
+  Future<void> archiveDepartment(String departmentId, {String? reason}) async {
+    await _archiveMasterRow(
+      table: 'departments',
+      id: departmentId,
+      reason: reason ?? 'Archived via roster configuration',
+    );
+  }
+
+  @override
+  Stream<List<ShiftType>> getShiftTypesStream() {
+    return _db
+        .from('shift_types')
+        .stream(primaryKey: ['id'])
+        .order('sort_order', ascending: true)
+        .map((rows) => rows
+            .map((r) => ShiftType.fromMap(_toModelMap(r), docId: r['id'] as String))
+            .toList());
+  }
+
+  @override
+  Stream<List<DutyRole>> getDutyRolesStream() {
+    return _db
+        .from('duty_roles')
+        .stream(primaryKey: ['id'])
+        .order('name', ascending: true)
+        .map((rows) => rows
+            .map((r) => DutyRole.fromMap(_toModelMap(r), docId: r['id'] as String))
+            .toList());
+  }
+
+  @override
+  Future<String> addDutyRole(DutyRole role) async {
+    final row = _toRow(role.toMap(), drop: {'id'});
+    final inserted =
+        await _db.from('duty_roles').insert(row).select('id').single();
+    return inserted['id'] as String;
+  }
+
+  @override
+  Future<void> updateDutyRole(DutyRole role) async {
+    await _db
+        .from('duty_roles')
+        .update(_toRow(role.toMap(), drop: {'id'}))
+        .eq('id', role.id);
+  }
+
+  @override
+  Future<void> archiveDutyRole(String dutyRoleId, {String? reason}) async {
+    await _archiveMasterRow(
+      table: 'duty_roles',
+      id: dutyRoleId,
+      reason: reason ?? 'Archived via roster configuration',
+    );
+  }
+
+  /// Flips is_active off and appends an audit event, rather than deleting.
+  ///
+  /// A department or duty role named by a historical roster must keep
+  /// resolving, so these are never hard-deleted — the foreign keys from
+  /// shift_departments and shift_assignments are `on delete restrict` for the
+  /// same reason. The history append is picked up by the audit_events trigger.
+  Future<void> _archiveMasterRow({
+    required String table,
+    required String id,
+    required String reason,
+  }) async {
+    final user =
+        Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
+    final row = await _db.from(table).select().eq('id', id).maybeSingle();
+    if (row == null) return;
+
+    final existing = (row['history'] is List)
+        ? List<dynamic>.from(row['history'] as List)
+        : <dynamic>[];
+    final audit = MasterDataAuditEvent(
+      eventId: 'audit_${DateTime.now().millisecondsSinceEpoch}',
+      timestamp: DateTime.now(),
+      userId: user?.uid ?? 'system',
+      userName: user?.name ?? 'System',
+      action: 'archive',
+      reason: reason,
+    );
+
+    await _db.from(table).update({
+      'is_active': false,
+      'history': [...existing, audit.toMap()],
+    }).eq('id', id);
+  }
+
+  @override
+  Stream<List<DepartmentRole>> getDepartmentRolesStream() {
+    return _db
+        .from('department_roles')
+        .stream(primaryKey: ['id'])
+        .order('sort_order', ascending: true)
+        .map((rows) => rows
+            .map((r) =>
+                DepartmentRole.fromMap(_toModelMap(r), docId: r['id'] as String))
+            .toList());
+  }
+
+  @override
+  Future<String> addDepartmentRole(DepartmentRole template) async {
+    final row = _toRow(template.toMap(), drop: {'id'});
+    final inserted =
+        await _db.from('department_roles').insert(row).select('id').single();
+    return inserted['id'] as String;
+  }
+
+  @override
+  Future<void> updateDepartmentRole(DepartmentRole template) async {
+    await _db
+        .from('department_roles')
+        .update(_toRow(template.toMap(), drop: {'id'}))
+        .eq('id', template.id);
+  }
+
+  @override
+  Future<void> deleteDepartmentRole(String id) async {
+    await _db.from('department_roles').delete().eq('id', id);
+  }
+
+  // --- Shifts ---------------------------------------------------------------
+
+  @override
+  Stream<List<DutyShift>> getShiftsStream({DateTime? from, DateTime? to}) {
+    var stream = _db.from('shifts').stream(primaryKey: ['id']);
+    if (from != null) {
+      stream = stream.gte('shift_date', AppDateTimeUtils.toDateOnlyIsoRequired(from));
+    }
+    return stream.order('starts_at', ascending: false).map((rows) {
+      final shifts = rows
+          .map((r) => DutyShift.fromMap(_toModelMap(r), docId: r['id'] as String))
+          .toList();
+      if (to == null) return shifts;
+      // The server bound above consumed the single filter a realtime stream
+      // allows, so the closing bound is applied here.
+      final cutoff = DateTime(to.year, to.month, to.day, 23, 59, 59);
+      return shifts.where((s) => !s.shiftDate.isAfter(cutoff)).toList();
+    });
+  }
+
+  @override
+  Future<DutyShift?> getShift(String shiftId) async {
+    final row = await _db.from('shifts').select().eq('id', shiftId).maybeSingle();
+    if (row == null) return null;
+    return DutyShift.fromMap(_toModelMap(row), docId: row['id'] as String);
+  }
+
+  @override
+  Future<String> addShift(DutyShift shift) async {
+    final row = _toRow(shift.toMap(), drop: {'id'});
+    row['created_by'] ??= _currentUserId;
+    final inserted = await _db.from('shifts').insert(row).select('id').single();
+    return inserted['id'] as String;
+  }
+
+  @override
+  Future<void> updateShift(DutyShift shift) async {
+    // status moves through setShiftStatus, which the publish trigger guards.
+    final row = _toRow(shift.toMap(), drop: {'id', 'createdAt', 'createdBy'});
+    await _db.from('shifts').update(row).eq('id', shift.id);
+  }
+
+  @override
+  Future<void> deleteShift(String shiftId) async {
+    await _db.from('shifts').delete().eq('id', shiftId);
+  }
+
+  @override
+  Future<void> setShiftStatus(String shiftId, ShiftStatus status) async {
+    await _db.from('shifts').update({'status': status.wire}).eq('id', shiftId);
+  }
+
+  // --- Shift composition ----------------------------------------------------
+
+  @override
+  Stream<List<ShiftDepartment>> getShiftDepartmentsStream(String shiftId) {
+    return _db
+        .from('shift_departments')
+        .stream(primaryKey: ['id'])
+        .eq('shift_id', shiftId)
+        .order('sort_order', ascending: true)
+        .map((rows) => rows
+            .map((r) =>
+                ShiftDepartment.fromMap(_toModelMap(r), docId: r['id'] as String))
+            .toList());
+  }
+
+  @override
+  Future<String> addShiftDepartment(ShiftDepartment shiftDepartment) async {
+    final row = _toRow(shiftDepartment.toMap(), drop: {'id'});
+    final inserted =
+        await _db.from('shift_departments').insert(row).select('id').single();
+    return inserted['id'] as String;
+  }
+
+  @override
+  Future<void> updateShiftDepartment(ShiftDepartment shiftDepartment) async {
+    await _db
+        .from('shift_departments')
+        .update(_toRow(shiftDepartment.toMap(), drop: {'id', 'shiftId'}))
+        .eq('id', shiftDepartment.id);
+  }
+
+  @override
+  Future<void> removeShiftDepartment(String shiftDepartmentId) async {
+    await _db.from('shift_departments').delete().eq('id', shiftDepartmentId);
+  }
+
+  @override
+  Stream<List<ShiftAssignment>> getShiftAssignmentsStream(String shiftId) {
+    return _db
+        .from('shift_assignments')
+        .stream(primaryKey: ['id'])
+        .eq('shift_id', shiftId)
+        .order('sort_order', ascending: true)
+        .map((rows) => rows
+            .map((r) =>
+                ShiftAssignment.fromMap(_toModelMap(r), docId: r['id'] as String))
+            .toList());
+  }
+
+  @override
+  Future<String> addShiftAssignment(ShiftAssignment assignment) async {
+    final row = _assignmentRow(assignment);
+    final inserted =
+        await _db.from('shift_assignments').insert(row).select('id').single();
+    return inserted['id'] as String;
+  }
+
+  @override
+  Future<void> addShiftAssignments(List<ShiftAssignment> assignments) async {
+    if (assignments.isEmpty) return;
+    await _db
+        .from('shift_assignments')
+        .insert(assignments.map(_assignmentRow).toList());
+  }
+
+  @override
+  Future<void> updateShiftAssignment(
+    ShiftAssignment assignment, {
+    String? changeReason,
+  }) async {
+    final row = _assignmentRow(assignment, drop: {'createdAt', 'createdBy'});
+    // Consumed and blanked by the audit trigger; never persisted on the row.
+    row['change_reason'] = changeReason;
+    await _db.from('shift_assignments').update(row).eq('id', assignment.id);
+  }
+
+  @override
+  Future<void> deleteShiftAssignment(String assignmentId, {String? reason}) async {
+    // Stamped first so the BEFORE DELETE trigger has a reason to record. A
+    // single delete cannot carry one, and losing the reason on a published
+    // roster is exactly what requirement 12 forbids.
+    if (reason != null && reason.trim().isNotEmpty) {
+      await _db
+          .from('shift_assignments')
+          .update({'change_reason': reason})
+          .eq('id', assignmentId);
+    }
+    await _db.from('shift_assignments').delete().eq('id', assignmentId);
+  }
+
+  Map<String, dynamic> _assignmentRow(
+    ShiftAssignment assignment, {
+    Set<String> drop = const {},
+  }) {
+    final row = _toRow(
+      assignment.toMap(),
+      drop: {'id', 'changeReason', ...drop},
+    );
+    row['created_by'] ??= _currentUserId;
+    return row;
+  }
+
+  // --- Queries --------------------------------------------------------------
+
+  @override
+  Stream<List<ShiftAssignment>> getAssignmentsForStaffStream(
+    String staffId, {
+    DateTime? from,
+    DateTime? to,
+  }) {
+    return _db
+        .from('shift_assignments')
+        .stream(primaryKey: ['id'])
+        .eq('staff_id', staffId)
+        .map((rows) => rows
+            .map((r) =>
+                ShiftAssignment.fromMap(_toModelMap(r), docId: r['id'] as String))
+            .toList());
+  }
+
+  @override
+  Future<List<StaffConflict>> findStaffConflicts({
+    required String staffId,
+    required DateTime startsAt,
+    required DateTime endsAt,
+    String? excludeShiftId,
+  }) async {
+    final rows = await _db.rpc('roster_staff_conflicts', params: {
+      'p_staff_id': staffId,
+      'p_starts_at': startsAt.toUtc().toIso8601String(),
+      'p_ends_at': endsAt.toUtc().toIso8601String(),
+      'p_exclude_shift': excludeShiftId,
+    });
+    if (rows is! List) return const [];
+    return rows
+        .whereType<Map>()
+        .map((r) => StaffConflict.fromRpc(
+              Map<String, dynamic>.from(r),
+              staffId: staffId,
+            ))
+        .toList();
+  }
+
+  @override
+  Future<List<UserProfile>> getEligibleStaff(String dutyRoleId) async {
+    final rows = await _db
+        .rpc('roster_eligible_staff', params: {'p_duty_role_id': dutyRoleId});
+    if (rows is! List) return const [];
+    return rows
+        .whereType<Map>()
+        .map((r) => UserProfile.fromMap(Map<String, dynamic>.from(r)))
+        .toList();
+  }
+
+  @override
+  Future<List<ShiftAssignmentHistoryEntry>> getAssignmentHistory({
+    String? shiftId,
+    String? assignmentId,
+    int limit = 200,
+  }) async {
+    var query = _db.from('shift_assignment_history').select();
+    if (shiftId != null) query = query.eq('shift_id', shiftId);
+    if (assignmentId != null) query = query.eq('assignment_id', assignmentId);
+    final rows =
+        await query.order('changed_at', ascending: false).limit(limit);
+    return (rows as List)
+        .map((r) => ShiftAssignmentHistoryEntry.fromMap(
+              _toModelMap(Map<String, dynamic>.from(r as Map)),
+              docId: r['id'] as String,
+            ))
+        .toList();
   }
 }
