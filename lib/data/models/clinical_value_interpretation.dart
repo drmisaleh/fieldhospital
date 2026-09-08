@@ -422,3 +422,44 @@ abstract class AnthroInterpreter {
     return results;
   }
 }
+
+// ---------------------------------------------------------------------------
+// Criticality — what gets escalated, and how it reads
+// ---------------------------------------------------------------------------
+
+/// Which measurements in a reading breached a critical threshold, and how to
+/// say so in one line.
+///
+/// Lives beside [ClinicalThresholds] rather than in the persistence layer, so
+/// that the definition of "critical" and its wording stay in one place. The
+/// database stores the result on `vitals.is_critical` / `critical_summary`
+/// and fans the alert out from there; see
+/// supabase/migrations/20260908170000_notifications_phase2.sql for why the
+/// thresholds are not restated in SQL.
+abstract class VitalCriticality {
+  static List<InterpretedValue> breaches(VitalEntry entry) =>
+      VitalEntryInterpreter.interpret(entry)
+          .where((v) => v.status.isCritical)
+          .toList();
+
+  static bool isCritical(VitalEntry entry) => breaches(entry).isNotEmpty;
+
+  /// One line naming every breach, or null when there are none.
+  static String? summarise(VitalEntry entry) {
+    final list = breaches(entry);
+    if (list.isEmpty) return null;
+    return list.map(describe).join(', ');
+  }
+
+  /// "SpO₂ 82% - Critical Low".
+  ///
+  /// Symbol units butt against the number the way they are written on a
+  /// chart; worded units take a space.
+  static String describe(InterpretedValue value) {
+    final unit = value.unit;
+    final spacer =
+        unit.isEmpty || unit.startsWith('%') || unit.startsWith('°') ? '' : ' ';
+    return '${value.label} ${value.displayValue}$spacer$unit'
+        ' - ${value.status.label}';
+  }
+}

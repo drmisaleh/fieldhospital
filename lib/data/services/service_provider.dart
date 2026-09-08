@@ -2,10 +2,13 @@ import 'dart:typed_data';
 import 'package:get/get.dart';
 import 'auth_service.dart';
 import 'database_service.dart';
+import 'notification_service.dart';
 import 'storage_service.dart';
 import 'supabase_auth_service.dart';
 import 'supabase_database_service.dart';
+import 'supabase_notification_service.dart';
 import 'supabase_storage_service.dart';
+import '../models/app_notification.dart';
 import '../models/user_profile.dart';
 import '../models/audit_event.dart';
 import '../models/role_definition.dart';
@@ -30,6 +33,7 @@ class ServiceProvider extends GetxController {
   late final AuthService _auth;
   late final DatabaseService _db;
   late final StorageService _storage;
+  late final NotificationService _notifications;
 
   bool get isFirebaseAvailable => false;
 
@@ -40,6 +44,7 @@ class ServiceProvider extends GetxController {
     _auth = SupabaseAuthService();
     _db = SupabaseDatabaseService();
     _storage = SupabaseStorageService();
+    _notifications = SupabaseNotificationService();
   }
 
   @override
@@ -61,6 +66,7 @@ class ServiceProvider extends GetxController {
   AuthService get auth => _auth;
   DatabaseService get db => _db;
   StorageService get storage => _storage;
+  NotificationService get notifications => _notifications;
 }
 
 // -------------------------------------------------------------
@@ -861,4 +867,31 @@ class DelegatingStorageService implements StorageService {
 
   @override
   Future<void> deleteFile(String url) => _sp.storage.deleteFile(url);
+}
+
+class DelegatingNotificationService implements NotificationService {
+  ServiceProvider get _sp => Get.find<ServiceProvider>();
+
+  @override
+  Stream<List<AppNotification>> watchInbox(String userId, {int limit = 50}) =>
+      _sp.notifications.watchInbox(userId, limit: limit);
+
+  @override
+  Future<List<AppNotification>> fetchSince(
+    String userId,
+    DateTime? since, {
+    int limit = 50,
+  }) => _sp.notifications.fetchSince(userId, since, limit: limit);
+
+  @override
+  Future<void> markRead(String notificationId) =>
+      _sp.notifications.markRead(notificationId);
+
+  @override
+  Future<void> acknowledge(String notificationId) =>
+      _sp.notifications.acknowledge(notificationId);
+
+  @override
+  Future<void> markAllRead(String userId) =>
+      _sp.notifications.markAllRead(userId);
 }

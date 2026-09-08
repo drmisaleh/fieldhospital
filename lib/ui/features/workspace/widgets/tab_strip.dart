@@ -2,17 +2,25 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../notifications/widgets/notification_bell.dart';
 import '../controllers/tabs_controller.dart';
 import '../models/workspace_tab.dart';
 
-/// The row of open charts above the workspace content.
+/// The row of open charts above the workspace content, and the workspace's
+/// only piece of always-present chrome.
 ///
-/// Hidden entirely when nothing is open, so the app looks unchanged until the
-/// clinician actually opens a patient.
+/// The strip used to hide itself when no chart was open. It now renders on
+/// every authenticated route, because it carries the notification bell: the
+/// workspace header appears on dashboard sections only, so a bell living there
+/// vanished exactly when a clinician was deepest in a chart and most needed to
+/// be told a result had come back. An alerting surface that disappears during
+/// clinical work is not an alerting surface.
+///
+/// With nothing open the bar is empty apart from the bell.
 class TabStrip extends StatelessWidget {
   const TabStrip({super.key});
 
-  static const double height = 44;
+  static const double height = 40;
 
   @override
   Widget build(BuildContext context) {
@@ -21,58 +29,87 @@ class TabStrip extends StatelessWidget {
     final isDark = theme.brightness == Brightness.dark;
 
     return Obx(() {
-      if (tabsCtrl.tabs.isEmpty) return const SizedBox.shrink();
-
       final activeId = tabsCtrl.activeId.value;
+      final borderColor =
+          isDark ? const Color(0xFF1E293B) : const Color(0xFFCBD5E1);
+      final stripBg =
+          isDark ? const Color(0xFF090E17) : const Color(0xFFF1F5F9);
 
       return Container(
         height: height,
         decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF0B1220) : const Color(0xFFF1F5F9),
+          color: stripBg,
           border: Border(
             bottom: BorderSide(
-              color: isDark ? const Color(0xFF1E293B) : const Color(0xFFE2E8F0),
+              color: borderColor,
+              width: 1,
             ),
           ),
         ),
         child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Expanded(
               child: SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                child: Row(
-                  children: [
-                    for (var i = 0; i < tabsCtrl.tabs.length; i++)
-                      _DraggableTab(
-                        key: ValueKey(tabsCtrl.tabs[i].id),
-                        tab: tabsCtrl.tabs[i],
-                        index: i,
-                        isActive: tabsCtrl.tabs[i].id == activeId,
-                        isDirty: tabsCtrl.isDirty(tabsCtrl.tabs[i]),
-                        onSelect: () => tabsCtrl.activate(tabsCtrl.tabs[i].id),
-                        onClose: () =>
-                            _confirmClose(context, tabsCtrl, tabsCtrl.tabs[i]),
-                        onTogglePin: () =>
-                            tabsCtrl.togglePinned(tabsCtrl.tabs[i].id),
-                        onDropped: (draggedId) =>
-                            tabsCtrl.moveToIndex(draggedId, i),
-                      ),
-                  ],
+                padding: EdgeInsets.zero,
+                child: SizedBox(
+                  height: height,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (var i = 0; i < tabsCtrl.tabs.length; i++)
+                        _DraggableTab(
+                          key: ValueKey(tabsCtrl.tabs[i].id),
+                          tab: tabsCtrl.tabs[i],
+                          index: i,
+                          isActive: tabsCtrl.tabs[i].id == activeId,
+                          isDirty: tabsCtrl.isDirty(tabsCtrl.tabs[i]),
+                          onSelect: () => tabsCtrl.activate(tabsCtrl.tabs[i].id),
+                          onClose: () =>
+                              _confirmClose(context, tabsCtrl, tabsCtrl.tabs[i]),
+                          onTogglePin: () =>
+                              tabsCtrl.togglePinned(tabsCtrl.tabs[i].id),
+                          onDropped: (draggedId) =>
+                              tabsCtrl.moveToIndex(draggedId, i),
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ),
-            if (tabsCtrl.tabs.length > 1)
-              Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: IconButton(
-                  iconSize: 16,
-                  visualDensity: VisualDensity.compact,
-                  tooltip: 'Close all unpinned charts',
-                  icon: const Icon(LucideIcons.xCircle),
-                  onPressed: () => _confirmCloseAll(context, tabsCtrl),
+            // Trailing chrome, rendered unconditionally: the bell needs one
+            // fixed home on every route, not a position that moves with how
+            // many charts happen to be open. The divider is drawn only when
+            // there are chips to divide it from.
+            Container(
+              height: height,
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              decoration: BoxDecoration(
+                border: Border(
+                  left: BorderSide(
+                    color: tabsCtrl.tabs.isEmpty
+                        ? Colors.transparent
+                        : borderColor,
+                    width: 1,
+                  ),
                 ),
               ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (tabsCtrl.tabs.length > 1)
+                    IconButton(
+                      iconSize: 16,
+                      visualDensity: VisualDensity.compact,
+                      tooltip: 'Close all unpinned charts',
+                      icon: const Icon(LucideIcons.xCircle),
+                      onPressed: () => _confirmCloseAll(context, tabsCtrl),
+                    ),
+                  const NotificationBell(),
+                ],
+              ),
+            ),
           ],
         ),
       );
@@ -148,7 +185,7 @@ IconData? _kindIcon(TabKind kind) => switch (kind) {
   TabKind.patient || TabKind.encounter => null,
 };
 
-/// A chip that can be picked up and dropped onto another to reorder.
+/// A boxy tab that can be picked up and dropped onto another to reorder.
 ///
 /// Deliberately plain [Draggable]/[DragTarget] rather than
 /// `ReorderableListView`. The reorderable builds its items during layout and
@@ -181,8 +218,9 @@ class _DraggableTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final chip = _TabChip(
+    final tabBox = _TabBox(
       tab: tab,
+      index: index,
       isActive: isActive,
       isDirty: isDirty,
       onSelect: onSelect,
@@ -193,46 +231,54 @@ class _DraggableTab extends StatelessWidget {
     return DragTarget<String>(
       onWillAcceptWithDetails: (details) => details.data != tab.id,
       onAcceptWithDetails: (details) => onDropped(details.data),
-      builder: (context, candidate, rejected) => Row(
-        children: [
-          // Where the dragged tab will land.
-          AnimatedContainer(
-            duration: const Duration(milliseconds: 120),
-            width: candidate.isEmpty ? 0 : 3,
-            height: 22,
-            margin: EdgeInsets.symmetric(horizontal: candidate.isEmpty ? 0 : 2),
-            decoration: BoxDecoration(
-              color: tab.accent,
-              borderRadius: BorderRadius.circular(2),
+      builder: (context, candidate, rejected) => SizedBox(
+        height: TabStrip.height,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Where the dragged tab will land.
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 120),
+              width: candidate.isEmpty ? 0 : 3,
+              margin: EdgeInsets.symmetric(horizontal: candidate.isEmpty ? 0 : 1),
+              decoration: BoxDecoration(
+                color: tab.accent,
+              ),
             ),
-          ),
-          Draggable<String>(
-            data: tab.id,
-            axis: Axis.horizontal,
-            dragAnchorStrategy: pointerDragAnchorStrategy,
-            feedback: Material(
-              color: Colors.transparent,
-              child: Opacity(opacity: 0.9, child: chip),
+            Draggable<String>(
+              data: tab.id,
+              axis: Axis.horizontal,
+              dragAnchorStrategy: pointerDragAnchorStrategy,
+              feedback: Material(
+                color: Colors.transparent,
+                child: SizedBox(
+                  height: TabStrip.height,
+                  child: Opacity(opacity: 0.9, child: tabBox),
+                ),
+              ),
+              childWhenDragging: Opacity(opacity: 0.3, child: tabBox),
+              child: tabBox,
             ),
-            childWhenDragging: Opacity(opacity: 0.3, child: chip),
-            child: chip,
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 }
 
-class _TabChip extends StatelessWidget {
+class _TabBox extends StatefulWidget {
   final WorkspaceTab tab;
+  final int index;
   final bool isActive;
   final bool isDirty;
   final VoidCallback onSelect;
   final VoidCallback onClose;
   final VoidCallback onTogglePin;
 
-  const _TabChip({
+  const _TabBox({
     required this.tab,
+    required this.index,
     required this.isActive,
     required this.isDirty,
     required this.onSelect,
@@ -241,101 +287,164 @@ class _TabChip extends StatelessWidget {
   });
 
   @override
+  State<_TabBox> createState() => _TabBoxState();
+}
+
+class _TabBoxState extends State<_TabBox> {
+  bool _isHovered = false;
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final accent = tab.accent;
+    final accent = widget.tab.accent;
 
-    return Padding(
-      padding: const EdgeInsets.only(right: 4),
-      child: Tooltip(
-        // A record tab is titled with its patient, so two dossiers for one
-        // patient read alike in the strip. The subtitle is what tells them
-        // apart, and it does not fit inline.
-        message: [tab.title, tab.subtitle].whereType<String>().join(' · '),
+    final borderColor =
+        isDark ? const Color(0xFF1E293B) : const Color(0xFFCBD5E1);
+    final activeBg = isDark ? const Color(0xFF0F172A) : Colors.white;
+    final inactiveBg =
+        isDark ? const Color(0xFF090E17) : const Color(0xFFF1F5F9);
+    final hoverBg = isDark ? const Color(0xFF162032) : const Color(0xFFE2E8F0);
+
+    final bg = widget.isActive
+        ? activeBg
+        : (_isHovered ? hoverBg : inactiveBg);
+
+    return Tooltip(
+      // A record tab is titled with its patient, so two dossiers for one
+      // patient read alike in the strip. The subtitle is what tells them
+      // apart, and it does not fit inline.
+      message: [widget.tab.title, widget.tab.subtitle]
+          .whereType<String>()
+          .join(' · '),
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _isHovered = true),
+        onExit: (_) => setState(() => _isHovered = false),
         child: Material(
-        color: isActive
-            ? (isDark ? const Color(0xFF1E293B) : Colors.white)
-            : Colors.transparent,
-        borderRadius: BorderRadius.circular(8),
-        child: InkWell(
-          onTap: onSelect,
-          // Shares the gesture arena with the drag: a quick drag reorders, a
-          // press-and-hold pins. Hesitating before dragging therefore pins
-          // instead of picking the tab up.
-          onLongPress: onTogglePin,
-          borderRadius: BorderRadius.circular(8),
-          child: Container(
-            constraints: const BoxConstraints(maxWidth: 220),
-            padding: const EdgeInsets.only(left: 10, right: 4),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(
-                color: isActive
-                    ? accent
-                    : (isDark
-                          ? const Color(0xFF1E293B)
-                          : const Color(0xFFE2E8F0)),
-                width: isActive ? 1.5 : 1,
-              ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // Per-patient colour: the fastest way to notice you are on the
-                // wrong chart. See docs/patient-tabs-design.md §5.1.
-                if (_kindIcon(tab.kind) case final icon?)
-                  Icon(icon, size: 12, color: accent)
-                else
-                  Container(
-                    width: 8,
-                    height: 8,
-                    decoration:
-                        BoxDecoration(color: accent, shape: BoxShape.circle),
+          color: bg,
+          child: InkWell(
+            onTap: widget.onSelect,
+            // Shares the gesture arena with the drag: a quick drag reorders, a
+            // press-and-hold pins. Hesitating before dragging therefore pins
+            // instead of picking the tab up.
+            onLongPress: widget.onTogglePin,
+            onSecondaryTap: widget.onTogglePin,
+            child: Container(
+              height: TabStrip.height,
+              constraints: const BoxConstraints(minWidth: 120, maxWidth: 220),
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              decoration: BoxDecoration(
+                border: Border(
+                  // Top indicator line: vibrant accent line when active
+                  top: BorderSide(
+                    color: widget.isActive ? accent : Colors.transparent,
+                    width: 3,
                   ),
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Text(
-                    tab.title,
-                    overflow: TextOverflow.ellipsis,
-                    maxLines: 1,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
-                      color: isActive
-                          ? theme.textTheme.bodyLarge?.color
-                          : theme.textTheme.bodySmall?.color,
-                    ),
+                  // Right vertical divider separating adjacent boxes
+                  right: BorderSide(
+                    color: borderColor,
+                    width: 1,
+                  ),
+                  // Left vertical divider for the first tab
+                  left: widget.index == 0
+                      ? BorderSide(
+                          color: borderColor,
+                          width: 1,
+                        )
+                      : BorderSide.none,
+                  // Bottom border: fuses seamlessly with workspace when active,
+                  // or completes the strip bottom rail when inactive.
+                  bottom: BorderSide(
+                    color: widget.isActive ? activeBg : borderColor,
+                    width: 1,
                   ),
                 ),
-                if (isDirty)
-                  Padding(
-                    padding: const EdgeInsets.only(left: 6),
-                    child: Tooltip(
-                      message: 'Unsaved changes',
-                      child: Container(
-                        width: 6,
-                        height: 6,
-                        decoration: BoxDecoration(
-                          color: theme.colorScheme.error,
-                          shape: BoxShape.circle,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // Per-patient colour / kind icon
+                  if (_kindIcon(widget.tab.kind) case final icon?)
+                    Icon(icon, size: 13, color: accent)
+                  else
+                    Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: accent,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      widget.tab.title,
+                      overflow: TextOverflow.ellipsis,
+                      maxLines: 1,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontSize: 12,
+                        fontWeight:
+                            widget.isActive ? FontWeight.w600 : FontWeight.w500,
+                        color: widget.isActive
+                            ? (isDark ? Colors.white : const Color(0xFF0F172A))
+                            : (isDark
+                                ? const Color(0xFF94A3B8)
+                                : const Color(0xFF64748B)),
+                      ),
+                    ),
+                  ),
+                  if (widget.isDirty)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 6),
+                      child: Tooltip(
+                        message: 'Unsaved changes',
+                        child: Container(
+                          width: 6,
+                          height: 6,
+                          decoration: BoxDecoration(
+                            color: theme.colorScheme.error,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (widget.tab.pinned)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 6),
+                      child: Icon(
+                        LucideIcons.pin,
+                        size: 11,
+                        color: isDark
+                            ? const Color(0xFF94A3B8)
+                            : const Color(0xFF64748B),
+                      ),
+                    ),
+                  const SizedBox(width: 6),
+                  Tooltip(
+                    message: 'Close ${widget.tab.title}',
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(4),
+                      onTap: widget.onClose,
+                      child: Padding(
+                        padding: const EdgeInsets.all(4),
+                        child: Icon(
+                          LucideIcons.x,
+                          size: 13,
+                          color: widget.isActive
+                              ? (isDark
+                                  ? const Color(0xFF94A3B8)
+                                  : const Color(0xFF64748B))
+                              : (_isHovered
+                                  ? (isDark
+                                      ? const Color(0xFFE2E8F0)
+                                      : const Color(0xFF334155))
+                                  : (isDark
+                                      ? const Color(0xFF475569)
+                                      : const Color(0xFF94A3B8))),
                         ),
                       ),
                     ),
                   ),
-                if (tab.pinned)
-                  const Padding(
-                    padding: EdgeInsets.only(left: 6),
-                    child: Icon(LucideIcons.pin, size: 12),
-                  ),
-                IconButton(
-                  iconSize: 13,
-                  visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.all(4),
-                  constraints: const BoxConstraints(),
-                  tooltip: 'Close ${tab.title}',
-                  icon: const Icon(LucideIcons.x),
-                  onPressed: onClose,
-                ),
                 ],
               ),
             ),

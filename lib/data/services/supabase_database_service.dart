@@ -8,6 +8,7 @@ import '../models/clinical_action_models.dart';
 import '../models/surgical_dossier_models.dart';
 import '../models/clinical_entry.dart';
 import '../models/clinical_plan_model.dart';
+import '../models/clinical_value_interpretation.dart';
 import '../models/clinical_service.dart';
 import '../models/diagnosis_model.dart' hide DiagnosisPriority;
 import '../models/fluid_record.dart';
@@ -504,6 +505,23 @@ class SupabaseDatabaseService implements DatabaseService {
     });
   }
 
+  // ===========================================================================
+  // Vitals criticality
+  //
+  // Classified on the way in rather than by a Postgres trigger. The thresholds
+  // live in ClinicalThresholds and already drive every colour the clinician
+  // sees on the chart; a second copy in plpgsql would drift from this one, and
+  // a chart showing a value in red while the database thinks it unremarkable
+  // is worse than either behaviour alone.
+  //
+  // The database still owns everything that follows from the flag: who is told
+  // about it, and the record that they were.
+  // ===========================================================================
+  static Map<String, dynamic> _criticalityColumns(VitalEntry entry) => {
+    'is_critical': VitalCriticality.isCritical(entry),
+    'critical_summary': VitalCriticality.summarise(entry),
+  };
+
   @override
   Future<String> addVitalEntry(VitalEntry entry) async {
     final user = Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
@@ -516,6 +534,7 @@ class SupabaseDatabaseService implements DatabaseService {
           .toMap(),
       drop: {'id'},
     );
+    row.addAll(_criticalityColumns(entry));
     final inserted = await _db.from('vitals').insert(row).select('id').single();
     return inserted['id'] as String;
   }
@@ -523,6 +542,9 @@ class SupabaseDatabaseService implements DatabaseService {
   @override
   Future<void> updateVitalEntry(VitalEntry entry) async {
     final row = _toRow(entry.copyWith(updatedAt: DateTime.now()).toMap(), drop: {'id'});
+    // Recomputed rather than carried over: a corrected reading that is no
+    // longer critical must stop being flagged as one.
+    row.addAll(_criticalityColumns(entry));
     await _db.from('vitals').update(row).eq('id', entry.id);
   }
 

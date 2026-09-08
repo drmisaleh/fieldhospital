@@ -10,6 +10,7 @@ import '../../auth/controllers/auth_controller.dart';
 import '../../common/command_palette/command_palette.dart';
 import '../../dashboard/controllers/dashboard_controller.dart';
 import '../../dashboard/widgets/schedule_visit_dialog.dart';
+import '../../notifications/widgets/critical_alert_host.dart';
 import '../controllers/tabs_controller.dart';
 import '../widgets/patient_scope.dart';
 import '../widgets/tab_strip.dart';
@@ -113,20 +114,22 @@ class WorkspaceShell extends StatelessWidget {
       drawer: isTablet
           ? null
           : Drawer(child: _buildSidebar(context, authCtrl, false, isDrawer: true)),
-      body: CommandPaletteShortcutScope(
-        child: isTablet
-            // Desktop/Tablet: persistent sidebar beside the workspace.
-            ? Obx(() {
-                final isCollapsed = dashCtrl.isSidebarCollapsed.value;
-                return Row(
-                  children: [
-                    _buildSidebar(context, authCtrl, isCollapsed),
-                    Expanded(child: workspace),
-                  ],
-                );
-              })
-            // Mobile: the sidebar lives in the drawer.
-            : workspace,
+      body: CriticalAlertHost(
+        child: CommandPaletteShortcutScope(
+          child: isTablet
+              // Desktop/Tablet: persistent sidebar beside the workspace.
+              ? Obx(() {
+                  final isCollapsed = dashCtrl.isSidebarCollapsed.value;
+                  return Row(
+                    children: [
+                      _buildSidebar(context, authCtrl, isCollapsed),
+                      Expanded(child: workspace),
+                    ],
+                  );
+                })
+              // Mobile: the sidebar lives in the drawer.
+              : workspace,
+        ),
       ),
       extendBodyBehindAppBar: true,
       extendBody: true,

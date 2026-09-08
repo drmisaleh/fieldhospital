@@ -1,6 +1,7 @@
 import 'package:get/get.dart';
 import '../../data/services/auth_service.dart';
 import '../../data/services/database_service.dart';
+import '../../data/services/notification_service.dart';
 import '../../data/services/storage_service.dart';
 import '../../data/services/service_provider.dart';
 import '../../data/repositories/auth_repository.dart';
@@ -12,6 +13,7 @@ import '../../ui/features/patient/controllers/patient_controller.dart';
 import '../../ui/features/patient/controllers/patient_session_registry.dart';
 import '../../ui/features/surgery/controllers/surgery_controller.dart';
 import '../../ui/features/dashboard/controllers/dashboard_controller.dart';
+import '../../ui/features/notifications/controllers/notification_controller.dart';
 import '../../ui/features/workspace/controllers/tabs_controller.dart';
 import '../../ui/features/roster/controllers/roster_controller.dart';
 
@@ -25,6 +27,10 @@ class InitialBinding extends Bindings {
     Get.put<AuthService>(DelegatingAuthService(), permanent: true);
     Get.put<DatabaseService>(DelegatingDatabaseService(), permanent: true);
     Get.put<StorageService>(DelegatingStorageService(), permanent: true);
+    Get.put<NotificationService>(
+      DelegatingNotificationService(),
+      permanent: true,
+    );
 
     // 3. Register Domain Repositories
     Get.put<AuthRepository>(AuthRepository(Get.find<AuthService>()), permanent: true);
@@ -40,6 +46,15 @@ class InitialBinding extends Bindings {
     Get.put<PatientController>(PatientController(Get.find<PatientRepository>()), permanent: true);
     Get.put<SurgeryController>(SurgeryController(Get.find<SurgeryRepository>()), permanent: true);
     Get.put<DashboardController>(DashboardController(), permanent: true);
+    // After AuthController: the inbox binds to whoever is signed in, and
+    // rebinds on every change of user.
+    Get.put<NotificationController>(
+      NotificationController(
+        Get.find<NotificationService>(),
+        Get.find<AuthController>(),
+      ),
+      permanent: true,
+    );
     Get.put<RosterController>(
       RosterController(Get.find<RosterRepository>(), Get.find<AuthRepository>()),
       permanent: true,

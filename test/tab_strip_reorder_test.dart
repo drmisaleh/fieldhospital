@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
+import 'package:icrc_fieldhospital/data/services/auth_service.dart';
+import 'package:icrc_fieldhospital/data/services/database_service.dart';
+import 'package:icrc_fieldhospital/ui/features/dashboard/controllers/dashboard_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/workspace/controllers/tabs_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/workspace/widgets/tab_strip.dart';
 
@@ -85,9 +88,15 @@ void main() {
     expect(tabs.tabs.map((t) => t.id), before);
   });
 
-  testWidgets('the strip renders nothing until a record is open', (tester) async {
+  testWidgets('the strip persists with no chips until a record is open', (
+    tester,
+  ) async {
     await pumpStrip(tester);
 
+    // The bar itself stays on screen even with nothing open - it carries the
+    // notification bell, which must not disappear on a route where no chart
+    // happens to be open. Only the chart chips are absent.
+    expect(find.byType(TabStrip), findsOneWidget);
     expect(find.byType(Draggable<String>), findsNothing);
   });
 
@@ -111,5 +120,15 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(tabs.tabs, hasLength(1));
+  });
+
+  test('opening a tab autocollapses the sidebar when DashboardController is present', () {
+    Get.put<AuthService>(MockAuthService());
+    Get.put<DatabaseService>(MockDatabaseService());
+    final dash = Get.put(DashboardController());
+    dash.isSidebarCollapsed.value = false;
+
+    tabs.syncLocation('/patients/p1');
+    expect(dash.isSidebarCollapsed.value, isTrue);
   });
 }
