@@ -13,8 +13,18 @@ import '../controllers/notification_controller.dart';
 /// chrome present on every authenticated route. Renders nothing when the
 /// controller has not been registered, so a screen built outside the shell
 /// (tests, previews) does not have to provide one.
-class NotificationBell extends StatelessWidget {
+class NotificationBell extends StatefulWidget {
   const NotificationBell({super.key});
+
+  @override
+  State<NotificationBell> createState() => _NotificationBellState();
+}
+
+class _NotificationBellState extends State<NotificationBell> {
+  // Owned here rather than taken from MenuAnchor's builder callback, because
+  // menuChildren are constructed outside that callback and the panel needs to
+  // be able to close the menu when a notification is tapped.
+  final MenuController _menuController = MenuController();
 
   @override
   Widget build(BuildContext context) {
@@ -24,6 +34,7 @@ class NotificationBell extends StatelessWidget {
     final ctrl = Get.find<NotificationController>();
 
     return MenuAnchor(
+      controller: _menuController,
       alignmentOffset: const Offset(-320, 8),
       style: MenuStyle(
         padding: const WidgetStatePropertyAll(EdgeInsets.zero),
@@ -31,7 +42,9 @@ class NotificationBell extends StatelessWidget {
           RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         ),
       ),
-      menuChildren: [_InboxPanel(ctrl: ctrl)],
+      menuChildren: [
+        _InboxPanel(ctrl: ctrl, menuController: _menuController),
+      ],
       builder: (context, controller, _) {
         return Obx(() {
           final unread = ctrl.unreadCount;
@@ -69,8 +82,9 @@ class NotificationBell extends StatelessWidget {
 
 class _InboxPanel extends StatelessWidget {
   final NotificationController ctrl;
+  final MenuController menuController;
 
-  const _InboxPanel({required this.ctrl});
+  const _InboxPanel({required this.ctrl, required this.menuController});
 
   @override
   Widget build(BuildContext context) {
@@ -179,13 +193,23 @@ class _InboxPanel extends StatelessWidget {
   }
 
   void _open(BuildContext context, AppNotification n) {
+    // Resolve the router before anything closes, because this context belongs
+    // to the menu overlay and is defunct once the menu goes away.
+    final router = GoRouter.of(context);
+
     // Read receipt first, so a navigation that fails still records that the
     // clinician saw the alert.
     ctrl.markRead(n);
-    Navigator.of(context).pop();
+
+    // close(), not Navigator.pop(). MenuAnchor shows its menu in an overlay
+    // rather than pushing a route, so popping the Navigator dismissed the
+    // clinician's current page instead of the menu - and on the last page it
+    // asserted outright: "You have popped the last page off of the stack".
+    menuController.close();
+
     final route = n.actionRoute;
     if (route != null && route.isNotEmpty) {
-      context.go(route);
+      router.go(route);
     }
   }
 }
