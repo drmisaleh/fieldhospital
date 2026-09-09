@@ -11,10 +11,13 @@ import 'package:icrc_fieldhospital/data/services/auth_service.dart';
 import 'package:icrc_fieldhospital/data/services/notification_service.dart';
 import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/notifications/controllers/notification_controller.dart';
+import 'package:icrc_fieldhospital/ui/features/notifications/widgets/critical_alert_host.dart';
 import 'package:icrc_fieldhospital/ui/features/notifications/widgets/notification_bell.dart';
 
 class _FakeSvc implements NotificationService {
   final inbox = StreamController<List<AppNotification>>.broadcast();
+  final List<String> acknowledgements = [];
+  bool failWrites = false;
   @override
   Stream<List<AppNotification>> watchInbox(String u, {int limit = 50}) =>
       inbox.stream;
@@ -27,7 +30,10 @@ class _FakeSvc implements NotificationService {
   @override
   Future<void> markRead(String id) async {}
   @override
-  Future<void> acknowledge(String id) async {}
+  Future<void> acknowledge(String id) async {
+    if (failWrites) throw Exception('offline');
+    acknowledgements.add(id);
+  }
   @override
   Future<void> markAllRead(String u) async {}
 }
@@ -157,5 +163,100 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('Something happened'), findsNothing);
     expect(find.byType(NotificationBell), findsOneWidget);
+  });
+
+  group('Acknowledge & open chart', () {
+    // The critical dialog navigates after awaiting a write, so its context
+    // crosses an async gap - a different hazard from the panel's, and the one
+    // path in the feature that both acknowledges and routes. The plain
+    // Acknowledge button is covered in critical_alert_host_test.dart; this is
+    // the button that also moves the clinician.
+    late _FakeSvc svc;
+    late NotificationController ctrl;
+    late GoRouter router;
+
+    setUp(() {
+      svc = _FakeSvc();
+      final auth = Get.put(AuthController(AuthRepository(MockAuthService())));
+      ctrl = Get.put(NotificationController(svc, auth));
+      auth.user.value = UserProfile(
+        uid: 'u1',
+        name: 'S',
+        email: 'e',
+        role: 'doctor',
+      );
+      router = GoRouter(
+        initialLocation: '/home',
+        routes: [
+          GoRoute(
+            path: '/home',
+            builder: (_, _) => const Scaffold(
+              body: CriticalAlertHost(child: Center(child: Text('HOME'))),
+            ),
+          ),
+          GoRoute(
+            path: '/encounter-details',
+            builder: (_, _) =>
+                const Scaffold(body: Center(child: Text('CHART OPEN'))),
+          ),
+        ],
+      );
+    });
+
+    tearDown(Get.reset);
+
+    Future<void> pumpCritical(WidgetTester tester) async {
+      svc.inbox.add([
+        AppNotification(
+          id: 'c1',
+          recipientId: 'u1',
+          category: 'critical_vital',
+          severity: NotificationSeverity.critical,
+          title: 'Critical observation: Amina Yusuf',
+          body: 'SpO2 82% - Critical Low',
+          actionRoute: '/encounter-details',
+          createdAt: DateTime(2026, 9, 9, 10),
+        ),
+      ]);
+      await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+
+    testWidgets('records the receipt, closes, and opens the chart', (
+      tester,
+    ) async {
+      await pumpCritical(tester);
+      expect(find.text('Acknowledge & open chart'), findsOneWidget);
+
+      await tester.tap(find.text('Acknowledge & open chart'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(tester.takeException(), isNull);
+      expect(svc.acknowledgements, equals(['c1']));
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('CHART OPEN'), findsOneWidget);
+      expect(ctrl.needingAcknowledgement, isEmpty);
+    });
+
+    testWidgets('a failed write neither closes the alert nor navigates', (
+      tester,
+    ) async {
+      svc.failWrites = true;
+      await pumpCritical(tester);
+
+      await tester.tap(find.text('Acknowledge & open chart'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      // Navigating away from an alert whose acknowledgement was never stored
+      // would lose it silently - the clinician moves on believing they signed
+      // for it.
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.textContaining('Could not record'), findsOneWidget);
+      expect(find.text('CHART OPEN'), findsNothing);
+      expect(ctrl.needingAcknowledgement, hasLength(1));
+    });
   });
 }
