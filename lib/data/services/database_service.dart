@@ -3103,7 +3103,7 @@ class MockDatabaseService implements DatabaseService {
         discontinuedById: (isEnded && clinicianId != null && clinicianId.isNotEmpty)
             ? clinicianId
             : current.discontinuedById,
-        discontinueReason: (isEnded && reason != null && reason.isNotEmpty)
+        discontinueReason: ((isEnded || status == MedicationOrderStatus.onHold) && reason != null && reason.isNotEmpty)
             ? reason
             : current.discontinueReason,
         infusionState: isEnded

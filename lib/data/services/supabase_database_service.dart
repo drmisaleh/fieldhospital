@@ -2223,6 +2223,8 @@ class SupabaseDatabaseService implements DatabaseService {
       if (reason != null && reason.isNotEmpty) {
         data['discontinue_reason'] = reason;
       }
+    } else if (status == MedicationOrderStatus.onHold && reason != null && reason.isNotEmpty) {
+      data['discontinue_reason'] = reason;
     }
     if (planId != null && planId.isNotEmpty) {
       data['plan_id'] = planId;

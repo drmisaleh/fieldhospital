@@ -1139,6 +1139,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
     final hours = List.generate(24, (i) => i);
     final isToday = DateUtils.isSameDay(_selectedDate, DateTime.now());
     final currentHour = DateTime.now().hour;
+    final rowHeight = widget.isPhysician ? 88.0 : 76.0;
 
     return Container(
       decoration: BoxDecoration(
@@ -1177,10 +1178,10 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                   // Left Regimen Rows
                   ...orders.map((order) {
                     return Container(
-                      height: 72,
+                      height: rowHeight,
                       padding: const EdgeInsets.symmetric(
                         horizontal: 12,
-                        vertical: 8,
+                        vertical: 6,
                       ),
                       alignment: Alignment.centerLeft,
                       decoration: BoxDecoration(
@@ -1341,7 +1342,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
             // Divider line separating pinned column and grid
             Container(
               width: 1,
-              height: 40.0 + (72.0 * orders.length),
+              height: 40.0 + (rowHeight * orders.length),
               color: Colors.grey.shade300,
             ),
 
@@ -1449,7 +1450,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                           );
 
                       return Container(
-                        height: 72,
+                        height: rowHeight,
                         decoration: BoxDecoration(
                           border: Border(
                             bottom: BorderSide(color: Colors.grey.shade200),
@@ -1539,13 +1540,17 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
     final now = DateTime.now();
 
     if (mar != null) {
-      if (mar.status == AdministrationStatus.given) {
+      if (mar.status.countsAsAdministered) {
+        final isDelayedStatus = mar.status == AdministrationStatus.delayed;
         final adminTimeStr = mar.administeredTime != null
             ? DateFormat('HH:mm').format(mar.administeredTime!)
             : timeLabel;
+        final tooltipMsg = isDelayedStatus
+            ? 'Delayed dose given at $adminTimeStr by ${Get.find<AuthController>().getUserName(mar.administeredById, fallback: "Nurse")}${mar.notes != null && mar.notes!.isNotEmpty ? "\nNote: ${mar.notes}" : ""}'
+            : 'Given at $adminTimeStr by ${Get.find<AuthController>().getUserName(mar.administeredById, fallback: "Nurse")}';
+
         return Tooltip(
-          message:
-              'Given at $adminTimeStr by ${Get.find<AuthController>().getUserName(mar.administeredById, fallback: "Nurse")}',
+          message: tooltipMsg,
           child: InkWell(
             onTap: () => _openAdministerDialog(
               order,
@@ -1564,9 +1569,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                   doseUnit: order.unit,
                   route: order.route,
                   createdAt: order.createdAt,
-                  status: mar.status == AdministrationStatus.given
-                      ? DoseOccurrenceStatus.administered
-                      : DoseOccurrenceStatus.scheduled,
+                  status: DoseOccurrenceStatus.administered,
                 ),
                 scheduledTime: slotTime,
                 shiftName: MedicationSchedulerService.getShiftName(slotTime),
@@ -1577,23 +1580,35 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
             child: Container(
               padding: const EdgeInsets.symmetric(vertical: 4),
               decoration: BoxDecoration(
-                color: const Color(0xFFECFDF5),
+                color: isDelayedStatus
+                    ? const Color(0xFFF3E8FF)
+                    : const Color(0xFFECFDF5),
                 borderRadius: BorderRadius.circular(6),
-                border: Border.all(color: const Color(0xFF10B981)),
+                border: Border.all(
+                  color: isDelayedStatus
+                      ? const Color(0xFFA855F7)
+                      : const Color(0xFF10B981),
+                ),
               ),
               child: Column(
                 children: [
-                  const Icon(
-                    LucideIcons.check,
+                  Icon(
+                    isDelayedStatus
+                        ? LucideIcons.clockCheck
+                        : LucideIcons.check,
                     size: 12,
-                    color: Color(0xFF059669),
+                    color: isDelayedStatus
+                        ? const Color(0xFF7E22CE)
+                        : const Color(0xFF059669),
                   ),
                   Text(
                     adminTimeStr,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 9,
                       fontWeight: FontWeight.bold,
-                      color: Color(0xFF065F46),
+                      color: isDelayedStatus
+                          ? const Color(0xFF6B21A8)
+                          : const Color(0xFF065F46),
                     ),
                   ),
                 ],

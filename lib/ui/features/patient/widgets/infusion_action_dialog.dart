@@ -277,6 +277,7 @@ class _InfusionActionDialogState extends State<InfusionActionDialog> {
 
                           return DropdownButtonFormField<String?>(
                             value: _selectedWitnessId,
+                            isExpanded: true,
                             decoration: const InputDecoration(
                               labelText: 'Dual-Nurse Witness / Co-Signer',
                               prefixIcon: Icon(LucideIcons.shieldCheck, size: 16, color: Color(0xFF059669)),
@@ -286,12 +287,15 @@ class _InfusionActionDialogState extends State<InfusionActionDialog> {
                             items: [
                               const DropdownMenuItem<String?>(
                                 value: null,
-                                child: Text('None / No Co-Signer'),
+                                child: Text('None / No Co-Signer', overflow: TextOverflow.ellipsis),
                               ),
                               ...users.map(
                                 (u) => DropdownMenuItem<String?>(
                                   value: u.uid,
-                                  child: Text('${u.name} (${u.role.displayName})'),
+                                  child: Text(
+                                    '${u.name} (${u.role.displayName})',
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
                                 ),
                               ),
                             ],
