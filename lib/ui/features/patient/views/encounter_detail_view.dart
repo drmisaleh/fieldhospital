@@ -29,13 +29,14 @@ import '../widgets/clinical_entry_history_dialog.dart';
 import '../widgets/generate_document_dialog.dart';
 import '../widgets/diagnosis_management_widget.dart';
 import '../widgets/clinical_action_center_widget.dart';
-import '../widgets/clinical_plan_dialog.dart';
+import 'clinical_plan_form_view.dart';
 import '../widgets/medication_chart_widget.dart';
 import '../../../../data/models/clinical_plan_model.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../widgets/charts/charts_tab_widget.dart';
 import '../widgets/printable_disposition_dialog.dart';
 import '../../workspace/widgets/patient_scope.dart';
+import '../../../../app/routes/app_links.dart';
 
 enum TimelineEventType {
   encounterStarted,
@@ -135,7 +136,15 @@ class EncounterDiagnosisDisplayItem {
 class EncounterDetailView extends StatefulWidget {
   final String? encounterId;
 
-  const EncounterDetailView({super.key, this.encounterId});
+  /// The tab the location names. The URL owns it: picking a tab rewrites the
+  /// location, and a new location moves the tab.
+  final EncounterTab tab;
+
+  const EncounterDetailView({
+    super.key,
+    this.encounterId,
+    this.tab = EncounterTab.overview,
+  });
 
   @override
   State<EncounterDetailView> createState() => _EncounterDetailViewState();
@@ -154,18 +163,62 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 6, vsync: this);
+    _tabController = _newTabController(6);
+  }
+
+  /// A controller on the tab the location names, or on the first tab when
+  /// that one is not on screen yet: Disposition only appears once there is a
+  /// disposition order, which may still be loading.
+  TabController _newTabController(int length) {
+    final requested = widget.tab.index;
+    return TabController(
+      length: length,
+      vsync: this,
+      initialIndex: requested < length ? requested : 0,
+    )..addListener(_onTabSelected);
+  }
+
+  /// Writes the tab the clinician picked into the location.
+  ///
+  /// `Router.neglect` replaces the browser history entry instead of adding
+  /// one. A tab is a view of the chart, not a place: Back should leave the
+  /// chart, not replay every tab that was looked at.
+  void _onTabSelected() {
+    if (!mounted || _tabController.indexIsChanging) return;
+    final selected = EncounterTab.values[_tabController.index];
+    // Also true when the move came from the location (didUpdateWidget below),
+    // which is what stops the URL and the controller chasing each other.
+    if (selected == widget.tab) return;
+    final state = GoRouterState.of(context);
+    final link = AppLinks.encounter(
+      widget.encounterId ?? state.pathParameters['encounterId'],
+      tab: selected,
+      parentEncounterId: state.uri.queryParameters['parentEncounterId'],
+    );
+    // Carry `extra` over: the chart falls back to the encounter it was handed
+    // while the shared encounter list is still loading.
+    Router.neglect(context, () => context.go(link, extra: state.extra));
+  }
+
+  @override
+  void didUpdateWidget(covariant EncounterDetailView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Back/forward, a deep link, or a workspace tab restoring its chart.
+    final index = widget.tab.index;
+    if (widget.tab != oldWidget.tab &&
+        index < _tabController.length &&
+        index != _tabController.index) {
+      _tabController.animateTo(index);
+    }
   }
 
   void _ensureTabController(int expectedLength) {
     if (_tabController.length != expectedLength) {
-      final oldIndex = _tabController.index;
       _tabController.dispose();
-      _tabController = TabController(
-        length: expectedLength,
-        vsync: this,
-        initialIndex: oldIndex.clamp(0, expectedLength - 1),
-      );
+      // From the location, not the old controller: a chart opened on
+      // `/disposition` starts with six tabs and should land on the seventh
+      // when the disposition order that adds it arrives.
+      _tabController = _newTabController(expectedLength);
     }
   }
 
@@ -244,20 +297,15 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
     PatientScope.sessionOrFocused(context).selectedPatient.value = patient;
 
     final routerState = GoRouterState.of(context);
-    final currentPath = routerState.uri.path;
     final encId =
         widget.encounterId ??
         routerState.pathParameters['encounterId'] ??
         routerState.uri.queryParameters['encounterId'] ??
         encounter?.id;
 
-    if (currentPath.startsWith('/er-portal') &&
-        encId != null &&
-        encId.isNotEmpty) {
-      context.go('/er-portal/$encId/patient/${patient.id}');
-    } else {
-      context.go('/patients/${patient.id}');
-    }
+    // The chart being left is the one the patient's encounter list should
+    // highlight when the clinician lands there.
+    context.go(AppLinks.patient(patient.id, parentEncounterId: encId));
   }
 
   @override
@@ -286,11 +334,9 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
     final targetId =
         widget.encounterId ?? pathEncId ?? queryEncId ?? staticEncounter?.id;
 
-    final currentPath = routerState.uri.path;
-    final bool isFromPatientProfile =
-        currentPath.startsWith('/patients/') ||
-        currentPath.contains('/patient/') ||
-        args?['isFromPatientProfile'] == true;
+    // The chart has one location now, and it is not under `/patients`, so
+    // only an explicit hand-off says the clinician came from the profile.
+    final bool isFromPatientProfile = args?['isFromPatientProfile'] == true;
 
     return Obx(() {
       final encounter =
@@ -403,26 +449,12 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                       leading: IconButton(
                         icon: const Icon(LucideIcons.arrowLeft),
                         onPressed: () {
-                          final currentPath = routerState.uri.path;
-                          if (currentPath.startsWith('/er-portal')) {
-                            final erEncId =
-                                routerState.pathParameters['erEncounterId'] ??
-                                routerState.pathParameters['encounterId'];
-                            final patId =
-                                routerState.pathParameters['patientId'];
-                            if (currentPath.contains('/patient/') &&
-                                erEncId != null &&
-                                patId != null) {
-                              context.go('/er-portal/$erEncId/patient/$patId');
-                            } else {
-                              context.go('/er-portal');
-                            }
-                          } else if (context.canPop()) {
+                          if (context.canPop()) {
                             context.pop();
                           } else if (patient != null) {
-                            context.go('/patients/${patient.id}');
+                            context.go(AppLinks.patient(patient.id));
                           } else {
-                            context.go('/dashboard');
+                            context.go(AppLinks.dashboard);
                           }
                         },
                       ),
@@ -471,7 +503,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                                     : const Color(0xFFE2E8F0),
                               ),
                               onPressed: () => context.push(
-                                '/patients/${activePatient.id}/encounters/new',
+                                AppLinks.newEncounter(activePatient.id),
                                 extra: {
                                   'patientId': activePatient.id,
                                   'type': encounter.type,
@@ -1053,7 +1085,8 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                     ],
                   ),
 
-                  // Order & Procedure Menu
+                  // Order & Procedure Menu. Every item opens the plan form.
+                  if (authCtrl.can(AppPermissions.createClinicalPlan))
                   PopupMenuButton<String>(
                     icon: Container(
                       padding: const EdgeInsets.symmetric(
@@ -2913,12 +2946,8 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
         : null;
 
     void navigateToVitalForm() {
-      final currentPath = GoRouterState.of(context).uri.path;
-      final targetPath = currentPath.endsWith('/')
-          ? '${currentPath}vital'
-          : '$currentPath/vital';
       context.go(
-        targetPath,
+        AppLinks.encounterVitals(encounter.id),
         extra: {
           'patient': patient,
           'encounter': encounter,
@@ -3166,12 +3195,8 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
         : null;
 
     void navigateToAnthropometricsForm() {
-      final currentPath = GoRouterState.of(context).uri.path;
-      final targetPath = currentPath.endsWith('/')
-          ? '${currentPath}anthropometric'
-          : '$currentPath/anthropometric';
       context.go(
-        targetPath,
+        AppLinks.encounterAnthropometrics(encounter.id),
         extra: {
           'patient': patient,
           'encounter': encounter,
@@ -3501,12 +3526,8 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
 
     return GestureDetector(
       onTap: () {
-        final currentPath = GoRouterState.of(context).uri.path;
-        final targetPath = currentPath.endsWith('/')
-            ? '${currentPath}vital'
-            : '$currentPath/vital';
         context.go(
-          targetPath,
+          AppLinks.encounterVitals(encounter.id),
           extra: {
             'patient': patient,
             'encounter': encounter,
@@ -3653,14 +3674,8 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                             ),
                           ),
                           onPressed: () {
-                            final currentPath = GoRouterState.of(
-                              context,
-                            ).uri.path;
-                            final targetPath = currentPath.endsWith('/')
-                                ? '${currentPath}vital'
-                                : '$currentPath/vital';
                             context.go(
-                              targetPath,
+                              AppLinks.encounterVitals(encounter.id),
                               extra: {
                                 'patient': patient,
                                 'encounter': encounter,
@@ -3900,12 +3915,8 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
 
     return GestureDetector(
       onTap: () {
-        final currentPath = GoRouterState.of(context).uri.path;
-        final targetPath = currentPath.endsWith('/')
-            ? '${currentPath}anthropometric'
-            : '$currentPath/anthropometric';
         context.go(
-          targetPath,
+          AppLinks.encounterAnthropometrics(encounter.id),
           extra: {
             'patient': patient,
             'encounter': encounter,
@@ -4009,14 +4020,8 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                         tooltip: 'View Full Anthropometrics History',
                         visualDensity: VisualDensity.compact,
                         onPressed: () {
-                          final currentPath = GoRouterState.of(
-                            context,
-                          ).uri.path;
-                          final targetPath = currentPath.endsWith('/')
-                              ? '${currentPath}anthropometric'
-                              : '$currentPath/anthropometric';
                           context.go(
-                            targetPath,
+                            AppLinks.encounterAnthropometrics(encounter.id),
                             extra: {'patient': patient, 'encounter': encounter},
                           );
                         },
@@ -4071,14 +4076,8 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                             ),
                           ),
                           onPressed: () {
-                            final currentPath = GoRouterState.of(
-                              context,
-                            ).uri.path;
-                            final targetPath = currentPath.endsWith('/')
-                                ? '${currentPath}anthropometric'
-                                : '$currentPath/anthropometric';
                             context.go(
-                              targetPath,
+                              AppLinks.encounterAnthropometrics(encounter.id),
                               extra: {
                                 'patient': patient,
                                 'encounter': encounter,
@@ -4134,14 +4133,8 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                           ),
                         ),
                         onPressed: () {
-                          final currentPath = GoRouterState.of(
-                            context,
-                          ).uri.path;
-                          final targetPath = currentPath.endsWith('/')
-                              ? '${currentPath}anthropometric'
-                              : '$currentPath/anthropometric';
                           context.go(
-                            targetPath,
+                            AppLinks.encounterAnthropometrics(encounter.id),
                             extra: {'patient': patient, 'encounter': encounter},
                           );
                         },
@@ -6712,6 +6705,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                     alignment: WrapAlignment.end,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
+                      if (authCtrl.can(AppPermissions.createClinicalPlan))
                       ElevatedButton.icon(
                         onPressed: () {
                           _showClinicalPlanDialog(
@@ -7034,11 +7028,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                   side: BorderSide(
                     color: theme.primaryColor.withValues(alpha: 0.3),
                   ),
-                  onPressed: () {
-                    context.push(
-                      '/patients/${encounter.patientId}/encounter/${followUp.id}',
-                    );
-                  },
+                  onPressed: () => context.push(AppLinks.encounter(followUp.id)),
                 ),
               ],
             ),
@@ -7149,6 +7139,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                       }
                     },
                   ),
+                  if (authCtrl.can(AppPermissions.createClinicalPlan))
                   ElevatedButton.icon(
                     icon: const Icon(LucideIcons.pencil, size: 14),
                     label: const Text('Edit Disposition Details'),
@@ -7164,14 +7155,12 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                       ),
                     ),
                     onPressed: () {
-                      ClinicalPlanDialog.show(
+                      ClinicalPlanFormView.open(
                         context,
-                        patientId: encounter.patientId,
                         encounterId: encounter.id,
                         encounter: encounter,
-                        isErEncounter: encounter.type == ServiceType.er,
-                        initialCategory: ActionCategory.disposition,
-                        initialPlanType: PlanType.dischargePlan,
+                        section: ActionCategory.disposition,
+                        type: PlanType.dischargePlan,
                       );
                     },
                   ),
@@ -7291,7 +7280,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                     }
                   },
                 ),
-              if (canEdit)
+              if (canEdit && authCtrl.can(AppPermissions.createClinicalPlan))
                 ElevatedButton.icon(
                   icon: const Icon(LucideIcons.pencil, size: 14),
                   label: const Text('Update Disposition / Referral'),
@@ -7304,15 +7293,13 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                     ),
                   ),
                   onPressed: () {
-                    ClinicalPlanDialog.show(
+                    ClinicalPlanFormView.open(
                       context,
-                      patientId: activePatient.id,
                       encounterId: encounter.id,
                       patient: activePatient,
                       encounter: encounter,
-                      isErEncounter: encounter.type == ServiceType.er,
-                      initialCategory: ActionCategory.disposition,
-                      initialPlanType: PlanType.dischargePlan,
+                      section: ActionCategory.disposition,
+                      type: PlanType.dischargePlan,
                     );
                   },
                 ),
@@ -8346,38 +8333,12 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
     ClinicalService encounter, {
     ActionCategory initialCategory = ActionCategory.laboratory,
   }) {
-    final Set<String> activeDiagNames = {};
-
-    if (Get.isRegistered<DiagnosisController>()) {
-      final dxCtrl = Get.find<DiagnosisController>();
-      for (final d in dxCtrl.activeDiagnoses) {
-        if (d.diagnosisName.trim().isNotEmpty) activeDiagNames.add(d.diagnosisName.trim());
-      }
-      for (final d in dxCtrl.encounterDiagnoses) {
-        if (d.diagnosisName.trim().isNotEmpty) activeDiagNames.add(d.diagnosisName.trim());
-      }
-      for (final d in dxCtrl.patientChronicProblems) {
-        if (d.diagnosisName.trim().isNotEmpty) activeDiagNames.add(d.diagnosisName.trim());
-      }
-    }
-
-    for (final e in PatientScope.sessionOrFocused(context).selectedEncounterClinicalEntries) {
-      if (e.type == ClinicalEntryType.diagnosis && e.diagnosis != null) {
-        if (e.diagnosis!.diagnosisName.trim().isNotEmpty) {
-          activeDiagNames.add(e.diagnosis!.diagnosisName.trim());
-        }
-      }
-    }
-
-    ClinicalPlanDialog.show(
+    ClinicalPlanFormView.open(
       context,
-      patientId: encounter.patientId,
       encounterId: encounter.id,
-      patient: PatientScope.sessionOrFocused(context).selectedPatient.value,
       encounter: encounter,
-      activeDiagnoses: activeDiagNames.toList(),
-      isErEncounter: encounter.type == ServiceType.er,
-      initialCategory: initialCategory,
+      patient: PatientScope.sessionOrFocused(context).selectedPatient.value,
+      section: initialCategory,
     );
   }
 
@@ -9348,7 +9309,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                               color: const Color(0xFFE11D48),
                               items: activeProblems,
                               emptyText: 'No active diagnoses recorded',
-                              onTap: () => _tabController.animateTo(4),
+                              onTap: () => _tabController.animateTo(EncounterTab.diagnoses.index),
                             ),
                           ),
                           const SizedBox(width: 16),
@@ -9360,7 +9321,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                               color: const Color(0xFF0284C7),
                               items: activeTreatments,
                               emptyText: 'No active medications',
-                              onTap: () => _tabController.animateTo(3),
+                              onTap: () => _tabController.animateTo(EncounterTab.medications.index),
                             ),
                           ),
                           const SizedBox(width: 16),
@@ -9372,7 +9333,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                               color: const Color(0xFFF59E0B),
                               items: pendingActions,
                               emptyText: 'No pending actions',
-                              onTap: () => _tabController.animateTo(5),
+                              onTap: () => _tabController.animateTo(EncounterTab.orders.index),
                             ),
                           ),
                         ],
@@ -9386,7 +9347,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                             color: const Color(0xFFE11D48),
                             items: activeProblems,
                             emptyText: 'No active diagnoses recorded',
-                            onTap: () => _tabController.animateTo(4),
+                            onTap: () => _tabController.animateTo(EncounterTab.diagnoses.index),
                           ),
                           const SizedBox(height: 12),
                           _buildStatusColumn(
@@ -9396,7 +9357,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                             color: const Color(0xFF0284C7),
                             items: activeTreatments,
                             emptyText: 'No active medications',
-                            onTap: () => _tabController.animateTo(3),
+                            onTap: () => _tabController.animateTo(EncounterTab.medications.index),
                           ),
                           const SizedBox(height: 12),
                           _buildStatusColumn(
@@ -9406,7 +9367,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                             color: const Color(0xFFF59E0B),
                             items: pendingActions,
                             emptyText: 'No pending actions',
-                            onTap: () => _tabController.animateTo(5),
+                            onTap: () => _tabController.animateTo(EncounterTab.orders.index),
                           ),
                         ],
                       );
@@ -9685,7 +9646,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                 ],
               ),
               TextButton(
-                onPressed: () => _tabController.animateTo(1),
+                onPressed: () => _tabController.animateTo(EncounterTab.timeline.index),
                 child: const Text(
                   'View Timeline →',
                   style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
@@ -9988,7 +9949,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                 ],
               ),
               TextButton(
-                onPressed: () => _tabController.animateTo(5),
+                onPressed: () => _tabController.animateTo(EncounterTab.orders.index),
                 child: const Text(
                   'Open Orders →',
                   style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),

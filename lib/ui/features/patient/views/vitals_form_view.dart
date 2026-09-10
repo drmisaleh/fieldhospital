@@ -13,6 +13,7 @@ import '../../../../data/repositories/auth_repository.dart';
 import '../../dashboard/controllers/dashboard_controller.dart';
 import '../../../widgets/vitals_trend_chart.dart';
 import '../../workspace/widgets/patient_scope.dart';
+import '../../../../app/routes/app_links.dart';
 
 class VitalsFormView extends StatefulWidget {
   final String? encounterIdParam;
@@ -367,16 +368,9 @@ class _VitalsFormViewState extends State<VitalsFormView> {
     if (context.canPop()) {
       context.pop();
     } else {
-      final currentPath = GoRouterState.of(context).uri.path;
-      if (currentPath.endsWith('/vital')) {
-        final parentPath = currentPath.substring(
-          0,
-          currentPath.length - '/vital'.length,
-        );
-        context.go(parentPath.isNotEmpty ? parentPath : '/');
-      } else {
-        context.go('/encounters/${encounter.id}');
-      }
+      // `/vital` only ever hangs off the encounter chart now, so stripping
+      // the suffix and building the chart link are the same thing.
+      context.go(AppLinks.encounter(encounter.id));
     }
   }
 

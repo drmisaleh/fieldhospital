@@ -10,6 +10,7 @@ import '../../../../data/models/patient.dart';
 import '../../../../data/models/user_profile.dart';
 import '../../../../data/models/app_permissions.dart';
 import '../../../../app/routes/app_routes.dart';
+import '../../../../app/routes/app_links.dart';
 
 class PatientListView extends StatefulWidget {
   const PatientListView({super.key});
@@ -296,7 +297,7 @@ class _PatientCard extends StatelessWidget {
             // Navigation alone opens the chart. Writing a selection here would
             // land in whichever chart is focused, so tapping a row while
             // reading another patient overwrote that patient.
-            context.go('/patients/${patient.id}');
+            context.go(AppLinks.patient(patient.id));
           },
           child: Container(
             padding: const EdgeInsets.all(16),

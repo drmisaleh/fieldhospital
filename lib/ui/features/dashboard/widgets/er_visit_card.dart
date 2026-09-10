@@ -7,13 +7,14 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../controllers/dashboard_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../../auth/controllers/auth_controller.dart';
-import '../../patient/widgets/clinical_plan_dialog.dart';
+import '../../patient/views/clinical_plan_form_view.dart';
 import '../../../../data/models/clinical_plan_model.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/user_profile.dart';
 import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/patient.dart';
+import '../../../../app/routes/app_links.dart';
 
 class ErVisitCard extends StatelessWidget {
   final ClinicalService visit;
@@ -149,7 +150,7 @@ class ErVisitCard extends StatelessWidget {
                     onTap: () {
                       if (patient != null) {
                         context.go(
-                          '/er-portal/${visit.id}',
+                          AppLinks.encounter(visit.id),
                           extra: {'patient': patient, 'encounter': visit},
                         );
                       }
@@ -385,7 +386,7 @@ class ErVisitCard extends StatelessWidget {
                                   onPressed: () {
                                     if (patient != null) {
                                       context.go(
-                                        '/er-portal/${visit.id}',
+                                        AppLinks.encounter(visit.id),
                                         extra: {
                                           'patient': patient,
                                           'encounter': visit,
@@ -411,7 +412,7 @@ class ErVisitCard extends StatelessWidget {
                                         onPressed: () {
                                           if (patient != null) {
                                             context.push(
-                                              '/patients/${patient!.id}/encounters/new',
+                                              AppLinks.newEncounter(patient!.id),
                                               extra: {
                                                 'patientId': patient!.id,
                                                 'type': visit.type,
@@ -421,6 +422,7 @@ class ErVisitCard extends StatelessWidget {
                                           }
                                         },
                                       ),
+                                      if (authCtrl.can(AppPermissions.createClinicalPlan))
                                       ElevatedButton.icon(
                                         icon: const Icon(
                                           LucideIcons.doorOpen,
@@ -447,17 +449,13 @@ class ErVisitCard extends StatelessWidget {
                                         ),
                                         onPressed: () {
                                           if (patient != null) {
-                                            ClinicalPlanDialog.show(
+                                            ClinicalPlanFormView.open(
                                               context,
-                                              patientId: patient!.id,
                                               encounterId: visit.id,
                                               patient: patient,
                                               encounter: visit,
-                                              isErEncounter: true,
-                                              initialCategory:
-                                                  ActionCategory.disposition,
-                                              initialPlanType:
-                                                  PlanType.dischargePlan,
+                                              section: ActionCategory.disposition,
+                                              type: PlanType.dischargePlan,
                                             );
                                           }
                                         },
@@ -624,7 +622,7 @@ class ErVisitCard extends StatelessWidget {
                                         onPressed: () {
                                           if (patient != null) {
                                             context.push(
-                                              '/patients/${patient!.id}/encounters/new',
+                                              AppLinks.newEncounter(patient!.id),
                                               extra: {
                                                 'patientId': patient!.id,
                                                 'type': visit.type,

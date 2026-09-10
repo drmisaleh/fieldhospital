@@ -11,6 +11,7 @@ import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../app/routes/app_routes.dart';
 import '../../auth/controllers/auth_controller.dart';
+import '../../../../app/routes/app_links.dart';
 
 class InpatientPortalTab extends StatefulWidget {
   const InpatientPortalTab({super.key});
@@ -803,7 +804,7 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
                           const SizedBox(width: 12),
                           ElevatedButton.icon(
                             onPressed: () {
-                              context.go('/patients/${patient.id}');
+                              context.go(AppLinks.patient(patient.id));
                             },
                             icon: const Icon(
                               LucideIcons.fileSpreadsheet,
@@ -843,7 +844,7 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
                             ),
                             onPressed: () {
                               context.go(
-                                '/encounter/${admission.id}',
+                                AppLinks.encounter(admission.id),
                                 extra: {
                                   'patient': patient,
                                   'encounter': admission,

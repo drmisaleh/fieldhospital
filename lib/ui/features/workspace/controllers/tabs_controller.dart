@@ -1,6 +1,7 @@
 import 'package:get/get.dart';
 
 import '../../../../app/routes/app_router.dart';
+import '../../../../app/routes/app_links.dart';
 import '../../../../app/routes/app_routes.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/patient.dart';
@@ -148,7 +149,12 @@ class TabsController extends GetxController {
       if (moved || focusing || learnedPatient || learnedEncounter) {
         tabs[index] = existing.copyWith(
           location: location,
-          history: moved
+          // Another view of the same screen - a chart tab, a plan form
+          // section - changes where this workspace tab returns to, but is not
+          // a step to walk back through.
+          history: moved &&
+                  AppLinks.screenOf(existing.location) !=
+                      AppLinks.screenOf(location)
               ? [...existing.history, existing.location]
               : existing.history,
           lastActiveAt: DateTime.now(),

@@ -306,6 +306,40 @@ void main() {
       expect(tabs.goBackWithin(idOf('p1')), isFalse);
       expect(navigated, isEmpty);
     });
+
+    test('switching encounter chart tabs is remembered but not a back step',
+        () {
+      // The chart's tab lives in the URL now. The workspace tab should return
+      // to the tab the clinician left on, without every tab looked at becoming
+      // a step to walk back through.
+      tabs.syncLocation('/patients/p1');
+      tabs.syncLocation('/encounters/e1?patientId=p1');
+      tabs.syncLocation('/encounters/e1/medications?patientId=p1');
+      tabs.syncLocation('/encounters/e1/orders?patientId=p1');
+
+      final tab = tabs.tabs.single;
+      expect(tab.location, '/encounters/e1/orders?patientId=p1');
+      expect(tab.history, ['/patients/p1']);
+    });
+
+    test('leaving the chart for another screen is still a back step', () {
+      tabs.syncLocation('/encounters/e1/medications?patientId=p1');
+      tabs.syncLocation('/patients/p1');
+
+      expect(tabs.tabs.single.history,
+          ['/encounters/e1/medications?patientId=p1']);
+    });
+
+    test('opening the plan form from the chart is a back step', () {
+      tabs.syncLocation('/encounters/e1/orders?patientId=p1');
+      tabs.syncLocation('/encounters/e1/plan?section=laboratory');
+      // Moving between the form's sections is not.
+      tabs.syncLocation('/encounters/e1/plan?section=radiology');
+
+      final tab = tabs.tabs.single;
+      expect(tab.location, '/encounters/e1/plan?section=radiology');
+      expect(tab.history, ['/encounters/e1/orders?patientId=p1']);
+    });
   });
 
   group('per-patient accent colour', () {

@@ -14,6 +14,7 @@ import '../../patient/controllers/patient_controller.dart';
 import '../controllers/surgery_controller.dart';
 import '../widgets/surgical_dossier_dashboard_tab.dart';
 import '../widgets/surgical_dossier_module_editors.dart';
+import '../../../../app/routes/app_links.dart';
 
 class SurgicalDossierView extends StatefulWidget {
   final SurgeryActionOrder? surgery;
@@ -140,7 +141,7 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
   }
 
   void _navigateToPatientProfile(BuildContext context, Patient patient) {
-    context.go('/patients/${patient.id}');
+    context.go(AppLinks.patient(patient.id));
   }
 
   @override

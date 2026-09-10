@@ -4,13 +4,10 @@ import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:intl/intl.dart';
 import '../controllers/patient_controller.dart';
-import '../controllers/patient_session_controller.dart';
 import '../../workspace/widgets/patient_scope.dart';
-import '../controllers/diagnosis_controller.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../surgery/controllers/surgery_controller.dart';
 import '../../../../data/models/patient.dart';
-import '../../../../data/models/clinical_entry.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/anthropometric_measurement.dart';
 import '../../../../data/models/surgical_record.dart';
@@ -25,31 +22,8 @@ import '../../../widgets/vitals_trend_chart.dart';
 import '../../../widgets/edit_allergies_dialog.dart';
 import '../../../widgets/edit_triage_dialog.dart';
 import '../../../widgets/edit_anthropometrics_dialog.dart';
-import '../widgets/clinical_plan_dialog.dart';
-
-List<String> _resolveActiveDiagnoses(PatientSessionController session) {
-  final Set<String> result = {};
-  if (Get.isRegistered<DiagnosisController>()) {
-    final dxCtrl = Get.find<DiagnosisController>();
-    for (final d in dxCtrl.activeDiagnoses) {
-      if (d.diagnosisName.trim().isNotEmpty) result.add(d.diagnosisName.trim());
-    }
-    for (final d in dxCtrl.encounterDiagnoses) {
-      if (d.diagnosisName.trim().isNotEmpty) result.add(d.diagnosisName.trim());
-    }
-    for (final d in dxCtrl.patientChronicProblems) {
-      if (d.diagnosisName.trim().isNotEmpty) result.add(d.diagnosisName.trim());
-    }
-  }
-  for (final e in session.selectedEncounterClinicalEntries) {
-    if (e.type == ClinicalEntryType.diagnosis && e.diagnosis != null) {
-      if (e.diagnosis!.diagnosisName.trim().isNotEmpty) {
-        result.add(e.diagnosis!.diagnosisName.trim());
-      }
-    }
-  }
-  return result.toList();
-}
+import 'clinical_plan_form_view.dart';
+import '../../../../app/routes/app_links.dart';
 
 class TimelineEvent {
   final String id;
@@ -158,7 +132,7 @@ class PatientDetailView extends StatelessWidget {
             title: const Text('Patient Details'),
             leading: IconButton(
               icon: const Icon(LucideIcons.arrowLeft),
-              onPressed: () => context.go('/patients'),
+              onPressed: () => context.go(AppLinks.patients),
             ),
           ),
           body: const Center(child: CircularProgressIndicator()),
@@ -189,12 +163,16 @@ class PatientDetailView extends StatelessWidget {
               if (context.canPop()) {
                 context.pop();
               } else {
-                final routerState = GoRouterState.of(context);
-                final encId = routerState.pathParameters['encounterId'];
-                if (encId != null && encId.isNotEmpty) {
-                  context.go('/er-portal/$encId');
+                // Back to the encounter this chart was opened from, when the
+                // link said so. That used to be a path segment; it is the
+                // `parentEncounterId` query parameter now.
+                final parent = GoRouterState.of(
+                  context,
+                ).uri.queryParameters['parentEncounterId'];
+                if (parent != null && parent.isNotEmpty) {
+                  context.go(AppLinks.encounter(parent));
                 } else {
-                  context.go('/patients');
+                  context.go(AppLinks.patients);
                 }
               }
             },
@@ -668,7 +646,7 @@ class PatientDetailView extends StatelessWidget {
             'icon': LucideIcons.stethoscope,
             'color': const Color(0xFF0D9488),
             'action': () => context.push(
-              '/patients/${patient.id}/encounters/new',
+              AppLinks.newEncounter(patient.id),
               extra: {'patientId': patient.id, 'type': ServiceType.opd},
             ),
           },
@@ -677,7 +655,7 @@ class PatientDetailView extends StatelessWidget {
             'icon': LucideIcons.activity,
             'color': const Color(0xFFEF4444),
             'action': () => context.push(
-              '/patients/${patient.id}/encounters/new',
+              AppLinks.newEncounter(patient.id),
               extra: {'patientId': patient.id, 'type': ServiceType.er},
             ),
           },
@@ -686,7 +664,7 @@ class PatientDetailView extends StatelessWidget {
             'icon': LucideIcons.hotel,
             'color': const Color(0xFF3B82F6),
             'action': () => context.push(
-              '/patients/${patient.id}/encounters/new',
+              AppLinks.newEncounter(patient.id),
               extra: {'patientId': patient.id, 'type': ServiceType.admission},
             ),
           },
@@ -695,7 +673,7 @@ class PatientDetailView extends StatelessWidget {
             'icon': LucideIcons.scissors,
             'color': const Color(0xFF8B5CF6),
             'action': () => context.push(
-              '/patients/${patient.id}/encounters/new',
+              AppLinks.newEncounter(patient.id),
               extra: {
                 'patientId': patient.id,
                 'type': ServiceType.admission,
@@ -992,34 +970,19 @@ class PatientDetailView extends StatelessWidget {
     }
 
     final routerState = GoRouterState.of(context);
+    // The encounter the clinician arrived from. It used to be spelled into
+    // the path (`/er-portal/:parent/patient/:id`); as a query parameter it
+    // rides along on every spelling of the patient link, not just that one.
     final parentEncounterId =
-        routerState.pathParameters['erEncounterId'] ??
-        (routerState.uri.path.contains('/patient/')
-            ? routerState.pathParameters['encounterId']
-            : null) ??
         routerState.uri.queryParameters['parentEncounterId'];
     final bool isParentEncounter =
         parentEncounterId != null && parentEncounterId == enc.id;
 
     return InkWell(
-      onTap: () {
-        final currentPath = GoRouterState.of(context).uri.path;
-        if (currentPath.startsWith('/er-portal') &&
-            currentPath.contains('/patient/')) {
-          final basePath = currentPath.contains('/encounter/')
-              ? currentPath.substring(0, currentPath.indexOf('/encounter/'))
-              : currentPath;
-          context.go(
-            '$basePath/encounter/${enc.id}',
-            extra: {'patient': patient, 'encounter': enc},
-          );
-        } else {
-          context.go(
-            '/encounter/${enc.id}',
-            extra: {'patient': patient, 'encounter': enc},
-          );
-        }
-      },
+      onTap: () => context.go(
+        AppLinks.encounter(enc.id),
+        extra: {'patient': patient, 'encounter': enc},
+      ),
       borderRadius: BorderRadius.circular(16),
       child: Container(
         decoration: BoxDecoration(
@@ -1252,46 +1215,32 @@ class PatientDetailView extends StatelessWidget {
                                   constraints: const BoxConstraints(),
                                   onSelected: (value) {
                                     if (value == 'add_operation') {
-                                      ClinicalPlanDialog.show(
+                                      ClinicalPlanFormView.open(
                                         context,
-                                        patientId: patient.id,
                                         encounterId: enc.id,
                                         patient: patient,
                                         encounter: enc,
-                                        activeDiagnoses: _resolveActiveDiagnoses(session),
-                                        initialCategory: ActionCategory.surgery,
-                                        isErEncounter:
-                                            enc.type == ServiceType.er,
+                                        section: ActionCategory.surgery,
                                       );
                                     } else if (value == 'request_lab') {
-                                      ClinicalPlanDialog.show(
+                                      ClinicalPlanFormView.open(
                                         context,
-                                        patientId: patient.id,
                                         encounterId: enc.id,
                                         patient: patient,
                                         encounter: enc,
-                                        activeDiagnoses: _resolveActiveDiagnoses(session),
-                                        initialCategory:
-                                            ActionCategory.laboratory,
-                                        isErEncounter:
-                                            enc.type == ServiceType.er,
+                                        section: ActionCategory.laboratory,
                                       );
                                     } else if (value == 'request_radiology') {
-                                      ClinicalPlanDialog.show(
+                                      ClinicalPlanFormView.open(
                                         context,
-                                        patientId: patient.id,
                                         encounterId: enc.id,
                                         patient: patient,
                                         encounter: enc,
-                                        activeDiagnoses: _resolveActiveDiagnoses(session),
-                                        initialCategory:
-                                            ActionCategory.radiology,
-                                        isErEncounter:
-                                            enc.type == ServiceType.er,
+                                        section: ActionCategory.radiology,
                                       );
                                     } else if (value == 'log_vitals') {
                                       context.go(
-                                        '/encounters/${enc.id}/vital',
+                                        AppLinks.encounterVitals(enc.id),
                                         extra: {
                                           'patient': patient,
                                           'encounter': enc,
@@ -1484,7 +1433,7 @@ class PatientDetailView extends StatelessWidget {
                                       ),
                                     ),
                                     onPressed: () => context.push(
-                                      '/patients/${patient.id}/encounters/new',
+                                      AppLinks.newEncounter(patient.id),
                                       extra: {
                                         'patientId': patient.id,
                                         'type': enc.type,
@@ -1528,7 +1477,7 @@ class PatientDetailView extends StatelessWidget {
                                       ),
                                       const SizedBox(width: 8),
                                     ],
-                                    if (activeSurgery == null) ...[
+                                    if (activeSurgery == null && authCtrl.can(AppPermissions.createClinicalPlan)) ...[
                                       ElevatedButton.icon(
                                         icon: const Icon(
                                           LucideIcons.scissors,
@@ -1554,22 +1503,19 @@ class PatientDetailView extends StatelessWidget {
                                           ),
                                         ),
                                         onPressed: () {
-                                          ClinicalPlanDialog.show(
+                                          ClinicalPlanFormView.open(
                                             context,
-                                            patientId: patient.id,
                                             encounterId: enc.id,
                                             patient: patient,
                                             encounter: enc,
-                                            activeDiagnoses: _resolveActiveDiagnoses(session),
-                                            isErEncounter: enc.type == ServiceType.er,
-                                            initialCategory: ActionCategory.surgery,
+                                            section: ActionCategory.surgery,
                                           );
                                         },
                                       ),
                                       const SizedBox(width: 8),
                                     ],
                                   ],
-                                  if (enc.type != ServiceType.er) ...[
+                                  if (enc.type != ServiceType.er && authCtrl.can(AppPermissions.createClinicalPlan)) ...[
                                     ElevatedButton.icon(
                                       icon: const Icon(
                                         LucideIcons.doorOpen,
@@ -1864,6 +1810,7 @@ class PatientDetailView extends StatelessWidget {
                                         if (authCtrl.can(
                                           AppPermissions.closeEncounter,
                                         ))
+                                          if (authCtrl.can(AppPermissions.createClinicalPlan))
                                           TextButton.icon(
                                             icon: const Icon(
                                               LucideIcons.pencil,
@@ -1880,18 +1827,12 @@ class PatientDetailView extends StatelessWidget {
                                                     vertical: 4,
                                                   ),
                                             ),
-                                            onPressed: () => ClinicalPlanDialog.show(
+                                            onPressed: () => ClinicalPlanFormView.open(
                                               context,
-                                              patientId: patient.id,
                                               encounterId: enc.id,
                                               encounter: enc,
-                                              isErEncounter: enc.type ==
-                                                  ServiceType.er,
-                                              initialCategory:
-                                                  ActionCategory
-                                                      .disposition,
-                                              initialPlanType:
-                                                  PlanType.dischargePlan,
+                                              section: ActionCategory .disposition,
+                                              type: PlanType.dischargePlan,
                                             ),
                                           ),
                                       ],
@@ -2075,7 +2016,7 @@ class PatientDetailView extends StatelessWidget {
                                           MaterialTapTargetSize.shrinkWrap,
                                     ),
                                     onPressed: () => context.push(
-                                      '/patients/${patient.id}/encounters/new',
+                                      AppLinks.newEncounter(patient.id),
                                       extra: {
                                         'patientId': patient.id,
                                         'type': ServiceType.admission,
@@ -2084,7 +2025,8 @@ class PatientDetailView extends StatelessWidget {
                                       },
                                     ),
                                   ),
-                                  const SizedBox(width: 8),
+                                  if (authCtrl.can(AppPermissions.createClinicalPlan)) const SizedBox(width: 8),
+                                  if (authCtrl.can(AppPermissions.createClinicalPlan))
                                   TextButton.icon(
                                     icon: const Icon(
                                       LucideIcons.pencil,
@@ -2113,7 +2055,7 @@ class PatientDetailView extends StatelessWidget {
                                   ),
                                 ] else ...[
                                   if (enc.type == ServiceType.er) ...[
-                                    if (enc.dischargeDateTime == null) ...[
+                                    if (enc.dischargeDateTime == null && authCtrl.can(AppPermissions.createClinicalPlan)) ...[
                                       TextButton.icon(
                                         icon: const Icon(
                                           LucideIcons.doorOpen,
@@ -2135,17 +2077,12 @@ class PatientDetailView extends StatelessWidget {
                                           tapTargetSize:
                                               MaterialTapTargetSize.shrinkWrap,
                                         ),
-                                        onPressed: () => ClinicalPlanDialog.show(
+                                        onPressed: () => ClinicalPlanFormView.open(
                                           context,
-                                          patientId: patient.id,
                                           encounterId: enc.id,
                                           encounter: enc,
-                                          isErEncounter: enc.type ==
-                                              ServiceType.er,
-                                          initialCategory:
-                                              ActionCategory.disposition,
-                                          initialPlanType:
-                                              PlanType.dischargePlan,
+                                          section: ActionCategory.disposition,
+                                          type: PlanType.dischargePlan,
                                         ),
                                       ),
                                     ],
@@ -2172,7 +2109,7 @@ class PatientDetailView extends StatelessWidget {
                                             MaterialTapTargetSize.shrinkWrap,
                                       ),
                                       onPressed: () => context.push(
-                                        '/patients/${patient.id}/encounters/new',
+                                        AppLinks.newEncounter(patient.id),
                                         extra: {
                                           'patientId': patient.id,
                                           'type': ServiceType.admission,
@@ -2204,7 +2141,7 @@ class PatientDetailView extends StatelessWidget {
                                             MaterialTapTargetSize.shrinkWrap,
                                       ),
                                       onPressed: () => context.push(
-                                        '/patients/${patient.id}/encounters/new',
+                                        AppLinks.newEncounter(patient.id),
                                         extra: {
                                           'patientId': patient.id,
                                           'type': ServiceType.admission,
@@ -2236,7 +2173,7 @@ class PatientDetailView extends StatelessWidget {
                                             MaterialTapTargetSize.shrinkWrap,
                                       ),
                                       onPressed: () => context.push(
-                                        '/patients/${patient.id}/encounters/new',
+                                        AppLinks.newEncounter(patient.id),
                                         extra: {
                                           'patientId': patient.id,
                                           'type': ServiceType.admission,
@@ -2268,7 +2205,7 @@ class PatientDetailView extends StatelessWidget {
                                         MaterialTapTargetSize.shrinkWrap,
                                   ),
                                   onPressed: () => context.push(
-                                    '/patients/${patient.id}/encounters/new',
+                                    AppLinks.newEncounter(patient.id),
                                     extra: {
                                       'patientId': patient.id,
                                       'type': enc.type,
@@ -2407,7 +2344,7 @@ class PatientDetailView extends StatelessWidget {
         );
 
     context.go(
-      '/encounters/${enc.id}/vital',
+      AppLinks.encounterVitals(enc.id),
       extra: {'patient': patient, 'encounter': enc, 'existingVital': null},
     );
   }
@@ -2453,15 +2390,13 @@ class PatientDetailView extends StatelessWidget {
     ClinicalService enc,
     String patientId,
   ) {
-    ClinicalPlanDialog.show(
+    ClinicalPlanFormView.open(
       context,
-      patientId: patientId,
       encounterId: enc.id,
       patient: PatientScope.sessionOrFocused(context).selectedPatient.value,
       encounter: enc,
-      isErEncounter: enc.type == ServiceType.er,
-      initialCategory: ActionCategory.disposition,
-      initialPlanType: PlanType.dischargePlan,
+      section: ActionCategory.disposition,
+      type: PlanType.dischargePlan,
     );
   }
 
@@ -2792,15 +2727,14 @@ class PatientDetailView extends StatelessWidget {
                       onTap: () {
                         final p = session.selectedPatient.value!;
                         if (ev.surgery != null) {
-                          ClinicalPlanDialog.show(
+                          // Opens the plan form, which needs the permission.
+                          if (!authCtrl.can(AppPermissions.createClinicalPlan)) return;
+                          ClinicalPlanFormView.open(
                             context,
-                            patientId: p.id,
                             encounterId: enc.id,
                             patient: p,
                             encounter: enc,
-                            activeDiagnoses: _resolveActiveDiagnoses(session),
-                            isErEncounter: enc.type == ServiceType.er,
-                            initialCategory: ActionCategory.surgery,
+                            section: ActionCategory.surgery,
                           );
                         } else if (ev.labRequest != null) {
                           context.push(
@@ -2824,7 +2758,7 @@ class PatientDetailView extends StatelessWidget {
                           );
                         } else if (ev.vitalEntry != null) {
                           context.go(
-                            '/encounters/${enc.id}/vital',
+                            AppLinks.encounterVitals(enc.id),
                             extra: {
                               'patient': p,
                               'encounter': enc,

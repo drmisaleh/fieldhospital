@@ -1,0 +1,244 @@
+import '../../data/models/clinical_action_models.dart';
+import '../../data/models/clinical_plan_model.dart';
+import 'app_routes.dart';
+
+/// The one place that builds in-app locations.
+///
+/// The app accumulated several spellings for each screen — an encounter chart
+/// alone was reachable as `/encounter/:id`, `/encounters/:id`,
+/// `/encounter-details?encounterId=`, `/er-portal/:id`,
+/// `/er-portal/:parent/patient/:patient/encounter/:id`,
+/// `/patients/:patient/encounter/:id` and `/patients/:patient?encounterId=`.
+/// They all rendered the same view, so nothing looked broken, but the same
+/// chart occupied a different history entry and a different `pageKey`
+/// depending on how it was reached, tabs keyed off whichever spelling the
+/// clinician happened to use, and a link stored outside the app (a
+/// notification's `action_route`) had to pick one spelling and hope it
+/// survived.
+///
+/// The router now redirects every legacy spelling onto the canonical form
+/// built here. Build links through these methods rather than by hand: when a
+/// path moves, this file is the only edit, and the redirect that keeps old
+/// links alive sits next to the route it replaces.
+///
+/// Context that used to live in the path — which ER encounter the clinician
+/// came from, which patient an encounter belongs to — is carried as a query
+/// parameter instead, so it survives on every link rather than only on the
+/// one deeply-nested spelling that had a slot for it.
+abstract class AppLinks {
+  /// Where a link goes when it names nothing to open.
+  static const String dashboard = Routes.DASHBOARD;
+
+  /// The patient list.
+  static const String patients = Routes.PATIENTS;
+
+  /// Canonical location of an encounter chart.
+  ///
+  /// Returns the [dashboard] when no id is supplied, which is the only
+  /// sensible destination for a link to an encounter that was not named.
+  ///
+  /// [tab] selects a chart tab. The default tab has no segment, so every link
+  /// written before tabs reached the URL - notification rows included - is
+  /// already the canonical spelling of the Overview.
+  ///
+  /// [parentEncounterId] marks the encounter the clinician arrived from (an ER
+  /// visit that spawned this one, say).
+  static String encounter(
+    String? encounterId, {
+    EncounterTab tab = EncounterTab.overview,
+    String? parentEncounterId,
+  }) => _encounter(
+    encounterId,
+    suffix: tab == EncounterTab.overview ? '' : '/${tab.slug}',
+    query: {'parentEncounterId': parentEncounterId},
+  );
+
+  /// The screen [location] shows, with the parts that only pick a view of it
+  /// removed: the chart's tab, the plan form's section.
+  ///
+  /// Two locations with the same screen are one place. Moving between them
+  /// updates where a workspace tab returns to without becoming a step to walk
+  /// back through - the same call the browser makes, since both are written
+  /// with `Router.neglect`.
+  static String screenOf(String location) {
+    final uri = Uri.parse(withoutEncounterTab(location));
+    final segments = uri.pathSegments;
+    if (segments.length == 3 &&
+        segments[0] == 'encounters' &&
+        segments[2] == 'plan' &&
+        uri.queryParameters.containsKey('section')) {
+      final query = Map.of(uri.queryParameters)..remove('section');
+      // A fresh Uri, not `replace`: `replace(queryParameters: null)` keeps
+      // the old query, so a lone `?section=` would never come off.
+      return Uri(
+        path: uri.path,
+        queryParameters: query.isEmpty ? null : query,
+      ).toString();
+    }
+    return uri.toString();
+  }
+
+  /// [location] without an encounter chart tab segment, or [location] itself
+  /// when it is not an encounter chart.
+  ///
+  /// For telling "another tab of this chart" apart from "somewhere else".
+  static String withoutEncounterTab(String location) {
+    final uri = Uri.parse(location);
+    final segments = uri.pathSegments;
+    if (segments.length != 3 ||
+        segments[0] != 'encounters' ||
+        EncounterTab.fromSlug(segments[2]) == null) {
+      return location;
+    }
+    // `path:`, not `pathSegments:` - on a relative URI the latter drops the
+    // leading slash, and the result stops comparing equal to a bare chart.
+    return uri
+        .replace(path: '/encounters/${Uri.encodeComponent(segments[1])}')
+        .toString();
+  }
+
+  /// The new clinical plan form for an encounter.
+  ///
+  /// [section] is the order section on screen (labs, imaging, surgery...). The
+  /// form keeps it in the URL as the clinician moves between sections, the way
+  /// the chart keeps its tab. [type] only seeds a new plan: once the clinician
+  /// has a draft, the draft's plan type wins.
+  static String encounterPlan(
+    String? encounterId, {
+    ActionCategory? section,
+    PlanType? type,
+  }) => _encounter(
+    encounterId,
+    suffix: '/plan',
+    query: {'section': section?.name, 'type': type?.name},
+  );
+
+  /// Vitals entry for an encounter.
+  static String encounterVitals(String? encounterId) =>
+      _encounter(encounterId, suffix: '/vital');
+
+  /// Anthropometric history for an encounter.
+  ///
+  /// [patientId] is optional: the view resolves the patient from the encounter
+  /// when it is absent, but passing it saves that lookup.
+  static String encounterAnthropometrics(
+    String? encounterId, {
+    String? patientId,
+  }) => _encounter(
+    encounterId,
+    suffix: '/anthropometric',
+    query: {'patientId': patientId},
+  );
+
+  /// Canonical location of a patient chart.
+  ///
+  /// Returns the patient list when no id is supplied.
+  static String patient(String? patientId, {String? parentEncounterId}) =>
+      _patient(patientId, query: {'parentEncounterId': parentEncounterId});
+
+  /// A patient's encounter timeline.
+  static String patientTimeline(String? patientId) =>
+      _patient(patientId, suffix: '/timeline');
+
+  /// Anthropometric history for a patient.
+  ///
+  /// Resolves to the encounter-scoped location when an encounter is named,
+  /// because that is the canonical home of the screen; the patient-scoped
+  /// form exists for the growth history of a patient with no encounter in
+  /// hand.
+  static String patientAnthropometrics(
+    String? patientId, {
+    String? encounterId,
+  }) {
+    if (encounterId != null && encounterId.isNotEmpty) {
+      return encounterAnthropometrics(encounterId, patientId: patientId);
+    }
+    return _patient(patientId, suffix: '/anthropometric');
+  }
+
+  /// The blank encounter form for a patient.
+  static String newEncounter(String? patientId) =>
+      _patient(patientId, suffix: '/encounters/new');
+
+  /// The ER end-of-visit form for an encounter.
+  static String erEndVisit(String? encounterId) {
+    if (_isEmpty(encounterId)) return Routes.ER_END_VISIT;
+    return '${Routes.ER_END_VISIT}/$encounterId';
+  }
+
+  /// The clinical entry (progress note) form.
+  static String clinicalEntry({
+    String? encounterId,
+    String? patientId,
+    String? type,
+  }) =>
+      Routes.CLINICAL_ENTRY_FORM +
+      _query({
+        'encounterId': encounterId,
+        'patientId': patientId,
+        'type': type,
+      });
+
+  static String _encounter(
+    String? encounterId, {
+    String suffix = '',
+    Map<String, String?> query = const {},
+  }) {
+    if (_isEmpty(encounterId)) return dashboard;
+    return '/encounters/$encounterId$suffix${_query(query)}';
+  }
+
+  static String _patient(
+    String? patientId, {
+    String suffix = '',
+    Map<String, String?> query = const {},
+  }) {
+    if (_isEmpty(patientId)) return patients;
+    return '${Routes.PATIENTS}/$patientId$suffix${_query(query)}';
+  }
+
+  /// Renders the non-empty entries of [params] as a query string, or an empty
+  /// string when nothing survives. Keeps callers from having to decide whether
+  /// they need a `?` this time.
+  static String _query(Map<String, String?> params) {
+    final parts = <String>[];
+    params.forEach((key, value) {
+      if (_isEmpty(value)) return;
+      parts.add('$key=${Uri.encodeQueryComponent(value!)}');
+    });
+    return parts.isEmpty ? '' : '?${parts.join('&')}';
+  }
+
+  static bool _isEmpty(String? value) => value == null || value.isEmpty;
+}
+
+/// The tabs of the encounter chart, in the order the chart shows them.
+///
+/// Part of the link format: the slug is the URL segment
+/// (`/encounters/:id/medications`), so renaming one breaks stored links to it.
+/// An unknown slug redirects to the Overview rather than failing, which keeps
+/// such a break soft - but add a new slug rather than rename an old one.
+///
+/// [index] doubles as the chart's tab index. Disposition is last because it is
+/// the one tab that is not always present.
+enum EncounterTab {
+  overview('overview'),
+  timeline('timeline'),
+  charts('charts'),
+  medications('medications'),
+  diagnoses('diagnoses'),
+  orders('orders'),
+  disposition('disposition');
+
+  const EncounterTab(this.slug);
+
+  final String slug;
+
+  /// The tab named by [slug], or null when it names none.
+  static EncounterTab? fromSlug(String? slug) {
+    for (final tab in values) {
+      if (tab.slug == slug) return tab;
+    }
+    return null;
+  }
+}

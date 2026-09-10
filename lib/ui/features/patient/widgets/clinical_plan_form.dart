@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'package:collection/collection.dart' show DeepCollectionEquality;
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -16,9 +18,11 @@ import '../../../../data/repositories/auth_repository.dart';
 import '../../../../data/services/clinical_plan_templates.dart';
 import '../../../../data/services/database_service.dart';
 import '../../../../data/services/service_provider.dart';
+import '../../../../data/models/app_permissions.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../surgery/controllers/surgery_controller.dart';
 import '../controllers/diagnosis_controller.dart';
+import '../controllers/form_draft.dart';
 import '../controllers/medication_controller.dart';
 import '../controllers/patient_controller.dart';
 import 'medication_action_dialogs.dart';
@@ -26,17 +30,52 @@ import 'unified_medication_form_dialog.dart';
 import 'medication_action_trail_widget.dart';
 import '../../workspace/widgets/patient_scope.dart';
 
-class ClinicalPlanDialog extends StatefulWidget {
+/// How the clinician left the plan form.
+enum PlanFormExit {
+  /// The plan was saved; its draft is gone.
+  saved,
+
+  /// Discarded on purpose; the draft is gone.
+  discarded,
+
+  /// Closed without saving; the draft is kept for when they come back.
+  keptDraft,
+}
+
+/// The new clinical plan form: one plan, the orders staged under it, and the
+/// narrative that ties them together.
+///
+/// Hosted as a page (`ClinicalPlanFormView`, `/encounters/:id/plan`) rather
+/// than a dialog, and route-agnostic: it reports section changes and exits,
+/// and the page decides where they lead.
+///
+/// Everything typed or chosen is mirrored into the chart's draft store, so
+/// leaving the form any way other than Save or Discard - the tab strip, the
+/// sidebar, Back - loses nothing. The store is in memory: a browser reload
+/// reopens the form on the right section (the URL owns that) but not what was
+/// typed, and closing the chart's tab discards the draft with the chart.
+class ClinicalPlanForm extends StatefulWidget {
   final String patientId;
   final String encounterId;
   final Patient? patient;
   final ClinicalService? encounter;
   final List<String> activeDiagnoses;
   final bool isErEncounter;
+  /// The order section on screen. Owned by the location: see
+  /// [onSectionChanged].
   final ActionCategory initialCategory;
+
+  /// The plan type a new plan starts as. A restored draft keeps its own.
   final PlanType? initialPlanType;
 
-  const ClinicalPlanDialog({
+  /// Called when the clinician moves to another order section, so the page can
+  /// put it in the URL.
+  final ValueChanged<ActionCategory>? onSectionChanged;
+
+  /// Called when the clinician saves, discards, or closes the form.
+  final ValueChanged<PlanFormExit>? onExit;
+
+  const ClinicalPlanForm({
     super.key,
     required this.patientId,
     required this.encounterId,
@@ -46,47 +85,15 @@ class ClinicalPlanDialog extends StatefulWidget {
     this.isErEncounter = false,
     this.initialCategory = ActionCategory.laboratory,
     this.initialPlanType,
+    this.onSectionChanged,
+    this.onExit,
   });
 
-  static Future<bool?> show(
-    BuildContext context, {
-    required String patientId,
-    required String encounterId,
-    Patient? patient,
-    ClinicalService? encounter,
-    List<String> activeDiagnoses = const [],
-    bool isErEncounter = false,
-    ActionCategory initialCategory = ActionCategory.laboratory,
-    PlanType? initialPlanType,
-  }) {
-    return showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => Dialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 900, maxHeight: 850),
-          child: ClinicalPlanDialog(
-            patientId: patientId,
-            encounterId: encounterId,
-            patient: patient,
-            encounter: encounter,
-            activeDiagnoses: activeDiagnoses,
-            isErEncounter: isErEncounter,
-            initialCategory: initialCategory,
-            initialPlanType: initialPlanType,
-          ),
-        ),
-      ),
-    );
-  }
-
   @override
-  State<ClinicalPlanDialog> createState() => _ClinicalPlanDialogState();
+  State<ClinicalPlanForm> createState() => _ClinicalPlanFormState();
 }
 
-class _ClinicalPlanDialogState extends State<ClinicalPlanDialog> {
+class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
   final _titleController = TextEditingController();
   final _narrativeController = TextEditingController();
   PlanType _selectedPlanType = PlanType.initialManagement;
@@ -265,6 +272,254 @@ class _ClinicalPlanDialogState extends State<ClinicalPlanDialog> {
   StreamSubscription? _dxPatientSub;
   final Set<String> _streamDiagnoses = {};
 
+
+  // --- Draft -----------------------------------------------------------------
+  //
+  // The whole form is mirrored into the chart's draft store as one snapshot.
+  // Not `FormDraft.bindText`: that lets a non-empty controller win over the
+  // draft, and this form pre-fills many fields ("Ceftriaxone", "Chest", "IV"),
+  // so a clinician's edits to those would never come back.
+
+  /// This form's slice of the chart's drafts - one per encounter, so two
+  /// encounters open in one chart do not share a plan.
+  late final FormDraft _draft = PatientScope.sessionFor(
+    widget.patientId,
+  ).drafts.form('plan:${widget.encounterId}');
+
+  /// The form as it stood before the clinician touched it. Only a difference
+  /// from this is kept as a draft, so opening the form and leaving does not
+  /// mark the chart as holding unsaved work.
+  late Map<String, Object?> _pristine;
+
+  /// Set once the plan is saved or discarded; the draft must not come back.
+  bool _finished = false;
+
+  Map<String, Object?>? _pendingDraft;
+  bool _draftWriteScheduled = false;
+
+  Map<String, TextEditingController> get _textFields => {
+        'title': _titleController,
+        'narrative': _narrativeController,
+        'customLabTest': _customLabTestController,
+        'labNotes': _labNotesController,
+        'imagingBodySite': _imagingBodySiteController,
+        'imagingIndication': _imagingIndicationController,
+        'medSearch': _medSearchController,
+        'medName': _medNameController,
+        'medDose': _medDoseController,
+        'medUnit': _medUnitController,
+        'medRoute': _medRouteController,
+        'medFreq': _medFreqController,
+        'medDuration': _medDurationController,
+        'medIndication': _medIndicationController,
+        'medInstructions': _medInstructionsController,
+        'medMinInterval': _medMinIntervalController,
+        'medMaxDailyDose': _medMaxDailyDoseController,
+        'medRate': _medRateController,
+        'medConcentration': _medConcentrationController,
+        'medAdjustments': _medAdjustmentsController,
+        'medMonitoring': _medMonitoringController,
+        'procName': _procNameController,
+        'procIndication': _procIndicationController,
+        'bedsideName': _bedsideNameController,
+        'bedsideInstructions': _bedsideInstructionsController,
+        'consultReason': _consultReasonController,
+        'surgeryProcedure': _surgeryProcedureController,
+        'surgerySurgeon': _surgerySurgeonController,
+        'surgeryAssistantSurgeon': _surgeryAssistantSurgeonController,
+        'surgeryPreOpDiag': _surgeryPreOpDiagController,
+        'surgeryNotes': _surgeryNotesController,
+        'monParam': _monParamController,
+        'monFreq': _monFreqController,
+        'nursingInstruction': _nursingInstructionController,
+        'nursingNotes': _nursingNotesController,
+        'followUpTitle': _followUpTitleController,
+        'dispositionInstructions': _dispositionInstructionsCtrl,
+        'dispositionSummary': _dispositionSummaryCtrl,
+        'dispositionHospital': _dispositionHospitalCtrl,
+        'dispositionDept': _dispositionDeptCtrl,
+        'dispositionReason': _dispositionReasonCtrl,
+        'dispositionOpdReason': _dispositionOpdReasonCtrl,
+        'dispositionBed': _dispositionBedCtrl,
+        'takeHomeMedInput': _takeHomeMedInputCtrl,
+        'dispositionEnRouteSupport': _dispositionEnRouteSupportCtrl,
+        'dispositionReceivingDoctor': _dispositionReceivingDoctorCtrl,
+        'dispositionReceivingPhone': _dispositionReceivingPhoneCtrl,
+      };
+
+  /// Everything the clinician can change, except the section (the URL's).
+  Map<String, Object?> _snapshot() => {
+        for (final field in _textFields.entries)
+          'text.${field.key}': field.value.text,
+        'planType': _selectedPlanType,
+        'narrativeCustomized': _isNarrativeCustomized,
+        'stagedActions': List.of(_stagedActions),
+        'labTests': List.of(_selectedLabTests),
+        'labPriority': _labPriority,
+        'imagingModality': _imagingModality,
+        'imagingContrast': _imagingContrast,
+        'imagingPriority': _imagingPriority,
+        'procConsent': _procConsent,
+        'consultSpecialty': _consultSpecialty,
+        'surgeryRoom': _surgeryRoom,
+        'surgeryUrgency': _surgeryUrgency,
+        'surgeryScheduledDate': _surgeryScheduledDate,
+        'surgeryConsentObtained': _surgeryConsentObtained,
+        'surgeryIsTimeTBD': _surgeryIsTimeTBD,
+        'editingSurgeryId': _editingSurgeryId,
+        'leadSurgeonId': _leadSurgeonId,
+        'assistantSurgeonId': _assistantSurgeonId,
+        'showAssistantSurgeonField': _showAssistantSurgeonField,
+        'surgeryDiagnoses': Set.of(_selectedSurgeryDiagnoses),
+        'surgeryDiagnosesPopulated': _hasInitialSurgeryDiagnosisPopulated,
+        'followUpTargetDate': _followUpTargetDate,
+        'dischargeType': _selectedDischargeType,
+        'dispositionCondition': _dispositionCondition,
+        'dispositionClinic': _dispositionClinic,
+        'dispositionOpdDate': _dispositionOpdDate,
+        'dispositionWard': _dispositionWard,
+        'dispositionWardId': _dispositionWardId,
+        'dispositionScheduledAdmDate': _dispositionScheduledAdmDate,
+        'dispositionIsDaycare': _dispositionIsDaycare,
+        'takeHomeMeds': List.of(_takeHomeMeds),
+        'transportMode': _dispositionTransportMode,
+        'escort': _dispositionEscort,
+        'chkVitalsStable': _chkDischargeVitalsStable,
+        'chkLinesRemoved': _chkDischargeLinesRemoved,
+        'chkMedsExplained': _chkDischargeMedsExplained,
+        'chkFollowUpCommunicated': _chkDischargeFollowUpCommunicated,
+      };
+
+  void _apply(Map<String, Object?> draft) {
+    T read<T>(String key, T current) {
+      if (!draft.containsKey(key)) return current;
+      final value = draft[key];
+      return value is T ? value : current;
+    }
+
+    for (final field in _textFields.entries) {
+      field.value.text = read('text.${field.key}', field.value.text);
+    }
+    _selectedPlanType = read('planType', _selectedPlanType);
+    _isNarrativeCustomized = read('narrativeCustomized', _isNarrativeCustomized);
+    _stagedActions
+      ..clear()
+      ..addAll(read('stagedActions', List.of(_stagedActions)));
+    _selectedLabTests
+      ..clear()
+      ..addAll(read('labTests', List.of(_selectedLabTests)));
+    _labPriority = read('labPriority', _labPriority);
+    _imagingModality = read('imagingModality', _imagingModality);
+    _imagingContrast = read('imagingContrast', _imagingContrast);
+    _imagingPriority = read('imagingPriority', _imagingPriority);
+    _procConsent = read('procConsent', _procConsent);
+    _consultSpecialty = read('consultSpecialty', _consultSpecialty);
+    _surgeryRoom = read('surgeryRoom', _surgeryRoom);
+    _surgeryUrgency = read('surgeryUrgency', _surgeryUrgency);
+    _surgeryScheduledDate = read('surgeryScheduledDate', _surgeryScheduledDate);
+    _surgeryConsentObtained = read('surgeryConsentObtained', _surgeryConsentObtained);
+    _surgeryIsTimeTBD = read('surgeryIsTimeTBD', _surgeryIsTimeTBD);
+    _editingSurgeryId = read('editingSurgeryId', _editingSurgeryId);
+    _leadSurgeonId = read('leadSurgeonId', _leadSurgeonId);
+    _assistantSurgeonId = read('assistantSurgeonId', _assistantSurgeonId);
+    _showAssistantSurgeonField = read('showAssistantSurgeonField', _showAssistantSurgeonField);
+    _selectedSurgeryDiagnoses
+      ..clear()
+      ..addAll(read('surgeryDiagnoses', Set.of(_selectedSurgeryDiagnoses)));
+    _hasInitialSurgeryDiagnosisPopulated = read('surgeryDiagnosesPopulated', _hasInitialSurgeryDiagnosisPopulated);
+    _followUpTargetDate = read('followUpTargetDate', _followUpTargetDate);
+    _selectedDischargeType = read('dischargeType', _selectedDischargeType);
+    _dispositionCondition = read('dispositionCondition', _dispositionCondition);
+    _dispositionClinic = read('dispositionClinic', _dispositionClinic);
+    _dispositionOpdDate = read('dispositionOpdDate', _dispositionOpdDate);
+    _dispositionWard = read('dispositionWard', _dispositionWard);
+    _dispositionWardId = read('dispositionWardId', _dispositionWardId);
+    _dispositionScheduledAdmDate = read('dispositionScheduledAdmDate', _dispositionScheduledAdmDate);
+    _dispositionIsDaycare = read('dispositionIsDaycare', _dispositionIsDaycare);
+    _takeHomeMeds
+      ..clear()
+      ..addAll(read('takeHomeMeds', List.of(_takeHomeMeds)));
+    _dispositionTransportMode = read('transportMode', _dispositionTransportMode);
+    _dispositionEscort = read('escort', _dispositionEscort);
+    _chkDischargeVitalsStable = read('chkVitalsStable', _chkDischargeVitalsStable);
+    _chkDischargeLinesRemoved = read('chkLinesRemoved', _chkDischargeLinesRemoved);
+    _chkDischargeMedsExplained = read('chkMedsExplained', _chkDischargeMedsExplained);
+    _chkDischargeFollowUpCommunicated = read('chkFollowUpCommunicated', _chkDischargeFollowUpCommunicated);
+  }
+
+  bool _isPristine(Map<String, Object?> snapshot) =>
+      const DeepCollectionEquality().equals(snapshot, _pristine);
+
+  /// Mirror the form into the draft store.
+  void _syncDraft() {
+    if (_finished) return;
+    final snapshot = _snapshot();
+    _pendingDraft = _isPristine(snapshot) ? null : snapshot;
+    // The store drives the tab strip's unsaved marker through an observable.
+    // Writing it mid-frame - text set by a builder, the final sync from
+    // dispose during tree finalisation - would dirty widgets during build, so
+    // those writes wait for the frame to end.
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      if (_draftWriteScheduled) return;
+      _draftWriteScheduled = true;
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        _draftWriteScheduled = false;
+        if (!_finished) _draft.setValue('state', _pendingDraft);
+      });
+      return;
+    }
+    _draft.setValue('state', _pendingDraft);
+  }
+
+  /// A change the form makes by itself - diagnoses arriving from the
+  /// database, a default filled in while building. It must not count as the
+  /// clinician's work: on an untouched form it becomes part of the baseline.
+  /// Safe to call during build; it does not write the store.
+  void _autoFill(VoidCallback change) {
+    final untouched = _isPristine(_snapshot());
+    change();
+    if (untouched) _pristine = _snapshot();
+  }
+
+  void _autoFillAndRebuild(VoidCallback change) {
+    super.setState(() => _autoFill(change));
+    _syncDraft();
+  }
+
+  /// Every setState is a possible edit: mirror it, and report a section
+  /// change so the page can put it in the URL.
+  @override
+  void setState(VoidCallback fn) {
+    final section = _selectedCategory;
+    super.setState(fn);
+    _syncDraft();
+    if (_selectedCategory != section) {
+      widget.onSectionChanged?.call(_selectedCategory);
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant ClinicalPlanForm oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // The location owns the section: follow it when it moves on its own.
+    if (widget.initialCategory != oldWidget.initialCategory) {
+      _selectedCategory = widget.initialCategory;
+    }
+  }
+
+  /// Leave through the header or footer. Closing keeps the draft; Discard
+  /// throws it away. Save has its own path in [_savePlan].
+  void _finish(PlanFormExit exit) {
+    if (exit == PlanFormExit.keptDraft) {
+      _syncDraft();
+    } else {
+      _finished = true;
+      _draft.discard();
+    }
+    widget.onExit?.call(exit);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -341,7 +596,7 @@ class _ClinicalPlanDialogState extends State<ClinicalPlanDialog> {
               .getDiagnosesForEncounterStream(widget.encounterId)
               .listen((list) {
                 if (mounted) {
-                  setState(() {
+                  _autoFillAndRebuild(() {
                     for (final d in list) {
                       if (d.diagnosisName.trim().isNotEmpty) {
                         _streamDiagnoses.add(d.diagnosisName.trim());
@@ -359,7 +614,7 @@ class _ClinicalPlanDialogState extends State<ClinicalPlanDialog> {
               .getDiagnosesForPatientStream(widget.patientId)
               .listen((list) {
                 if (mounted) {
-                  setState(() {
+                  _autoFillAndRebuild(() {
                     for (final d in list) {
                       if (d.diagnosisName.trim().isNotEmpty) {
                         _streamDiagnoses.add(d.diagnosisName.trim());
@@ -378,10 +633,21 @@ class _ClinicalPlanDialogState extends State<ClinicalPlanDialog> {
       _imagingPriority = ActionPriority.stat;
       _surgeryUrgency = 'emergency';
     }
+
+    // Baseline first, then the draft on top: what differs from the untouched
+    // form is exactly the clinician's work.
+    _pristine = _snapshot();
+    final draft = _draft.value<Map<String, Object?>>('state');
+    if (draft != null) _apply(draft);
+    for (final field in _textFields.values) {
+      field.addListener(_syncDraft);
+    }
   }
 
   @override
   void dispose() {
+    // Leaving by any route but Save or Discard: keep what was typed.
+    _syncDraft();
     _dxEncounterSub?.cancel();
     _dxPatientSub?.cancel();
     _titleController.dispose();
@@ -2116,6 +2382,27 @@ class _ClinicalPlanDialogState extends State<ClinicalPlanDialog> {
   }
 
   Future<void> _savePlan() async {
+    // The database already refuses a plan from anyone without this permission
+    // (RLS on `plans`) - but only after the whole form is filled, and with a
+    // raw policy error. Refuse up front instead, and before the auto-staging
+    // below, so a refused save leaves the form, and its draft, as it was.
+    final authCtrl = Get.find<AuthController>();
+    if (!authCtrl.can(AppPermissions.createClinicalPlan)) {
+      if (!authCtrl.permissionsReady) {
+        Get.snackbar(
+          'Please wait',
+          'Your permissions are still loading. Try saving again in a moment.',
+        );
+      } else {
+        Get.snackbar(
+          'Not permitted',
+          'Your role cannot create clinical plans, so this plan was not '
+              'saved. What you entered is kept.',
+        );
+      }
+      return;
+    }
+
     if (_stagedActions.isEmpty) {
       // Auto-stage active category action if user filled the form
       if (_selectedCategory == ActionCategory.laboratory &&
@@ -2153,7 +2440,6 @@ class _ClinicalPlanDialogState extends State<ClinicalPlanDialog> {
 
     try {
       final db = Get.find<DatabaseService>();
-      final authCtrl = Get.find<AuthController>();
       final user = authCtrl.user.value;
       final now = DateTime.now();
 
@@ -2177,9 +2463,11 @@ class _ClinicalPlanDialogState extends State<ClinicalPlanDialog> {
         actions: _stagedActions,
       );
 
-      if (mounted) {
-        Navigator.of(context).pop(true);
-      }
+      // Discard even if the clinician navigated away mid-save: the plan
+      // exists now, and restoring its draft would invite a duplicate.
+      _finished = true;
+      _draft.discard();
+      if (mounted) widget.onExit?.call(PlanFormExit.saved);
     } catch (e) {
       Get.snackbar(
         'Error',
@@ -2253,7 +2541,8 @@ class _ClinicalPlanDialogState extends State<ClinicalPlanDialog> {
               ),
               IconButton(
                 icon: const Icon(LucideIcons.x),
-                onPressed: () => Navigator.of(context).pop(false),
+                tooltip: 'Close - your draft is kept',
+                onPressed: () => _finish(PlanFormExit.keptDraft),
               ),
             ],
           ),
@@ -2728,11 +3017,13 @@ class _ClinicalPlanDialogState extends State<ClinicalPlanDialog> {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
+              // Discard, not Cancel: closing already keeps the draft, so
+              // this button is the one that throws it away.
               TextButton(
                 onPressed: _isSaving
                     ? null
-                    : () => Navigator.of(context).pop(false),
-                child: const Text('Cancel'),
+                    : () => _finish(PlanFormExit.discarded),
+                child: const Text('Discard'),
               ),
               const SizedBox(width: 12),
               ElevatedButton.icon(
@@ -3508,8 +3799,11 @@ class _ClinicalPlanDialogState extends State<ClinicalPlanDialog> {
         final List<String> availableDiagnoses = allActiveDiags.toList();
         if (!_hasInitialSurgeryDiagnosisPopulated &&
             availableDiagnoses.isNotEmpty) {
-          _selectedSurgeryDiagnoses.addAll(availableDiagnoses);
-          _hasInitialSurgeryDiagnosisPopulated = true;
+          // Runs during build: pre-select, but not as the clinician's edit.
+          _autoFill(() {
+            _selectedSurgeryDiagnoses.addAll(availableDiagnoses);
+            _hasInitialSurgeryDiagnosisPopulated = true;
+          });
         }
 
         return Column(

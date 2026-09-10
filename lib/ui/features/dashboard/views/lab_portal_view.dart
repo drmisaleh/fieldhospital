@@ -11,6 +11,7 @@ import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../app/routes/app_routes.dart';
 import '../../auth/controllers/auth_controller.dart';
+import '../../../../app/routes/app_links.dart';
 
 enum PortalViewScope { allPending, singleDay }
 
@@ -735,7 +736,7 @@ class _LabPortalTabState extends State<LabPortalTab> {
                             tooltip: 'View Patient Profile',
                             onPressed: () {
                               if (patient != null) {
-                                context.go('/patients/${patient.id}');
+                                context.go(AppLinks.patient(patient.id));
                               }
                             },
                           ),

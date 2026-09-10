@@ -12,6 +12,7 @@ import '../../auth/controllers/auth_controller.dart';
 import '../../dashboard/controllers/dashboard_controller.dart';
 import '../controllers/patient_controller.dart';
 import '../../workspace/widgets/patient_scope.dart';
+import '../../../../app/routes/app_routes.dart';
 
 class ErEndVisitFormView extends StatefulWidget {
   final String? encounterId;
@@ -452,7 +453,7 @@ class _ErEndVisitFormViewState extends State<ErEndVisitFormView> {
             if (context.canPop()) {
               context.pop();
             } else {
-              context.go('/er-portal');
+              context.go(Routes.ER_PORTAL);
             }
           },
         ),
@@ -747,7 +748,7 @@ class _ErEndVisitFormViewState extends State<ErEndVisitFormView> {
                   if (context.canPop()) {
                     context.pop();
                   } else {
-                    context.go('/er-portal');
+                    context.go(Routes.ER_PORTAL);
                   }
                 },
                 child: const Text('Cancel'),

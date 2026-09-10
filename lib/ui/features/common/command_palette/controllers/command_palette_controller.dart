@@ -11,6 +11,7 @@ import 'package:icrc_fieldhospital/data/services/service_provider.dart';
 import '../config/command_palette_config.dart';
 import '../models/command_item.dart';
 import '../services/command_registry_service.dart';
+import '../../../../../app/routes/app_links.dart';
 
 class CommandPaletteController extends GetxController {
   final textEditingController = TextEditingController();
@@ -169,7 +170,7 @@ class CommandPaletteController extends GetxController {
             keywords: const ['vital', 'vitals', 'bp', 'heart rate', 'temperature', 'pulse', 'spo2'],
             shortcut: 'V',
             onExecute: () {
-              context.push('${Routes.ENCOUNTER}/$encounterId/vital');
+              context.push(AppLinks.encounterVitals(encounterId));
             },
           ),
           CommandItem(
@@ -183,7 +184,7 @@ class CommandPaletteController extends GetxController {
             keywords: const ['note', 'soap', 'entry', 'doctor', 'nurse', 'progress', 'clinical'],
             shortcut: 'N',
             onExecute: () {
-              context.push('${Routes.CLINICAL_ENTRY_FORM}?encounterId=$encounterId');
+              context.push(AppLinks.clinicalEntry(encounterId: encounterId));
             },
           ),
           CommandItem(
@@ -196,7 +197,7 @@ class CommandPaletteController extends GetxController {
             badgeColor: const Color(0xFF8B5CF6),
             keywords: const ['anthropometric', 'weight', 'height', 'muac', 'growth', 'bmi'],
             onExecute: () {
-              context.push('${Routes.ENCOUNTER}/$encounterId/anthropometric');
+              context.push(AppLinks.encounterAnthropometrics(encounterId));
             },
           ),
           CommandItem(
@@ -209,7 +210,7 @@ class CommandPaletteController extends GetxController {
             badgeColor: const Color(0xFFEF4444),
             keywords: const ['discharge', 'end visit', 'disposition', 'transfer', 'triage out'],
             onExecute: () {
-              context.push('${Routes.ER_END_VISIT}/$encounterId');
+              context.push(AppLinks.erEndVisit(encounterId));
             },
           ),
         ]);
@@ -227,7 +228,7 @@ class CommandPaletteController extends GetxController {
             badgeColor: const Color(0xFF3B82F6),
             keywords: const ['encounter', 'visit', 'new', 'admit', 'triage'],
             onExecute: () {
-              context.push('${Routes.PATIENTS}/$patientId/encounters/new');
+              context.push(AppLinks.newEncounter(patientId));
             },
           ),
           CommandItem(
@@ -240,7 +241,7 @@ class CommandPaletteController extends GetxController {
             badgeColor: const Color(0xFF6366F1),
             keywords: const ['timeline', 'history', 'longitudinal', 'record'],
             onExecute: () {
-              context.push('${Routes.PATIENTS}/$patientId/timeline');
+              context.push(AppLinks.patientTimeline(patientId));
             },
           ),
           CommandItem(
@@ -253,7 +254,7 @@ class CommandPaletteController extends GetxController {
             badgeColor: const Color(0xFF8B5CF6),
             keywords: const ['weight', 'height', 'growth', 'muac'],
             onExecute: () {
-              context.push('${Routes.PATIENTS}/$patientId/anthropometric');
+              context.push(AppLinks.patientAnthropometrics(patientId));
             },
           ),
         ]);
@@ -318,7 +319,7 @@ class CommandPaletteController extends GetxController {
         keywords: [p.name, p.nationalId, p.id],
         onExecute: () {
           if (context != null) {
-            context.push('${Routes.PATIENTS}/${p.id}');
+            context.push(AppLinks.patient(p.id));
           }
         },
       );

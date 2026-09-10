@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/clinical_plan_model.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/services/database_service.dart';
-import 'clinical_plan_dialog.dart';
+import '../../auth/controllers/auth_controller.dart';
+import '../views/clinical_plan_form_view.dart';
 import 'clinical_plan_card.dart';
 
 class ClinicalActionCenterWidget extends StatefulWidget {
@@ -40,6 +42,12 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
   Stream<List<ClinicalAction>>? _actionsStream;
   String? _encounterId;
 
+  /// Every create and manage button here opens the plan form, which is
+  /// gated on this permission - so the buttons are hidden without it.
+  bool get _canCreatePlan =>
+      Get.isRegistered<AuthController>() &&
+      Get.find<AuthController>().can(AppPermissions.createClinicalPlan);
+
   void _initStreamsIfNeeded() {
     if (_encounterId != widget.encounterId || _plansStream == null || _actionsStream == null) {
       _encounterId = widget.encounterId;
@@ -49,28 +57,14 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
     }
   }
 
-  void _openCreatePlanDialog(BuildContext context, {ActionCategory initialCategory = ActionCategory.laboratory}) async {
-    final result = await ClinicalPlanDialog.show(
+  void _openCreatePlanDialog(BuildContext context, {ActionCategory initialCategory = ActionCategory.laboratory}) {
+    ClinicalPlanFormView.open(
       context,
-      patientId: widget.patientId,
       encounterId: widget.encounterId,
-      patient: widget.patient,
       encounter: widget.encounter,
-      activeDiagnoses: widget.activeDiagnoses,
-      isErEncounter: widget.isErEncounter,
-      initialCategory: initialCategory,
+      patient: widget.patient,
+      section: initialCategory,
     );
-
-    if (result == true) {
-      setState(() {});
-      Get.snackbar(
-        'Plan Created',
-        'Clinical Management Plan and actions successfully saved',
-        snackPosition: SnackPosition.BOTTOM,
-        backgroundColor: const Color(0xFF10B981),
-        colorText: Colors.white,
-      );
-    }
   }
 
   void _openScheduleSurgery(BuildContext context, {SurgeryActionOrder? existingSurgery}) {
@@ -128,6 +122,7 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
                     spacing: 8,
                     runSpacing: 8,
                     children: [
+                      if (_canCreatePlan)
                       ElevatedButton.icon(
                         onPressed: () => _openCreatePlanDialog(context, initialCategory: ActionCategory.surgery),
                         icon: const Icon(LucideIcons.scissors, size: 16),
@@ -139,6 +134,7 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                         ),
                       ),
+                      if (_canCreatePlan)
                       ElevatedButton.icon(
                         onPressed: () => _openCreatePlanDialog(context),
                         icon: const Icon(LucideIcons.plus, size: 18),
@@ -285,7 +281,8 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
                         textAlign: TextAlign.center,
                         style: TextStyle(color: isDark ? Colors.grey[400] : Colors.grey[600], fontSize: 13),
                       ),
-                      const SizedBox(height: 16),
+                      if (_canCreatePlan) const SizedBox(height: 16),
+                      if (_canCreatePlan)
                       ElevatedButton.icon(
                         onPressed: () => _openCreatePlanDialog(context),
                         icon: const Icon(LucideIcons.plus, size: 16),
@@ -437,7 +434,7 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
                               ),
                             ),
                           ),
-                          if (act.actionCategory == ActionCategory.surgery) ...[
+                          if (act.actionCategory == ActionCategory.surgery && _canCreatePlan) ...[
                             const SizedBox(width: 8),
                             OutlinedButton.icon(
                               onPressed: () => _openScheduleSurgery(

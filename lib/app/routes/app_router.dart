@@ -15,6 +15,7 @@ import '../../ui/features/patient/views/er_end_visit_form_view.dart';
 import '../../ui/features/patient/views/vitals_form_view.dart';
 import '../../ui/features/patient/views/anthropometrics_history_view.dart';
 import '../../ui/features/patient/views/clinical_entry_form_view.dart';
+import '../../ui/features/patient/views/clinical_plan_form_view.dart';
 import '../../ui/features/lab/views/lab_form_view.dart';
 import '../../ui/features/radiology/views/radiology_form_view.dart';
 import '../../ui/features/surgery/views/surgical_dossier_view.dart';
@@ -22,9 +23,11 @@ import '../../ui/features/roster/views/roster_view.dart';
 import '../../ui/features/roster/views/roster_config_view.dart';
 import '../../data/models/app_permissions.dart';
 import '../../data/models/clinical_action_models.dart';
+import '../../data/models/clinical_plan_model.dart';
 import '../../ui/features/workspace/views/workspace_shell.dart';
 import '../../ui/features/common/views/not_found_view.dart';
 import '../../ui/widgets/authorized.dart';
+import 'app_links.dart';
 import 'app_routes.dart';
 
 class GoRouterRefreshStream extends ChangeNotifier {
@@ -70,6 +73,36 @@ class AppRouter {
   /// returning them to the dashboard.
   static Widget _guard(String permission, Widget child) =>
       Authorized.page(permission: permission, child: child);
+
+  /// The value of query parameter [name], or null when it is absent or blank.
+  ///
+  /// Several routes carry a legacy `?encounterId=`/`?patientId=` spelling that
+  /// redirects when present and renders its own screen when not, so they need
+  /// "named, or stay put" rather than "named, or empty string".
+  static String? _named(GoRouterState state, String name) {
+    final value = state.uri.queryParameters[name];
+    return (value == null || value.isEmpty) ? null : value;
+  }
+
+  /// One page key for every encounter chart location, whichever tab it names.
+  ///
+  /// go_router keys a page by its route pattern, so `/encounters/:id` and
+  /// `/encounters/:id/:tab` would be two different pages and clicking a tab
+  /// would tear the chart down and rebuild it - streams rebound, scroll lost.
+  /// Sharing the key lets the Navigator update the page in place. The value is
+  /// the key the bare route already had, so nothing else changes.
+  static const _encounterChartKey =
+      ValueKey<String>('/encounters/:encounterId');
+
+  static Page<void> _encounterChart(GoRouterState state) =>
+      NoTransitionPage<void>(
+        key: _encounterChartKey,
+        child: EncounterDetailView(
+          encounterId: state.pathParameters['encounterId'],
+          tab: EncounterTab.fromSlug(state.pathParameters['tab']) ??
+              EncounterTab.overview,
+        ),
+      );
 
   static GlobalKey<NavigatorState> get rootNavigatorKey => Get.key;
 
@@ -158,79 +191,54 @@ class AppRouter {
         ),
         GoRoute(
           path: Routes.ER_PORTAL,
-          pageBuilder: (context, state) {
-            final encounterId = state.uri.queryParameters['encounterId'];
-            if (encounterId != null && encounterId.isNotEmpty) {
-              return NoTransitionPage<void>(
-                key: ValueKey('er_portal_encounter_$encounterId'),
-                child: EncounterDetailView(encounterId: encounterId),
-              );
-            }
-            return NoTransitionPage<void>(
-              key: const ValueKey('er_portal'),
-              child: DashboardView.erPortal(),
-            );
+          // `?encounterId=` on the portal used to render a chart in the
+          // portal's own history slot. Only the bare portal renders here now.
+          redirect: (context, state) {
+            final encounterId = _named(state, 'encounterId');
+            return encounterId == null ? null : AppLinks.encounter(encounterId);
           },
+          pageBuilder: (context, state) => NoTransitionPage<void>(
+            key: const ValueKey('er_portal'),
+            child: DashboardView.erPortal(),
+          ),
         ),
         GoRoute(
           path: '${Routes.ER_PORTAL}/:encounterId',
-          pageBuilder: (context, state) {
-            final encounterId = state.pathParameters['encounterId'];
-            return NoTransitionPage<void>(
-              key: ValueKey('er_portal_path_$encounterId'),
-              child: EncounterDetailView(encounterId: encounterId),
-            );
-          },
+          redirect: (context, state) =>
+              AppLinks.encounter(state.pathParameters['encounterId']),
         ),
         GoRoute(
           path: '${Routes.ER_PORTAL}/:encounterId/patient/:patientId',
-          pageBuilder: (context, state) {
-            final patientId = state.pathParameters['patientId'];
-            return NoTransitionPage<void>(
-              key: ValueKey('er_portal_enc_${state.pathParameters['encounterId']}_patient_$patientId'),
-              child: PatientDetailView(patientId: patientId),
-            );
-          },
+          // The ER encounter the clinician came from becomes a query
+          // parameter, which is where the patient chart already looks for it.
+          redirect: (context, state) => AppLinks.patient(
+            state.pathParameters['patientId'],
+            parentEncounterId: state.pathParameters['encounterId'],
+          ),
         ),
         GoRoute(
           path: '${Routes.ER_PORTAL}/:erEncounterId/patient/:patientId/encounter/:encounterId',
-          pageBuilder: (context, state) {
-            final encounterId = state.pathParameters['encounterId'];
-            return NoTransitionPage<void>(
-              key: ValueKey('er_portal_enc_${state.pathParameters['erEncounterId']}_patient_${state.pathParameters['patientId']}_encounter_$encounterId'),
-              child: EncounterDetailView(encounterId: encounterId),
-            );
-          },
+          redirect: (context, state) => AppLinks.encounter(
+            state.pathParameters['encounterId'],
+            parentEncounterId: state.pathParameters['erEncounterId'],
+          ),
         ),
         GoRoute(
           path: '${Routes.ER_PORTAL}/:encounterId/vital',
-          pageBuilder: (context, state) {
-            final encounterId = state.pathParameters['encounterId'];
-            return NoTransitionPage<void>(
-              key: ValueKey('er_portal_vital_$encounterId'),
-              child: _guard(AppPermissions.recordVitals, VitalsFormView(encounterIdParam: encounterId)),
-            );
-          },
+          redirect: (context, state) =>
+              AppLinks.encounterVitals(state.pathParameters['encounterId']),
         ),
         GoRoute(
           path: '${Routes.ER_PORTAL}/:erEncounterId/patient/:patientId/encounter/:encounterId/vital',
-          pageBuilder: (context, state) {
-            final encounterId = state.pathParameters['encounterId'];
-            return NoTransitionPage<void>(
-              key: ValueKey('er_portal_enc_${state.pathParameters['erEncounterId']}_patient_${state.pathParameters['patientId']}_encounter_${encounterId}_vital'),
-              child: _guard(AppPermissions.recordVitals, VitalsFormView(encounterIdParam: encounterId)),
-            );
-          },
+          redirect: (context, state) =>
+              AppLinks.encounterVitals(state.pathParameters['encounterId']),
         ),
         GoRoute(
+          // No `/encounter/` segment: the ER encounter is the one being
+          // charted, which is why this reads erEncounterId and not encounterId.
           path: '${Routes.ER_PORTAL}/:erEncounterId/patient/:patientId/vital',
-          pageBuilder: (context, state) {
-            final encounterId = state.pathParameters['erEncounterId'];
-            return NoTransitionPage<void>(
-              key: ValueKey('er_portal_patient_vital_$encounterId'),
-              child: _guard(AppPermissions.recordVitals, VitalsFormView(encounterIdParam: encounterId)),
-            );
-          },
+          redirect: (context, state) =>
+              AppLinks.encounterVitals(state.pathParameters['erEncounterId']),
         ),
         GoRoute(
           path: Routes.OT_PORTAL,
@@ -336,15 +344,14 @@ class AppRouter {
         // Record Details with Path Parameters
         GoRoute(
           path: '${Routes.PATIENTS}/:patientId',
+          // A location that says "patient" used to render an encounter chart
+          // when `?encounterId=` was along for the ride. It now says so.
+          redirect: (context, state) {
+            final encounterId = _named(state, 'encounterId');
+            return encounterId == null ? null : AppLinks.encounter(encounterId);
+          },
           pageBuilder: (context, state) {
             final patientId = state.pathParameters['patientId'];
-            final encounterId = state.uri.queryParameters['encounterId'];
-            if (encounterId != null && encounterId.isNotEmpty) {
-              return NoTransitionPage<void>(
-                key: ValueKey('patient_${patientId}_encounter_$encounterId'),
-                child: EncounterDetailView(encounterId: encounterId),
-              );
-            }
             return NoTransitionPage<void>(
               key: ValueKey('patient_$patientId'),
               child: PatientDetailView(patientId: patientId),
@@ -353,15 +360,12 @@ class AppRouter {
         ),
         GoRoute(
           path: '${Routes.PATIENTS}/:patientId/timeline',
+          redirect: (context, state) {
+            final encounterId = _named(state, 'encounterId');
+            return encounterId == null ? null : AppLinks.encounter(encounterId);
+          },
           pageBuilder: (context, state) {
             final patientId = state.pathParameters['patientId'];
-            final encounterId = state.uri.queryParameters['encounterId'];
-            if (encounterId != null && encounterId.isNotEmpty) {
-              return NoTransitionPage<void>(
-                key: ValueKey('timeline_${patientId}_encounter_$encounterId'),
-                child: EncounterDetailView(encounterId: encounterId),
-              );
-            }
             return NoTransitionPage<void>(
               key: ValueKey('timeline_$patientId'),
               child: PatientTimelineView(patientId: patientId),
@@ -369,20 +373,12 @@ class AppRouter {
           },
         ),
         GoRoute(
+          // Legacy query spelling of a timeline; the patient owns the path now.
           path: Routes.PATIENT_TIMELINE,
-          pageBuilder: (context, state) {
-            final patientId = state.uri.queryParameters['patientId'];
-            final encounterId = state.uri.queryParameters['encounterId'];
-            if (encounterId != null && encounterId.isNotEmpty) {
-              return NoTransitionPage<void>(
-                key: ValueKey('pt_timeline_enc_$encounterId'),
-                child: EncounterDetailView(encounterId: encounterId),
-              );
-            }
-            return NoTransitionPage<void>(
-              key: ValueKey('pt_timeline_$patientId'),
-              child: PatientTimelineView(patientId: patientId),
-            );
+          redirect: (context, state) {
+            final encounterId = _named(state, 'encounterId');
+            if (encounterId != null) return AppLinks.encounter(encounterId);
+            return AppLinks.patientTimeline(_named(state, 'patientId'));
           },
         ),
         GoRoute(
@@ -404,65 +400,32 @@ class AppRouter {
         ),
         GoRoute(
           path: '${Routes.ENCOUNTER}/:encounterId',
-          pageBuilder: (context, state) {
-            final encounterId = state.pathParameters['encounterId'];
-            return NoTransitionPage<void>(
-              key: ValueKey('encounter_path_$encounterId'),
-              child: EncounterDetailView(encounterId: encounterId),
-            );
-          },
+          redirect: (context, state) =>
+              AppLinks.encounter(state.pathParameters['encounterId']),
         ),
         GoRoute(
           path: '${Routes.PATIENTS}/:patientId/encounter/:encounterId',
-          pageBuilder: (context, state) {
-            final encounterId = state.pathParameters['encounterId'];
-            return NoTransitionPage<void>(
-              key: ValueKey('patient_enc_path_${state.pathParameters['patientId']}_$encounterId'),
-              child: EncounterDetailView(encounterId: encounterId),
-            );
-          },
+          redirect: (context, state) =>
+              AppLinks.encounter(state.pathParameters['encounterId']),
         ),
         GoRoute(
           path: '${Routes.PATIENTS}/:patientId/encounter/:encounterId/vital',
-          pageBuilder: (context, state) {
-            final encounterId = state.pathParameters['encounterId'];
-            return NoTransitionPage<void>(
-              key: ValueKey('patient_enc_vital_${state.pathParameters['patientId']}_$encounterId'),
-              child: _guard(AppPermissions.recordVitals, VitalsFormView(
-                encounterIdParam: encounterId,
-              )),
-            );
-          },
+          redirect: (context, state) =>
+              AppLinks.encounterVitals(state.pathParameters['encounterId']),
         ),
         GoRoute(
           path: '${Routes.ENCOUNTER}/:encounterId/vital',
-          pageBuilder: (context, state) {
-            final encounterId = state.pathParameters['encounterId'];
-            return NoTransitionPage<void>(
-              key: ValueKey('encounter_vital_$encounterId'),
-              child: _guard(AppPermissions.recordVitals, VitalsFormView(encounterIdParam: encounterId)),
-            );
-          },
+          redirect: (context, state) =>
+              AppLinks.encounterVitals(state.pathParameters['encounterId']),
         ),
         GoRoute(
           path: '/encounters/:encounterId',
-          pageBuilder: (context, state) {
-            final encounterId = state.pathParameters['encounterId'];
-            return NoTransitionPage<void>(
-              key: state.pageKey,
-              child: EncounterDetailView(encounterId: encounterId),
-            );
-          },
+          pageBuilder: (context, state) => _encounterChart(state),
         ),
         GoRoute(
           path: '/encounters',
-          pageBuilder: (context, state) {
-            final encounterId = state.uri.queryParameters['encounterId'];
-            return NoTransitionPage<void>(
-              key: state.pageKey,
-              child: EncounterDetailView(encounterId: encounterId),
-            );
-          },
+          redirect: (context, state) =>
+              AppLinks.encounter(_named(state, 'encounterId')),
         ),
         GoRoute(
           path: '/encounters/:encounterId/vital',
@@ -476,33 +439,18 @@ class AppRouter {
         ),
         GoRoute(
           path: '${Routes.ENCOUNTER_DETAILS}/:encounterId/vital',
-          pageBuilder: (context, state) {
-            final encounterId = state.pathParameters['encounterId'];
-            return NoTransitionPage<void>(
-              key: ValueKey('encounter_details_vital_$encounterId'),
-              child: _guard(AppPermissions.recordVitals, VitalsFormView(encounterIdParam: encounterId)),
-            );
-          },
+          redirect: (context, state) =>
+              AppLinks.encounterVitals(state.pathParameters['encounterId']),
         ),
         GoRoute(
           path: '${Routes.ENCOUNTER_DETAILS}/:encounterId',
-          pageBuilder: (context, state) {
-            final encounterId = state.pathParameters['encounterId'];
-            return NoTransitionPage<void>(
-              key: state.pageKey,
-              child: EncounterDetailView(encounterId: encounterId),
-            );
-          },
+          redirect: (context, state) =>
+              AppLinks.encounter(state.pathParameters['encounterId']),
         ),
         GoRoute(
           path: Routes.ENCOUNTER_DETAILS,
-          pageBuilder: (context, state) {
-            final encounterId = state.uri.queryParameters['encounterId'];
-            return NoTransitionPage<void>(
-              key: state.pageKey,
-              child: EncounterDetailView(encounterId: encounterId),
-            );
-          },
+          redirect: (context, state) =>
+              AppLinks.encounter(_named(state, 'encounterId')),
         ),
         GoRoute(
           path: '${Routes.ER_END_VISIT}/:encounterId',
@@ -552,55 +500,45 @@ class AppRouter {
         // Anthropometric History Routes
         GoRoute(
           path: '${Routes.ER_PORTAL}/:encounterId/anthropometric',
-          pageBuilder: (context, state) {
-            final encounterId = state.pathParameters['encounterId'];
-            final patientId = state.uri.queryParameters['patientId'];
-            return NoTransitionPage<void>(
-              key: ValueKey('er_portal_anthropometric_$encounterId'),
-              child: _guard(AppPermissions.recordAnthropometrics, AnthropometricsHistoryView(
-                encounterIdParam: encounterId,
-                patientIdParam: patientId,
-              )),
-            );
-          },
+          redirect: (context, state) => AppLinks.encounterAnthropometrics(
+            state.pathParameters['encounterId'],
+            patientId: _named(state, 'patientId'),
+          ),
         ),
         GoRoute(
           path: '${Routes.ER_PORTAL}/:erEncounterId/patient/:patientId/encounter/:encounterId/anthropometric',
-          pageBuilder: (context, state) {
-            final encounterId = state.pathParameters['encounterId'];
-            final patientId = state.pathParameters['patientId'];
-            return NoTransitionPage<void>(
-              key: ValueKey('er_portal_enc_${state.pathParameters['erEncounterId']}_patient_${patientId}_encounter_${encounterId}_anthropometric'),
-              child: _guard(AppPermissions.recordAnthropometrics, AnthropometricsHistoryView(
-                encounterIdParam: encounterId,
-                patientIdParam: patientId,
-              )),
-            );
-          },
+          redirect: (context, state) => AppLinks.encounterAnthropometrics(
+            state.pathParameters['encounterId'],
+            patientId: state.pathParameters['patientId'],
+          ),
         ),
         GoRoute(
+          // As with `/vital`, no `/encounter/` segment means the ER encounter
+          // is the one being measured.
           path: '${Routes.ER_PORTAL}/:erEncounterId/patient/:patientId/anthropometric',
-          pageBuilder: (context, state) {
-            final encounterId = state.pathParameters['erEncounterId'];
-            final patientId = state.pathParameters['patientId'];
-            return NoTransitionPage<void>(
-              key: ValueKey('er_portal_patient_anthropometric_${encounterId}_$patientId'),
-              child: _guard(AppPermissions.recordAnthropometrics, AnthropometricsHistoryView(
-                encounterIdParam: encounterId,
-                patientIdParam: patientId,
-              )),
-            );
-          },
+          redirect: (context, state) => AppLinks.encounterAnthropometrics(
+            state.pathParameters['erEncounterId'],
+            patientId: state.pathParameters['patientId'],
+          ),
         ),
         GoRoute(
+          // The patient-scoped form is canonical only when no encounter is
+          // named: growth history for a patient with no encounter in hand.
           path: '${Routes.PATIENTS}/:patientId/anthropometric',
+          redirect: (context, state) {
+            final encounterId = _named(state, 'encounterId');
+            return encounterId == null
+                ? null
+                : AppLinks.encounterAnthropometrics(
+                    encounterId,
+                    patientId: state.pathParameters['patientId'],
+                  );
+          },
           pageBuilder: (context, state) {
             final patientId = state.pathParameters['patientId'];
-            final encounterId = state.uri.queryParameters['encounterId'];
             return NoTransitionPage<void>(
               key: ValueKey('patient_anthropometric_$patientId'),
               child: _guard(AppPermissions.recordAnthropometrics, AnthropometricsHistoryView(
-                encounterIdParam: encounterId,
                 patientIdParam: patientId,
               )),
             );
@@ -608,31 +546,17 @@ class AppRouter {
         ),
         GoRoute(
           path: '${Routes.ENCOUNTER}/:encounterId/anthropometric',
-          pageBuilder: (context, state) {
-            final encounterId = state.pathParameters['encounterId'];
-            final patientId = state.uri.queryParameters['patientId'];
-            return NoTransitionPage<void>(
-              key: ValueKey('encounter_path_anthropometric_$encounterId'),
-              child: _guard(AppPermissions.recordAnthropometrics, AnthropometricsHistoryView(
-                encounterIdParam: encounterId,
-                patientIdParam: patientId,
-              )),
-            );
-          },
+          redirect: (context, state) => AppLinks.encounterAnthropometrics(
+            state.pathParameters['encounterId'],
+            patientId: _named(state, 'patientId'),
+          ),
         ),
         GoRoute(
           path: '${Routes.PATIENTS}/:patientId/encounter/:encounterId/anthropometric',
-          pageBuilder: (context, state) {
-            final encounterId = state.pathParameters['encounterId'];
-            final patientId = state.pathParameters['patientId'];
-            return NoTransitionPage<void>(
-              key: ValueKey('patient_enc_anthropometric_${patientId}_$encounterId'),
-              child: _guard(AppPermissions.recordAnthropometrics, AnthropometricsHistoryView(
-                encounterIdParam: encounterId,
-                patientIdParam: patientId,
-              )),
-            );
-          },
+          redirect: (context, state) => AppLinks.encounterAnthropometrics(
+            state.pathParameters['encounterId'],
+            patientId: state.pathParameters['patientId'],
+          ),
         ),
         GoRoute(
           path: '/encounters/:encounterId/anthropometric',
@@ -649,32 +573,65 @@ class AppRouter {
           },
         ),
         GoRoute(
-          path: '${Routes.ENCOUNTER_DETAILS}/:encounterId/anthropometric',
+          // Ahead of `:tab` as well, which would otherwise read `plan` as a tab
+          // name and send it to the Overview.
+          //
+          // Gated on createClinicalPlan, like the save it leads to: without it
+          // a clinician gets the not-authorized screen rather than a form they
+          // could fill in but never save. That includes discharge planning,
+          // which is reached through this form.
+          path: '/encounters/:encounterId/plan',
           pageBuilder: (context, state) {
             final encounterId = state.pathParameters['encounterId'];
-            final patientId = state.uri.queryParameters['patientId'];
             return NoTransitionPage<void>(
-              key: ValueKey('encounter_details_anthropometric_$encounterId'),
-              child: _guard(AppPermissions.recordAnthropometrics, AnthropometricsHistoryView(
-                encounterIdParam: encounterId,
-                patientIdParam: patientId,
-              )),
+              // Per encounter, not per section: moving between sections
+              // rewrites the URL and must not rebuild the form.
+              key: ValueKey('encounter_plan_$encounterId'),
+              child: _guard(
+                AppPermissions.createClinicalPlan,
+                ClinicalPlanFormView(
+                  encounterId: encounterId,
+                  section: ActionCategory.values
+                          .asNameMap()[_named(state, 'section')] ??
+                      ActionCategory.laboratory,
+                  type: PlanType.values.asNameMap()[_named(state, 'type')],
+                ),
+              ),
             );
           },
         ),
         GoRoute(
-          path: Routes.ANTHROPOMETRIC,
-          pageBuilder: (context, state) {
-            final encounterId = state.uri.queryParameters['encounterId'];
-            final patientId = state.uri.queryParameters['patientId'];
-            return NoTransitionPage<void>(
-              key: state.pageKey,
-              child: _guard(AppPermissions.recordAnthropometrics, AnthropometricsHistoryView(
-                encounterIdParam: encounterId,
-                patientIdParam: patientId,
-              )),
+          // The selected chart tab. Declared after `/vital` and
+          // `/anthropometric` on purpose: go_router takes the first route that
+          // matches, and `:tab` would otherwise claim those as tab names.
+          path: '/encounters/:encounterId/:tab',
+          redirect: (context, state) {
+            final tab = EncounterTab.fromSlug(state.pathParameters['tab']);
+            if (tab != null && tab != EncounterTab.overview) return null;
+            // The default tab has one spelling, the bare chart. An unknown
+            // name - a tab since renamed, a mistyped link - lands there too
+            // rather than on a not-found page.
+            return AppLinks.encounter(
+              state.pathParameters['encounterId'],
+              parentEncounterId: _named(state, 'parentEncounterId'),
             );
           },
+          pageBuilder: (context, state) => _encounterChart(state),
+        ),
+        GoRoute(
+          path: '${Routes.ENCOUNTER_DETAILS}/:encounterId/anthropometric',
+          redirect: (context, state) => AppLinks.encounterAnthropometrics(
+            state.pathParameters['encounterId'],
+            patientId: _named(state, 'patientId'),
+          ),
+        ),
+        GoRoute(
+          // Legacy query spelling: the record it belongs to owns the path now.
+          path: Routes.ANTHROPOMETRIC,
+          redirect: (context, state) => AppLinks.patientAnthropometrics(
+            _named(state, 'patientId'),
+            encounterId: _named(state, 'encounterId'),
+          ),
         ),
         GoRoute(
           path: Routes.CLINICAL_ENTRY_FORM,
@@ -693,20 +650,12 @@ class AppRouter {
           },
         ),
         GoRoute(
-          path: '/patients/:patientId/encounter/:encounterId/entry',
-          pageBuilder: (context, state) {
-            final patientId = state.pathParameters['patientId'];
-            final encounterId = state.pathParameters['encounterId'];
-            final entryType = state.uri.queryParameters['type'];
-            return NoTransitionPage<void>(
-              key: ValueKey('clinical_entry_${encounterId}_$patientId'),
-              child: _guard(AppPermissions.enterProgressNote, ClinicalEntryFormView(
-                patientIdParam: patientId,
-                encounterIdParam: encounterId,
-                entryTypeParam: entryType,
-              )),
-            );
-          },
+          path: '${Routes.PATIENTS}/:patientId/encounter/:encounterId/entry',
+          redirect: (context, state) => AppLinks.clinicalEntry(
+            encounterId: state.pathParameters['encounterId'],
+            patientId: state.pathParameters['patientId'],
+            type: _named(state, 'type'),
+          ),
         ),
         ],
       ),

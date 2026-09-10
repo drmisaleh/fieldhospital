@@ -14,6 +14,7 @@ import '../../../../data/repositories/auth_repository.dart';
 import '../../dashboard/controllers/dashboard_controller.dart';
 import '../../../widgets/anthropometric_trend_chart.dart';
 import '../../workspace/widgets/patient_scope.dart';
+import '../../../../app/routes/app_links.dart';
 
 class AnthropometricsFormView extends StatefulWidget {
   final String? patientIdParam;
@@ -191,19 +192,14 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
     if (context.canPop()) {
       context.pop();
     } else {
-      final currentPath = GoRouterState.of(context).uri.path;
-      if (currentPath.contains('/anthropometric')) {
-        final parentPath = currentPath.substring(
-          0,
-          currentPath.indexOf('/anthropometric'),
-        );
-        context.go(parentPath.isNotEmpty ? parentPath : '/');
-      } else if (encounter != null) {
-        context.go('/encounters/${encounter!.id}');
+      // The record the measurements belong to, rather than whatever the
+      // path happened to spell.
+      if (encounter != null) {
+        context.go(AppLinks.encounter(encounter!.id));
       } else if (patient != null) {
-        context.go('/patients/${patient!.id}');
+        context.go(AppLinks.patient(patient!.id));
       } else {
-        context.go('/patients');
+        context.go(AppLinks.patients);
       }
     }
   }

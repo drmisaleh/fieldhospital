@@ -15,6 +15,7 @@ import '../../../widgets/edit_triage_dialog.dart';
 import '../../../../data/models/user_profile.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../workspace/widgets/patient_scope.dart';
+import '../../../../app/routes/app_links.dart';
 
 enum TimelineEventType { encounter, clinicalPlan, action, medicationAdministration }
 
@@ -80,7 +81,7 @@ class PatientTimelineView extends StatelessWidget {
                 if (context.canPop()) {
                   context.pop();
                 } else {
-                  context.go('/patients');
+                  context.go(AppLinks.patients);
                 }
               },
             ),
@@ -114,7 +115,7 @@ class PatientTimelineView extends StatelessWidget {
               if (context.canPop()) {
                 context.pop();
               } else {
-                context.go('/patients/${activePatient.id}');
+                context.go(AppLinks.patient(activePatient.id));
               }
             },
           ),
@@ -1189,29 +1190,16 @@ class PatientTimelineView extends StatelessWidget {
     }
 
     final routerState = GoRouterState.of(context);
-    final parentEncounterId = routerState.pathParameters['erEncounterId'] ??
-        (routerState.uri.path.contains('/patient/') ? routerState.pathParameters['encounterId'] : null) ??
-        routerState.uri.queryParameters['parentEncounterId'];
+    // Carried as a query parameter now that the ER breadcrumb is no longer
+    // spelled into the path. See [AppLinks.patient].
+    final parentEncounterId = routerState.uri.queryParameters['parentEncounterId'];
     final bool isParentEncounter = parentEncounterId != null && parentEncounterId == enc.id;
 
     return InkWell(
-      onTap: () {
-        final currentPath = GoRouterState.of(context).uri.path;
-        if (currentPath.startsWith('/er-portal') && currentPath.contains('/patient/')) {
-          final basePath = currentPath.contains('/encounter/')
-              ? currentPath.substring(0, currentPath.indexOf('/encounter/'))
-              : currentPath;
-          context.go(
-            '$basePath/encounter/${enc.id}',
-            extra: {'patient': patient, 'encounter': enc},
-          );
-        } else {
-          context.go('/encounter/${enc.id}', extra: {
-            'patient': patient,
-            'encounter': enc,
-          });
-        }
-      },
+      onTap: () => context.go(
+        AppLinks.encounter(enc.id),
+        extra: {'patient': patient, 'encounter': enc},
+      ),
       borderRadius: BorderRadius.circular(16),
       child: Container(
         decoration: BoxDecoration(

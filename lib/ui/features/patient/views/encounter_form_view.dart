@@ -14,6 +14,7 @@ import '../../../../data/models/anthropometric_measurement.dart';
 import '../../../../data/models/user_profile.dart';
 import '../../../widgets/attachment_section.dart';
 import '../../workspace/widgets/patient_scope.dart';
+import '../../../../app/routes/app_links.dart';
 
 class EncounterFormView extends StatefulWidget {
   final String? patientIdParam;
@@ -599,7 +600,7 @@ class _EncounterFormViewState extends State<EncounterFormView> {
             if (context.canPop()) {
               context.pop();
             } else {
-              context.go(patientId.isNotEmpty ? '/patients/$patientId' : '/dashboard');
+              context.go(patientId.isNotEmpty ? AppLinks.patient(patientId) : AppLinks.dashboard);
             }
           },
         ),
@@ -2014,7 +2015,7 @@ class _EncounterFormViewState extends State<EncounterFormView> {
                   if (context.canPop()) {
                     context.pop();
                   } else {
-                    context.go(patientId.isNotEmpty ? '/patients/$patientId' : '/dashboard');
+                    context.go(patientId.isNotEmpty ? AppLinks.patient(patientId) : AppLinks.dashboard);
                   }
                 },
         ),

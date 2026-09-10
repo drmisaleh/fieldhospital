@@ -12,6 +12,7 @@ import '../../../../data/models/outpatient_clinic.dart';
 import '../../../../app/routes/app_routes.dart';
 import '../widgets/schedule_visit_dialog.dart';
 import '../../auth/controllers/auth_controller.dart';
+import '../../../../app/routes/app_links.dart';
 
 enum OpdGroupingMode {
   groupByClinic,
@@ -1057,7 +1058,7 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
     return InkWell(
       onTap: () {
         if (patient != null) {
-          context.go('/patients/${patient.id}');
+          context.go(AppLinks.patient(patient.id));
         }
       },
       borderRadius: BorderRadius.circular(12),
@@ -1210,7 +1211,7 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
                   icon: const Icon(LucideIcons.arrowRight, size: 18, color: Colors.grey),
                   onPressed: () {
                     if (patient != null) {
-                      context.go('/patients/${patient.id}');
+                      context.go(AppLinks.patient(patient.id));
                     }
                   },
                 ),
