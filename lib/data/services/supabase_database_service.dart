@@ -1684,38 +1684,24 @@ class SupabaseDatabaseService implements DatabaseService {
   }) async {
     final now = DateTime.now();
 
-    // 1. If linked to a disposition order, mark it executed in 'actions'. This
-    // runs before anything else is written and has to fail loudly: RLS turns
-    // an update this user may not make into a silent no-op, which left the
-    // order pending while the patient was discharged regardless.
+    // 1. If linked to a disposition order, execute it through
+    // execute_disposition_order. In one transaction it marks the order
+    // executed and, unless this is an internal transfer, stamps the discharge
+    // on the encounter - which is what lets a nurse, who may not discharge on
+    // their own, discharge on a clinician's order. It refuses before anything
+    // is written when the caller may not. The final encounter update below
+    // writes the same time and disposition back, which the transition guard
+    // allows because nothing changes.
     if (dispositionOrderId != null && dispositionOrderId.isNotEmpty) {
-      final existing = await _db.from('actions').select('details').eq('id', dispositionOrderId).maybeSingle();
-      if (existing == null) {
-        throw StateError(
-          'Disposition order $dispositionOrderId was not found, so the '
-          'discharge was not carried out.',
-        );
-      }
-      final details = Map<String, dynamic>.from(existing['details'] as Map? ?? {});
-      details['executedById'] = executedById;
-      details['executedAt'] = AppDateTimeUtils.toUtcIsoRequired(now);
-      if (verifiedChecklist != null) {
-        details['checklistItems'] = verifiedChecklist;
-      }
-      final updated = await _db
-          .from('actions')
-          .update({
-            'status': 'executed',
-            'details': details,
-            'updated_at': AppDateTimeUtils.toUtcIsoRequired(now),
-          })
-          .eq('id', dispositionOrderId)
-          .select('id');
-      if (updated.isEmpty) {
-        throw StateError(
-          'You do not have permission to mark this disposition order '
-          'executed, so the discharge was not carried out.',
-        );
+      try {
+        await _db.rpc('execute_disposition_order', params: {
+          'p_action_id': dispositionOrderId,
+          'p_disposition': disposition.name,
+          'p_discharged_at': AppDateTimeUtils.toUtcIsoRequired(dischargeDateTime ?? now),
+          'p_checklist': verifiedChecklist,
+        });
+      } on PostgrestException catch (e) {
+        throw StateError('${e.message} The discharge was not carried out.');
       }
     }
 
