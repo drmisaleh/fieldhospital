@@ -4,6 +4,7 @@ import '../../../../app/routes/app_router.dart';
 import '../../../../app/routes/app_routes.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/patient.dart';
+import '../../dashboard/controllers/dashboard_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../../patient/controllers/patient_session_registry.dart';
 import '../../surgery/controllers/surgery_controller.dart';
@@ -159,6 +160,7 @@ class TabsController extends GetxController {
       if (focusing) {
         activeId.value = existing.id;
         _focusSession(existing.patientId);
+        _autoCollapseSidebar();
       } else if (learnedPatient) {
         // The chart just learned which patient it is; point the shims at it.
         _focusSession(subject.patientId);
@@ -181,6 +183,7 @@ class TabsController extends GetxController {
     tabs.add(tab);
     activeId.value = tab.id;
     _focusSession(tab.patientId);
+    _autoCollapseSidebar();
   }
 
   /// Focus [tabId] and navigate to the location it was last showing.
@@ -191,6 +194,7 @@ class TabsController extends GetxController {
     activeId.value = tabId;
     _focusSession(tab.patientId);
     _navigate(tab.location);
+    _autoCollapseSidebar();
   }
 
   /// Close [tabId]. Callers are responsible for confirming when the tab is
@@ -513,5 +517,11 @@ class TabsController extends GetxController {
     tabs.remove(evicted);
     _dispose(evicted);
     return true;
+  }
+
+  void _autoCollapseSidebar() {
+    if (Get.isRegistered<DashboardController>()) {
+      Get.find<DashboardController>().collapseSidebar();
+    }
   }
 }

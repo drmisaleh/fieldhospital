@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
+import 'package:icrc_fieldhospital/data/services/auth_service.dart';
+import 'package:icrc_fieldhospital/data/services/database_service.dart';
+import 'package:icrc_fieldhospital/ui/features/dashboard/controllers/dashboard_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/workspace/controllers/tabs_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/workspace/widgets/tab_strip.dart';
 
@@ -117,5 +120,15 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(tabs.tabs, hasLength(1));
+  });
+
+  test('opening a tab autocollapses the sidebar when DashboardController is present', () {
+    Get.put<AuthService>(MockAuthService());
+    Get.put<DatabaseService>(MockDatabaseService());
+    final dash = Get.put(DashboardController());
+    dash.isSidebarCollapsed.value = false;
+
+    tabs.syncLocation('/patients/p1');
+    expect(dash.isSidebarCollapsed.value, isTrue);
   });
 }

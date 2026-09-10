@@ -23,16 +23,17 @@ class PatientScope extends InheritedWidget {
   });
 
   /// The session for the chart this widget belongs to.
-  /// Throws in debug if the widget is not inside a chart.
+  /// Falls back to the focused chart session when outside an explicit PatientScope
+  /// (e.g. inside dialogs, modals, or during route transitions).
   static PatientSessionController of(BuildContext context) {
     final session = maybeOf(context);
-    assert(
-      session != null,
-      'PatientScope.of() was called outside a patient chart. Wrap the subtree '
-      'in a PatientScope, or use maybeOf() if it can legitimately render '
-      'without a patient.',
+    if (session != null) return session;
+    if (Get.isRegistered<PatientSessionRegistry>()) {
+      return Get.find<PatientSessionRegistry>().current;
+    }
+    throw FlutterError(
+      'PatientScope.of() was called outside a patient chart and no PatientSessionRegistry is registered.',
     );
-    return session!;
   }
 
   /// As [of], but null when the widget is not inside a chart — for screens

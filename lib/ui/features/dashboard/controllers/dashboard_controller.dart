@@ -195,6 +195,18 @@ class DashboardController extends GetxController {
     isSidebarCollapsed.toggle();
   }
 
+  void collapseSidebar() {
+    if (!isSidebarCollapsed.value) {
+      isSidebarCollapsed.value = true;
+    }
+  }
+
+  void expandSidebar() {
+    if (isSidebarCollapsed.value) {
+      isSidebarCollapsed.value = false;
+    }
+  }
+
   // --- Hospital Day & Month Boundary Helpers ---
 
   DateTimeRange getHospitalDayRange(DateTime date) {

@@ -118,6 +118,27 @@ class PatientDetailView extends StatelessWidget {
     final authCtrl = Get.find<AuthController>();
     final theme = Theme.of(context);
 
+    // If patientId was passed to this view directly and no PatientScope is above us,
+    // establish it immediately so the entire subtree has a valid scope from the start.
+    if (patientId != null && PatientScope.maybeOf(context) == null) {
+      return PatientScope(
+        patientId: patientId!,
+        child: Builder(
+          builder: (scopedCtx) =>
+              _buildView(scopedCtx, patientCtrl, authCtrl, theme),
+        ),
+      );
+    }
+
+    return _buildView(context, patientCtrl, authCtrl, theme);
+  }
+
+  Widget _buildView(
+    BuildContext context,
+    PatientController patientCtrl,
+    AuthController authCtrl,
+    ThemeData theme,
+  ) {
     // The chart this screen belongs to. Previously the patient was resolved
     // with a fallback to "whoever was selected last", which is unsafe once
     // several charts are open — see docs/patient-tabs-design.md §5.1.
@@ -157,7 +178,7 @@ class PatientDetailView extends StatelessWidget {
                 .where((a) => a.patientId == patient.id)
                 .toList();
 
-      return Scaffold(
+      Widget view = Scaffold(
         appBar: AppBar(
           title: Text(patient.name),
           leading: IconButton(
@@ -291,6 +312,16 @@ class PatientDetailView extends StatelessWidget {
           },
         ),
       );
+
+      // Ensure the chart subtree is always enclosed in a PatientScope for descendants
+      if (PatientScope.maybeOf(context) == null) {
+        view = PatientScope(
+          patientId: patient.id,
+          child: view,
+        );
+      }
+
+      return view;
     });
   }
 
@@ -905,7 +936,7 @@ class PatientDetailView extends StatelessWidget {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final patientCtrl = Get.find<PatientController>();
-    final session = PatientScope.of(context);
+    final session = PatientScope.sessionOrFocused(context);
     final authCtrl = Get.find<AuthController>();
     final role = authCtrl.user.value?.role;
 
@@ -2361,7 +2392,7 @@ class PatientDetailView extends StatelessWidget {
     PatientController patientCtrl,
     String patientId,
   ) {
-    final session = PatientScope.of(context);
+    final session = PatientScope.sessionOrFocused(context);
     final patient = session.selectedPatient.value;
     if (patient == null) return;
 
@@ -2426,7 +2457,7 @@ class PatientDetailView extends StatelessWidget {
       context,
       patientId: patientId,
       encounterId: enc.id,
-      patient: PatientScope.of(context).selectedPatient.value,
+      patient: PatientScope.sessionOrFocused(context).selectedPatient.value,
       encounter: enc,
       isErEncounter: enc.type == ServiceType.er,
       initialCategory: ActionCategory.disposition,
@@ -2589,7 +2620,7 @@ class PatientDetailView extends StatelessWidget {
     bool isDark,
   ) {
     final patientCtrl = Get.find<PatientController>();
-    final session = PatientScope.of(context);
+    final session = PatientScope.sessionOrFocused(context);
     final authCtrl = Get.find<AuthController>();
     final List<EncounterSubEvent> subEvents = [];
 
