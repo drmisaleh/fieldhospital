@@ -82,12 +82,12 @@ class PrintableDischargeSummaryDialog extends StatelessWidget {
       buffer.writeln('--------------------------------------------------------');
     }
     buffer.writeln('DISCHARGE INSTRUCTIONS & WARNING SIGNS:');
-    buffer.writeln(dispositionOrder?.dischargeInstructions ??
+    buffer.writeln(dispositionOrder?.instructions ??
         'Continue prescribed medications. Keep surgical wounds clean and dry. Return immediately if you experience fever, severe pain, or bleeding.');
     buffer.writeln('--------------------------------------------------------');
-    if (dispositionOrder?.followUpDate != null || dispositionOrder?.clinicName != null) {
+    if (dispositionOrder?.followUpDate != null || dispositionOrder?.targetClinicName != null) {
       buffer.writeln('FOLLOW-UP APPOINTMENT:');
-      buffer.writeln('  Clinic: ${dispositionOrder?.clinicName ?? "OPD"}');
+      buffer.writeln('  Clinic: ${dispositionOrder?.targetClinicName ?? "OPD"}');
       if (dispositionOrder?.followUpDate != null) {
         buffer.writeln('  Date: ${df.format(dispositionOrder!.followUpDate!)}');
       }
@@ -338,7 +338,7 @@ class PrintableDischargeSummaryDialog extends StatelessWidget {
                           border: Border.all(color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0)),
                         ),
                         child: Text(
-                          dispositionOrder?.dischargeInstructions ??
+                          dispositionOrder?.instructions ??
                               'Take all medications as prescribed. Keep surgical dressings clean and dry. Report to emergency immediately if you experience high fever, severe acute pain, wound redness/discharge, or persistent shortness of breath.',
                           style: const TextStyle(fontSize: 13, height: 1.4),
                         ),
@@ -346,7 +346,7 @@ class PrintableDischargeSummaryDialog extends StatelessWidget {
                       const SizedBox(height: 16),
 
                       // Follow-up Appointment
-                      if (dispositionOrder?.followUpDate != null || dispositionOrder?.clinicName != null) ...[
+                      if (dispositionOrder?.followUpDate != null || dispositionOrder?.targetClinicName != null) ...[
                         const Text(
                           '4. Outpatient Follow-up Appointment',
                           style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
@@ -366,7 +366,7 @@ class PrintableDischargeSummaryDialog extends StatelessWidget {
                               const SizedBox(width: 10),
                               Expanded(
                                 child: Text(
-                                  '${dispositionOrder?.clinicName ?? "Outpatient Clinic"}${dispositionOrder?.followUpDate != null ? " on ${df.format(dispositionOrder!.followUpDate!)}" : ""}',
+                                  '${dispositionOrder?.targetClinicName ?? "Outpatient Clinic"}${dispositionOrder?.followUpDate != null ? " on ${df.format(dispositionOrder!.followUpDate!)}" : ""}',
                                   style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF0D9488)),
                                 ),
                               ),
@@ -434,7 +434,8 @@ class PrintableDischargeSummaryDialog extends StatelessWidget {
 class PrintableReferralLetterDialog extends StatelessWidget {
   final Patient patient;
   final ClinicalService encounter;
-  final DispositionActionOrder dispositionOrder;
+  final DispositionActionOrder? dispositionOrder;
+  final ReferralActionOrder? referralOrder;
   final List<String> activeDiagnoses;
   final String clinicianName;
 
@@ -442,7 +443,8 @@ class PrintableReferralLetterDialog extends StatelessWidget {
     super.key,
     required this.patient,
     required this.encounter,
-    required this.dispositionOrder,
+    this.dispositionOrder,
+    this.referralOrder,
     this.activeDiagnoses = const [],
     this.clinicianName = 'Attending Clinician',
   });
@@ -451,7 +453,8 @@ class PrintableReferralLetterDialog extends StatelessWidget {
     BuildContext context, {
     required Patient patient,
     required ClinicalService encounter,
-    required DispositionActionOrder dispositionOrder,
+    DispositionActionOrder? dispositionOrder,
+    ReferralActionOrder? referralOrder,
     List<String> activeDiagnoses = const [],
     String clinicianName = 'Attending Clinician',
   }) {
@@ -461,11 +464,62 @@ class PrintableReferralLetterDialog extends StatelessWidget {
         patient: patient,
         encounter: encounter,
         dispositionOrder: dispositionOrder,
+        referralOrder: referralOrder,
         activeDiagnoses: activeDiagnoses,
         clinicianName: clinicianName,
       ),
     );
   }
+
+  String get targetFacility =>
+      referralOrder?.targetFacility.isNotEmpty == true
+          ? referralOrder!.targetFacility
+          : (dispositionOrder?.targetDepartment ?? "Specialized Referral Facility");
+
+  String get targetDepartment =>
+      referralOrder?.targetDepartment.isNotEmpty == true
+          ? referralOrder!.targetDepartment
+          : (dispositionOrder?.targetDepartment ?? "Emergency / Surgery");
+
+  String get receivingPhysician =>
+      referralOrder?.receivingPhysician?.isNotEmpty == true
+          ? referralOrder!.receivingPhysician!
+          : "On-Duty Medical Officer";
+
+  String get receivingContact =>
+      referralOrder?.receivingContact?.isNotEmpty == true
+          ? referralOrder!.receivingContact!
+          : "N/A";
+
+  String get transportMode =>
+      referralOrder?.transportMode?.isNotEmpty == true
+          ? referralOrder!.transportMode!
+          : "ICRC Ambulance";
+
+  String get escortPersonnel =>
+      referralOrder?.escortPersonnel?.isNotEmpty == true
+          ? referralOrder!.escortPersonnel!
+          : "Paramedic";
+
+  String? get enRouteSupport =>
+      referralOrder?.enRouteSupport?.isNotEmpty == true
+          ? referralOrder!.enRouteSupport
+          : null;
+
+  String get conditionAtTransfer =>
+      dispositionOrder?.conditionAtDisposition ?? "Stable for Transport";
+
+  DateTime get transferDateTime =>
+      referralOrder?.createdAt ?? dispositionOrder?.createdAt ?? DateTime.now();
+
+  String get handoverSummary =>
+      referralOrder?.clinicalSummary.isNotEmpty == true
+          ? referralOrder!.clinicalSummary
+          : (referralOrder?.reason.isNotEmpty == true
+              ? referralOrder!.reason
+              : (dispositionOrder?.instructions ??
+                  dispositionOrder?.dischargeSummary ??
+                  'Patient requires tertiary-level surgical/intensive management.'));
 
   String _generatePlainText() {
     final df = DateFormat('yyyy-MM-dd HH:mm');
@@ -473,10 +527,10 @@ class PrintableReferralLetterDialog extends StatelessWidget {
     buffer.writeln('========================================================');
     buffer.writeln('   ICRC FIELD HOSPITAL — INTER-FACILITY REFERRAL LETTER');
     buffer.writeln('========================================================');
-    buffer.writeln('To Facility: ${dispositionOrder.destination ?? "Specialized Referral Facility"}');
-    buffer.writeln('Target Department: ${dispositionOrder.targetDepartment ?? "Emergency / Surgery"}');
-    buffer.writeln('Receiving Physician: ${dispositionOrder.receivingPhysician ?? "On-Duty Medical Officer"}');
-    buffer.writeln('Receiving Contact: ${dispositionOrder.receivingContact ?? "N/A"}');
+    buffer.writeln('To Facility: $targetFacility');
+    buffer.writeln('Target Department: $targetDepartment');
+    buffer.writeln('Receiving Physician: $receivingPhysician');
+    buffer.writeln('Receiving Contact: $receivingContact');
     buffer.writeln('--------------------------------------------------------');
     buffer.writeln('PATIENT DETAILS:');
     buffer.writeln('  Name: ${patient.name}');
@@ -484,14 +538,14 @@ class PrintableReferralLetterDialog extends StatelessWidget {
     buffer.writeln('  Age / Gender: ${patient.ageString} • ${patient.gender.displayName}');
     buffer.writeln('  Blood Group: ${patient.bloodGroup ?? "Unknown"}');
     buffer.writeln('  Arrival at Field Hospital: ${df.format(encounter.admissionDateTime ?? encounter.timestamp)}');
-    buffer.writeln('  Transfer Date & Time: ${df.format(dispositionOrder.createdAt)}');
-    buffer.writeln('  Condition at Transfer: ${dispositionOrder.conditionAtDisposition ?? "Stable for Transport"}');
+    buffer.writeln('  Transfer Date & Time: ${df.format(transferDateTime)}');
+    buffer.writeln('  Condition at Transfer: $conditionAtTransfer');
     buffer.writeln('--------------------------------------------------------');
     buffer.writeln('TRANSPORT & MEDICAL ESCORT LOGISTICS:');
-    buffer.writeln('  Transport Mode: ${dispositionOrder.transportMode ?? "ICRC Ambulance"}');
-    buffer.writeln('  Escort Personnel: ${dispositionOrder.escortPersonnel ?? "Paramedic"}');
-    if (dispositionOrder.enRouteSupport != null && dispositionOrder.enRouteSupport!.isNotEmpty) {
-      buffer.writeln('  En-route Medical Support: ${dispositionOrder.enRouteSupport}');
+    buffer.writeln('  Transport Mode: $transportMode');
+    buffer.writeln('  Escort Personnel: $escortPersonnel');
+    if (enRouteSupport != null && enRouteSupport!.isNotEmpty) {
+      buffer.writeln('  En-route Medical Support: $enRouteSupport');
     }
     buffer.writeln('--------------------------------------------------------');
     buffer.writeln('PRIMARY DIAGNOSES & CLINICAL REASON FOR TRANSFER:');
@@ -501,9 +555,7 @@ class PrintableReferralLetterDialog extends StatelessWidget {
       }
     }
     buffer.writeln('Reason / Handover Summary:');
-    buffer.writeln(dispositionOrder.dischargeInstructions ??
-        dispositionOrder.dischargeSummary ??
-        'Patient requires tertiary-level surgical/intensive management.');
+    buffer.writeln(handoverSummary);
     buffer.writeln('--------------------------------------------------------');
     buffer.writeln('Referring Clinician: $clinicianName');
     buffer.writeln('Signature: ___________________________');
@@ -652,12 +704,12 @@ class PrintableReferralLetterDialog extends StatelessWidget {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    'TO: ${dispositionOrder.destination ?? "Specialized Referral Hospital"}',
+                                    'TO: $targetFacility',
                                     style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFFD97706)),
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
-                                    'Target Dept: ${dispositionOrder.targetDepartment ?? "Emergency / Trauma"} • Attn: ${dispositionOrder.receivingPhysician ?? "On-Duty Consultant"}${dispositionOrder.receivingContact != null ? " (${dispositionOrder.receivingContact})" : ""}',
+                                    'Target Dept: $targetDepartment • Attn: $receivingPhysician${receivingContact.isNotEmpty && receivingContact != "N/A" ? " ($receivingContact)" : ""}',
                                     style: TextStyle(fontSize: 12, color: isDark ? Colors.grey[300] : const Color(0xFF475569)),
                                   ),
                                 ],
@@ -684,8 +736,8 @@ class PrintableReferralLetterDialog extends StatelessWidget {
                             _buildInfoItem('ICRC ID', patient.id.substring(0, patient.id.length.clamp(0, 8))),
                             _buildInfoItem('Age / Gender', '${patient.ageString} • ${patient.gender.displayName}'),
                             _buildInfoItem('Blood Group', patient.bloodGroup ?? 'Unknown'),
-                            _buildInfoItem('Transfer Date', df.format(dispositionOrder.createdAt)),
-                            _buildInfoItem('Transfer Condition', dispositionOrder.conditionAtDisposition ?? 'Guarded / Stable for Transfer'),
+                            _buildInfoItem('Transfer Date', df.format(transferDateTime)),
+                            _buildInfoItem('Transfer Condition', conditionAtTransfer),
                           ],
                         ),
                       ),
@@ -708,10 +760,10 @@ class PrintableReferralLetterDialog extends StatelessWidget {
                           spacing: 24,
                           runSpacing: 8,
                           children: [
-                            _buildInfoItem('Transport Mode', dispositionOrder.transportMode ?? 'ICRC Ambulance'),
-                            _buildInfoItem('Medical Escort', dispositionOrder.escortPersonnel ?? 'Paramedic'),
-                            if (dispositionOrder.enRouteSupport != null && dispositionOrder.enRouteSupport!.isNotEmpty)
-                              _buildInfoItem('En-route Support', dispositionOrder.enRouteSupport!),
+                            _buildInfoItem('Transport Mode', transportMode),
+                            _buildInfoItem('Medical Escort', escortPersonnel),
+                            if (enRouteSupport != null && enRouteSupport!.isNotEmpty)
+                              _buildInfoItem('En-route Support', enRouteSupport!),
                           ],
                         ),
                       ),
@@ -732,9 +784,7 @@ class PrintableReferralLetterDialog extends StatelessWidget {
                           border: Border.all(color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0)),
                         ),
                         child: Text(
-                          dispositionOrder.dischargeInstructions ??
-                              dispositionOrder.dischargeSummary ??
-                              'Patient evaluated and stabilized at ICRC Field Hospital. Transferred for higher-level diagnostic/surgical interventions beyond current field capability.',
+                          handoverSummary,
                           style: const TextStyle(fontSize: 13, height: 1.4),
                         ),
                       ),

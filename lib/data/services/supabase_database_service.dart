@@ -1578,14 +1578,9 @@ class SupabaseDatabaseService implements DatabaseService {
       row['updated_at'] = AppDateTimeUtils.toUtcIsoRequired(now);
       nonMedicationRows.add(row);
 
-      if (action is DispositionActionOrder) {
-        await _processDispositionAction(
-          action,
-          planId,
-          user?.name ?? 'Clinician',
-          user?.uid,
-        );
-      }
+      // Note: Disposition actions in clinical plans are orders/intents only.
+      // They do NOT prematurely close or discharge the encounter.
+      // Bedside nurse executes the disposition via executeEncounterDischarge.
     }
     if (nonMedicationRows.isNotEmpty) {
       await _db.from('actions').insert(nonMedicationRows);
@@ -1594,51 +1589,159 @@ class SupabaseDatabaseService implements DatabaseService {
     return planId;
   }
 
-  Future<void> _processDispositionAction(
-    DispositionActionOrder action,
-    String planId,
-    String clinicianName,
-    String? clinicianId,
-  ) async {
+  @override
+  Future<void> executeEncounterDischarge({
+    required String encounterId,
+    required String patientId,
+    String? dispositionOrderId,
+    required EncounterDisposition disposition,
+    DateTime? dischargeDateTime,
+    String? dischargeSummary,
+    List<String>? takeHomeMedications,
+    List<String>? verifiedChecklist,
+    bool isDaycare = false,
+    bool isImmediate = true,
+    DateTime? scheduledAdmissionDate,
+    String? targetDepartment,
+    String? wardId,
+    String? wardName,
+    String? bedNumber,
+    String? transferReason,
+    String? clinicId,
+    String? clinicName,
+    DateTime? opdFollowUpDate,
+    String? opdReason,
+    String? receivingFacility,
+    String? transportMode,
+    String? escortPersonnel,
+    String? receivingPhysician,
+    String? receivingContact,
+    required String executedById,
+  }) async {
     final now = DateTime.now();
-    final dType = action.resolvedDischargeType;
-    String? followUpEncId;
+    final effectiveDischargeTime = dischargeDateTime ?? now;
 
+    // 1. If linked to an action plan order, mark it executed in 'actions' table
+    if (dispositionOrderId != null && dispositionOrderId.isNotEmpty) {
+      try {
+        final existing = await _db.from('actions').select('details').eq('id', dispositionOrderId).maybeSingle();
+        final details = Map<String, dynamic>.from(existing?['details'] as Map? ?? {});
+        details['executedById'] = executedById;
+        details['executedAt'] = AppDateTimeUtils.toUtcIsoRequired(now);
+        if (verifiedChecklist != null) {
+          details['checklistItems'] = verifiedChecklist;
+        }
+        await _db.from('actions').update({
+          'status': 'executed',
+          'details': details,
+          'updated_at': AppDateTimeUtils.toUtcIsoRequired(now),
+        }).eq('id', dispositionOrderId);
+      } catch (_) {}
+    }
+
+    // 2. Fetch parent encounter for icrc_id if needed
     Map<String, dynamic>? parentEnc;
     try {
-      final res = await _db.from('encounters').select().eq('id', action.encounterId).maybeSingle();
+      final res = await _db.from('encounters').select().eq('id', encounterId).maybeSingle();
       if (res != null) parentEnc = res;
     } catch (_) {}
 
-    if (dType == DischargeType.scheduleOpd) {
+    // 3. Handle Internal Transfer
+    if (disposition == EncounterDisposition.internalTransfer) {
+      final updateRow = <String, dynamic>{
+        'ward_number': wardName ?? targetDepartment ?? wardId,
+        'bed_number': bedNumber,
+      };
+      await _db.from('encounters').update(updateRow).eq('id', encounterId);
+
+      final handoverContent = StringBuffer();
+      handoverContent.writeln('Internal Transfer to: ${wardName ?? targetDepartment ?? "Unit"}${bedNumber != null ? " (Bed $bedNumber)" : ""}');
+      if (transferReason != null && transferReason.isNotEmpty) {
+        handoverContent.writeln('Reason: $transferReason');
+      }
+      final entryRow = {
+        'encounter_id': encounterId,
+        'patient_id': patientId,
+        'type': 'genericNote',
+        'author_id': executedById,
+        'author_name': 'Staff',
+        'author_role': 'Provider',
+        'created_at': AppDateTimeUtils.toUtcIsoRequired(now),
+        'generic_note': {
+          'title': 'Internal Transfer Handover',
+          'content': handoverContent.toString(),
+          'category': 'Transfer Handover',
+        },
+      };
+      await _db.from('clinical_entries').insert(entryRow);
+      return;
+    }
+
+    // 4. Handle Inpatient Admission / OPD / Discharges
+    String? followUpEncId;
+    if (disposition == EncounterDisposition.inpatientAdmission) {
+      if (isImmediate) {
+        final admRow = {
+          'patient_id': patientId,
+          'type': 'admission',
+          'is_daycare': isDaycare,
+          'timestamp': AppDateTimeUtils.toUtcIsoRequired(now),
+          'created_by': executedById,
+          'icrc_id': parentEnc?['icrc_id'],
+          'admission_date_time': AppDateTimeUtils.toUtcIsoRequired(now),
+          'ward_number': wardName ?? targetDepartment ?? wardId,
+          'bed_number': bedNumber,
+          'parent_encounter_id': encounterId,
+          'is_admission_scheduled': false,
+        };
+        final inserted = await _db.from('encounters').insert(admRow).select('id').single();
+        followUpEncId = inserted['id'] as String?;
+      } else {
+        final schedRow = {
+          'patient_id': patientId,
+          'type': 'admission',
+          'is_daycare': isDaycare,
+          'timestamp': AppDateTimeUtils.toUtcIsoRequired(now),
+          'created_by': executedById,
+          'icrc_id': parentEnc?['icrc_id'],
+          'admission_date_time': AppDateTimeUtils.toUtcIsoRequired(
+            scheduledAdmissionDate ?? now.add(const Duration(days: 7)),
+          ),
+          'ward_number': wardName ?? targetDepartment ?? wardId,
+          'parent_encounter_id': encounterId,
+          'is_admission_scheduled': true,
+        };
+        final inserted = await _db.from('encounters').insert(schedRow).select('id').single();
+        followUpEncId = inserted['id'] as String?;
+      }
+    } else if (disposition == EncounterDisposition.scheduleOpd) {
       final opdRow = {
-        'patient_id': action.patientId,
+        'patient_id': patientId,
         'type': 'opd',
         'timestamp': AppDateTimeUtils.toUtcIsoRequired(now),
-        'created_by': clinicianId,
+        'created_by': executedById,
         'admission_date_time': AppDateTimeUtils.toUtcIsoRequired(
-          action.followUpDate ?? now.add(const Duration(days: 3)),
+          opdFollowUpDate ?? now.add(const Duration(days: 3)),
         ),
-        'parent_encounter_id': action.encounterId,
+        'parent_encounter_id': encounterId,
         'is_admission_scheduled': true,
-        'clinic_id': action.clinicId,
-        'clinic_name': action.clinicName,
+        'clinic_id': clinicId,
+        'clinic_name': clinicName,
       };
       final inserted = await _db.from('encounters').insert(opdRow).select('id').single();
       followUpEncId = inserted['id'] as String?;
 
-      final reason = (action.dischargeInstructions ?? '').trim();
-      if (reason.isNotEmpty && followUpEncId != null) {
+      if (opdReason != null && opdReason.trim().isNotEmpty && followUpEncId != null) {
         final entryRow = {
           'encounter_id': followUpEncId,
-          'patient_id': action.patientId,
+          'patient_id': patientId,
           'type': 'initialAssessment',
-          'author_id': clinicianId ?? '',
-          'author_name': clinicianName,
+          'author_id': executedById,
+          'author_name': 'Staff',
           'author_role': 'Provider',
           'created_at': AppDateTimeUtils.toUtcIsoRequired(now),
           'initial_assessment': {
-            'chiefComplaint': reason,
+            'chiefComplaint': opdReason.trim(),
             'hpi': '',
             'pastMedicalHistory': '',
             'physicalExam': {'generalAppearance': ''},
@@ -1646,68 +1749,38 @@ class SupabaseDatabaseService implements DatabaseService {
         };
         await _db.from('clinical_entries').insert(entryRow);
       }
-    } else if (dType == DischargeType.proceededToAdmission) {
-      final admRow = {
-        'patient_id': action.patientId,
-        'type': 'admission',
-        'timestamp': AppDateTimeUtils.toUtcIsoRequired(now),
-        'created_by': clinicianId,
-        'icrc_id': parentEnc?['icrc_id'],
-        'admission_date_time': AppDateTimeUtils.toUtcIsoRequired(now),
-        'ward_number': action.wardNumber ?? action.destination,
-        'bed_number': action.bedNumber,
-        'parent_encounter_id': action.encounterId,
-      };
-      final inserted = await _db.from('encounters').insert(admRow).select('id').single();
-      followUpEncId = inserted['id'] as String?;
-    } else if (dType == DischargeType.scheduledAdmission) {
-      final schedRow = {
-        'patient_id': action.patientId,
-        'type': 'admission',
-        'is_daycare': action.isDaycare ?? false,
-        'timestamp': AppDateTimeUtils.toUtcIsoRequired(now),
-        'created_by': clinicianId,
-        'icrc_id': parentEnc?['icrc_id'],
-        'admission_date_time': AppDateTimeUtils.toUtcIsoRequired(
-          action.followUpDate ?? now.add(const Duration(days: 7)),
-        ),
-        'parent_encounter_id': action.encounterId,
-        'is_admission_scheduled': true,
-      };
-      final inserted = await _db.from('encounters').insert(schedRow).select('id').single();
-      followUpEncId = inserted['id'] as String?;
     }
 
-    // Save discharge summary clinical entry
-    final summaryText = action.dischargeSummary ?? action.dischargeInstructions;
-    if (summaryText != null && summaryText.trim().isNotEmpty) {
+    // 5. Save discharge summary clinical entry
+    if (dischargeSummary != null && dischargeSummary.trim().isNotEmpty) {
       final summaryRow = {
-        'encounter_id': action.encounterId,
-        'patient_id': action.patientId,
+        'encounter_id': encounterId,
+        'patient_id': patientId,
         'type': 'genericNote',
-        'author_id': clinicianId ?? '',
-        'author_name': clinicianName,
+        'author_id': executedById,
+        'author_name': 'Staff',
         'author_role': 'Provider',
         'created_at': AppDateTimeUtils.toUtcIsoRequired(now),
         'generic_note': {
           'title': 'Discharge Summary',
-          'content': summaryText.trim(),
+          'content': dischargeSummary.trim(),
           'category': 'Discharge Summary',
         },
       };
       await _db.from('clinical_entries').insert(summaryRow);
     }
 
-    // Update parent encounter
+    // 6. Update parent encounter
     final updateEncRow = <String, dynamic>{
-      'discharge_date_time': AppDateTimeUtils.toUtcIsoRequired(action.dischargeDateTime ?? now),
-      'discharge_type': dType.name,
-      'referred_hospital_name': dType == DischargeType.referToHospital ? action.destination : null,
+      'discharge_date_time': AppDateTimeUtils.toUtcIsoRequired(effectiveDischargeTime),
+      'disposition': disposition.name,
+      'discharged_by_id': executedById,
+      'referred_hospital_name': disposition == EncounterDisposition.referToHospital ? receivingFacility : null,
     };
     if (followUpEncId != null) {
       updateEncRow['follow_up_encounter_id'] = followUpEncId;
     }
-    await _db.from('encounters').update(updateEncRow).eq('id', action.encounterId);
+    await _db.from('encounters').update(updateEncRow).eq('id', encounterId);
   }
 
   /// Cancels every future 'scheduled' occurrence for a medication order in

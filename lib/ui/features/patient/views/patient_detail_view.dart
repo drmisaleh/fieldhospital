@@ -13,7 +13,6 @@ import '../../../../data/models/anthropometric_measurement.dart';
 import '../../../../data/models/surgical_record.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/clinical_plan_model.dart';
-import '../../../../data/models/user_profile.dart';
 import '../../../../data/models/app_permissions.dart';
 import '../../dashboard/controllers/dashboard_controller.dart';
 import '../../../widgets/attachment_section.dart';
@@ -1698,42 +1697,25 @@ class PatientDetailView extends StatelessWidget {
                                     .firstWhereOrNull(
                                       (e) => e.parentEncounterId == enc.id,
                                     );
-                                final dt = enc.dischargeType;
-                                if (dt != null) {
-                                  switch (dt) {
-                                    case DischargeType.referToHospital:
-                                      disposition =
-                                          enc.referredHospitalName != null &&
-                                              enc
-                                                  .referredHospitalName!
-                                                  .isNotEmpty
-                                          ? 'Referred to ${enc.referredHospitalName}'
-                                          : dt.displayName;
-                                      dispColor = const Color(0xFFD97706);
-                                      dispIcon = LucideIcons.landmark;
-                                    case DischargeType.scheduleOpd:
-                                      disposition = dt.displayName;
-                                      dispColor = const Color(0xFF0D9488);
-                                      dispIcon = LucideIcons.clipboardList;
-                                    case DischargeType.scheduledAdmission:
-                                    case DischargeType.proceededToAdmission:
-                                      if (followUp?.isDaycare == true) {
-                                        disposition =
-                                            followUp?.isAdmissionScheduled ==
-                                                true
+                                final disp = enc.disposition;
+                                if (disp != null) {
+                                  disposition = disp.displayName;
+                                  dispColor = disp.color;
+                                  dispIcon = disp.icon;
+                                  if (disp ==
+                                          EncounterDisposition.referToHospital &&
+                                      enc.referredHospitalName != null &&
+                                      enc.referredHospitalName!.isNotEmpty) {
+                                    disposition =
+                                        'Referred to ${enc.referredHospitalName}';
+                                  } else if (disp ==
+                                          EncounterDisposition
+                                              .inpatientAdmission &&
+                                      followUp?.isDaycare == true) {
+                                    disposition =
+                                        followUp?.isAdmissionScheduled == true
                                             ? 'Daycare Admission Scheduled'
                                             : 'Daycare Admission';
-                                        dispColor = const Color(0xFF8B5CF6);
-                                        dispIcon = LucideIcons.scissors;
-                                      } else {
-                                        disposition = dt.displayName;
-                                        dispColor = const Color(0xFF3B82F6);
-                                        dispIcon = LucideIcons.hotel;
-                                      }
-                                    case DischargeType.dischargeHome:
-                                      disposition = dt.displayName;
-                                      dispColor = const Color(0xFF10B981);
-                                      dispIcon = LucideIcons.home;
                                   }
                                 } else {
                                   // Legacy fallback: infer from referredHospitalName / follow-up
@@ -2960,7 +2942,7 @@ class PatientDetailView extends StatelessWidget {
     final reverted = enc.copyWith(
       dischargeDateTime: null,
       referredHospitalName: null,
-      clearDischargeType: true,
+      clearDisposition: true,
     );
 
     await patientCtrl.updateEncounter(reverted);

@@ -35,6 +35,7 @@ import '../../../../data/models/clinical_plan_model.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../widgets/charts/charts_tab_widget.dart';
 import '../widgets/printable_disposition_dialog.dart';
+import '../widgets/discharge_encounter_dialog.dart';
 import '../../workspace/widgets/patient_scope.dart';
 import '../../../../app/routes/app_links.dart';
 
@@ -428,7 +429,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                             a is ReferralActionOrder,
                       ) ||
                       encounter.dischargeDateTime != null ||
-                      encounter.dischargeType != null;
+                      encounter.disposition != null;
 
                   _ensureTabController(hasDispositionAction ? 7 : 6);
 
@@ -6820,11 +6821,11 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
     final followUp = dashCtrl.allEncounters.firstWhereOrNull(
       (e) => e.parentEncounterId == encounter.id,
     );
-    final dt = encounter.dischargeType;
+    final dt = encounter.disposition;
 
     if (dt != null) {
       switch (dt) {
-        case DischargeType.referToHospital:
+        case EncounterDisposition.referToHospital:
           disposition =
               (encounter.referredHospitalName != null &&
                   encounter.referredHospitalName!.isNotEmpty)
@@ -6832,12 +6833,11 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
               : dt.displayName;
           dispColor = const Color(0xFFD97706);
           dispIcon = LucideIcons.landmark;
-        case DischargeType.scheduleOpd:
+        case EncounterDisposition.scheduleOpd:
           disposition = dt.displayName;
           dispColor = const Color(0xFF0D9488);
           dispIcon = LucideIcons.clipboardList;
-        case DischargeType.scheduledAdmission:
-        case DischargeType.proceededToAdmission:
+        case EncounterDisposition.inpatientAdmission:
           if (followUp?.isDaycare == true) {
             disposition = followUp?.isAdmissionScheduled == true
                 ? 'Daycare Admission Scheduled'
@@ -6849,10 +6849,22 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
             dispColor = const Color(0xFF3B82F6);
             dispIcon = LucideIcons.hotel;
           }
-        case DischargeType.dischargeHome:
+        case EncounterDisposition.internalTransfer:
+          disposition = 'Internal Transfer (${encounter.wardNumber ?? "Inpatient"})';
+          dispColor = const Color(0xFF6366F1);
+          dispIcon = LucideIcons.arrowRightLeft;
+        case EncounterDisposition.dischargeHome:
           disposition = dt.displayName;
           dispColor = const Color(0xFF10B981);
           dispIcon = LucideIcons.home;
+        case EncounterDisposition.leftAgainstMedicalAdvice:
+          disposition = dt.displayName;
+          dispColor = const Color(0xFFEA580C);
+          dispIcon = LucideIcons.alertOctagon;
+        case EncounterDisposition.deceased:
+          disposition = dt.displayName;
+          dispColor = const Color(0xFF64748B);
+          dispIcon = LucideIcons.heartCrack;
       }
     } else {
       if (encounter.referredHospitalName != null &&
@@ -7103,7 +7115,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                       final reverted = encounter.copyWith(
                         dischargeDateTime: null,
                         referredHospitalName: null,
-                        clearDischargeType: true,
+                        clearDisposition: true,
                       );
                       await patientCtrl.updateEncounter(reverted);
                     },
@@ -7190,7 +7202,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
     final dispositionOrders = actions.whereType<DispositionActionOrder>().toList();
     final referralOrders = actions.whereType<ReferralActionOrder>().toList();
     final hasReferral = referralOrders.isNotEmpty ||
-        dispositionOrders.any((d) => d.resolvedDischargeType == DischargeType.referToHospital);
+        dispositionOrders.any((d) => d.disposition == EncounterDisposition.referToHospital);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -7242,7 +7254,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                         ? Get.find<DiagnosisController>().activeDiagnoses.map((d) => d.diagnosisName).toList()
                         : <String>[];
                     final refDisp = dispositionOrders.firstWhereOrNull(
-                      (d) => d.resolvedDischargeType == DischargeType.referToHospital,
+                      (d) => d.disposition == EncounterDisposition.referToHospital,
                     );
                     if (refDisp != null) {
                       PrintableReferralLetterDialog.show(
@@ -7255,25 +7267,11 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                       );
                     } else if (referralOrders.isNotEmpty) {
                       final ref = referralOrders.first;
-                      final dummyDisp = DispositionActionOrder(
-                        id: ref.id,
-                        patientId: ref.patientId,
-                        encounterId: ref.encounterId,
-                        planId: ref.planId,
-                        requestedBy: ref.requestedBy,
-                        createdAt: ref.createdAt,
-                        updatedAt: ref.updatedAt,
-                        dispositionType: 'referToHospital',
-                        destination: ref.targetFacility,
-                        targetDepartment: ref.targetDepartment,
-                        dischargeInstructions: ref.reason,
-                        dischargeSummary: ref.clinicalSummary,
-                      );
                       PrintableReferralLetterDialog.show(
                         context,
                         patient: activePatient,
                         encounter: encounter,
-                        dispositionOrder: dummyDisp,
+                        referralOrder: ref,
                         activeDiagnoses: dxList,
                         clinicianName: authCtrl.user.value?.name ?? 'Attending Clinician',
                       );
@@ -7309,8 +7307,12 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
         const SizedBox(height: 16),
 
         // 2. PRIMARY DISCHARGE / DISPOSITION SUMMARY CARD
-        _buildDischargeCard(context, encounter),
-        const SizedBox(height: 20),
+        // Only once the discharge has been executed — a disposition order can
+        // exist (and open this tab) while dischargeDateTime is still null.
+        if (encounter.dischargeDateTime != null) ...[
+          _buildDischargeCard(context, encounter),
+          const SizedBox(height: 20),
+        ],
 
         // 3. DETAILED CLINICAL ACTION CARDS FOR DISPOSITIONS / REFERRALS
         if (dispositionOrders.isNotEmpty || referralOrders.isNotEmpty) ...[
@@ -7369,6 +7371,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
     bool canEdit,
     PatientController patientCtrl,
   ) {
+    final authCtrl = Get.find<AuthController>();
     Color statusColor;
     switch (order.status.toLowerCase()) {
       case 'executed':
@@ -7388,7 +7391,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
         statusColor = const Color(0xFFD97706);
     }
 
-    final isReferral = order.resolvedDischargeType == DischargeType.referToHospital;
+    final isReferral = order.disposition == EncounterDisposition.referToHospital;
 
     return Container(
       width: double.infinity,
@@ -7429,7 +7432,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'Ordered by ${order.requestedBy} • ${DateFormat("MMM dd, yyyy • HH:mm").format(order.createdAt)}',
+                      'Ordered by ${order.requestedById != null ? authCtrl.getUserName(order.requestedById!) : order.requestedBy} • ${DateFormat("MMM dd, yyyy • HH:mm").format(order.createdAt)}',
                       style: TextStyle(
                         fontSize: 12,
                         color: isDark ? Colors.grey[400] : const Color(0xFF64748B),
@@ -7463,66 +7466,20 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
             _buildDetailRow(context, LucideIcons.activity, 'Condition at Disposition', order.conditionAtDisposition!),
             const SizedBox(height: 8),
           ],
-          if (order.destination != null && order.destination!.isNotEmpty) ...[
-            _buildDetailRow(context, LucideIcons.landmark, 'Destination / Facility', order.destination!),
+          if (order.targetDepartment != null && order.targetDepartment!.isNotEmpty) ...[
+            _buildDetailRow(context, LucideIcons.landmark, 'Target Department / Facility', order.targetDepartment!),
             const SizedBox(height: 8),
           ],
-          if (order.wardNumber != null && order.wardNumber!.isNotEmpty) ...[
-            _buildDetailRow(context, LucideIcons.hotel, 'Target Inpatient Ward', '${order.wardNumber}${order.bedNumber != null ? " • Bed ${order.bedNumber}" : ""}'),
+          if (order.targetWardName != null && order.targetWardName!.isNotEmpty) ...[
+            _buildDetailRow(context, LucideIcons.hotel, 'Target Inpatient Ward', '${order.targetWardName}${order.bedNumber != null ? " • Bed ${order.bedNumber}" : ""}'),
             const SizedBox(height: 8),
           ],
-          if (order.clinicName != null && order.clinicName!.isNotEmpty) ...[
-            _buildDetailRow(context, LucideIcons.clipboardList, 'Outpatient Clinic', order.clinicName!),
+          if (order.targetClinicName != null && order.targetClinicName!.isNotEmpty) ...[
+            _buildDetailRow(context, LucideIcons.clipboardList, 'Outpatient Clinic', order.targetClinicName!),
             const SizedBox(height: 8),
           ],
           if (order.followUpDate != null) ...[
             _buildDetailRow(context, LucideIcons.calendarClock, 'Target / Scheduled Date', DateFormat('MMMM dd, yyyy • HH:mm').format(order.followUpDate!)),
-            const SizedBox(height: 8),
-          ],
-
-          // Structured Transport & Escort Logistics for Referral
-          if (isReferral && (order.transportMode != null || order.escortPersonnel != null || order.receivingPhysician != null)) ...[
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: const Color(0xFFD97706).withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: const Color(0xFFD97706).withValues(alpha: 0.25)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Row(
-                    children: [
-                      Icon(LucideIcons.truck, size: 14, color: Color(0xFFD97706)),
-                      SizedBox(width: 6),
-                      Text(
-                        'Transport & Transfer Logistics',
-                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFFD97706)),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 16,
-                    runSpacing: 6,
-                    children: [
-                      if (order.transportMode != null)
-                        Text('Mode: ${order.transportMode}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-                      if (order.escortPersonnel != null)
-                        Text('Escort: ${order.escortPersonnel}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-                      if (order.receivingPhysician != null)
-                        Text('Attn: ${order.receivingPhysician}${order.receivingContact != null ? " (${order.receivingContact})" : ""}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-                    ],
-                  ),
-                  if (order.enRouteSupport != null && order.enRouteSupport!.isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    Text('En-route Support: ${order.enRouteSupport}', style: TextStyle(fontSize: 12, color: isDark ? Colors.grey[300] : const Color(0xFF475569))),
-                  ],
-                ],
-              ),
-            ),
             const SizedBox(height: 8),
           ],
 
@@ -7587,8 +7544,8 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
             const SizedBox(height: 8),
           ],
 
-          if (order.dischargeInstructions != null && order.dischargeInstructions!.isNotEmpty) ...[
-            _buildDetailRow(context, LucideIcons.fileText, 'Instructions & Handover Notes', order.dischargeInstructions!),
+          if (order.instructions != null && order.instructions!.isNotEmpty) ...[
+            _buildDetailRow(context, LucideIcons.fileText, 'Instructions & Handover Notes', order.instructions!),
             const SizedBox(height: 8),
           ],
           if (order.dischargeSummary != null && order.dischargeSummary!.isNotEmpty) ...[
@@ -7674,13 +7631,33 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                       Get.snackbar('Handover Complete', 'Referral Handover Confirmed');
                     },
                   ),
-                if (!isReferral)
+                if (!isReferral && order.status != 'completed' && order.status != 'executed') ...[
                   ElevatedButton.icon(
-                    icon: const Icon(LucideIcons.check, size: 14),
-                    label: const Text('Mark Order Executed'),
+                    icon: const Icon(LucideIcons.clipboardCheck, size: 14),
+                    label: const Text('Execute & Finalize (Nurse)'),
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF10B981),
+                      backgroundColor: const Color(0xFF0D9488),
                       foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    ),
+                    onPressed: () {
+                      DischargeEncounterDialog.show(
+                        context,
+                        encounter: encounter,
+                        patientId: activePatient.id,
+                        pendingDispositionOrder: order,
+                        onDischargeComplete: () {
+                          // Handled via stream refresh
+                        },
+                      );
+                    },
+                  ),
+                  const SizedBox(width: 6),
+                  OutlinedButton.icon(
+                    icon: const Icon(LucideIcons.check, size: 14),
+                    label: const Text('Mark Executed'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFF10B981),
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                     ),
                     onPressed: () async {
@@ -7692,6 +7669,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                       Get.snackbar('Disposition', 'Disposition order marked executed');
                     },
                   ),
+                ],
               ],
             ],
           ),
@@ -7710,6 +7688,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
     bool canEdit,
     PatientController patientCtrl,
   ) {
+    final authCtrl = Get.find<AuthController>();
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.only(bottom: 12),
@@ -7745,7 +7724,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'Ordered by ${order.requestedBy} • ${DateFormat("MMM dd, yyyy • HH:mm").format(order.createdAt)}',
+                      'Ordered by ${authCtrl.getUserName(order.requestedById)} • ${DateFormat("MMM dd, yyyy • HH:mm").format(order.createdAt)}',
                       style: TextStyle(
                         fontSize: 12,
                         color: isDark ? Colors.grey[400] : const Color(0xFF64748B),
@@ -7779,6 +7758,26 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
             _buildDetailRow(context, LucideIcons.helpCircle, 'Referral Reason', order.reason),
             const SizedBox(height: 8),
           ],
+          if ((order.receivingPhysician != null && order.receivingPhysician!.isNotEmpty) ||
+              (order.receivingContact != null && order.receivingContact!.isNotEmpty)) ...[
+            _buildDetailRow(
+              context,
+              LucideIcons.userCheck,
+              'Receiving Contact',
+              '${order.receivingPhysician ?? ""}${order.receivingContact?.isNotEmpty == true ? " (${order.receivingContact})" : ""}',
+            ),
+            const SizedBox(height: 8),
+          ],
+          if ((order.transportMode != null && order.transportMode!.isNotEmpty) ||
+              (order.escortPersonnel != null && order.escortPersonnel!.isNotEmpty)) ...[
+            _buildDetailRow(
+              context,
+              LucideIcons.ambulance,
+              'Transport & Escort',
+              '${order.transportMode ?? ""}${order.escortPersonnel?.isNotEmpty == true ? " • Escort: ${order.escortPersonnel}" : ""}',
+            ),
+            const SizedBox(height: 8),
+          ],
           if (order.clinicalSummary.isNotEmpty) ...[
             _buildDetailRow(context, LucideIcons.fileText, 'Clinical Summary & Handover', order.clinicalSummary),
             const SizedBox(height: 8),
@@ -7798,27 +7797,13 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
               final dxList = Get.isRegistered<DiagnosisController>()
                   ? Get.find<DiagnosisController>().activeDiagnoses.map((d) => d.diagnosisName).toList()
                   : <String>[];
-              final dummyDisp = DispositionActionOrder(
-                id: order.id,
-                patientId: order.patientId,
-                encounterId: order.encounterId,
-                planId: order.planId,
-                requestedBy: order.requestedBy,
-                createdAt: order.createdAt,
-                updatedAt: order.updatedAt,
-                dispositionType: 'referToHospital',
-                destination: order.targetFacility,
-                targetDepartment: order.targetDepartment,
-                dischargeInstructions: order.reason,
-                dischargeSummary: order.clinicalSummary,
-              );
               PrintableReferralLetterDialog.show(
                 context,
                 patient: activePatient,
                 encounter: encounter,
-                dispositionOrder: dummyDisp,
+                referralOrder: order,
                 activeDiagnoses: dxList,
-                clinicianName: order.requestedBy,
+                clinicianName: authCtrl.getUserName(order.requestedById),
               );
             },
           ),
@@ -8283,8 +8268,8 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
           type: TimelineEventType.discharge,
           title: 'Encounter Discharged',
           subtitle:
-              'Disposition: ${encounter.dischargeType?.displayName ?? "Completed"}',
-          authorName: authCtrl.getUserName(encounter.createdBy),
+              'Disposition: ${encounter.disposition?.displayName ?? "Completed"}',
+          authorName: authCtrl.getUserName(encounter.dischargedById ?? encounter.createdBy),
         ),
       );
     }

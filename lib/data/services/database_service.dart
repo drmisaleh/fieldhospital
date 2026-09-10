@@ -31,6 +31,35 @@ abstract class DatabaseService {
   Future<void> updateEncounter(ClinicalService encounter);
   Future<void> deleteEncounter(String encounterId);
 
+  Future<void> executeEncounterDischarge({
+    required String encounterId,
+    required String patientId,
+    String? dispositionOrderId,
+    required EncounterDisposition disposition,
+    DateTime? dischargeDateTime,
+    String? dischargeSummary,
+    List<String>? takeHomeMedications,
+    List<String>? verifiedChecklist,
+    bool isDaycare = false,
+    bool isImmediate = true,
+    DateTime? scheduledAdmissionDate,
+    String? targetDepartment,
+    String? wardId,
+    String? wardName,
+    String? bedNumber,
+    String? transferReason,
+    String? clinicId,
+    String? clinicName,
+    DateTime? opdFollowUpDate,
+    String? opdReason,
+    String? receivingFacility,
+    String? transportMode,
+    String? escortPersonnel,
+    String? receivingPhysician,
+    String? receivingContact,
+    required String executedById,
+  });
+
   Stream<List<ClinicalEntry>> getClinicalEntriesStream(String encounterId);
   Future<String> addClinicalEntry(ClinicalEntry entry);
   Future<void> updateClinicalEntry(ClinicalEntry entry);
@@ -2423,15 +2452,6 @@ class MockDatabaseService implements DatabaseService {
       map['updatedAt'] = AppDateTimeUtils.toUtcIsoRequired(now);
       final parsedAction = parseClinicalActionFromMap(map);
       _clinicalActions.add(parsedAction);
-
-      if (act is DispositionActionOrder) {
-        await _processMockDispositionAction(
-          act,
-          planId,
-          user?.uid,
-          user?.name,
-        );
-      }
     }
 
     return planId;
@@ -2606,50 +2626,157 @@ class MockDatabaseService implements DatabaseService {
     }
   }
 
-  Future<void> _processMockDispositionAction(
-    DispositionActionOrder action,
-    String planId, [
-    String? clinicianId,
-    String? clinicianName,
-  ]) async {
+  @override
+  Future<void> executeEncounterDischarge({
+    required String encounterId,
+    required String patientId,
+    String? dispositionOrderId,
+    required EncounterDisposition disposition,
+    DateTime? dischargeDateTime,
+    String? dischargeSummary,
+    List<String>? takeHomeMedications,
+    List<String>? verifiedChecklist,
+    bool isDaycare = false,
+    bool isImmediate = true,
+    DateTime? scheduledAdmissionDate,
+    String? targetDepartment,
+    String? wardId,
+    String? wardName,
+    String? bedNumber,
+    String? transferReason,
+    String? clinicId,
+    String? clinicName,
+    DateTime? opdFollowUpDate,
+    String? opdReason,
+    String? receivingFacility,
+    String? transportMode,
+    String? escortPersonnel,
+    String? receivingPhysician,
+    String? receivingContact,
+    required String executedById,
+  }) async {
     final now = DateTime.now();
-    final dType = action.resolvedDischargeType;
-    String? followUpEncId;
+    final effectiveDischargeTime = dischargeDateTime ?? now;
 
-    // Find parent encounter
-    final encIdx = _encounters.indexWhere((e) => e.id == action.encounterId);
+    // 1. If linked to an action plan order, mark it executed
+    if (dispositionOrderId != null && dispositionOrderId.isNotEmpty) {
+      final actIdx = _clinicalActions.indexWhere((a) => a.id == dispositionOrderId);
+      if (actIdx >= 0) {
+        final act = _clinicalActions[actIdx];
+        if (act is DispositionActionOrder) {
+          _clinicalActions[actIdx] = act.copyWith(
+            status: 'executed',
+            executedById: executedById,
+            executedAt: now,
+            checklistItems: verifiedChecklist ?? act.checklistItems,
+          );
+          _clinicalActions.refresh();
+        }
+      }
+    }
+
+    // 2. Find parent encounter
+    final encIdx = _encounters.indexWhere((e) => e.id == encounterId);
     final parentEnc = encIdx >= 0 ? _encounters[encIdx] : null;
 
-    if (dType == DischargeType.scheduleOpd) {
+    if (disposition == EncounterDisposition.internalTransfer) {
+      if (encIdx >= 0) {
+        _encounters[encIdx] = _encounters[encIdx].copyWith(
+          wardNumber: wardName ?? targetDepartment ?? wardId,
+          bedNumber: bedNumber,
+        );
+        _encounters.refresh();
+      }
+
+      final handoverContent = StringBuffer();
+      handoverContent.writeln('Internal Transfer to: ${wardName ?? targetDepartment ?? "Unit"}${bedNumber != null ? " (Bed $bedNumber)" : ""}');
+      if (transferReason != null && transferReason.isNotEmpty) {
+        handoverContent.writeln('Reason: $transferReason');
+      }
+      final entry = ClinicalEntry(
+        id: 'entry_${now.millisecondsSinceEpoch}_transfer',
+        encounterId: encounterId,
+        patientId: patientId,
+        type: ClinicalEntryType.genericNote,
+        authorId: executedById,
+        authorName: 'Staff',
+        authorRole: 'Provider',
+        createdAt: now,
+        genericNote: GenericNoteData(
+          title: 'Internal Transfer Handover',
+          content: handoverContent.toString(),
+          category: 'Transfer Handover',
+        ),
+      );
+      _clinicalEntries.insert(0, entry);
+      return;
+    }
+
+    String? followUpEncId;
+
+    if (disposition == EncounterDisposition.inpatientAdmission) {
+      if (isImmediate) {
+        final admEncounter = ClinicalService(
+          id: 'enc_adm_${now.millisecondsSinceEpoch}',
+          patientId: patientId,
+          type: ServiceType.admission,
+          isDaycare: isDaycare,
+          timestamp: now,
+          createdBy: executedById,
+          icrcId: parentEnc?.icrcId,
+          admissionDateTime: now,
+          wardNumber: wardName ?? targetDepartment ?? wardId,
+          bedNumber: bedNumber,
+          parentEncounterId: encounterId,
+          isAdmissionScheduled: false,
+        );
+        _encounters.insert(0, admEncounter);
+        followUpEncId = admEncounter.id;
+      } else {
+        final schedEncounter = ClinicalService(
+          id: 'enc_sched_${now.millisecondsSinceEpoch}',
+          patientId: patientId,
+          type: ServiceType.admission,
+          isDaycare: isDaycare,
+          timestamp: now,
+          createdBy: executedById,
+          icrcId: parentEnc?.icrcId,
+          admissionDateTime: scheduledAdmissionDate ?? now.add(const Duration(days: 7)),
+          wardNumber: wardName ?? targetDepartment ?? wardId,
+          parentEncounterId: encounterId,
+          isAdmissionScheduled: true,
+        );
+        _encounters.insert(0, schedEncounter);
+        followUpEncId = schedEncounter.id;
+      }
+    } else if (disposition == EncounterDisposition.scheduleOpd) {
       final opdEncounter = ClinicalService(
-        id: 'enc_opd_${DateTime.now().millisecondsSinceEpoch}',
-        patientId: action.patientId,
+        id: 'enc_opd_${now.millisecondsSinceEpoch}',
+        patientId: patientId,
         type: ServiceType.opd,
         timestamp: now,
-        createdBy: clinicianId,
-        admissionDateTime:
-            action.followUpDate ?? now.add(const Duration(days: 3)),
-        parentEncounterId: action.encounterId,
+        createdBy: executedById,
+        admissionDateTime: opdFollowUpDate ?? now.add(const Duration(days: 3)),
+        parentEncounterId: encounterId,
         isAdmissionScheduled: true,
-        clinicId: action.clinicId,
-        clinicName: action.clinicName,
+        clinicId: clinicId,
+        clinicName: clinicName,
       );
       _encounters.insert(0, opdEncounter);
       followUpEncId = opdEncounter.id;
 
-      final reason = (action.dischargeInstructions ?? '').trim();
-      if (reason.isNotEmpty) {
+      if (opdReason != null && opdReason.trim().isNotEmpty) {
         final entry = ClinicalEntry(
-          id: 'entry_${now.millisecondsSinceEpoch}',
+          id: 'entry_${now.millisecondsSinceEpoch}_opd',
           encounterId: followUpEncId,
-          patientId: action.patientId,
+          patientId: patientId,
           type: ClinicalEntryType.initialAssessment,
-          authorId: clinicianId ?? '',
-          authorName: clinicianName ?? 'Clinician',
+          authorId: executedById,
+          authorName: 'Staff',
           authorRole: 'Provider',
           createdAt: now,
           initialAssessment: InitialAssessmentData(
-            chiefComplaint: reason,
+            chiefComplaint: opdReason.trim(),
             hpi: '',
             pastMedicalHistory: '',
             physicalExam: PhysicalExamData(generalAppearance: ''),
@@ -2657,70 +2784,37 @@ class MockDatabaseService implements DatabaseService {
         );
         _clinicalEntries.insert(0, entry);
       }
-    } else if (dType == DischargeType.proceededToAdmission) {
-      final admEncounter = ClinicalService(
-        id: 'enc_adm_${DateTime.now().millisecondsSinceEpoch}',
-        patientId: action.patientId,
-        type: ServiceType.admission,
-        timestamp: now,
-        createdBy: clinicianId,
-        icrcId: parentEnc?.icrcId,
-        admissionDateTime: now,
-        wardNumber: action.wardNumber ?? action.destination,
-        bedNumber: action.bedNumber,
-        parentEncounterId: action.encounterId,
-      );
-      _encounters.insert(0, admEncounter);
-      followUpEncId = admEncounter.id;
-    } else if (dType == DischargeType.scheduledAdmission) {
-      final schedEncounter = ClinicalService(
-        id: 'enc_sched_${DateTime.now().millisecondsSinceEpoch}',
-        patientId: action.patientId,
-        type: ServiceType.admission,
-        isDaycare: action.isDaycare ?? false,
-        timestamp: now,
-        createdBy: clinicianId,
-        icrcId: parentEnc?.icrcId,
-        admissionDateTime:
-            action.followUpDate ?? now.add(const Duration(days: 7)),
-        parentEncounterId: action.encounterId,
-        isAdmissionScheduled: true,
-      );
-      _encounters.insert(0, schedEncounter);
-      followUpEncId = schedEncounter.id;
     }
 
     // Save discharge summary clinical entry
-    final summaryText = action.dischargeSummary ?? action.dischargeInstructions;
-    if (summaryText != null && summaryText.trim().isNotEmpty) {
+    if (dischargeSummary != null && dischargeSummary.trim().isNotEmpty) {
       final summaryEntry = ClinicalEntry(
-        id: 'entry_${DateTime.now().millisecondsSinceEpoch}_sum',
-        encounterId: action.encounterId,
-        patientId: action.patientId,
+        id: 'entry_${now.millisecondsSinceEpoch}_sum',
+        encounterId: encounterId,
+        patientId: patientId,
         type: ClinicalEntryType.genericNote,
-        authorId: clinicianId ?? '',
-        authorName: clinicianName ?? 'Clinician',
+        authorId: executedById,
+        authorName: 'Staff',
         authorRole: 'Provider',
         createdAt: now,
         genericNote: GenericNoteData(
           title: 'Discharge Summary',
-          content: summaryText.trim(),
+          content: dischargeSummary.trim(),
           category: 'Discharge Summary',
         ),
       );
       _clinicalEntries.insert(0, summaryEntry);
     }
 
-    // Update parent encounter
+    // Update parent encounter: set discharge time, disposition, dischargedById
     if (encIdx >= 0) {
       _encounters[encIdx] = _encounters[encIdx].copyWith(
-        dischargeDateTime: action.dischargeDateTime ?? now,
-        referredHospitalName:
-            dType == DischargeType.referToHospital ? action.destination : null,
-        clearReferredHospitalName: dType != DischargeType.referToHospital,
-        dischargeType: dType,
-        followUpEncounterId:
-            followUpEncId ?? _encounters[encIdx].followUpEncounterId,
+        dischargeDateTime: effectiveDischargeTime,
+        disposition: disposition,
+        dischargedById: executedById,
+        referredHospitalName: disposition == EncounterDisposition.referToHospital ? receivingFacility : null,
+        clearReferredHospitalName: disposition != EncounterDisposition.referToHospital,
+        followUpEncounterId: followUpEncId ?? _encounters[encIdx].followUpEncounterId,
       );
       _encounters.refresh();
     }

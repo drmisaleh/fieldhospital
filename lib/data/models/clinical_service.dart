@@ -82,33 +82,82 @@ enum ErTriageLevel {
   }
 }
 
-enum DischargeType {
+enum EncounterDisposition {
   dischargeHome,
+  inpatientAdmission,
+  internalTransfer,
   referToHospital,
   scheduleOpd,
-  scheduledAdmission,
-  proceededToAdmission;
+  leftAgainstMedicalAdvice,
+  deceased;
 
   String get displayName {
     switch (this) {
-      case DischargeType.dischargeHome:
+      case EncounterDisposition.dischargeHome:
         return 'Discharged Home';
-      case DischargeType.referToHospital:
+      case EncounterDisposition.inpatientAdmission:
+        return 'Hospital Admission';
+      case EncounterDisposition.internalTransfer:
+        return 'Internal Transfer';
+      case EncounterDisposition.referToHospital:
         return 'Referred to Another Hospital';
-      case DischargeType.scheduleOpd:
+      case EncounterDisposition.scheduleOpd:
         return 'OPD Follow-up Scheduled';
-      case DischargeType.scheduledAdmission:
-        return 'Admission Scheduled';
-      case DischargeType.proceededToAdmission:
-        return 'Admitted to Hospital';
+      case EncounterDisposition.leftAgainstMedicalAdvice:
+        return 'Left Against Medical Advice (DAMA)';
+      case EncounterDisposition.deceased:
+        return 'Deceased';
     }
   }
 
-  static DischargeType fromString(String s) {
-    return DischargeType.values.firstWhere(
-      (e) => e.name.toLowerCase() == s.toLowerCase(),
-      orElse: () => DischargeType.dischargeHome,
-    );
+  IconData get icon {
+    switch (this) {
+      case EncounterDisposition.dischargeHome:
+        return LucideIcons.home;
+      case EncounterDisposition.inpatientAdmission:
+        return LucideIcons.hotel;
+      case EncounterDisposition.internalTransfer:
+        return LucideIcons.arrowRightLeft;
+      case EncounterDisposition.referToHospital:
+        return LucideIcons.landmark;
+      case EncounterDisposition.scheduleOpd:
+        return LucideIcons.clipboardList;
+      case EncounterDisposition.leftAgainstMedicalAdvice:
+        return LucideIcons.logOut;
+      case EncounterDisposition.deceased:
+        return LucideIcons.skull;
+    }
+  }
+
+  Color get color {
+    switch (this) {
+      case EncounterDisposition.dischargeHome:
+        return const Color(0xFF10B981);
+      case EncounterDisposition.inpatientAdmission:
+        return const Color(0xFF6366F1);
+      case EncounterDisposition.internalTransfer:
+        return const Color(0xFF8B5CF6);
+      case EncounterDisposition.referToHospital:
+        return const Color(0xFFD97706);
+      case EncounterDisposition.scheduleOpd:
+        return const Color(0xFF0D9488);
+      case EncounterDisposition.leftAgainstMedicalAdvice:
+        return const Color(0xFFF97316);
+      case EncounterDisposition.deceased:
+        return const Color(0xFF334155);
+    }
+  }
+
+  static EncounterDisposition? fromString(String? s) {
+    if (s == null || s.isEmpty) return null;
+    for (final e in EncounterDisposition.values) {
+      if (e.name.toLowerCase() == s.toLowerCase()) return e;
+    }
+    final lower = s.toLowerCase();
+    if (lower == 'proceededtoadmission' || lower == 'scheduledadmission') {
+      return EncounterDisposition.inpatientAdmission;
+    }
+    return null;
   }
 }
 
@@ -154,7 +203,8 @@ class ClinicalService {
   final bool? isAdmissionScheduled;
   final String? icrcId;
   final String? referredHospitalName;
-  final DischargeType? dischargeType;
+  final EncounterDisposition? disposition;
+  final String? dischargedById;
   final String? followUpEncounterId;
   final bool? isDaycare;
   final bool? isNoShow;
@@ -180,7 +230,8 @@ class ClinicalService {
     this.isAdmissionScheduled = false,
     this.icrcId,
     this.referredHospitalName,
-    this.dischargeType,
+    this.disposition,
+    this.dischargedById,
     this.followUpEncounterId,
     this.isDaycare = false,
     this.isNoShow = false,
@@ -207,7 +258,8 @@ class ClinicalService {
     bool? isAdmissionScheduled,
     String? icrcId,
     String? referredHospitalName,
-    DischargeType? dischargeType,
+    EncounterDisposition? disposition,
+    String? dischargedById,
     String? followUpEncounterId,
     bool? isDaycare,
     bool? isNoShow,
@@ -218,7 +270,7 @@ class ClinicalService {
     String? arrivalMode,
     String? arrivalMobility,
     String? accompaniedBy,
-    bool clearDischargeType = false,
+    bool clearDisposition = false,
     bool clearFollowUpEncounterId = false,
     bool clearReferredHospitalName = false,
   }) {
@@ -229,7 +281,7 @@ class ClinicalService {
       timestamp: timestamp ?? this.timestamp,
       createdBy: createdBy ?? this.createdBy,
       admissionDateTime: admissionDateTime ?? this.admissionDateTime,
-      dischargeDateTime: clearDischargeType
+      dischargeDateTime: clearDisposition
           ? null
           : (dischargeDateTime ?? this.dischargeDateTime),
       wardNumber: wardNumber ?? this.wardNumber,
@@ -237,12 +289,15 @@ class ClinicalService {
       parentEncounterId: parentEncounterId ?? this.parentEncounterId,
       isAdmissionScheduled: isAdmissionScheduled ?? this.isAdmissionScheduled,
       icrcId: icrcId ?? this.icrcId,
-      referredHospitalName: (clearDischargeType || clearReferredHospitalName)
+      referredHospitalName: (clearDisposition || clearReferredHospitalName)
           ? null
           : (referredHospitalName ?? this.referredHospitalName),
-      dischargeType: clearDischargeType
+      disposition: clearDisposition
           ? null
-          : (dischargeType ?? this.dischargeType),
+          : (disposition ?? this.disposition),
+      dischargedById: clearDisposition
+          ? null
+          : (dischargedById ?? this.dischargedById),
       followUpEncounterId: clearFollowUpEncounterId
           ? null
           : (followUpEncounterId ?? this.followUpEncounterId),
@@ -273,7 +328,8 @@ class ClinicalService {
       'isAdmissionScheduled': isAdmissionScheduled,
       'icrcId': icrcId,
       'referredHospitalName': referredHospitalName,
-      'dischargeType': dischargeType?.name,
+      'disposition': disposition?.name,
+      'dischargedById': dischargedById,
       'followUpEncounterId': followUpEncounterId,
       'isDaycare': isDaycare,
       'isNoShow': isNoShow,
@@ -304,9 +360,10 @@ class ClinicalService {
       isAdmissionScheduled: map['isAdmissionScheduled'] ?? false,
       icrcId: map['icrcId'],
       referredHospitalName: map['referredHospitalName'],
-      dischargeType: map['dischargeType'] != null
-          ? DischargeType.fromString(map['dischargeType'])
-          : null,
+      disposition: EncounterDisposition.fromString(
+        map['disposition'] ?? map['dischargeType'],
+      ),
+      dischargedById: map['dischargedById'],
       followUpEncounterId: map['followUpEncounterId'],
       isDaycare: map['isDaycare'] ?? false,
       isNoShow: map['isNoShow'] ?? false,

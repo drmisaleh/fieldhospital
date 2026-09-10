@@ -5,9 +5,9 @@ import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:board_datetime_picker/board_datetime_picker.dart';
 
-import '../../../../data/models/clinical_entry.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/outpatient_clinic.dart';
+import '../../../../data/services/service_provider.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../dashboard/controllers/dashboard_controller.dart';
 import '../controllers/patient_controller.dart';
@@ -30,7 +30,8 @@ class _ErEndVisitFormViewState extends State<ErEndVisitFormView> {
   late String _patientId;
   bool _isEditing = false;
 
-  DischargeType _selectedType = DischargeType.dischargeHome;
+  EncounterDisposition _selectedType = EncounterDisposition.dischargeHome;
+  bool _isAdmitImmediate = true;
 
   // Controllers
   late TextEditingController _summaryCtrl;
@@ -102,7 +103,7 @@ class _ErEndVisitFormViewState extends State<ErEndVisitFormView> {
 
     _patientId = args?['patientId'] as String? ?? _enc.patientId;
     _isEditing = (args?['isEditing'] as bool?) ??
-        (_enc.dischargeDateTime != null || _enc.dischargeType != null);
+        (_enc.dischargeDateTime != null || _enc.disposition != null);
 
     _summaryCtrl.text = '';
     _hospitalCtrl.text = _enc.referredHospitalName ?? '';
@@ -115,27 +116,27 @@ class _ErEndVisitFormViewState extends State<ErEndVisitFormView> {
       (e) => e.parentEncounterId == _enc.id,
     );
 
-    // Determine initial discharge type
-    if (_enc.dischargeType != null) {
-      _selectedType = _enc.dischargeType!;
+    // Determine initial disposition
+    if (_enc.disposition != null) {
+      _selectedType = _enc.disposition!;
     } else if (_enc.referredHospitalName != null && _enc.referredHospitalName!.isNotEmpty) {
-      _selectedType = DischargeType.referToHospital;
+      _selectedType = EncounterDisposition.referToHospital;
     } else if (followUp != null) {
       if (followUp.type == ServiceType.opd) {
-        _selectedType = DischargeType.scheduleOpd;
-      } else if (followUp.type == ServiceType.admission && followUp.isAdmissionScheduled == true) {
-        _selectedType = DischargeType.scheduledAdmission;
+        _selectedType = EncounterDisposition.scheduleOpd;
       } else if (followUp.type == ServiceType.admission) {
-        _selectedType = DischargeType.proceededToAdmission;
+        _selectedType = EncounterDisposition.inpatientAdmission;
+        _isAdmitImmediate = followUp.isAdmissionScheduled != true;
+        _isScheduledDaycare = followUp.isDaycare ?? false;
       } else {
-        _selectedType = DischargeType.dischargeHome;
+        _selectedType = EncounterDisposition.dischargeHome;
       }
     } else {
-      _selectedType = DischargeType.dischargeHome;
+      _selectedType = EncounterDisposition.dischargeHome;
     }
 
     // Pre-populate specific details based on _selectedType & followUp
-    if (_selectedType == DischargeType.scheduleOpd) {
+    if (_selectedType == EncounterDisposition.scheduleOpd) {
       if (followUp != null) {
         _opdReasonCtrl.text = '';
         if (followUp.admissionDateTime != null) {
@@ -147,22 +148,21 @@ class _ErEndVisitFormViewState extends State<ErEndVisitFormView> {
           (c) => c.id == followUp.clinicId || c.name == followUp.clinicName,
         );
       }
-    } else if (_selectedType == DischargeType.scheduledAdmission) {
+    } else if (_selectedType == EncounterDisposition.inpatientAdmission) {
       if (followUp != null) {
         _isScheduledDaycare = followUp.isDaycare ?? false;
+        _isAdmitImmediate = followUp.isAdmissionScheduled != true;
         if (followUp.admissionDateTime != null) {
           _scheduledAdmDate = followUp.admissionDateTime!;
         }
-      } else if (_enc.isDaycare == true) {
-        _isScheduledDaycare = true;
-      }
-    } else if (_selectedType == DischargeType.proceededToAdmission) {
-      if (followUp != null) {
-        _selectedWardId = followUp.wardNumber;
-        _bedCtrl.text = followUp.bedNumber ?? '';
+        _selectedWardId = followUp.wardNumber ?? _enc.wardNumber;
+        _bedCtrl.text = followUp.bedNumber ?? _enc.bedNumber ?? '';
       } else {
         _selectedWardId = _enc.wardNumber;
         _bedCtrl.text = _enc.bedNumber ?? '';
+        if (_enc.isDaycare == true) {
+          _isScheduledDaycare = true;
+        }
       }
     }
   }
@@ -180,40 +180,42 @@ class _ErEndVisitFormViewState extends State<ErEndVisitFormView> {
 
   static const _options = [
     (
-      DischargeType.dischargeHome,
+      EncounterDisposition.dischargeHome,
       LucideIcons.home,
       'Discharge Home',
       Color(0xFF10B981),
     ),
     (
-      DischargeType.referToHospital,
+      EncounterDisposition.referToHospital,
       LucideIcons.landmark,
       'Refer to Another Hospital',
       Color(0xFFD97706),
     ),
     (
-      DischargeType.scheduleOpd,
+      EncounterDisposition.scheduleOpd,
       LucideIcons.clipboardList,
       'Schedule OPD Follow-up',
       Color(0xFF0D9488),
     ),
     (
-      DischargeType.proceededToAdmission,
+      EncounterDisposition.inpatientAdmission,
       LucideIcons.hotel,
-      'Proceed to Inpatient Admission',
+      'Inpatient Admission',
       Color(0xFF6366F1),
     ),
     (
-      DischargeType.scheduledAdmission,
-      LucideIcons.calendarCheck,
-      'Schedule Admission',
-      Color(0xFF3B82F6),
+      EncounterDisposition.leftAgainstMedicalAdvice,
+      LucideIcons.alertTriangle,
+      'Left Against Medical Advice (LAMA)',
+      Color(0xFFF97316),
+    ),
+    (
+      EncounterDisposition.deceased,
+      LucideIcons.heartCrack,
+      'Deceased',
+      Color(0xFF64748B),
     ),
   ];
-
-  /// True when the combined 'Schedule Admission' tile is active.
-  bool get _isSchedulingAdmission =>
-      _selectedType == DischargeType.scheduledAdmission;
 
   // ─── OPD date picker ─────────────────────────────────────────────────────────
 
@@ -249,187 +251,46 @@ class _ErEndVisitFormViewState extends State<ErEndVisitFormView> {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _isSaving = true);
 
-    final patientCtrl = Get.find<PatientController>();
-    final dashCtrl = Get.find<DashboardController>();
     final authCtrl = Get.find<AuthController>();
 
     try {
-      // Find any existing follow-up
-      final existingFollowUp = dashCtrl.allEncounters.firstWhereOrNull(
-        (e) => e.parentEncounterId == _enc.id,
-      );
-
-      String? newFollowUpId;
-
-      // ── OPD: create the follow-up directly here ───────────────────────────
-      if (_selectedType == DischargeType.scheduleOpd) {
-        // Delete mismatched follow-up if it exists
-        if (existingFollowUp != null &&
-            existingFollowUp.type != ServiceType.opd) {
-          await patientCtrl.deleteEncounter(existingFollowUp.id);
-        }
-
-        // Create or update the OPD encounter
-        if (existingFollowUp == null ||
-            existingFollowUp.type != ServiceType.opd) {
-          final opdEncounter = ClinicalService(
-            id: '', // Firestore will assign
-            patientId: _patientId,
-            type: ServiceType.opd,
-            timestamp: DateTime.now(),
-            createdBy: authCtrl.user.value?.uid,
-            admissionDateTime: _opdDate,
-            parentEncounterId: _enc.id,
-            isAdmissionScheduled: true,
-            clinicId: _selectedClinic?.id,
-            clinicName: _selectedClinic?.name,
-          );
-          newFollowUpId = await patientCtrl.addEncounterAndGetId(opdEncounter);
-          if (_opdReasonCtrl.text.trim().isNotEmpty && newFollowUpId != null) {
-            final entry = ClinicalEntry(
-              id: '',
-              encounterId: newFollowUpId,
-              patientId: _patientId,
-              type: ClinicalEntryType.initialAssessment,
-              authorId: authCtrl.user.value?.uid ?? '',
-              authorName: authCtrl.user.value?.name ?? 'Unknown',
-              authorRole: 'Provider',
-              createdAt: DateTime.now(),
-              initialAssessment: InitialAssessmentData(
-                chiefComplaint: _opdReasonCtrl.text.trim(),
-                hpi: '',
-                pastMedicalHistory: '',
-                physicalExam: PhysicalExamData(generalAppearance: ''),
-              ),
-            );
-            await patientCtrl.addClinicalEntry(entry);
-          }
-        } else {
-          // Update the existing OPD follow-up with new date / reason
-          final updatedOpd = existingFollowUp.copyWith(
-            admissionDateTime: _opdDate,
-            clinicId: _selectedClinic?.id,
-            clinicName: _selectedClinic?.name,
-          );
-          await patientCtrl.updateEncounter(updatedOpd);
-          newFollowUpId = existingFollowUp.id;
-        }
-
-      // ── Inpatient Admission: create inline ───────────────────────────────
-      } else if (_selectedType == DischargeType.proceededToAdmission) {
-        if (existingFollowUp != null &&
-            existingFollowUp.type != ServiceType.admission) {
-          await patientCtrl.deleteEncounter(existingFollowUp.id);
-        }
-        if (existingFollowUp == null ||
-            existingFollowUp.type != ServiceType.admission) {
-          final admissionEncounter = ClinicalService(
-            id: '',
-            patientId: _patientId,
-            type: ServiceType.admission,
-            timestamp: DateTime.now(),
-            createdBy: authCtrl.user.value?.uid,
-            icrcId: _enc.icrcId,
-            admissionDateTime: DateTime.now(),
-            wardNumber: _selectedWardId,
-            bedNumber: _bedCtrl.text.trim().isNotEmpty
-                ? _bedCtrl.text.trim()
-                : null,
-            parentEncounterId: _enc.id,
-          );
-          newFollowUpId =
-              await patientCtrl.addEncounterAndGetId(admissionEncounter);
-        } else {
-          // Update ward/bed on existing admission follow-up
-          final updatedAdmission = existingFollowUp.copyWith(
-            wardNumber: _selectedWardId,
-            bedNumber: _bedCtrl.text.trim().isNotEmpty
-                ? _bedCtrl.text.trim()
-                : null,
-          );
-          await patientCtrl.updateEncounter(updatedAdmission);
-          newFollowUpId = existingFollowUp.id;
-        }
-
-        // ── Scheduled Admission (incl. Daycare): create placeholder encounter ─
-      } else if (_isSchedulingAdmission) {
-        _selectedType = DischargeType.scheduledAdmission;
-
-        final expectedType = ServiceType.admission;
-        if (existingFollowUp != null &&
-            (existingFollowUp.type != expectedType ||
-                existingFollowUp.isAdmissionScheduled != true ||
-                existingFollowUp.isDaycare != _isScheduledDaycare)) {
-          await patientCtrl.deleteEncounter(existingFollowUp.id);
-        }
-        if (existingFollowUp == null ||
-            existingFollowUp.type != expectedType ||
-            existingFollowUp.isAdmissionScheduled != true ||
-            existingFollowUp.isDaycare != _isScheduledDaycare) {
-          final schedEncounter = ClinicalService(
-            id: '',
-            patientId: _patientId,
-            type: ServiceType.admission,
-            isDaycare: _isScheduledDaycare,
-            timestamp: DateTime.now(),
-            createdBy: authCtrl.user.value?.uid,
-            icrcId: _enc.icrcId,
-            admissionDateTime: _scheduledAdmDate,
-            parentEncounterId: _enc.id,
-            isAdmissionScheduled: true,
-          );
-          newFollowUpId =
-              await patientCtrl.addEncounterAndGetId(schedEncounter);
-        } else {
-          // Just update the date
-          final updatedSched = existingFollowUp.copyWith(
-            admissionDateTime: _scheduledAdmDate,
-          );
-          await patientCtrl.updateEncounter(updatedSched);
-          newFollowUpId = existingFollowUp.id;
-        }
-
-      // ── All other types (dischargeHome, referToHospital): clean up follow-up
-      } else {
-        if (existingFollowUp != null) {
-          await patientCtrl.deleteEncounter(existingFollowUp.id);
-        }
-      }
-
-      // ── Save discharge summary as a ClinicalEntry ──────────────────────────
-      if (_summaryCtrl.text.trim().isNotEmpty) {
-        final summaryEntry = ClinicalEntry(
-          id: '',
-          encounterId: _enc.id,
-          patientId: _patientId,
-          type: ClinicalEntryType.genericNote,
-          authorId: authCtrl.user.value?.uid ?? '',
-          authorName: authCtrl.user.value?.name ?? 'Unknown',
-          authorRole: 'Provider',
-          createdAt: DateTime.now(),
-          genericNote: GenericNoteData(
-            title: 'Discharge Summary',
-            content: _summaryCtrl.text.trim(),
-            category: 'Discharge Summary',
-          ),
-        );
-        await patientCtrl.addClinicalEntry(summaryEntry);
-      }
-
-      // ── Save the ER encounter metadata ────────────────────────────────────
-      final updated = _enc.copyWith(
-        dischargeDateTime: _enc.dischargeDateTime ?? DateTime.now(),
-        referredHospitalName: _selectedType == DischargeType.referToHospital
+      await ServiceProvider.to.executeEncounterDischarge(
+        encounterId: _enc.id,
+        patientId: _patientId,
+        disposition: _selectedType,
+        executedById: authCtrl.user.value?.uid ?? 'Staff',
+        dischargeSummary: _summaryCtrl.text.trim().isNotEmpty ? _summaryCtrl.text.trim() : null,
+        receivingFacility: _selectedType == EncounterDisposition.referToHospital
             ? _hospitalCtrl.text.trim()
             : null,
-        clearReferredHospitalName: _selectedType != DischargeType.referToHospital,
-        dischargeType: _selectedType,
-        followUpEncounterId: newFollowUpId ?? _enc.followUpEncounterId,
+        wardId: _selectedType == EncounterDisposition.inpatientAdmission && _isAdmitImmediate
+            ? _selectedWardId
+            : null,
+        bedNumber: _selectedType == EncounterDisposition.inpatientAdmission && _isAdmitImmediate
+            ? _bedCtrl.text.trim()
+            : null,
+        opdFollowUpDate: _selectedType == EncounterDisposition.scheduleOpd ? _opdDate : null,
+        clinicId: _selectedClinic?.id,
+        clinicName: _selectedClinic?.name,
+        isDaycare: _isScheduledDaycare,
+        isImmediate: _isAdmitImmediate,
+        scheduledAdmissionDate: _selectedType == EncounterDisposition.inpatientAdmission && !_isAdmitImmediate
+            ? _scheduledAdmDate
+            : null,
       );
-      await patientCtrl.updateEncounter(updated);
 
       if (!mounted) return;
       Navigator.of(context).pop();
+    } catch (err) {
+      if (mounted) {
+        Get.snackbar(
+          'Error',
+          'Failed to complete visit: $err',
+          snackPosition: SnackPosition.BOTTOM,
+          backgroundColor: Colors.red.shade700,
+          colorText: Colors.white,
+        );
+      }
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -564,11 +425,7 @@ class _ErEndVisitFormViewState extends State<ErEndVisitFormView> {
             // ── Option tiles ────────────────────────────────────────────────
             ..._options.map((opt) {
               final (dtype, icon, label, color) = opt;
-              // The combined 'Schedule Admission' tile covers both
-              // scheduledAdmission and daycare stored values.
-              final isSelected = dtype == DischargeType.scheduledAdmission
-                  ? _isSchedulingAdmission
-                  : _selectedType == dtype;
+              final isSelected = _selectedType == dtype;
 
               return GestureDetector(
                 onTap: () => setState(() {
@@ -644,31 +501,22 @@ class _ErEndVisitFormViewState extends State<ErEndVisitFormView> {
             AnimatedSize(
               duration: const Duration(milliseconds: 200),
               curve: Curves.easeInOut,
-              child: _selectedType == DischargeType.scheduleOpd
+              child: _selectedType == EncounterDisposition.scheduleOpd
                   ? _buildOpdFollowUpSection(isDark)
                   : const SizedBox.shrink(),
             ),
 
-            // ── Admission fields (inline, shown when proceededToAdmission) ──
+            // ── Admission fields (inline, shown when inpatientAdmission) ──
             AnimatedSize(
               duration: const Duration(milliseconds: 200),
               curve: Curves.easeInOut,
-              child: _selectedType == DischargeType.proceededToAdmission
-                  ? _buildAdmissionSection(isDark)
-                  : const SizedBox.shrink(),
-            ),
-
-            // ── Schedule Admission fields (daycare checkbox + date) ───────
-            AnimatedSize(
-              duration: const Duration(milliseconds: 200),
-              curve: Curves.easeInOut,
-              child: _isSchedulingAdmission
-                  ? _buildScheduleAdmissionSection(isDark)
+              child: _selectedType == EncounterDisposition.inpatientAdmission
+                  ? _buildInpatientAdmissionSection(isDark)
                   : const SizedBox.shrink(),
             ),
 
             // ── Hospital name (only for Refer) ──────────────────────────────
-            if (_selectedType == DischargeType.referToHospital) ...[
+            if (_selectedType == EncounterDisposition.referToHospital) ...[
               const SizedBox(height: 8),
               TextFormField(
                 controller: _hospitalCtrl,
@@ -680,6 +528,56 @@ class _ErEndVisitFormViewState extends State<ErEndVisitFormView> {
                 validator: (val) => val == null || val.trim().isEmpty
                     ? 'Hospital name is required'
                     : null,
+              ),
+              const SizedBox(height: 16),
+            ],
+
+            if (_selectedType == EncounterDisposition.leftAgainstMedicalAdvice) ...[
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF97316).withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFFF97316).withValues(alpha: 0.3)),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(LucideIcons.alertTriangle, size: 18, color: Color(0xFFF97316)),
+                    SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Left Against Medical Advice (LAMA): Verify that the refusal of treatment / AMA waiver form has been signed by the patient or legal guardian.',
+                        style: TextStyle(fontSize: 12, color: Color(0xFFF97316)),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+            ],
+
+            if (_selectedType == EncounterDisposition.deceased) ...[
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF64748B).withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFF64748B).withValues(alpha: 0.3)),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(LucideIcons.heartCrack, size: 18, color: Color(0xFF64748B)),
+                    SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Patient Deceased: Please ensure death confirmation, time of death, and morgue transfer documentation are recorded in the notes below.',
+                        style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                      ),
+                    ),
+                  ],
+                ),
               ),
               const SizedBox(height: 16),
             ],
@@ -764,195 +662,7 @@ class _ErEndVisitFormViewState extends State<ErEndVisitFormView> {
 
   // ─── Schedule admission inline section ─────────────────────────────────────
 
-  Widget _buildScheduleAdmissionSection(bool isDark) {
-    const admColor = Color(0xFF3B82F6);
-    return Container(
-      margin: const EdgeInsets.only(top: 8, bottom: 8),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: admColor.withValues(alpha: isDark ? 0.12 : 0.06),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: admColor.withValues(alpha: 0.35),
-          width: 1.5,
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Header
-          Row(
-            children: [
-              const Icon(LucideIcons.calendarCheck, size: 16, color: admColor),
-              const SizedBox(width: 8),
-              Text(
-                'Admission Scheduling Details',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 13,
-                  color: isDark ? Colors.white : const Color(0xFF1D4ED8),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
 
-          // Daycare checkbox
-          InkWell(
-            onTap: () => setState(() {
-              _isScheduledDaycare = !_isScheduledDaycare;
-              _selectedType = DischargeType.scheduledAdmission;
-            }),
-            borderRadius: BorderRadius.circular(10),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF1E293B) : Colors.white,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color: _isScheduledDaycare
-                      ? const Color(0xFF8B5CF6)
-                      : (isDark ? Colors.white12 : Colors.black12),
-                  width: _isScheduledDaycare ? 1.5 : 1,
-                ),
-              ),
-              child: Row(
-                children: [
-                  AnimatedContainer(
-                    duration: const Duration(milliseconds: 150),
-                    width: 22,
-                    height: 22,
-                    decoration: BoxDecoration(
-                      color: _isScheduledDaycare
-                          ? const Color(0xFF8B5CF6)
-                          : Colors.transparent,
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(
-                        color: _isScheduledDaycare
-                            ? const Color(0xFF8B5CF6)
-                            : Colors.grey,
-                        width: 1.5,
-                      ),
-                    ),
-                    child: _isScheduledDaycare
-                        ? const Icon(
-                            LucideIcons.check,
-                            size: 14,
-                            color: Colors.white,
-                          )
-                        : null,
-                  ),
-                  const SizedBox(width: 12),
-                  const Icon(
-                    LucideIcons.scissors,
-                    size: 16,
-                    color: Color(0xFF8B5CF6),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Daycare Admission',
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                            color: _isScheduledDaycare
-                                ? const Color(0xFF8B5CF6)
-                                : (isDark ? Colors.white70 : Colors.black87),
-                          ),
-                        ),
-                        const Text(
-                          'Check if this is a day procedure (no overnight stay)',
-                          style: TextStyle(fontSize: 11, color: Colors.grey),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-
-          const SizedBox(height: 12),
-
-          // Date & time picker tile
-          InkWell(
-            onTap: _pickScheduledAdmDate,
-            borderRadius: BorderRadius.circular(10),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF1E293B) : Colors.white,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color: isDark ? Colors.white12 : Colors.black12,
-                ),
-              ),
-              child: Row(
-                children: [
-                  const Icon(
-                    LucideIcons.calendarDays,
-                    size: 18,
-                    color: admColor,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Scheduled Admission Date & Time',
-                          style: TextStyle(fontSize: 11, color: Colors.grey),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          DateFormat('EEEE, MMM dd, yyyy • hh:mm a').format(
-                            _scheduledAdmDate,
-                          ),
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w600,
-                            fontSize: 14,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const Icon(
-                    LucideIcons.chevronRight,
-                    size: 16,
-                    color: Colors.grey,
-                  ),
-                ],
-              ),
-            ),
-          ),
-
-          const SizedBox(height: 8),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            decoration: BoxDecoration(
-              color: admColor.withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: const Row(
-              children: [
-                Icon(LucideIcons.info, size: 13, color: admColor),
-                SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    'Ward, bed, and clinical details will be added when the patient checks in.',
-                    style: TextStyle(fontSize: 11, color: admColor),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 
   // ─── OPD follow-up inline section ───────────────────────────────────────────
 
@@ -1138,7 +848,7 @@ class _ErEndVisitFormViewState extends State<ErEndVisitFormView> {
 
   // ─── Inpatient admission inline section ────────────────────────────────────
 
-  Widget _buildAdmissionSection(bool isDark) {
+  Widget _buildInpatientAdmissionSection(bool isDark) {
     const admColor = Color(0xFF6366F1);
     final patientCtrl = Get.find<PatientController>();
 
@@ -1171,7 +881,75 @@ class _ErEndVisitFormViewState extends State<ErEndVisitFormView> {
               ),
             ],
           ),
+          const SizedBox(height: 14),
+
+          // Timing toggle: Immediate vs Scheduled
+          Row(
+            children: [
+              Expanded(
+                child: ChoiceChip(
+                  label: const Center(child: Text('Admit Immediately (Now)')),
+                  selected: _isAdmitImmediate,
+                  onSelected: (v) => setState(() => _isAdmitImmediate = true),
+                  selectedColor: admColor.withValues(alpha: 0.2),
+                  labelStyle: TextStyle(
+                    fontWeight: _isAdmitImmediate ? FontWeight.bold : FontWeight.normal,
+                    color: _isAdmitImmediate ? admColor : null,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: ChoiceChip(
+                  label: const Center(child: Text('Schedule for Later')),
+                  selected: !_isAdmitImmediate,
+                  onSelected: (v) => setState(() => _isAdmitImmediate = false),
+                  selectedColor: admColor.withValues(alpha: 0.2),
+                  labelStyle: TextStyle(
+                    fontWeight: !_isAdmitImmediate ? FontWeight.bold : FontWeight.normal,
+                    color: !_isAdmitImmediate ? admColor : null,
+                  ),
+                ),
+              ),
+            ],
+          ),
           const SizedBox(height: 12),
+
+          // Daycare toggle
+          InkWell(
+            onTap: () => setState(() => _isScheduledDaycare = !_isScheduledDaycare),
+            borderRadius: BorderRadius.circular(10),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: isDark ? const Color(0xFF1E293B) : Colors.white,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: _isScheduledDaycare
+                      ? const Color(0xFF8B5CF6)
+                      : (isDark ? Colors.white12 : Colors.black12),
+                  width: _isScheduledDaycare ? 1.5 : 1,
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    _isScheduledDaycare ? LucideIcons.checkSquare : LucideIcons.square,
+                    size: 18,
+                    color: _isScheduledDaycare ? const Color(0xFF8B5CF6) : Colors.grey,
+                  ),
+                  const SizedBox(width: 10),
+                  const Expanded(
+                    child: Text(
+                      'Daycare Admission (Observation / Ambulatory Procedure)',
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
 
           // Read-only: pre-filled from ER encounter
           if (_enc.icrcId != null) ...[
@@ -1185,64 +963,138 @@ class _ErEndVisitFormViewState extends State<ErEndVisitFormView> {
             const SizedBox(height: 8),
           ],
 
-          // Ward dropdown (required)
-          Obx(() {
-            final wardList = patientCtrl.wards;
-            if (wardList.isEmpty) {
-              return Container(
-                padding: const EdgeInsets.all(12),
+          if (_isAdmitImmediate) ...[
+            // Ward dropdown (required)
+            Obx(() {
+              final wardList = patientCtrl.wards;
+              if (wardList.isEmpty) {
+                return Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.orange.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: Colors.orange.withValues(alpha: 0.3),
+                    ),
+                  ),
+                  child: const Row(
+                    children: [
+                      Icon(LucideIcons.alertTriangle,
+                          size: 14, color: Colors.orange),
+                      SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'No wards configured. Please add wards in Settings first.',
+                          style: TextStyle(fontSize: 12, color: Colors.orange),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }
+              return DropdownButtonFormField<String>(
+                initialValue: _selectedWardId,
+                decoration: const InputDecoration(
+                  labelText: 'Ward *',
+                  hintText: 'Select a ward',
+                  prefixIcon: Icon(LucideIcons.building2, size: 18),
+                ),
+                items: wardList.map((w) {
+                  return DropdownMenuItem<String>(
+                    value: w.id,
+                    child: Text('${w.name} (${w.code})'),
+                  );
+                }).toList(),
+                onChanged: (val) => setState(() => _selectedWardId = val),
+                validator: (val) =>
+                    val == null ? 'Please select a ward' : null,
+              );
+            }),
+
+            const SizedBox(height: 12),
+
+            // Bed number (optional)
+            TextFormField(
+              controller: _bedCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Bed Number (optional)',
+                hintText: 'e.g. 3A, 7, ICU-2',
+                prefixIcon: Icon(LucideIcons.layoutGrid, size: 18),
+              ),
+            ),
+          ] else ...[
+            // Scheduled admission date & time picker
+            InkWell(
+              onTap: _pickScheduledAdmDate,
+              borderRadius: BorderRadius.circular(10),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                 decoration: BoxDecoration(
-                  color: Colors.orange.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(8),
+                  color: isDark ? const Color(0xFF1E293B) : Colors.white,
+                  borderRadius: BorderRadius.circular(10),
                   border: Border.all(
-                    color: Colors.orange.withValues(alpha: 0.3),
+                    color: isDark ? Colors.white12 : Colors.black12,
                   ),
                 ),
-                child: const Row(
+                child: Row(
                   children: [
-                    Icon(LucideIcons.alertTriangle,
-                        size: 14, color: Colors.orange),
-                    SizedBox(width: 8),
+                    const Icon(
+                      LucideIcons.calendarDays,
+                      size: 18,
+                      color: admColor,
+                    ),
+                    const SizedBox(width: 12),
                     Expanded(
-                      child: Text(
-                        'No wards configured. Please add wards in Settings first.',
-                        style: TextStyle(fontSize: 12, color: Colors.orange),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Scheduled Admission Date & Time',
+                            style: TextStyle(fontSize: 11, color: Colors.grey),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            DateFormat('EEEE, MMM dd, yyyy • hh:mm a').format(
+                              _scheduledAdmDate,
+                            ),
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 14,
+                            ),
+                          ),
+                        ],
                       ),
+                    ),
+                    const Icon(
+                      LucideIcons.chevronRight,
+                      size: 16,
+                      color: Colors.grey,
                     ),
                   ],
                 ),
-              );
-            }
-            return DropdownButtonFormField<String>(
-              initialValue: _selectedWardId,
-              decoration: const InputDecoration(
-                labelText: 'Ward *',
-                hintText: 'Select a ward',
-                prefixIcon: Icon(LucideIcons.building2, size: 18),
               ),
-              items: wardList.map((w) {
-                return DropdownMenuItem<String>(
-                  value: w.id,
-                  child: Text('${w.name} (${w.code})'),
-                );
-              }).toList(),
-              onChanged: (val) => setState(() => _selectedWardId = val),
-              validator: (val) =>
-                  val == null ? 'Please select a ward' : null,
-            );
-          }),
-
-          const SizedBox(height: 12),
-
-          // Bed number (optional)
-          TextFormField(
-            controller: _bedCtrl,
-            decoration: const InputDecoration(
-              labelText: 'Bed Number (optional)',
-              hintText: 'e.g. 3A, 7, ICU-2',
-              prefixIcon: Icon(LucideIcons.layoutGrid, size: 18),
             ),
-          ),
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: admColor.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: const Row(
+                children: [
+                  Icon(LucideIcons.info, size: 13, color: admColor),
+                  SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'Ward, bed, and clinical details will be added when the patient checks in.',
+                      style: TextStyle(fontSize: 11, color: admColor),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ],
       ),
     );

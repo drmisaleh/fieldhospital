@@ -231,14 +231,26 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
   final _followUpTitleController = TextEditingController();
   DateTime? _followUpTargetDate;
 
+  // Referral form controllers & state
+  final _referralHospitalCtrl = TextEditingController();
+  final _referralDeptCtrl = TextEditingController();
+  final _referralReasonCtrl = TextEditingController();
+  String _referralTransportMode = 'ICRC Ambulance';
+  String _referralEscort = 'Paramedic';
+  final _referralReceivingDoctorCtrl = TextEditingController();
+  final _referralReceivingPhoneCtrl = TextEditingController();
+  final _referralEnRouteSupportCtrl = TextEditingController();
+
   // Rich Disposition form controllers & state
-  DischargeType _selectedDischargeType = DischargeType.dischargeHome;
+  EncounterDisposition _selectedDisposition = EncounterDisposition.dischargeHome;
+  bool _dispositionIsImmediate = true;
   String _dispositionCondition = 'Stable';
   final _dispositionInstructionsCtrl = TextEditingController();
   final _dispositionSummaryCtrl = TextEditingController();
   final _dispositionHospitalCtrl = TextEditingController();
   final _dispositionDeptCtrl = TextEditingController();
   final _dispositionReasonCtrl = TextEditingController();
+  final _dispositionTransferReasonCtrl = TextEditingController();
   OutpatientClinic? _dispositionClinic;
   DateTime _dispositionOpdDate = DateTime.now().add(const Duration(days: 3));
   final _dispositionOpdReasonCtrl = TextEditingController();
@@ -339,12 +351,19 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         'dispositionHospital': _dispositionHospitalCtrl,
         'dispositionDept': _dispositionDeptCtrl,
         'dispositionReason': _dispositionReasonCtrl,
+        'dispositionTransferReason': _dispositionTransferReasonCtrl,
         'dispositionOpdReason': _dispositionOpdReasonCtrl,
         'dispositionBed': _dispositionBedCtrl,
         'takeHomeMedInput': _takeHomeMedInputCtrl,
         'dispositionEnRouteSupport': _dispositionEnRouteSupportCtrl,
         'dispositionReceivingDoctor': _dispositionReceivingDoctorCtrl,
         'dispositionReceivingPhone': _dispositionReceivingPhoneCtrl,
+        'referralHospital': _referralHospitalCtrl,
+        'referralDept': _referralDeptCtrl,
+        'referralReason': _referralReasonCtrl,
+        'referralEnRouteSupport': _referralEnRouteSupportCtrl,
+        'referralReceivingDoctor': _referralReceivingDoctorCtrl,
+        'referralReceivingPhone': _referralReceivingPhoneCtrl,
       };
 
   /// Everything the clinician can change, except the section (the URL's).
@@ -373,7 +392,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         'surgeryDiagnoses': Set.of(_selectedSurgeryDiagnoses),
         'surgeryDiagnosesPopulated': _hasInitialSurgeryDiagnosisPopulated,
         'followUpTargetDate': _followUpTargetDate,
-        'dischargeType': _selectedDischargeType,
+        'disposition': _selectedDisposition,
         'dispositionCondition': _dispositionCondition,
         'dispositionClinic': _dispositionClinic,
         'dispositionOpdDate': _dispositionOpdDate,
@@ -428,7 +447,13 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
       ..addAll(read('surgeryDiagnoses', Set.of(_selectedSurgeryDiagnoses)));
     _hasInitialSurgeryDiagnosisPopulated = read('surgeryDiagnosesPopulated', _hasInitialSurgeryDiagnosisPopulated);
     _followUpTargetDate = read('followUpTargetDate', _followUpTargetDate);
-    _selectedDischargeType = read('dischargeType', _selectedDischargeType);
+    final dTypeName = read<dynamic>('disposition', read<dynamic>('dischargeType', null));
+    if (dTypeName is String) {
+      _selectedDisposition = EncounterDisposition.fromString(dTypeName) ?? EncounterDisposition.dischargeHome;
+    } else if (dTypeName is EncounterDisposition) {
+      _selectedDisposition = dTypeName;
+    }
+    _dispositionIsImmediate = read('dispositionIsImmediate', _dispositionIsImmediate);
     _dispositionCondition = read('dispositionCondition', _dispositionCondition);
     _dispositionClinic = read('dispositionClinic', _dispositionClinic);
     _dispositionOpdDate = read('dispositionOpdDate', _dispositionOpdDate);
@@ -441,6 +466,8 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
       ..addAll(read('takeHomeMeds', List.of(_takeHomeMeds)));
     _dispositionTransportMode = read('transportMode', _dispositionTransportMode);
     _dispositionEscort = read('escort', _dispositionEscort);
+    _referralTransportMode = read('referralTransportMode', _referralTransportMode);
+    _referralEscort = read('referralEscort', _referralEscort);
     _chkDischargeVitalsStable = read('chkVitalsStable', _chkDischargeVitalsStable);
     _chkDischargeLinesRemoved = read('chkLinesRemoved', _chkDischargeLinesRemoved);
     _chkDischargeMedsExplained = read('chkMedsExplained', _chkDischargeMedsExplained);
@@ -570,7 +597,6 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
 
     // Resolve from PatientController if available
     if (Get.isRegistered<PatientController>()) {
-      final pCtrl = Get.find<PatientController>();
       for (final e in PatientScope.sessionFor(widget.patientId).selectedEncounterClinicalEntries) {
         if (e.type == ClinicalEntryType.diagnosis && e.diagnosis != null) {
           if (e.diagnosis!.diagnosisName.trim().isNotEmpty) {
@@ -681,13 +707,24 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     _nursingInstructionController.dispose();
     _nursingNotesController.dispose();
     _followUpTitleController.dispose();
+    _referralHospitalCtrl.dispose();
+    _referralDeptCtrl.dispose();
+    _referralReasonCtrl.dispose();
+    _referralReceivingDoctorCtrl.dispose();
+    _referralReceivingPhoneCtrl.dispose();
+    _referralEnRouteSupportCtrl.dispose();
     _dispositionInstructionsCtrl.dispose();
     _dispositionSummaryCtrl.dispose();
     _dispositionHospitalCtrl.dispose();
     _dispositionDeptCtrl.dispose();
     _dispositionReasonCtrl.dispose();
+    _dispositionTransferReasonCtrl.dispose();
     _dispositionOpdReasonCtrl.dispose();
     _dispositionBedCtrl.dispose();
+    _takeHomeMedInputCtrl.dispose();
+    _dispositionEnRouteSupportCtrl.dispose();
+    _dispositionReceivingDoctorCtrl.dispose();
+    _dispositionReceivingPhoneCtrl.dispose();
     _surgeryProcedureController.dispose();
     _surgerySurgeonController.dispose();
     _surgeryAssistantSurgeonController.dispose();
@@ -2135,15 +2172,49 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         _followUpTitleController.clear();
         break;
 
+      case ActionCategory.referral:
+        newAction = ReferralActionOrder(
+          id: '',
+          patientId: widget.patientId,
+          encounterId: widget.encounterId,
+          planId: '',
+          requestedBy: clinicianName,
+          requestedById: clinicianId,
+          createdAt: now,
+          updatedAt: now,
+          targetFacility: _referralHospitalCtrl.text.trim().isNotEmpty
+              ? _referralHospitalCtrl.text.trim()
+              : 'External Referral Facility',
+          targetDepartment: _referralDeptCtrl.text.trim().isNotEmpty
+              ? _referralDeptCtrl.text.trim()
+              : 'Emergency / Surgery',
+          clinicalSummary: _referralReasonCtrl.text.trim().isNotEmpty
+              ? _referralReasonCtrl.text.trim()
+              : 'Referral for specialized tertiary management',
+          reason: _referralReasonCtrl.text.trim().isNotEmpty
+              ? _referralReasonCtrl.text.trim()
+              : 'Specialized Care',
+          transportMode: _referralTransportMode,
+          escortPersonnel: _referralEscort,
+          enRouteSupport: _referralEnRouteSupportCtrl.text.trim().isNotEmpty
+              ? _referralEnRouteSupportCtrl.text.trim()
+              : null,
+          receivingPhysician: _referralReceivingDoctorCtrl.text.trim().isNotEmpty
+              ? _referralReceivingDoctorCtrl.text.trim()
+              : null,
+          receivingContact: _referralReceivingPhoneCtrl.text.trim().isNotEmpty
+              ? _referralReceivingPhoneCtrl.text.trim()
+              : null,
+        );
+        break;
+
       case ActionCategory.disposition:
-        String? destination;
         String? targetDepartment;
         String? wardNumber;
         String? bedNumber;
         String? clinicId;
         String? clinicName;
         DateTime? followUpDate;
-        bool? isDaycare;
         String? instructions =
             _dispositionInstructionsCtrl.text.trim().isNotEmpty
             ? _dispositionInstructionsCtrl.text.trim()
@@ -2152,22 +2223,50 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
             ? _dispositionSummaryCtrl.text.trim()
             : null;
 
-        switch (_selectedDischargeType) {
-          case DischargeType.dischargeHome:
+        switch (_selectedDisposition) {
+          case EncounterDisposition.dischargeHome:
+          case EncounterDisposition.leftAgainstMedicalAdvice:
+          case EncounterDisposition.deceased:
             break;
-          case DischargeType.referToHospital:
-            destination = _dispositionHospitalCtrl.text.trim().isNotEmpty
-                ? _dispositionHospitalCtrl.text.trim()
-                : 'External Hospital';
+          case EncounterDisposition.inpatientAdmission:
+            wardNumber =
+                _dispositionWard?.name ??
+                _dispositionWardId ??
+                'Inpatient Ward';
+            targetDepartment =
+                _dispositionWard?.name ??
+                _dispositionWardId ??
+                'Inpatient Ward';
+            bedNumber = _dispositionBedCtrl.text.trim().isNotEmpty
+                ? _dispositionBedCtrl.text.trim()
+                : null;
+            followUpDate = !_dispositionIsImmediate ? _dispositionScheduledAdmDate : null;
+            break;
+          case EncounterDisposition.internalTransfer:
+            wardNumber =
+                _dispositionWard?.name ??
+                _dispositionWardId ??
+                'Target Ward';
+            targetDepartment =
+                _dispositionWard?.name ??
+                _dispositionWardId ??
+                'Target Ward';
+            bedNumber = _dispositionBedCtrl.text.trim().isNotEmpty
+                ? _dispositionBedCtrl.text.trim()
+                : null;
+            break;
+          case EncounterDisposition.referToHospital:
             targetDepartment = _dispositionDeptCtrl.text.trim().isNotEmpty
                 ? _dispositionDeptCtrl.text.trim()
-                : null;
+                : (_dispositionHospitalCtrl.text.trim().isNotEmpty
+                    ? _dispositionHospitalCtrl.text.trim()
+                    : 'External Facility');
             if (_dispositionReasonCtrl.text.trim().isNotEmpty) {
               instructions =
                   '${instructions != null ? "$instructions\n" : ""}Reason: ${_dispositionReasonCtrl.text.trim()}';
             }
             break;
-          case DischargeType.scheduleOpd:
+          case EncounterDisposition.scheduleOpd:
             clinicId = _dispositionClinic?.id;
             clinicName = _dispositionClinic?.name ?? 'Outpatient Clinic';
             followUpDate = _dispositionOpdDate;
@@ -2175,25 +2274,6 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
               instructions =
                   '${instructions != null ? "$instructions\n" : ""}Follow-up Reason: ${_dispositionOpdReasonCtrl.text.trim()}';
             }
-            break;
-          case DischargeType.proceededToAdmission:
-            wardNumber =
-                _dispositionWard?.name ??
-                _dispositionWardId ??
-                'Inpatient Ward';
-            destination =
-                _dispositionWard?.name ??
-                _dispositionWardId ??
-                'Inpatient Ward';
-            bedNumber = _dispositionBedCtrl.text.trim().isNotEmpty
-                ? _dispositionBedCtrl.text.trim()
-                : null;
-            break;
-          case DischargeType.scheduledAdmission:
-            followUpDate = _dispositionScheduledAdmDate;
-            isDaycare = _dispositionIsDaycare;
-            wardNumber = _dispositionWard?.name;
-            destination = _dispositionWard?.name;
             break;
         }
 
@@ -2206,50 +2286,31 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
           requestedById: clinicianId,
           createdAt: now,
           updatedAt: now,
-          dispositionType: _selectedDischargeType.name,
-          dischargeType: _selectedDischargeType,
-          destination: destination,
+          disposition: _selectedDisposition,
+          isImmediate: _dispositionIsImmediate,
+          isDaycare: _dispositionIsDaycare,
+          scheduledDate: followUpDate,
           targetDepartment: targetDepartment,
-          wardNumber: wardNumber,
+          targetWardId: _dispositionWard?.id ?? _dispositionWardId,
+          targetWardName: wardNumber,
           bedNumber: bedNumber,
-          clinicId: clinicId,
-          clinicName: clinicName,
+          transferReason: _dispositionTransferReasonCtrl.text.trim().isNotEmpty
+              ? _dispositionTransferReasonCtrl.text.trim()
+              : null,
+          targetClinicId: clinicId,
+          targetClinicName: clinicName,
           followUpDate: followUpDate,
-          isDaycare: isDaycare,
-          dischargeInstructions: instructions,
+          instructions: instructions,
           conditionAtDisposition: _dispositionCondition,
           dischargeSummary: summary,
           takeHomeMedications: _takeHomeMeds.isNotEmpty
               ? List<String>.from(_takeHomeMeds)
               : null,
-          transportMode: _selectedDischargeType == DischargeType.referToHospital
-              ? _dispositionTransportMode
-              : null,
-          escortPersonnel:
-              _selectedDischargeType == DischargeType.referToHospital
-              ? _dispositionEscort
-              : null,
-          enRouteSupport:
-              _selectedDischargeType == DischargeType.referToHospital &&
-                  _dispositionEnRouteSupportCtrl.text.trim().isNotEmpty
-              ? _dispositionEnRouteSupportCtrl.text.trim()
-              : null,
-          receivingPhysician:
-              _selectedDischargeType == DischargeType.referToHospital &&
-                  _dispositionReceivingDoctorCtrl.text.trim().isNotEmpty
-              ? _dispositionReceivingDoctorCtrl.text.trim()
-              : null,
-          receivingContact:
-              _selectedDischargeType == DischargeType.referToHospital &&
-                  _dispositionReceivingPhoneCtrl.text.trim().isNotEmpty
-              ? _dispositionReceivingPhoneCtrl.text.trim()
-              : null,
           checklistItems: [
             if (_chkDischargeVitalsStable) 'Vitals Stable (<2h)',
             if (_chkDischargeLinesRemoved) 'Lines / Cannulas Removed',
             if (_chkDischargeMedsExplained) 'Take-Home Meds Explained',
-            if (_chkDischargeFollowUpCommunicated)
-              'Follow-up Plan Communicated',
+            if (_chkDischargeFollowUpCommunicated) 'Follow-up Plan Communicated',
           ],
         );
         break;
@@ -2422,6 +2483,9 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         _addCurrentAction();
       } else if (_selectedCategory == ActionCategory.surgery &&
           _surgeryProcedureController.text.trim().isNotEmpty) {
+        _addCurrentAction();
+      } else if (_selectedCategory == ActionCategory.referral &&
+          _referralHospitalCtrl.text.trim().isNotEmpty) {
         _addCurrentAction();
       } else if (_selectedCategory == ActionCategory.disposition) {
         _addCurrentAction();
@@ -3787,7 +3851,6 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
           }
         }
         if (Get.isRegistered<PatientController>()) {
-          final pCtrl = Get.find<PatientController>();
           for (final e in PatientScope.sessionFor(widget.patientId).selectedEncounterClinicalEntries) {
             if (e.type == ClinicalEntryType.diagnosis && e.diagnosis != null) {
               if (e.diagnosis!.diagnosisName.trim().isNotEmpty) {
@@ -4897,9 +4960,205 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
           ],
         );
 
+      case ActionCategory.referral:
+        return _buildReferralForm(isDark);
+
       case ActionCategory.disposition:
         return _buildDispositionForm(isDark);
     }
+  }
+
+  Widget _buildReferralForm(bool isDark) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              flex: 3,
+              child: TextField(
+                controller: _referralHospitalCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Receiving Referral Facility / Hospital *',
+                  hintText: 'e.g. Al-Shifa Hospital, ICRC Specialized Trauma Center',
+                  prefixIcon: Icon(LucideIcons.landmark, size: 18),
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              flex: 2,
+              child: TextField(
+                controller: _referralDeptCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Target Department / Specialty',
+                  hintText: 'e.g. Neurosurgery ICU, Burns Unit',
+                  prefixIcon: Icon(LucideIcons.building2, size: 18),
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        TextField(
+          controller: _referralReasonCtrl,
+          maxLines: 2,
+          decoration: const InputDecoration(
+            labelText: 'Referral Indication & Medical Handover *',
+            hintText:
+                'e.g. Patient requires advanced surgical intervention unavailable locally.',
+            prefixIcon: Icon(LucideIcons.fileText, size: 18),
+            border: OutlineInputBorder(),
+            isDense: true,
+          ),
+        ),
+        const SizedBox(height: 10),
+        // Logistics Box
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF0F172A) : Colors.white,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: const Color(0xFFD97706).withValues(alpha: 0.3),
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Row(
+                children: [
+                  Icon(LucideIcons.truck, size: 16, color: Color(0xFFD97706)),
+                  SizedBox(width: 8),
+                  Text(
+                    'Transport & Escort Logistics',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFFD97706),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      value: _referralTransportMode,
+                      decoration: const InputDecoration(
+                        labelText: 'Transport Mode',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      items: const [
+                        DropdownMenuItem(
+                          value: 'ICRC Ambulance',
+                          child: Text('ICRC Ambulance'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'Civil Defense / Red Crescent',
+                          child: Text('Civil / Red Crescent'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'Air Medical Evacuation',
+                          child: Text('Air Medical Evacuation'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'Private Transport / Family',
+                          child: Text('Private / Family'),
+                        ),
+                      ],
+                      onChanged: (val) => setState(
+                        () => _referralTransportMode = val ?? 'ICRC Ambulance',
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      value: _referralEscort,
+                      decoration: const InputDecoration(
+                        labelText: 'Medical Escort',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      items: const [
+                        DropdownMenuItem(
+                          value: 'Doctor & Nurse',
+                          child: Text('Doctor & Nurse'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'Nurse Only',
+                          child: Text('Nurse Only'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'Paramedic',
+                          child: Text('Paramedic'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'Family Only',
+                          child: Text('Family Only'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'None',
+                          child: Text('None (Self)'),
+                        ),
+                      ],
+                      onChanged: (val) =>
+                          setState(() => _referralEscort = val ?? 'Paramedic'),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _referralReceivingDoctorCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Receiving Physician Name',
+                        prefixIcon: Icon(LucideIcons.userCheck, size: 16),
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: TextField(
+                      controller: _referralReceivingPhoneCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Receiving Contact / Radio Frequency',
+                        prefixIcon: Icon(LucideIcons.phone, size: 16),
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _referralEnRouteSupportCtrl,
+                decoration: const InputDecoration(
+                  labelText:
+                      'En Route Life Support & Equipment (O2, Monitor, Infusions)',
+                  prefixIcon: Icon(LucideIcons.activity, size: 16),
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
   }
 
   Widget _buildDispositionForm(bool isDark) {
@@ -4912,39 +5171,46 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
 
     final dispositionOptions = [
       (
-        DischargeType.dischargeHome,
+        EncounterDisposition.dischargeHome,
         LucideIcons.home,
         'Discharge Home',
-        'Discharge patient with home care instructions & medications',
+        'Discharge with home care instructions & take-home medications',
         const Color(0xFF10B981),
       ),
       (
-        DischargeType.referToHospital,
+        EncounterDisposition.inpatientAdmission,
+        LucideIcons.hotel,
+        'Inpatient Admission',
+        'Immediate or scheduled admission (inpatient or daycare)',
+        const Color(0xFF3B82F6),
+      ),
+      (
+        EncounterDisposition.internalTransfer,
+        LucideIcons.arrowRightLeft,
+        'Internal Transfer',
+        'Transfer between ICU, HDU, or other inpatient wards',
+        const Color(0xFF6366F1),
+      ),
+      (
+        EncounterDisposition.scheduleOpd,
+        LucideIcons.clipboardList,
+        'Schedule OPD',
+        'Book outpatient clinic follow-up appointment',
+        const Color(0xFF0D9488),
+      ),
+      (
+        EncounterDisposition.referToHospital,
         LucideIcons.landmark,
         'Refer to Hospital',
         'Transfer care to outside specialized hospital / facility',
         const Color(0xFFD97706),
       ),
       (
-        DischargeType.scheduleOpd,
-        LucideIcons.clipboardList,
-        'Schedule OPD',
-        'Book outpatient clinic follow-up visit',
-        const Color(0xFF0D9488),
-      ),
-      (
-        DischargeType.proceededToAdmission,
-        LucideIcons.hotel,
-        'Inpatient Admission',
-        'Direct transfer to inpatient ward / ICU',
-        const Color(0xFF6366F1),
-      ),
-      (
-        DischargeType.scheduledAdmission,
-        LucideIcons.calendarCheck,
-        'Schedule Admission',
-        'Book scheduled elective admission or daycare surgery',
-        const Color(0xFF3B82F6),
+        EncounterDisposition.leftAgainstMedicalAdvice,
+        LucideIcons.alertOctagon,
+        'LAMA',
+        'Left against medical advice / refusal of care',
+        const Color(0xFFEA580C),
       ),
     ];
 
@@ -4961,21 +5227,21 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
           spacing: 8,
           runSpacing: 8,
           children: dispositionOptions.map((opt) {
-            final isSelected = _selectedDischargeType == opt.$1;
+            final isSelected = _selectedDisposition == opt.$1;
             final optColor = opt.$5;
             return Material(
               color: Colors.transparent,
               child: InkWell(
                 onTap: () {
                   setState(() {
-                    _selectedDischargeType = opt.$1;
-                    if (opt.$1 == DischargeType.scheduleOpd &&
+                    _selectedDisposition = opt.$1;
+                    if (opt.$1 == EncounterDisposition.scheduleOpd &&
                         _dispositionClinic == null &&
                         clinics.isNotEmpty) {
                       _dispositionClinic = clinics.first;
                     }
-                    if ((opt.$1 == DischargeType.proceededToAdmission ||
-                            opt.$1 == DischargeType.scheduledAdmission) &&
+                    if ((opt.$1 == EncounterDisposition.inpatientAdmission ||
+                            opt.$1 == EncounterDisposition.internalTransfer) &&
                         _dispositionWard == null &&
                         wards.isNotEmpty) {
                       _dispositionWard = wards.first;
@@ -5110,8 +5376,8 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         const SizedBox(height: 16),
 
         // Dynamic Sub-forms based on selected disposition
-        if (_selectedDischargeType == DischargeType.dischargeHome ||
-            _selectedDischargeType == DischargeType.scheduleOpd) ...[
+        if (_selectedDisposition == EncounterDisposition.dischargeHome ||
+            _selectedDisposition == EncounterDisposition.scheduleOpd) ...[
           // Take-Home Medications Section
           Container(
             padding: const EdgeInsets.all(12),
@@ -5179,12 +5445,13 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                         controller: _takeHomeMedInputCtrl,
                         decoration: const InputDecoration(
                           hintText:
-                              'Add custom take-home medication (e.g. Cefixime 400mg PO OD x 7d)',
+                              'Enter custom medication & dose (e.g. Tramadol 50mg PO BD x 3d)',
                           isDense: true,
                           border: OutlineInputBorder(),
                         ),
                         onSubmitted: (val) {
-                          if (val.trim().isNotEmpty) {
+                          if (val.trim().isNotEmpty &&
+                              !_takeHomeMeds.contains(val.trim())) {
                             setState(() {
                               _takeHomeMeds.add(val.trim());
                               _takeHomeMedInputCtrl.clear();
@@ -5194,20 +5461,18 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    ElevatedButton.icon(
+                    IconButton.filled(
                       onPressed: () {
-                        if (_takeHomeMedInputCtrl.text.trim().isNotEmpty) {
+                        final val = _takeHomeMedInputCtrl.text.trim();
+                        if (val.isNotEmpty && !_takeHomeMeds.contains(val)) {
                           setState(() {
-                            _takeHomeMeds.add(
-                              _takeHomeMedInputCtrl.text.trim(),
-                            );
+                            _takeHomeMeds.add(val);
                             _takeHomeMedInputCtrl.clear();
                           });
                         }
                       },
-                      icon: const Icon(LucideIcons.plus, size: 14),
-                      label: const Text('Add Med'),
-                      style: ElevatedButton.styleFrom(
+                      icon: const Icon(LucideIcons.plus, size: 16),
+                      style: IconButton.styleFrom(
                         backgroundColor: const Color(0xFF10B981),
                         foregroundColor: Colors.white,
                       ),
@@ -5221,21 +5486,14 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                     runSpacing: 6,
                     children: _takeHomeMeds.map((med) {
                       return Chip(
-                        avatar: const Icon(
-                          LucideIcons.pill,
-                          size: 12,
-                          color: Color(0xFF10B981),
-                        ),
                         label: Text(med, style: const TextStyle(fontSize: 11)),
-                        deleteIcon: const Icon(LucideIcons.x, size: 12),
+                        deleteIcon: const Icon(LucideIcons.x, size: 14),
                         onDeleted: () =>
                             setState(() => _takeHomeMeds.remove(med)),
                         backgroundColor: const Color(
                           0xFF10B981,
-                        ).withValues(alpha: 0.1),
-                        side: BorderSide(
-                          color: const Color(0xFF10B981).withValues(alpha: 0.3),
-                        ),
+                        ).withValues(alpha: 0.12),
+                        side: const BorderSide(color: Color(0xFF10B981)),
                       );
                     }).toList(),
                   ),
@@ -5244,7 +5502,6 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
             ),
           ),
           const SizedBox(height: 12),
-
           // Pre-Discharge Safety Checklist
           Container(
             padding: const EdgeInsets.all(12),
@@ -5252,9 +5509,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
               color: isDark ? const Color(0xFF0F172A) : Colors.white,
               borderRadius: BorderRadius.circular(10),
               border: Border.all(
-                color: isDark
-                    ? const Color(0xFF334155)
-                    : const Color(0xFFE2E8F0),
+                color: const Color(0xFF10B981).withValues(alpha: 0.3),
               ),
             ),
             child: Column(
@@ -5328,25 +5583,14 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
           const SizedBox(height: 12),
         ],
 
-        if (_selectedDischargeType == DischargeType.dischargeHome) ...[
-          TextField(
-            controller: _dispositionInstructionsCtrl,
-            maxLines: 2,
-            decoration: const InputDecoration(
-              labelText: 'Discharge Instructions for Patient / Family',
-              hintText:
-                  'e.g. Wound dressing changes, warning signs to return to ER, rest for 5 days...',
-              prefixIcon: Icon(LucideIcons.fileText, size: 18),
-              border: OutlineInputBorder(),
-              isDense: true,
-            ),
-          ),
-          const SizedBox(height: 10),
+        if (_selectedDisposition == EncounterDisposition.dischargeHome ||
+            _selectedDisposition ==
+                EncounterDisposition.leftAgainstMedicalAdvice) ...[
           TextField(
             controller: _dispositionSummaryCtrl,
             maxLines: 2,
             decoration: const InputDecoration(
-              labelText: 'Clinical Discharge Summary & Outcome',
+              labelText: 'Discharge Summary / Clinical Course',
               hintText:
                   'e.g. Patient successfully managed and stabilized. Tolerating oral intake.',
               prefixIcon: Icon(LucideIcons.clipboardCheck, size: 18),
@@ -5354,7 +5598,21 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
               isDense: true,
             ),
           ),
-        ] else if (_selectedDischargeType == DischargeType.referToHospital) ...[
+          const SizedBox(height: 10),
+          TextField(
+            controller: _dispositionInstructionsCtrl,
+            maxLines: 2,
+            decoration: const InputDecoration(
+              labelText: 'Home Care Instructions & Warning Signs for Patient',
+              hintText:
+                  'e.g. Keep dressing clean and dry. Return immediately if redness or fever occurs.',
+              prefixIcon: Icon(LucideIcons.info, size: 18),
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+          ),
+        ] else if (_selectedDisposition ==
+            EncounterDisposition.referToHospital) ...[
           Row(
             children: [
               Expanded(
@@ -5434,31 +5692,32 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                         value: _dispositionTransportMode,
                         decoration: const InputDecoration(
                           labelText: 'Transport Mode',
-                          prefixIcon: Icon(LucideIcons.ambulance, size: 16),
                           border: OutlineInputBorder(),
                           isDense: true,
                         ),
-                        items:
-                            [
-                                  'ICRC Ambulance',
-                                  'Red Crescent Ambulance',
-                                  'UN Medevac Flight',
-                                  'Commercial / Private Vehicle',
-                                ]
-                                .map(
-                                  (m) => DropdownMenuItem(
-                                    value: m,
-                                    child: Text(
-                                      m,
-                                      style: const TextStyle(fontSize: 12),
-                                    ),
-                                  ),
-                                )
-                                .toList(),
-                        onChanged: (val) {
-                          if (val != null)
-                            setState(() => _dispositionTransportMode = val);
-                        },
+                        items: const [
+                          DropdownMenuItem(
+                            value: 'ICRC Ambulance',
+                            child: Text('ICRC Ambulance'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'Civil Defense / Red Crescent',
+                            child: Text('Civil / Red Crescent'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'Air Medical Evacuation',
+                            child: Text('Air Medical Evacuation'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'Private Transport / Family',
+                            child: Text('Private / Family'),
+                          ),
+                        ],
+                        onChanged: (val) => setState(
+                          () =>
+                              _dispositionTransportMode =
+                                  val ?? 'ICRC Ambulance',
+                        ),
                       ),
                     ),
                     const SizedBox(width: 10),
@@ -5467,31 +5726,34 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                         value: _dispositionEscort,
                         decoration: const InputDecoration(
                           labelText: 'Medical Escort',
-                          prefixIcon: Icon(LucideIcons.userCheck, size: 16),
                           border: OutlineInputBorder(),
                           isDense: true,
                         ),
-                        items:
-                            [
-                                  'Paramedic',
-                                  'Doctor & Nurse',
-                                  'Nurse Only',
-                                  'Unaccompanied / Family',
-                                ]
-                                .map(
-                                  (e) => DropdownMenuItem(
-                                    value: e,
-                                    child: Text(
-                                      e,
-                                      style: const TextStyle(fontSize: 12),
-                                    ),
-                                  ),
-                                )
-                                .toList(),
-                        onChanged: (val) {
-                          if (val != null)
-                            setState(() => _dispositionEscort = val);
-                        },
+                        items: const [
+                          DropdownMenuItem(
+                            value: 'Doctor & Nurse',
+                            child: Text('Doctor & Nurse'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'Nurse Only',
+                            child: Text('Nurse Only'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'Paramedic',
+                            child: Text('Paramedic'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'Family Only',
+                            child: Text('Family Only'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'None',
+                            child: Text('None (Self)'),
+                          ),
+                        ],
+                        onChanged: (val) => setState(
+                          () => _dispositionEscort = val ?? 'Paramedic',
+                        ),
                       ),
                     ),
                   ],
@@ -5503,9 +5765,8 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                       child: TextField(
                         controller: _dispositionReceivingDoctorCtrl,
                         decoration: const InputDecoration(
-                          labelText: 'Receiving Physician (Optional)',
-                          hintText: 'e.g. Dr. Ahmed (Trauma Lead)',
-                          prefixIcon: Icon(LucideIcons.user, size: 16),
+                          labelText: 'Receiving Physician Name',
+                          prefixIcon: Icon(LucideIcons.userCheck, size: 16),
                           border: OutlineInputBorder(),
                           isDense: true,
                         ),
@@ -5516,8 +5777,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                       child: TextField(
                         controller: _dispositionReceivingPhoneCtrl,
                         decoration: const InputDecoration(
-                          labelText: 'Receiving Contact / Phone',
-                          hintText: 'e.g. +970 59 999 1234',
+                          labelText: 'Receiving Contact / Radio Frequency',
                           prefixIcon: Icon(LucideIcons.phone, size: 16),
                           border: OutlineInputBorder(),
                           isDense: true,
@@ -5530,9 +5790,8 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                 TextField(
                   controller: _dispositionEnRouteSupportCtrl,
                   decoration: const InputDecoration(
-                    labelText: 'En-route Medical Support Needed',
-                    hintText:
-                        'e.g. Continuous O2 at 4L/min, IV fluid running at 100 mL/hr, cardiac monitor',
+                    labelText:
+                        'En Route Life Support & Equipment (O2, Monitor, Infusions)',
                     prefixIcon: Icon(LucideIcons.activity, size: 16),
                     border: OutlineInputBorder(),
                     isDense: true,
@@ -5541,49 +5800,38 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
               ],
             ),
           ),
-          const SizedBox(height: 10),
-          TextField(
-            controller: _dispositionInstructionsCtrl,
-            maxLines: 2,
-            decoration: const InputDecoration(
-              labelText: 'Handover Clinical Notes & Instructions',
-              hintText:
-                  'e.g. Handover summary, patient stabilized, IV cannula left in place for transport...',
-              prefixIcon: Icon(LucideIcons.fileText, size: 18),
-              border: OutlineInputBorder(),
-              isDense: true,
-            ),
-          ),
-        ] else if (_selectedDischargeType == DischargeType.scheduleOpd) ...[
+        ] else if (_selectedDisposition ==
+            EncounterDisposition.scheduleOpd) ...[
           Row(
             children: [
               Expanded(
+                flex: 3,
                 child: DropdownButtonFormField<OutpatientClinic>(
-                  value:
-                      _dispositionClinic ??
-                      (clinics.isNotEmpty ? clinics.first : null),
+                  value: _dispositionClinic,
                   decoration: const InputDecoration(
-                    labelText: 'Outpatient Clinic *',
-                    prefixIcon: Icon(LucideIcons.building2, size: 18),
+                    labelText: 'Target OPD Clinic *',
+                    prefixIcon: Icon(LucideIcons.clipboardList, size: 18),
                     border: OutlineInputBorder(),
                     isDense: true,
                   ),
                   items: clinics.map((c) {
-                    return DropdownMenuItem(
+                    return DropdownMenuItem<OutpatientClinic>(
                       value: c,
                       child: Text('${c.name} (${c.code})'),
                     );
                   }).toList(),
-                  onChanged: (val) => setState(() => _dispositionClinic = val),
+                  onChanged: (val) =>
+                      setState(() => _dispositionClinic = val),
                 ),
               ),
               const SizedBox(width: 10),
               Expanded(
+                flex: 2,
                 child: InkWell(
                   onTap: () async {
                     final picked = await showBoardDateTimePicker(
                       context: context,
-                      pickerType: DateTimePickerType.datetime,
+                      pickerType: DateTimePickerType.date,
                       initialDate: _dispositionOpdDate,
                     );
                     if (picked != null) {
@@ -5593,14 +5841,14 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                   borderRadius: BorderRadius.circular(8),
                   child: InputDecorator(
                     decoration: const InputDecoration(
-                      labelText: 'Follow-up Date & Time *',
+                      labelText: 'Follow-up Date *',
                       prefixIcon: Icon(LucideIcons.calendar, size: 18),
                       border: OutlineInputBorder(),
                       isDense: true,
                     ),
                     child: Text(
                       DateFormat(
-                        'MMM dd, yyyy • HH:mm',
+                        'MMM dd, yyyy',
                       ).format(_dispositionOpdDate),
                       style: const TextStyle(fontWeight: FontWeight.w600),
                     ),
@@ -5613,29 +5861,87 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
           TextField(
             controller: _dispositionOpdReasonCtrl,
             decoration: const InputDecoration(
-              labelText: 'Follow-up Reason / Clinical Indication',
+              labelText: 'Clinic Visit Purpose / Specific Task *',
               hintText:
-                  'e.g. Suture removal, wound inspection, review pathology report',
-              prefixIcon: Icon(LucideIcons.fileQuestion, size: 18),
+                  'e.g. Wound check, suture removal, check post-op X-ray',
+              prefixIcon: Icon(LucideIcons.checkSquare, size: 18),
               border: OutlineInputBorder(),
               isDense: true,
             ),
+          ),
+        ] else if (_selectedDisposition ==
+            EncounterDisposition.inpatientAdmission) ...[
+          // Inpatient Admission: Immediate vs Scheduled & Daycare
+          Row(
+            children: [
+              Expanded(
+                child: SegmentedButton<bool>(
+                  segments: const [
+                    ButtonSegment<bool>(
+                      value: true,
+                      label: Text('Admit Now (Immediate)'),
+                      icon: Icon(LucideIcons.bedSingle, size: 16),
+                    ),
+                    ButtonSegment<bool>(
+                      value: false,
+                      label: Text('Schedule for Later Date'),
+                      icon: Icon(LucideIcons.calendarDays, size: 16),
+                    ),
+                  ],
+                  selected: {_dispositionIsImmediate},
+                  onSelectionChanged: (val) =>
+                      setState(() => _dispositionIsImmediate = val.first),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 10),
-          TextField(
-            controller: _dispositionInstructionsCtrl,
-            maxLines: 2,
-            decoration: const InputDecoration(
-              labelText: 'Pre-visit Patient Instructions',
-              hintText:
-                  'e.g. Keep dressing clean and dry. Return immediately if redness or fever occurs.',
-              prefixIcon: Icon(LucideIcons.info, size: 18),
-              border: OutlineInputBorder(),
-              isDense: true,
+          CheckboxListTile(
+            title: const Text(
+              'Daycare / Ambulatory Admission',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
             ),
+            subtitle: const Text(
+              'For day procedures or short-stay observations',
+              style: TextStyle(fontSize: 10),
+            ),
+            value: _dispositionIsDaycare,
+            onChanged: (val) =>
+                setState(() => _dispositionIsDaycare = val ?? false),
+            controlAffinity: ListTileControlAffinity.leading,
+            contentPadding: EdgeInsets.zero,
           ),
-        ] else if (_selectedDischargeType ==
-            DischargeType.proceededToAdmission) ...[
+          const SizedBox(height: 10),
+          if (!_dispositionIsImmediate) ...[
+            InkWell(
+              onTap: () async {
+                final picked = await showBoardDateTimePicker(
+                  context: context,
+                  pickerType: DateTimePickerType.datetime,
+                  initialDate: _dispositionScheduledAdmDate,
+                );
+                if (picked != null) {
+                  setState(() => _dispositionScheduledAdmDate = picked);
+                }
+              },
+              borderRadius: BorderRadius.circular(8),
+              child: InputDecorator(
+                decoration: const InputDecoration(
+                  labelText: 'Scheduled Admission Date & Time *',
+                  prefixIcon: Icon(LucideIcons.calendarCheck, size: 18),
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+                child: Text(
+                  DateFormat(
+                    'MMM dd, yyyy • HH:mm',
+                  ).format(_dispositionScheduledAdmDate),
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+          ],
           Row(
             children: [
               Expanded(
@@ -5707,69 +6013,47 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
               isDense: true,
             ),
           ),
-        ] else if (_selectedDischargeType ==
-            DischargeType.scheduledAdmission) ...[
+        ] else if (_selectedDisposition ==
+            EncounterDisposition.internalTransfer) ...[
+          // Internal Transfer: Moving between ICU, HDU, Wards
+          Container(
+            padding: const EdgeInsets.all(8),
+            margin: const EdgeInsets.only(bottom: 10),
+            decoration: BoxDecoration(
+              color: Colors.indigo.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: const Row(
+              children: [
+                Icon(LucideIcons.info, size: 16, color: Colors.indigo),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Order internal transfer to move patient between ICU, HDU, or other units. Active encounter stays open.',
+                    style: TextStyle(fontSize: 11, color: Colors.indigo),
+                  ),
+                ),
+              ],
+            ),
+          ),
           Row(
             children: [
               Expanded(
-                child: InkWell(
-                  onTap: () async {
-                    final picked = await showBoardDateTimePicker(
-                      context: context,
-                      pickerType: DateTimePickerType.datetime,
-                      initialDate: _dispositionScheduledAdmDate,
-                    );
-                    if (picked != null) {
-                      setState(() => _dispositionScheduledAdmDate = picked);
-                    }
-                  },
-                  borderRadius: BorderRadius.circular(8),
-                  child: InputDecorator(
-                    decoration: const InputDecoration(
-                      labelText: 'Scheduled Admission Date & Time *',
-                      prefixIcon: Icon(LucideIcons.calendarCheck, size: 18),
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                    child: Text(
-                      DateFormat(
-                        'MMM dd, yyyy • HH:mm',
-                      ).format(_dispositionScheduledAdmDate),
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
+                flex: 3,
                 child: DropdownButtonFormField<Ward>(
-                  value: _dispositionWard,
+                  value:
+                      _dispositionWard ??
+                      (wards.isNotEmpty ? wards.first : null),
                   decoration: const InputDecoration(
-                    labelText: 'Target Ward (Optional)',
+                    labelText: 'Destination Ward / Unit *',
                     prefixIcon: Icon(LucideIcons.hotel, size: 18),
                     border: OutlineInputBorder(),
                     isDense: true,
                   ),
                   items: wards.map((w) {
-                    final occ =
-                        patientCtrl?.allEncounters
-                            .where(
-                              (e) =>
-                                  e.type == ServiceType.admission &&
-                                  e.dischargeDateTime == null &&
-                                  e.wardNumber == w.name,
-                            )
-                            .length ??
-                        0;
-                    final cap = w.capacity;
-                    final avail = (cap - occ).clamp(0, 999);
-                    final isFull = occ >= cap;
-
                     return DropdownMenuItem<Ward>(
                       value: w,
-                      child: Text(
-                        '${w.name} (${w.code}) • $occ/$cap (${isFull ? "FULL" : "$avail Avail"})',
-                      ),
+                      child: Text('${w.name} (${w.code})'),
                     );
                   }).toList(),
                   onChanged: (val) => setState(() {
@@ -5778,32 +6062,29 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                   }),
                 ),
               ),
+              const SizedBox(width: 10),
+              Expanded(
+                flex: 2,
+                child: TextField(
+                  controller: _dispositionBedCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Target Bed',
+                    prefixIcon: Icon(LucideIcons.bedDouble, size: 18),
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+              ),
             ],
           ),
           const SizedBox(height: 10),
-          CheckboxListTile(
-            title: const Text(
-              'Daycare / Elective Surgery',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-            ),
-            subtitle: const Text(
-              'Creates a Daycare admission encounter for surgery',
-              style: TextStyle(fontSize: 10),
-            ),
-            value: _dispositionIsDaycare,
-            onChanged: (val) =>
-                setState(() => _dispositionIsDaycare = val ?? false),
-            controlAffinity: ListTileControlAffinity.leading,
-            contentPadding: EdgeInsets.zero,
-          ),
-          const SizedBox(height: 10),
           TextField(
-            controller: _dispositionInstructionsCtrl,
+            controller: _dispositionTransferReasonCtrl,
             maxLines: 2,
             decoration: const InputDecoration(
-              labelText: 'Pre-admission Instructions & Indication',
+              labelText: 'Clinical Transfer Indication & Handover Notes *',
               hintText:
-                  'e.g. NPO after midnight prior to admission. Report to admissions desk at 07:00.',
+                  'e.g. Stepping down from ICU to General Ward following extubation and clinical stabilization.',
               prefixIcon: Icon(LucideIcons.fileText, size: 18),
               border: OutlineInputBorder(),
               isDense: true,

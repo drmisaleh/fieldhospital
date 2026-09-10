@@ -106,31 +106,41 @@ class ClinicalPlanTemplates {
     if (referrals.isNotEmpty || dispositions.isNotEmpty) {
       final parts = <String>[];
       for (final r in referrals) {
-        parts.add('Referral to ${r.targetFacility} (${r.targetDepartment})');
+        final trans = r.transportMode != null ? ' via ${r.transportMode}' : '';
+        parts.add('Referral to ${r.targetFacility}${r.targetDepartment != null ? " (${r.targetDepartment})" : ""}$trans');
       }
       for (final d in dispositions) {
         final cond = d.conditionAtDisposition != null && d.conditionAtDisposition!.isNotEmpty
             ? ' (Condition: ${d.conditionAtDisposition})'
             : '';
-        switch (d.resolvedDischargeType) {
-          case DischargeType.dischargeHome:
+        switch (d.disposition) {
+          case EncounterDisposition.dischargeHome:
             final medsStr = d.takeHomeMedications != null && d.takeHomeMedications!.isNotEmpty
                 ? ' [${d.takeHomeMedications!.length} take-home Rx]'
                 : '';
-            parts.add('Discharge Home$cond$medsStr${d.dischargeInstructions != null && d.dischargeInstructions!.isNotEmpty ? " with instructions: ${d.dischargeInstructions}" : ""}');
+            parts.add('Discharge Home$cond$medsStr${d.instructions != null && d.instructions!.isNotEmpty ? " with instructions: ${d.instructions}" : ""}');
             break;
-          case DischargeType.referToHospital:
-            final transStr = d.transportMode != null ? ' via ${d.transportMode}' : '';
-            parts.add('Referral to ${d.destination ?? "External Facility"}${d.targetDepartment != null ? " (${d.targetDepartment})" : ""}$transStr$cond');
+          case EncounterDisposition.inpatientAdmission:
+            if (d.isImmediate != false) {
+              parts.add('${d.isDaycare == true ? "Daycare" : "Inpatient"} Admission to ${d.targetWardName ?? d.targetDepartment ?? "Ward"}${d.bedNumber != null ? " (Bed ${d.bedNumber})" : ""}$cond');
+            } else {
+              parts.add('Scheduled ${d.isDaycare == true ? "Daycare" : "Inpatient"} Admission${d.scheduledDate != null ? " on ${d.scheduledDate!.toLocal().toString().split(" ")[0]}" : ""}$cond');
+            }
             break;
-          case DischargeType.scheduleOpd:
-            parts.add('OPD Follow-up at ${d.clinicName ?? "Outpatient Clinic"}${d.followUpDate != null ? " on ${d.followUpDate!.toLocal().toString().split(" ")[0]}" : ""}$cond');
+          case EncounterDisposition.internalTransfer:
+            parts.add('Internal Transfer to ${d.targetWardName ?? d.targetDepartment ?? "Unit"}${d.bedNumber != null ? " (Bed ${d.bedNumber})" : ""}${d.transferReason != null && d.transferReason!.isNotEmpty ? " [Reason: ${d.transferReason}]" : ""}$cond');
             break;
-          case DischargeType.scheduledAdmission:
-            parts.add('Scheduled ${d.isDaycare == true ? "Daycare / Elective Surgery" : "Admission"}${d.followUpDate != null ? " on ${d.followUpDate!.toLocal().toString().split(" ")[0]}" : ""}$cond');
+          case EncounterDisposition.referToHospital:
+            parts.add('Referral to ${d.targetDepartment ?? "External Facility"}$cond');
             break;
-          case DischargeType.proceededToAdmission:
-            parts.add('Inpatient Admission to ${d.wardNumber ?? d.destination ?? "Ward"}${d.bedNumber != null ? " (Bed ${d.bedNumber})" : ""}$cond');
+          case EncounterDisposition.scheduleOpd:
+            parts.add('OPD Follow-up at ${d.targetClinicName ?? "Outpatient Clinic"}${d.scheduledDate != null ? " on ${d.scheduledDate!.toLocal().toString().split(" ")[0]}" : (d.followUpDate != null ? " on ${d.followUpDate!.toLocal().toString().split(" ")[0]}" : "")}$cond');
+            break;
+          case EncounterDisposition.leftAgainstMedicalAdvice:
+            parts.add('Left Against Medical Advice (LAMA)$cond');
+            break;
+          case EncounterDisposition.deceased:
+            parts.add('Deceased$cond');
             break;
         }
       }

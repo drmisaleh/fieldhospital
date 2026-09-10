@@ -53,10 +53,10 @@ class ErVisitCard extends StatelessWidget {
       final followUp = dashCtrl.allEncounters.firstWhereOrNull(
         (e) => e.parentEncounterId == visit.id,
       );
-      final dt = visit.dischargeType;
+      final dt = visit.disposition;
       if (dt != null) {
         switch (dt) {
-          case DischargeType.referToHospital:
+          case EncounterDisposition.referToHospital:
             disposition =
                 (visit.referredHospitalName != null &&
                     visit.referredHospitalName!.isNotEmpty)
@@ -65,13 +65,12 @@ class ErVisitCard extends StatelessWidget {
             dispColor = const Color(0xFFD97706);
             dispIcon = LucideIcons.landmark;
             break;
-          case DischargeType.scheduleOpd:
+          case EncounterDisposition.scheduleOpd:
             disposition = dt.displayName;
             dispColor = const Color(0xFF0D9488);
             dispIcon = LucideIcons.clipboardList;
             break;
-          case DischargeType.scheduledAdmission:
-          case DischargeType.proceededToAdmission:
+          case EncounterDisposition.inpatientAdmission:
             if (followUp?.isDaycare == true) {
               disposition = followUp?.isAdmissionScheduled == true
                   ? 'Daycare Admission Scheduled'
@@ -84,10 +83,25 @@ class ErVisitCard extends StatelessWidget {
               dispIcon = LucideIcons.hotel;
             }
             break;
-          case DischargeType.dischargeHome:
+          case EncounterDisposition.internalTransfer:
+            disposition = 'Internal Transfer (${visit.wardNumber ?? "Inpatient"})';
+            dispColor = const Color(0xFF6366F1);
+            dispIcon = LucideIcons.arrowRightLeft;
+            break;
+          case EncounterDisposition.dischargeHome:
             disposition = dt.displayName;
             dispColor = const Color(0xFF10B981);
             dispIcon = LucideIcons.home;
+            break;
+          case EncounterDisposition.leftAgainstMedicalAdvice:
+            disposition = dt.displayName;
+            dispColor = const Color(0xFFEA580C);
+            dispIcon = LucideIcons.alertOctagon;
+            break;
+          case EncounterDisposition.deceased:
+            disposition = dt.displayName;
+            dispColor = const Color(0xFF64748B);
+            dispIcon = LucideIcons.heartCrack;
             break;
         }
       } else {
@@ -588,7 +602,7 @@ class ErVisitCard extends StatelessWidget {
                                             final reverted = visit.copyWith(
                                               dischargeDateTime: null,
                                               referredHospitalName: null,
-                                              clearDischargeType: true,
+                                              clearDisposition: true,
                                             );
                                             await patientCtrl.updateEncounter(
                                               reverted,

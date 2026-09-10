@@ -8,7 +8,7 @@ import '../../app/utils/app_datetime_utils.dart';
 export 'surgical_record.dart' show SurgeryStatus;
 export 'surgical_procedure.dart';
 export 'medication_models.dart';
-export 'clinical_service.dart' show DischargeType;
+export 'clinical_service.dart' show EncounterDisposition;
 
 enum ActionCategory {
   laboratory,
@@ -21,6 +21,7 @@ enum ActionCategory {
   monitoring,
   nursingInstruction,
   followUp,
+  referral,
   disposition;
 
   String get displayName {
@@ -45,8 +46,10 @@ enum ActionCategory {
         return 'Nursing Instructions';
       case ActionCategory.followUp:
         return 'Follow-up';
+      case ActionCategory.referral:
+        return 'External Referral';
       case ActionCategory.disposition:
-        return 'Disposition / Referral';
+        return 'Disposition';
     }
   }
 
@@ -72,6 +75,8 @@ enum ActionCategory {
         return 'nursing_instructions';
       case ActionCategory.followUp:
         return 'follow_up_orders';
+      case ActionCategory.referral:
+        return 'referral_orders';
       case ActionCategory.disposition:
         return 'disposition_orders';
     }
@@ -99,8 +104,10 @@ enum ActionCategory {
         return LucideIcons.bandage;
       case ActionCategory.followUp:
         return LucideIcons.calendarClock;
+      case ActionCategory.referral:
+        return LucideIcons.ambulance;
       case ActionCategory.disposition:
-        return LucideIcons.share2;
+        return LucideIcons.logOut;
     }
   }
 
@@ -126,6 +133,8 @@ enum ActionCategory {
         return const Color(0xFFE11D48); // Rose
       case ActionCategory.followUp:
         return const Color(0xFF10B981); // Teal
+      case ActionCategory.referral:
+        return const Color(0xFFD97706); // Amber / Gold
       case ActionCategory.disposition:
         return const Color(0xFF475569); // Slate
     }
@@ -134,9 +143,6 @@ enum ActionCategory {
   static ActionCategory fromString(String? val) {
     if (val == null || val.isEmpty) return ActionCategory.laboratory;
     final lower = val.toLowerCase();
-    if (lower == 'referral' || lower == 'referrals') {
-      return ActionCategory.disposition;
-    }
     for (final c in ActionCategory.values) {
       if (c.name.toLowerCase() == lower ||
           c.collectionName.toLowerCase() == lower ||
@@ -2103,6 +2109,13 @@ class ReferralActionOrder extends ClinicalAction {
   final String targetDepartment;
   final String clinicalSummary;
   final String reason;
+  final String? transportMode;
+  final String? escortPersonnel;
+  final String? receivingPhysician;
+  final String? receivingContact;
+  final String? enRouteSupport;
+  final String? executedById;
+  final DateTime? executedAt;
 
   ReferralActionOrder({
     required super.id,
@@ -2120,8 +2133,15 @@ class ReferralActionOrder extends ClinicalAction {
     required this.targetDepartment,
     required this.clinicalSummary,
     required this.reason,
+    this.transportMode,
+    this.escortPersonnel,
+    this.receivingPhysician,
+    this.receivingContact,
+    this.enRouteSupport,
+    this.executedById,
+    this.executedAt,
   }) : super(
-         actionCategory: ActionCategory.disposition,
+         actionCategory: ActionCategory.referral,
          title: 'Referral: $targetFacility ($targetDepartment)',
          description: reason,
        );
@@ -2145,6 +2165,13 @@ class ReferralActionOrder extends ClinicalAction {
       'targetDepartment': targetDepartment,
       'clinicalSummary': clinicalSummary,
       'reason': reason,
+      'transportMode': transportMode,
+      'escortPersonnel': escortPersonnel,
+      'receivingPhysician': receivingPhysician,
+      'receivingContact': receivingContact,
+      'enRouteSupport': enRouteSupport,
+      'executedById': executedById,
+      'executedAt': AppDateTimeUtils.toUtcIso(executedAt),
     };
   }
 
@@ -2168,35 +2195,39 @@ class ReferralActionOrder extends ClinicalAction {
       targetDepartment: map['targetDepartment'] ?? '',
       clinicalSummary: map['clinicalSummary'] ?? '',
       reason: map['reason'] ?? '',
+      transportMode: map['transportMode'],
+      escortPersonnel: map['escortPersonnel'],
+      receivingPhysician: map['receivingPhysician'],
+      receivingContact: map['receivingContact'],
+      enRouteSupport: map['enRouteSupport'],
+      executedById: map['executedById'],
+      executedAt: AppDateTimeUtils.parseToLocal(map['executedAt']),
     );
   }
 }
 
 // 12. Disposition Action
 class DispositionActionOrder extends ClinicalAction {
-  final String
-      dispositionType; // 'dischargeHome', 'referToHospital', 'scheduleOpd', 'scheduledAdmission', 'proceededToAdmission', or legacy 'Admit', 'Transfer ICU', 'Transfer Ward', 'Discharge', 'Referral'
-  final DischargeType? dischargeType;
-  final DateTime? dischargeDateTime;
-  final String? destination; // Also referredHospitalName
-  final String? targetDepartment;
-  final String? wardNumber;
-  final String? bedNumber;
-  final String? clinicId;
-  final String? clinicName;
-  final DateTime? followUpDate;
-  final bool? isDaycare;
-  final String? dischargeInstructions;
+  final EncounterDisposition disposition;
   final String? conditionAtDisposition;
+  final bool? isDaycare;
+  final bool? isImmediate;
+  final DateTime? scheduledDate;
+  final String? targetDepartment;
+  final String? targetWardId;
+  final String? targetWardName;
+  final String? bedNumber;
+  final String? targetClinicId;
+  final String? targetClinicName;
+  final DateTime? followUpDate;
+  final String? transferReason;
+  final String? instructions;
   final String? dischargeSummary;
   final String? linkedEncounterId;
   final List<String>? takeHomeMedications;
-  final String? transportMode;
-  final String? escortPersonnel;
-  final String? enRouteSupport;
-  final String? receivingPhysician;
-  final String? receivingContact;
   final List<String>? checklistItems;
+  final String? executedById;
+  final DateTime? executedAt;
 
   DispositionActionOrder({
     required super.id,
@@ -2210,90 +2241,67 @@ class DispositionActionOrder extends ClinicalAction {
     required super.updatedAt,
     super.priority,
     super.status = 'ordered',
-    required this.dispositionType,
-    this.dischargeType,
-    this.dischargeDateTime,
-    this.destination,
-    this.targetDepartment,
-    this.wardNumber,
-    this.bedNumber,
-    this.clinicId,
-    this.clinicName,
-    this.followUpDate,
-    this.isDaycare,
-    this.dischargeInstructions,
+    required this.disposition,
     this.conditionAtDisposition,
+    this.isDaycare,
+    this.isImmediate,
+    this.scheduledDate,
+    this.targetDepartment,
+    this.targetWardId,
+    this.targetWardName,
+    this.bedNumber,
+    this.targetClinicId,
+    this.targetClinicName,
+    this.followUpDate,
+    this.transferReason,
+    this.instructions,
     this.dischargeSummary,
     this.linkedEncounterId,
     this.takeHomeMedications,
-    this.transportMode,
-    this.escortPersonnel,
-    this.enRouteSupport,
-    this.receivingPhysician,
-    this.receivingContact,
     this.checklistItems,
+    this.executedById,
+    this.executedAt,
   }) : super(
          actionCategory: ActionCategory.disposition,
          title: _buildTitle(
-           dispositionType,
-           destination: destination,
-           clinicName: clinicName,
-           wardNumber: wardNumber,
-           followUpDate: followUpDate,
+           disposition,
+           targetWardName: targetWardName,
+           targetDepartment: targetDepartment,
+           targetClinicName: targetClinicName,
            isDaycare: isDaycare,
+           isImmediate: isImmediate,
          ),
-         description:
-             dischargeInstructions ?? dischargeSummary ?? conditionAtDisposition,
+         description: instructions ?? dischargeSummary ?? transferReason ?? conditionAtDisposition,
        );
 
   static String _buildTitle(
-    String type, {
-    String? destination,
-    String? clinicName,
-    String? wardNumber,
-    DateTime? followUpDate,
+    EncounterDisposition disposition, {
+    String? targetWardName,
+    String? targetDepartment,
+    String? targetClinicName,
     bool? isDaycare,
+    bool? isImmediate,
   }) {
-    final lower = type.toLowerCase();
-    if (lower == 'dischargehome' ||
-        lower == 'discharge' ||
-        lower.contains('home')) {
-      return 'Disposition: Discharged Home';
-    } else if (lower == 'refertohospital' ||
-        lower == 'referral' ||
-        lower.contains('refer')) {
-      return 'Disposition: Referral to ${destination ?? "Hospital"}';
-    } else if (lower == 'scheduleopd' || lower.contains('opd')) {
-      return 'Disposition: OPD Follow-up (${clinicName ?? "Clinic"})';
-    } else if (lower == 'scheduledadmission' || (isDaycare == true)) {
-      return 'Disposition: Scheduled ${isDaycare == true ? "Daycare / Surgery" : "Admission"}';
-    } else if (lower == 'proceededtoadmission' ||
-        lower == 'admit' ||
-        lower.contains('ward') ||
-        lower.contains('icu')) {
-      return 'Disposition: Admission to ${wardNumber ?? destination ?? "Inpatient Ward"}';
+    switch (disposition) {
+      case EncounterDisposition.dischargeHome:
+        return 'Disposition: Discharge Home';
+      case EncounterDisposition.inpatientAdmission:
+        final timing = isImmediate == false ? 'Scheduled ' : '';
+        final setting = isDaycare == true ? 'Daycare' : 'Inpatient';
+        final dest = targetWardName ?? targetDepartment ?? 'Ward';
+        return 'Disposition: $timing$setting Admission to $dest';
+      case EncounterDisposition.internalTransfer:
+        final dest = targetDepartment ?? targetWardName ?? 'Unit';
+        return 'Disposition: Internal Transfer to $dest';
+      case EncounterDisposition.referToHospital:
+        return 'Disposition: External Referral';
+      case EncounterDisposition.scheduleOpd:
+        return 'Disposition: OPD Follow-up (${targetClinicName ?? "Clinic"})';
+      case EncounterDisposition.leftAgainstMedicalAdvice:
+        return 'Disposition: Left Against Medical Advice (DAMA)';
+      case EncounterDisposition.deceased:
+        return 'Disposition: Deceased';
     }
-    return 'Disposition: $type ${destination != null ? "($destination)" : ""}';
-  }
-
-  DischargeType get resolvedDischargeType {
-    if (dischargeType != null) return dischargeType!;
-    final lower = dispositionType.toLowerCase();
-    if (lower == 'refertohospital' ||
-        lower == 'referral' ||
-        lower.contains('refer')) {
-      return DischargeType.referToHospital;
-    } else if (lower == 'scheduleopd' || lower.contains('opd')) {
-      return DischargeType.scheduleOpd;
-    } else if (lower == 'scheduledadmission' || (isDaycare == true)) {
-      return DischargeType.scheduledAdmission;
-    } else if (lower == 'proceededtoadmission' ||
-        lower == 'admit' ||
-        lower.contains('ward') ||
-        lower.contains('icu')) {
-      return DischargeType.proceededToAdmission;
-    }
-    return DischargeType.dischargeHome;
   }
 
   DispositionActionOrder copyWith({
@@ -2308,28 +2316,26 @@ class DispositionActionOrder extends ClinicalAction {
     DateTime? updatedAt,
     ActionPriority? priority,
     String? status,
-    String? dispositionType,
-    DischargeType? dischargeType,
-    DateTime? dischargeDateTime,
-    String? destination,
-    String? targetDepartment,
-    String? wardNumber,
-    String? bedNumber,
-    String? clinicId,
-    String? clinicName,
-    DateTime? followUpDate,
-    bool? isDaycare,
-    String? dischargeInstructions,
+    EncounterDisposition? disposition,
     String? conditionAtDisposition,
+    bool? isDaycare,
+    bool? isImmediate,
+    DateTime? scheduledDate,
+    String? targetDepartment,
+    String? targetWardId,
+    String? targetWardName,
+    String? bedNumber,
+    String? targetClinicId,
+    String? targetClinicName,
+    DateTime? followUpDate,
+    String? transferReason,
+    String? instructions,
     String? dischargeSummary,
     String? linkedEncounterId,
     List<String>? takeHomeMedications,
-    String? transportMode,
-    String? escortPersonnel,
-    String? enRouteSupport,
-    String? receivingPhysician,
-    String? receivingContact,
     List<String>? checklistItems,
+    String? executedById,
+    DateTime? executedAt,
   }) {
     return DispositionActionOrder(
       id: id ?? this.id,
@@ -2343,30 +2349,26 @@ class DispositionActionOrder extends ClinicalAction {
       updatedAt: updatedAt ?? this.updatedAt,
       priority: priority ?? this.priority,
       status: status ?? this.status,
-      dispositionType: dispositionType ?? this.dispositionType,
-      dischargeType: dischargeType ?? this.dischargeType,
-      dischargeDateTime: dischargeDateTime ?? this.dischargeDateTime,
-      destination: destination ?? this.destination,
-      targetDepartment: targetDepartment ?? this.targetDepartment,
-      wardNumber: wardNumber ?? this.wardNumber,
-      bedNumber: bedNumber ?? this.bedNumber,
-      clinicId: clinicId ?? this.clinicId,
-      clinicName: clinicName ?? this.clinicName,
-      followUpDate: followUpDate ?? this.followUpDate,
+      disposition: disposition ?? this.disposition,
+      conditionAtDisposition: conditionAtDisposition ?? this.conditionAtDisposition,
       isDaycare: isDaycare ?? this.isDaycare,
-      dischargeInstructions:
-          dischargeInstructions ?? this.dischargeInstructions,
-      conditionAtDisposition:
-          conditionAtDisposition ?? this.conditionAtDisposition,
+      isImmediate: isImmediate ?? this.isImmediate,
+      scheduledDate: scheduledDate ?? this.scheduledDate,
+      targetDepartment: targetDepartment ?? this.targetDepartment,
+      targetWardId: targetWardId ?? this.targetWardId,
+      targetWardName: targetWardName ?? this.targetWardName,
+      bedNumber: bedNumber ?? this.bedNumber,
+      targetClinicId: targetClinicId ?? this.targetClinicId,
+      targetClinicName: targetClinicName ?? this.targetClinicName,
+      followUpDate: followUpDate ?? this.followUpDate,
+      transferReason: transferReason ?? this.transferReason,
+      instructions: instructions ?? this.instructions,
       dischargeSummary: dischargeSummary ?? this.dischargeSummary,
       linkedEncounterId: linkedEncounterId ?? this.linkedEncounterId,
       takeHomeMedications: takeHomeMedications ?? this.takeHomeMedications,
-      transportMode: transportMode ?? this.transportMode,
-      escortPersonnel: escortPersonnel ?? this.escortPersonnel,
-      enRouteSupport: enRouteSupport ?? this.enRouteSupport,
-      receivingPhysician: receivingPhysician ?? this.receivingPhysician,
-      receivingContact: receivingContact ?? this.receivingContact,
       checklistItems: checklistItems ?? this.checklistItems,
+      executedById: executedById ?? this.executedById,
+      executedAt: executedAt ?? this.executedAt,
     );
   }
 
@@ -2385,28 +2387,26 @@ class DispositionActionOrder extends ClinicalAction {
       'priority': priority.name,
       'status': status,
       'actionCategory': actionCategory.name,
-      'dispositionType': dispositionType,
-      'dischargeType': resolvedDischargeType.name,
-      'dischargeDateTime': AppDateTimeUtils.toUtcIso(dischargeDateTime),
-      'destination': destination,
-      'targetDepartment': targetDepartment,
-      'wardNumber': wardNumber,
-      'bedNumber': bedNumber,
-      'clinicId': clinicId,
-      'clinicName': clinicName,
-      'followUpDate': AppDateTimeUtils.toUtcIso(followUpDate),
-      'isDaycare': isDaycare,
-      'dischargeInstructions': dischargeInstructions,
+      'disposition': disposition.name,
       'conditionAtDisposition': conditionAtDisposition,
+      'isDaycare': isDaycare,
+      'isImmediate': isImmediate,
+      'scheduledDate': AppDateTimeUtils.toUtcIso(scheduledDate),
+      'targetDepartment': targetDepartment,
+      'targetWardId': targetWardId,
+      'targetWardName': targetWardName,
+      'bedNumber': bedNumber,
+      'targetClinicId': targetClinicId,
+      'targetClinicName': targetClinicName,
+      'followUpDate': AppDateTimeUtils.toUtcIso(followUpDate),
+      'transferReason': transferReason,
+      'instructions': instructions,
       'dischargeSummary': dischargeSummary,
       'linkedEncounterId': linkedEncounterId,
       'takeHomeMedications': takeHomeMedications,
-      'transportMode': transportMode,
-      'escortPersonnel': escortPersonnel,
-      'enRouteSupport': enRouteSupport,
-      'receivingPhysician': receivingPhysician,
-      'receivingContact': receivingContact,
       'checklistItems': checklistItems,
+      'executedById': executedById,
+      'executedAt': AppDateTimeUtils.toUtcIso(executedAt),
     };
   }
 
@@ -2414,13 +2414,8 @@ class DispositionActionOrder extends ClinicalAction {
     Map<String, dynamic> map, {
     String? docId,
   }) {
-    final dTypeStr = map['dischargeType'] ?? map['dispositionType'];
-    DischargeType? dType;
-    if (dTypeStr != null) {
-      try {
-        dType = DischargeType.fromString(dTypeStr.toString());
-      } catch (_) {}
-    }
+    final rawDisp = map['disposition'] ?? map['dispositionType'] ?? map['dischargeType'];
+    final disp = EncounterDisposition.fromString(rawDisp?.toString()) ?? EncounterDisposition.dischargeHome;
 
     return DispositionActionOrder(
       id: docId ?? map['id'] ?? '',
@@ -2434,32 +2429,30 @@ class DispositionActionOrder extends ClinicalAction {
       updatedAt: AppDateTimeUtils.parseToLocalRequired(map['updatedAt']),
       priority: ActionPriority.fromString(map['priority']),
       status: map['status'] ?? 'ordered',
-      dispositionType: map['dispositionType'] ?? dType?.name ?? 'dischargeHome',
-      dischargeType: dType,
-      dischargeDateTime: AppDateTimeUtils.parseToLocal(map['dischargeDateTime']),
-      destination: map['destination'] ?? map['referredHospitalName'],
-      targetDepartment: map['targetDepartment'],
-      wardNumber: map['wardNumber'],
-      bedNumber: map['bedNumber'],
-      clinicId: map['clinicId'],
-      clinicName: map['clinicName'],
-      followUpDate: AppDateTimeUtils.parseToLocal(map['followUpDate']),
-      isDaycare: map['isDaycare'] == true,
-      dischargeInstructions: map['dischargeInstructions'],
+      disposition: disp,
       conditionAtDisposition: map['conditionAtDisposition'],
+      isDaycare: map['isDaycare'] == true,
+      isImmediate: map['isImmediate'] != false,
+      scheduledDate: AppDateTimeUtils.parseToLocal(map['scheduledDate']),
+      targetDepartment: map['targetDepartment'],
+      targetWardId: map['targetWardId'] ?? map['wardNumber'],
+      targetWardName: map['targetWardName'] ?? map['destination'],
+      bedNumber: map['bedNumber'],
+      targetClinicId: map['targetClinicId'] ?? map['clinicId'],
+      targetClinicName: map['targetClinicName'] ?? map['clinicName'],
+      followUpDate: AppDateTimeUtils.parseToLocal(map['followUpDate']),
+      transferReason: map['transferReason'],
+      instructions: map['instructions'] ?? map['dischargeInstructions'],
       dischargeSummary: map['dischargeSummary'],
       linkedEncounterId: map['linkedEncounterId'] ?? map['followUpEncounterId'],
       takeHomeMedications: map['takeHomeMedications'] != null
           ? List<String>.from(map['takeHomeMedications'])
           : null,
-      transportMode: map['transportMode'],
-      escortPersonnel: map['escortPersonnel'],
-      enRouteSupport: map['enRouteSupport'],
-      receivingPhysician: map['receivingPhysician'],
-      receivingContact: map['receivingContact'],
       checklistItems: map['checklistItems'] != null
           ? List<String>.from(map['checklistItems'])
           : null,
+      executedById: map['executedById'],
+      executedAt: AppDateTimeUtils.parseToLocal(map['executedAt']),
     );
   }
 }
@@ -2492,10 +2485,9 @@ ClinicalAction parseClinicalActionFromMap(
       return NursingInstructionActionOrder.fromMap(map, docId: docId);
     case ActionCategory.followUp:
       return FollowUpActionOrder.fromMap(map, docId: docId);
+    case ActionCategory.referral:
+      return ReferralActionOrder.fromMap(map, docId: docId);
     case ActionCategory.disposition:
-      if (map.containsKey('targetFacility') && !map.containsKey('dispositionType')) {
-        return ReferralActionOrder.fromMap(map, docId: docId);
-      }
       return DispositionActionOrder.fromMap(map, docId: docId);
   }
 }

@@ -431,6 +431,10 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
         nextState = 'executed';
         label = 'Execute';
         break;
+      case ActionCategory.referral:
+        nextState = 'dispatched';
+        label = 'Dispatch';
+        break;
     }
 
     return OutlinedButton(

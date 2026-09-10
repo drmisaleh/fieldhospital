@@ -294,7 +294,7 @@ class _GenerateDocumentDialogState extends State<GenerateDocumentDialog> {
     sb.writeln('Age / Gender: ${widget.patient.ageFormatted} / ${widget.patient.gender.displayName}');
     sb.writeln('Admission Date: ${_dateFormatter.format(widget.encounter.admissionDateTime ?? widget.encounter.timestamp)}');
     sb.writeln('Discharge Date: ${_dateFormatter.format(widget.encounter.dischargeDateTime ?? DateTime.now())}');
-    sb.writeln('Disposition Type: ${widget.encounter.dischargeType?.displayName ?? "Discharged Home"}');
+    sb.writeln('Disposition: ${widget.encounter.disposition?.displayName ?? "Discharged Home"}');
     sb.writeln('-----------------------------------------------------\n');
 
     sb.writeln('[ ADMISSION DIAGNOSIS & REASON ]');

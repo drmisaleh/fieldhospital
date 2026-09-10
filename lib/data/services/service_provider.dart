@@ -63,10 +63,68 @@ class ServiceProvider extends GetxController {
     // retired
   }
 
+  static ServiceProvider get to => Get.find<ServiceProvider>();
+
   AuthService get auth => _auth;
   DatabaseService get db => _db;
   StorageService get storage => _storage;
   NotificationService get notifications => _notifications;
+
+  Future<void> executeEncounterDischarge({
+    required String encounterId,
+    required String patientId,
+    String? dispositionOrderId,
+    required EncounterDisposition disposition,
+    DateTime? dischargeDateTime,
+    String? dischargeSummary,
+    List<String>? takeHomeMedications,
+    List<String>? verifiedChecklist,
+    bool isDaycare = false,
+    bool isImmediate = true,
+    DateTime? scheduledAdmissionDate,
+    String? targetDepartment,
+    String? wardId,
+    String? wardName,
+    String? bedNumber,
+    String? transferReason,
+    String? clinicId,
+    String? clinicName,
+    DateTime? opdFollowUpDate,
+    String? opdReason,
+    String? receivingFacility,
+    String? transportMode,
+    String? escortPersonnel,
+    String? receivingPhysician,
+    String? receivingContact,
+    required String executedById,
+  }) => _db.executeEncounterDischarge(
+    encounterId: encounterId,
+    patientId: patientId,
+    dispositionOrderId: dispositionOrderId,
+    disposition: disposition,
+    dischargeDateTime: dischargeDateTime,
+    dischargeSummary: dischargeSummary,
+    takeHomeMedications: takeHomeMedications,
+    verifiedChecklist: verifiedChecklist,
+    isDaycare: isDaycare,
+    isImmediate: isImmediate,
+    scheduledAdmissionDate: scheduledAdmissionDate,
+    targetDepartment: targetDepartment,
+    wardId: wardId,
+    wardName: wardName,
+    bedNumber: bedNumber,
+    transferReason: transferReason,
+    clinicId: clinicId,
+    clinicName: clinicName,
+    opdFollowUpDate: opdFollowUpDate,
+    opdReason: opdReason,
+    receivingFacility: receivingFacility,
+    transportMode: transportMode,
+    escortPersonnel: escortPersonnel,
+    receivingPhysician: receivingPhysician,
+    receivingContact: receivingContact,
+    executedById: executedById,
+  );
 }
 
 // -------------------------------------------------------------
@@ -172,6 +230,64 @@ class DelegatingDatabaseService implements DatabaseService {
   @override
   Future<void> deleteEncounter(String encounterId) =>
       _sp.db.deleteEncounter(encounterId);
+
+  @override
+  Future<void> executeEncounterDischarge({
+    required String encounterId,
+    required String patientId,
+    String? dispositionOrderId,
+    required EncounterDisposition disposition,
+    DateTime? dischargeDateTime,
+    String? dischargeSummary,
+    List<String>? takeHomeMedications,
+    List<String>? verifiedChecklist,
+    bool isDaycare = false,
+    bool isImmediate = true,
+    DateTime? scheduledAdmissionDate,
+    String? targetDepartment,
+    String? wardId,
+    String? wardName,
+    String? bedNumber,
+    String? transferReason,
+    String? clinicId,
+    String? clinicName,
+    DateTime? opdFollowUpDate,
+    String? opdReason,
+    String? receivingFacility,
+    String? transportMode,
+    String? escortPersonnel,
+    String? receivingPhysician,
+    String? receivingContact,
+    required String executedById,
+  }) =>
+      _sp.db.executeEncounterDischarge(
+        encounterId: encounterId,
+        patientId: patientId,
+        dispositionOrderId: dispositionOrderId,
+        disposition: disposition,
+        dischargeDateTime: dischargeDateTime,
+        dischargeSummary: dischargeSummary,
+        takeHomeMedications: takeHomeMedications,
+        verifiedChecklist: verifiedChecklist,
+        isDaycare: isDaycare,
+        isImmediate: isImmediate,
+        scheduledAdmissionDate: scheduledAdmissionDate,
+        targetDepartment: targetDepartment,
+        wardId: wardId,
+        wardName: wardName,
+        bedNumber: bedNumber,
+        transferReason: transferReason,
+        clinicId: clinicId,
+        clinicName: clinicName,
+        opdFollowUpDate: opdFollowUpDate,
+        opdReason: opdReason,
+        receivingFacility: receivingFacility,
+        transportMode: transportMode,
+        escortPersonnel: escortPersonnel,
+        receivingPhysician: receivingPhysician,
+        receivingContact: receivingContact,
+        executedById: executedById,
+      );
 
   @override
   Stream<List<ClinicalEntry>> getClinicalEntriesStream(String encounterId) =>
