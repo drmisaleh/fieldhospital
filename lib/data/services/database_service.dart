@@ -17,6 +17,7 @@ import '../models/roster_models.dart';
 import '../models/user_profile.dart';
 import '../models/roster_board.dart';
 import '../models/master_data_audit_event.dart';
+import 'follow_up_reconciliation.dart';
 import 'medication_scheduler_service.dart';
 import '../../app/utils/app_datetime_utils.dart';
 
@@ -2626,6 +2627,21 @@ class MockDatabaseService implements DatabaseService {
     }
   }
 
+  /// The follow-up an earlier discharge of [encounterId] left: the one the
+  /// encounter points at, else the newest encounter parented to it.
+  ClinicalService? _followUpOf(ClinicalService? encounter, String encounterId) {
+    final pointedAt = encounter?.followUpEncounterId;
+    if (pointedAt != null) {
+      final linked = _encounters.where((e) => e.id == pointedAt).firstOrNull;
+      if (linked != null) return linked;
+    }
+    final children = _encounters
+        .where((e) => e.parentEncounterId == encounterId)
+        .toList()
+      ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+    return children.firstOrNull;
+  }
+
   @override
   Future<void> executeEncounterDischarge({
     required String encounterId,
@@ -2656,7 +2672,6 @@ class MockDatabaseService implements DatabaseService {
     required String executedById,
   }) async {
     final now = DateTime.now();
-    final effectiveDischargeTime = dischargeDateTime ?? now;
 
     // 1. If linked to an action plan order, mark it executed
     if (dispositionOrderId != null && dispositionOrderId.isNotEmpty) {
@@ -2712,9 +2727,46 @@ class MockDatabaseService implements DatabaseService {
       return;
     }
 
+    // A re-saved end-of-visit form runs this again: keep the follow-up an
+    // earlier save made if it is still the right kind, remove it if not, and
+    // only create one when there is none.
+    final followUpKind = FollowUpKind.of(disposition, isImmediate: isImmediate);
+    final existingFollowUp = _followUpOf(parentEnc, encounterId);
+    ClinicalService? reusable;
+    if (existingFollowUp != null) {
+      if (followUpKind.matches(existingFollowUp)) {
+        reusable = existingFollowUp;
+      } else {
+        await deleteEncounter(existingFollowUp.id);
+      }
+    }
+
     String? followUpEncId;
 
-    if (disposition == EncounterDisposition.inpatientAdmission) {
+    if (reusable != null) {
+      // Same kind of follow-up as last time: carry the new details over.
+      final updated = switch (followUpKind) {
+        FollowUpKind.opd => reusable.copyWith(
+          admissionDateTime: opdFollowUpDate,
+          clinicId: clinicId,
+          clinicName: clinicName,
+        ),
+        FollowUpKind.scheduledAdmission => reusable.copyWith(
+          isDaycare: isDaycare,
+          admissionDateTime: scheduledAdmissionDate,
+          wardNumber: wardName ?? targetDepartment ?? wardId,
+        ),
+        _ => reusable.copyWith(
+          isDaycare: isDaycare,
+          wardNumber: wardName ?? targetDepartment ?? wardId,
+          bedNumber: bedNumber,
+        ),
+      };
+      final idx = _encounters.indexWhere((e) => e.id == updated.id);
+      if (idx >= 0) _encounters[idx] = updated;
+      _encounters.refresh();
+      followUpEncId = updated.id;
+    } else if (disposition == EncounterDisposition.inpatientAdmission) {
       if (isImmediate) {
         final admEncounter = ClinicalService(
           id: 'enc_adm_${now.millisecondsSinceEpoch}',
@@ -2806,15 +2858,21 @@ class MockDatabaseService implements DatabaseService {
       _clinicalEntries.insert(0, summaryEntry);
     }
 
-    // Update parent encounter: set discharge time, disposition, dischargedById
-    if (encIdx >= 0) {
-      _encounters[encIdx] = _encounters[encIdx].copyWith(
-        dischargeDateTime: effectiveDischargeTime,
+    // Update parent encounter: set discharge time, disposition, dischargedById.
+    // A re-save keeps the time the patient actually left, and the follow-up
+    // pointer names whatever the reconciliation above left. The index is
+    // looked up again because removing a stale follow-up shifts the list.
+    final parentIdx = _encounters.indexWhere((e) => e.id == encounterId);
+    if (parentIdx >= 0) {
+      final parent = _encounters[parentIdx];
+      _encounters[parentIdx] = parent.copyWith(
+        dischargeDateTime: dischargeDateTime ?? parent.dischargeDateTime ?? now,
         disposition: disposition,
         dischargedById: executedById,
         referredHospitalName: disposition == EncounterDisposition.referToHospital ? receivingFacility : null,
         clearReferredHospitalName: disposition != EncounterDisposition.referToHospital,
-        followUpEncounterId: followUpEncId ?? _encounters[encIdx].followUpEncounterId,
+        followUpEncounterId: followUpEncId,
+        clearFollowUpEncounterId: followUpEncId == null,
       );
       _encounters.refresh();
     }
