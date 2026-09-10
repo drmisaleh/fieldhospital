@@ -156,6 +156,26 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
   late TabController _tabController;
   String? _boundEncounterId;
 
+  // The chart's three live queries, opened once per encounter. Built inline
+  // they handed each StreamBuilder a new stream on every rebuild - and the
+  // chart rebuilds whenever any encounter or patient in the hospital changes -
+  // so every rebuild re-subscribed, opening fresh realtime channels and
+  // replaying a first emission that could lack the disposition order: the
+  // Disposition tab vanished and came back.
+  String? _streamsEncounterId;
+  late Stream<List<ClinicalPlan>> _plansStream;
+  late Stream<List<ClinicalAction>> _actionsStream;
+  late Stream<List<MedicationAdministrationRecord>> _marStream;
+
+  void _bindChartStreams(PatientController patientCtrl, String encounterId) {
+    if (_streamsEncounterId == encounterId) return;
+    _streamsEncounterId = encounterId;
+    final db = patientCtrl.patientRepo.db;
+    _plansStream = db.getPlansForEncounterStream(encounterId);
+    _actionsStream = db.getActionsForEncounterStream(encounterId);
+    _marStream = db.getMedicationAdministrationsForEncounterStream(encounterId);
+  }
+
   final RxBool showTrendChart = false.obs;
   final RxBool showAnthropometricChart = false.obs;
   final RxString selectedTimelineFilter = 'all'.obs;
@@ -357,6 +377,9 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
       patient ??= args?['patient'] as Patient?;
 
       if (encounter == null || patient == null) {
+        // The StreamBuilders unmount here. Some streams can only be listened
+        // to once, so the next mount opens its own.
+        _streamsEncounterId = null;
         return Scaffold(
           backgroundColor: isDark
               ? const Color(0xFF0F172A)
@@ -387,25 +410,20 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
 
       final accentColor = _getEncounterColor(encounter);
 
+      _bindChartStreams(patientCtrl, encounter.id);
+
       return StreamBuilder<List<ClinicalPlan>>(
-        stream: patientCtrl.patientRepo.db.getPlansForEncounterStream(
-          encounter.id,
-        ),
+        stream: _plansStream,
         builder: (context, plansSnapshot) {
           final plans = plansSnapshot.data ?? [];
 
           return StreamBuilder<List<ClinicalAction>>(
-            stream: patientCtrl.patientRepo.db.getActionsForEncounterStream(
-              encounter.id,
-            ),
+            stream: _actionsStream,
             builder: (context, actionsSnapshot) {
               final actions = actionsSnapshot.data ?? [];
 
               return StreamBuilder<List<MedicationAdministrationRecord>>(
-                stream: patientCtrl.patientRepo.db
-                    .getMedicationAdministrationsForEncounterStream(
-                      encounter.id,
-                    ),
+                stream: _marStream,
                 builder: (context, marSnapshot) {
                   final administrations = marSnapshot.data ?? [];
 

@@ -287,14 +287,22 @@ class SupabaseDatabaseService implements DatabaseService {
   ) {
     late StreamController<List<ClinicalAction>> controller;
     final latest = List.generate(streams.length, (_) => <ClinicalAction>[]);
+    final received = List.filled(streams.length, false);
     final subs = <StreamSubscription<List<ClinicalAction>>>[];
     var scheduled = false;
 
     controller = StreamController<List<ClinicalAction>>.broadcast(
       onListen: () {
+        received.fillRange(0, received.length, false);
         for (var i = 0; i < streams.length; i++) {
           subs.add(streams[i].listen((actions) {
             latest[i] = actions;
+            received[i] = true;
+            // Hold the first merge until every source has reported. Merging
+            // as soon as one had published a list missing the other table -
+            // medication orders without the actions, so no disposition order
+            // and no Disposition tab until the rest arrived.
+            if (received.contains(false)) return;
             if (!scheduled) {
               scheduled = true;
               scheduleMicrotask(() {
