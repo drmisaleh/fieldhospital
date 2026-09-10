@@ -1684,22 +1684,39 @@ class SupabaseDatabaseService implements DatabaseService {
   }) async {
     final now = DateTime.now();
 
-    // 1. If linked to an action plan order, mark it executed in 'actions' table
+    // 1. If linked to a disposition order, mark it executed in 'actions'. This
+    // runs before anything else is written and has to fail loudly: RLS turns
+    // an update this user may not make into a silent no-op, which left the
+    // order pending while the patient was discharged regardless.
     if (dispositionOrderId != null && dispositionOrderId.isNotEmpty) {
-      try {
-        final existing = await _db.from('actions').select('details').eq('id', dispositionOrderId).maybeSingle();
-        final details = Map<String, dynamic>.from(existing?['details'] as Map? ?? {});
-        details['executedById'] = executedById;
-        details['executedAt'] = AppDateTimeUtils.toUtcIsoRequired(now);
-        if (verifiedChecklist != null) {
-          details['checklistItems'] = verifiedChecklist;
-        }
-        await _db.from('actions').update({
-          'status': 'executed',
-          'details': details,
-          'updated_at': AppDateTimeUtils.toUtcIsoRequired(now),
-        }).eq('id', dispositionOrderId);
-      } catch (_) {}
+      final existing = await _db.from('actions').select('details').eq('id', dispositionOrderId).maybeSingle();
+      if (existing == null) {
+        throw StateError(
+          'Disposition order $dispositionOrderId was not found, so the '
+          'discharge was not carried out.',
+        );
+      }
+      final details = Map<String, dynamic>.from(existing['details'] as Map? ?? {});
+      details['executedById'] = executedById;
+      details['executedAt'] = AppDateTimeUtils.toUtcIsoRequired(now);
+      if (verifiedChecklist != null) {
+        details['checklistItems'] = verifiedChecklist;
+      }
+      final updated = await _db
+          .from('actions')
+          .update({
+            'status': 'executed',
+            'details': details,
+            'updated_at': AppDateTimeUtils.toUtcIsoRequired(now),
+          })
+          .eq('id', dispositionOrderId)
+          .select('id');
+      if (updated.isEmpty) {
+        throw StateError(
+          'You do not have permission to mark this disposition order '
+          'executed, so the discharge was not carried out.',
+        );
+      }
     }
 
     // 2. Fetch parent encounter for icrc_id if needed

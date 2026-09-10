@@ -2673,21 +2673,25 @@ class MockDatabaseService implements DatabaseService {
   }) async {
     final now = DateTime.now();
 
-    // 1. If linked to an action plan order, mark it executed
+    // 1. If linked to a disposition order, mark it executed - and, as the
+    // Supabase service does, stop before anything else is written if it
+    // cannot be.
     if (dispositionOrderId != null && dispositionOrderId.isNotEmpty) {
       final actIdx = _clinicalActions.indexWhere((a) => a.id == dispositionOrderId);
-      if (actIdx >= 0) {
-        final act = _clinicalActions[actIdx];
-        if (act is DispositionActionOrder) {
-          _clinicalActions[actIdx] = act.copyWith(
-            status: 'executed',
-            executedById: executedById,
-            executedAt: now,
-            checklistItems: verifiedChecklist ?? act.checklistItems,
-          );
-          _clinicalActions.refresh();
-        }
+      final act = actIdx >= 0 ? _clinicalActions[actIdx] : null;
+      if (act is! DispositionActionOrder) {
+        throw StateError(
+          'Disposition order $dispositionOrderId was not found, so the '
+          'discharge was not carried out.',
+        );
       }
+      _clinicalActions[actIdx] = act.copyWith(
+        status: 'executed',
+        executedById: executedById,
+        executedAt: now,
+        checklistItems: verifiedChecklist ?? act.checklistItems,
+      );
+      _clinicalActions.refresh();
     }
 
     // 2. Find parent encounter

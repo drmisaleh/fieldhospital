@@ -103,4 +103,22 @@ void main() {
 
     expect((await encounter(erId)).dischargeDateTime, leftAt);
   });
+
+  test('an order that cannot be marked executed stops the discharge',
+      () async {
+    await expectLater(
+      db.executeEncounterDischarge(
+        encounterId: erId,
+        patientId: 'patient_1',
+        dispositionOrderId: 'no_such_order',
+        disposition: EncounterDisposition.scheduleOpd,
+        opdFollowUpDate: DateTime(2026, 9, 13),
+        executedById: 'nurse_1',
+      ),
+      throwsStateError,
+    );
+
+    expect(await followUps(), isEmpty);
+    expect((await encounter(erId)).dischargeDateTime, isNull);
+  });
 }
