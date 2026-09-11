@@ -7670,7 +7670,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                   }
                 },
               ),
-              if (canEdit && order.status != 'completed' && order.status != 'executed') ...[
+              if (canEdit && order.isOpen) ...[
                 if (isReferral && order.status == 'ordered')
                   ElevatedButton.icon(
                     icon: const Icon(LucideIcons.ambulance, size: 14),
@@ -7732,12 +7732,62 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                     },
                   ),
                 ],
+                // An encounter holds one open disposition order, so a wrong
+                // one has to be cancelled before another can be placed.
+                if (authCtrl.can(AppPermissions.createClinicalPlan))
+                  OutlinedButton.icon(
+                    icon: const Icon(LucideIcons.x, size: 14),
+                    label: const Text('Cancel Order'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFFEF4444),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    ),
+                    onPressed: () =>
+                        _confirmCancelDispositionOrder(context, order, patientCtrl),
+                  ),
               ],
             ],
           ),
         ],
       ),
     );
+  }
+
+  Future<void> _confirmCancelDispositionOrder(
+    BuildContext context,
+    DispositionActionOrder order,
+    PatientController patientCtrl,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Cancel disposition order?'),
+        content: Text(
+          '${order.title} will be cancelled, and a new disposition can then be ordered.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Keep Order'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Cancel Order'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await patientCtrl.patientRepo.db.updateActionStatus(
+        collectionName: order.actionCategory.collectionName,
+        actionId: order.id,
+        newStatus: 'cancelled',
+      );
+      Get.snackbar('Disposition', 'Order cancelled');
+    } catch (e) {
+      Get.snackbar('Cancel Error', '$e');
+    }
   }
 
   /// The bedside record kept when a disposition order was carried out.

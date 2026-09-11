@@ -325,5 +325,33 @@ void main() {
     expect(older.receivingFacility, 'Old Hospital');
     expect(older.targetWardName, isNull);
   });
+
+  test('an encounter holds one open disposition order', () async {
+    await placeOrder('disp_7');
+
+    await expectLater(placeOrder('disp_8'), throwsStateError);
+
+    // Cancelled, the first no longer stands in the way.
+    await db.updateActionStatus(
+      collectionName: ActionCategory.disposition.collectionName,
+      actionId: 'disp_7',
+      newStatus: 'cancelled',
+    );
+    await placeOrder('disp_8');
+    expect((await order('disp_7')).isOpen, isFalse);
+    expect((await order('disp_8')).isOpen, isTrue);
+  });
+
+  test('ending the visit carries out the open order, even as another disposition',
+      () async {
+    await placeOrder('disp_9');
+
+    // What the ER end-of-visit form does when it finds the open order.
+    await executeOrder('disp_9', disposition: EncounterDisposition.leftAgainstMedicalAdvice);
+
+    expect((await order('disp_9')).status, 'executed');
+    expect((await encounter(erId)).disposition,
+        EncounterDisposition.leftAgainstMedicalAdvice);
+  });
 }
 

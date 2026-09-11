@@ -2405,6 +2405,16 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         break;
     }
 
+    // An encounter holds one open disposition order, so a plan carries one.
+    if (newAction is DispositionActionOrder &&
+        _stagedActions.any((a) => a is DispositionActionOrder)) {
+      Get.snackbar(
+        'Validation Error',
+        'This plan already has a disposition. Remove it to choose another.',
+      );
+      return;
+    }
+
     setState(() {
       _stagedActions.add(newAction);
       _updateGeneratedNarrative();
@@ -2464,6 +2474,25 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         'Please select or add at least one clinical action to the plan',
       );
       return;
+    }
+
+    // The database refuses a second open disposition order on an encounter
+    // (actions_one_open_disposition); say so before anything is written.
+    if (_stagedActions.any((a) => a is DispositionActionOrder)) {
+      final existing = await Get.find<DatabaseService>()
+          .getActionsForEncounterStream(widget.encounterId)
+          .first;
+      final open = existing
+          .whereType<DispositionActionOrder>()
+          .where((o) => o.isOpen);
+      if (open.isNotEmpty) {
+        Get.snackbar(
+          'Disposition already ordered',
+          '${open.first.title} is still open. Carry it out or cancel it from '
+              'the Disposition tab first. What you entered is kept.',
+        );
+        return;
+      }
     }
 
     setState(() => _isSaving = true);

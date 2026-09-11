@@ -2412,6 +2412,7 @@ class MockDatabaseService implements DatabaseService {
     required List<ClinicalAction> actions,
   }) async {
     await Future.delayed(const Duration(milliseconds: 300));
+    _checkOneOpenDisposition(plan.encounterId, actions);
     final planId = plan.id.isEmpty
         ? 'plan_${DateTime.now().millisecondsSinceEpoch}'
         : plan.id;
@@ -2889,6 +2890,27 @@ class MockDatabaseService implements DatabaseService {
         clearFollowUpEncounterId: followUpEncId == null,
       );
       _encounters.refresh();
+    }
+  }
+
+  /// As actions_one_open_disposition does in Supabase: an encounter holds at
+  /// most one disposition order not yet carried out or cancelled.
+  void _checkOneOpenDisposition(
+    String encounterId,
+    List<ClinicalAction> actions,
+  ) {
+    final incoming =
+        actions.whereType<DispositionActionOrder>().where((a) => a.isOpen).length;
+    if (incoming == 0) return;
+    final open = _clinicalActions
+        .whereType<DispositionActionOrder>()
+        .where((a) => a.encounterId == encounterId && a.isOpen)
+        .length;
+    if (incoming + open > 1) {
+      throw StateError(
+        'This encounter already has an open disposition order. Carry it out '
+        'or cancel it first.',
+      );
     }
   }
 

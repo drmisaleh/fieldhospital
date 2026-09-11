@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:board_datetime_picker/board_datetime_picker.dart';
 
+import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/outpatient_clinic.dart';
 import '../../../../data/services/service_provider.dart';
@@ -52,6 +53,10 @@ class _ErEndVisitFormViewState extends State<ErEndVisitFormView> {
   bool _isSaving = false;
 
   bool _initialized = false;
+
+  /// The encounter's open disposition order, if a clinician placed one.
+  /// Ending the visit carries it out rather than leaving it pending.
+  DispositionActionOrder? _openOrder;
 
   @override
   void initState() {
@@ -165,6 +170,55 @@ class _ErEndVisitFormViewState extends State<ErEndVisitFormView> {
         }
       }
     }
+    _loadOpenOrder();
+  }
+
+  Future<void> _loadOpenOrder() async {
+    final patientCtrl = Get.find<PatientController>();
+    final actions = await patientCtrl.patientRepo.db
+        .getActionsForEncounterStream(_enc.id)
+        .first;
+    final open = actions
+        .whereType<DispositionActionOrder>()
+        .where((o) => o.isOpen)
+        .toList()
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    if (!mounted || open.isEmpty) return;
+    final order = open.first;
+
+    setState(() {
+      _openOrder = order;
+      // A visit not yet ended starts from what was ordered, when it is one
+      // this form offers.
+      if (_enc.disposition != null ||
+          !_options.any((o) => o.$1 == order.disposition)) {
+        return;
+      }
+      _selectedType = order.disposition;
+      switch (order.disposition) {
+        case EncounterDisposition.referToHospital:
+          _hospitalCtrl.text = order.receivingFacility ?? _hospitalCtrl.text;
+        case EncounterDisposition.scheduleOpd:
+          _opdDate = order.followUpDate ?? order.scheduledDate ?? _opdDate;
+          _selectedClinic = patientCtrl.outpatientClinics.firstWhereOrNull(
+                (c) => c.id == order.targetClinicId,
+              ) ??
+              _selectedClinic;
+        case EncounterDisposition.inpatientAdmission:
+          _isAdmitImmediate = order.isImmediate ?? true;
+          _isScheduledDaycare = order.isDaycare ?? false;
+          if (order.scheduledDate != null) {
+            _scheduledAdmDate = order.scheduledDate!;
+          }
+          // Only a ward the dropdown lists, or it cannot show the value.
+          if (patientCtrl.wards.any((w) => w.id == order.targetWardId)) {
+            _selectedWardId = order.targetWardId;
+          }
+          _bedCtrl.text = order.bedNumber ?? _bedCtrl.text;
+        default:
+          break;
+      }
+    });
   }
 
   @override
@@ -257,6 +311,7 @@ class _ErEndVisitFormViewState extends State<ErEndVisitFormView> {
       await ServiceProvider.to.executeEncounterDischarge(
         encounterId: _enc.id,
         patientId: _patientId,
+        dispositionOrderId: _openOrder?.id,
         disposition: _selectedType,
         executedById: authCtrl.user.value?.uid ?? 'Staff',
         dischargeSummary: _summaryCtrl.text.trim().isNotEmpty ? _summaryCtrl.text.trim() : null,
@@ -406,6 +461,35 @@ class _ErEndVisitFormViewState extends State<ErEndVisitFormView> {
                 ),
               ]),
               const SizedBox(height: 20),
+            ],
+
+            // ── The open disposition order this carries out ──────────────────
+            if (_openOrder != null) ...[
+              Container(
+                padding: const EdgeInsets.all(12),
+                margin: const EdgeInsets.only(bottom: 20),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF0D9488).withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: const Color(0xFF0D9488).withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(LucideIcons.clipboardCheck, size: 16, color: Color(0xFF0D9488)),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Saving carries out the open order "${_openOrder!.title}". '
+                        'Choosing a different disposition below changes what is recorded.',
+                        style: const TextStyle(fontSize: 12, height: 1.4),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ],
 
             // ── Disposition selector label ──────────────────────────────────

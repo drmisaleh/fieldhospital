@@ -4,6 +4,7 @@ import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/outpatient_clinic.dart';
@@ -201,7 +202,7 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
                       // Disposition Picker
                       _buildSectionTitle(theme, 'Select Final Disposition', LucideIcons.checkCircle),
                       const SizedBox(height: 8),
-                      _buildDispositionCards(theme),
+                      _buildDispositionCards(theme, authCtrl),
                       const SizedBox(height: 20),
 
                       // Dynamic Disposition Fields
@@ -336,44 +337,74 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
     );
   }
 
-  Widget _buildDispositionCards(ThemeData theme) {
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: EncounterDisposition.values.map((d) {
-        final isSelected = _selectedDisposition == d;
-        return InkWell(
-          onTap: () => setState(() => _selectedDisposition = d),
-          borderRadius: BorderRadius.circular(8),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 150),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
-              color: isSelected ? d.color.withValues(alpha: 0.15) : theme.colorScheme.surface,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(
-                color: isSelected ? d.color : theme.dividerColor,
-                width: isSelected ? 1.8 : 1,
-              ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(d.icon, size: 16, color: isSelected ? d.color : theme.colorScheme.onSurfaceVariant),
-                const SizedBox(width: 8),
-                Text(
-                  d.displayName,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                    color: isSelected ? d.color : theme.colorScheme.onSurface,
+  Widget _buildDispositionCards(ThemeData theme, AuthController authCtrl) {
+    // Carrying an order out as written is a nurse's to do; sending the
+    // patient somewhere else takes the authority to discharge, which
+    // execute_encounter_discharge enforces. Say so here, before the form is
+    // filled, rather than there.
+    final ordered = widget.pendingDispositionOrder?.disposition;
+    final locked =
+        ordered != null && !authCtrl.can(AppPermissions.closeEncounter);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: EncounterDisposition.values.map((d) {
+            final isSelected = _selectedDisposition == d;
+            final enabled = !locked || d == ordered;
+            return Opacity(
+              opacity: enabled ? 1 : 0.4,
+              child: InkWell(
+                onTap: enabled
+                    ? () => setState(() => _selectedDisposition = d)
+                    : null,
+                borderRadius: BorderRadius.circular(8),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 150),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: isSelected ? d.color.withValues(alpha: 0.15) : theme.colorScheme.surface,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: isSelected ? d.color : theme.dividerColor,
+                      width: isSelected ? 1.8 : 1,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(d.icon, size: 16, color: isSelected ? d.color : theme.colorScheme.onSurfaceVariant),
+                      const SizedBox(width: 8),
+                      Text(
+                        d.displayName,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                          color: isSelected ? d.color : theme.colorScheme.onSurface,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-              ],
+              ),
+            );
+          }).toList(),
+        ),
+        if (locked) ...[
+          const SizedBox(height: 8),
+          Text(
+            'This order is for ${ordered.displayName}. Carrying out a different '
+            'disposition takes the close-encounter permission; ask the ordering '
+            'clinician to change the order instead.',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
-        );
-      }).toList(),
+        ],
+      ],
     );
   }
 

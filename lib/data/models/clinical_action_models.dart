@@ -2207,6 +2207,15 @@ class ReferralActionOrder extends ClinicalAction {
 }
 
 // 12. Disposition Action
+/// Statuses after which a disposition order is no longer open: carried out,
+/// or withdrawn. An encounter holds at most one open disposition order.
+const kClosedDispositionStatuses = <String>{
+  'executed',
+  'completed',
+  'cancelled',
+  'discontinued',
+};
+
 /// Transport and escort choices for a referral, shared by the plan form and
 /// the discharge dialog so a value saved by one is always one the other can
 /// show.
@@ -2378,6 +2387,9 @@ class DispositionActionOrder extends ClinicalAction {
          ),
          description: instructions ?? dischargeSummary ?? transferReason ?? conditionAtDisposition,
        );
+
+  /// Not yet carried out or withdrawn.
+  bool get isOpen => !kClosedDispositionStatuses.contains(status);
 
   static String _buildTitle(
     EncounterDisposition disposition, {
