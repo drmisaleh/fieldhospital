@@ -40,8 +40,12 @@ class FluidPosting {
     MedicationOrder order,
     MedicationAdministrationRecord mar,
   ) {
-    // A bolus start isn't a dose: its completion puts the volume in.
-    if (isContinuous(order) || !mar.status.countsAsAdministered || mar.eventType == 'bolusStart') {
+    // A bolus or blood unit's start isn't a dose: its completion (or a
+    // reaction) puts the volume in.
+    if (isContinuous(order) ||
+        !mar.status.countsAsAdministered ||
+        mar.eventType == 'bolusStart' ||
+        mar.eventType == 'transfusionStart') {
       return null;
     }
     double? volume = mar.volumeMl;

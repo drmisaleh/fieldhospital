@@ -24,6 +24,7 @@ import '../models/clinical_plan_model.dart';
 import '../models/clinical_action_models.dart';
 import '../models/surgical_dossier_models.dart';
 import '../models/fluid_record.dart';
+import '../models/transfusion.dart';
 import '../models/roster_models.dart';
 import '../models/roster_board.dart';
 import '../models/fluid_calculators.dart';
@@ -738,6 +739,26 @@ class DelegatingDatabaseService implements DatabaseService {
         discontinuedById: discontinuedById,
         discontinueReason: discontinueReason,
       );
+
+  @override
+  Future<String> recordTransfusionEvent({
+    required String medicationOrderId,
+    required TransfusionObservation observation,
+    MedicationAdministrationRecord? administration,
+    VitalEntry? vitals,
+    String? holdReason,
+  }) =>
+      _sp.db.recordTransfusionEvent(
+        medicationOrderId: medicationOrderId,
+        observation: observation,
+        administration: administration,
+        vitals: vitals,
+        holdReason: holdReason,
+      );
+
+  @override
+  Stream<List<TransfusionObservation>> getTransfusionObservationsForPatientStream(String patientId) =>
+      _sp.db.getTransfusionObservationsForPatientStream(patientId);
 
   @override
   Future<void> updateMedicationOrderStatus(

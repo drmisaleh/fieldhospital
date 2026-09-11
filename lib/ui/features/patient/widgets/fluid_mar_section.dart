@@ -5,6 +5,8 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../data/models/fluid_mar.dart';
 import '../../../../data/models/fluid_record.dart';
 import '../../../../data/models/medication_models.dart';
+import '../../../../data/models/transfusion.dart';
+import '../../../../data/models/vital_entry.dart';
 
 String _fmt(double v) => v == v.roundToDouble() ? v.toInt().toString() : v.toStringAsFixed(1);
 
@@ -63,9 +65,10 @@ class FluidPurposeBadge extends StatelessWidget {
 /// running or paused fluid's bag - how much has run in, when it will run out,
 /// a prompt before it does, and a pump reading to check it against - each
 /// bolus to start, running or to complete, and each replacement dose with
-/// the losses it replaces. Drug infusions and a fluid's own
-/// start/titrate/pause/stop controls stay in the Continuous Infusions
-/// section.
+/// the losses it replaces - and each blood order's units, with the bedside
+/// check, the 15-minute check, completion and any reaction. Drug infusions
+/// and a fluid's own start/titrate/pause/stop controls stay in the
+/// Continuous Infusions section.
 class FluidMarSection extends StatelessWidget {
   final List<MedicationOrder> orders;
   final List<MedicationAdministrationRecord> administrations;
@@ -77,6 +80,11 @@ class FluidMarSection extends StatelessWidget {
   final void Function(MedicationOrder order) onCompleteBolus;
   final void Function(MedicationOrder order)? onPumpReading;
   final void Function(MedicationOrder order, ReplacementDose dose)? onGiveReplacement;
+  final List<TransfusionObservation> transfusionObservations;
+  final void Function(MedicationOrder order)? onStartUnit;
+  final void Function(MedicationOrder order, TransfusionUnit unit)? onUnitCheck;
+  final void Function(MedicationOrder order, TransfusionUnit unit)? onCompleteUnit;
+  final void Function(MedicationOrder order, TransfusionUnit unit)? onReaction;
 
   const FluidMarSection({
     super.key,
@@ -89,6 +97,11 @@ class FluidMarSection extends StatelessWidget {
     this.fluidRecords = const [],
     this.onPumpReading,
     this.onGiveReplacement,
+    this.transfusionObservations = const [],
+    this.onStartUnit,
+    this.onUnitCheck,
+    this.onCompleteUnit,
+    this.onReaction,
     this.now,
   });
 
@@ -110,7 +123,21 @@ class FluidMarSection extends StatelessWidget {
         if (o.status == MedicationOrderStatus.active && ReplacementDose.isReplacementOrder(o))
           if (ReplacementDose.next(o, occurrences, fluidRecords) case final dose?) (o, dose),
     ];
-    if (bags.isEmpty && boluses.isEmpty && replacements.isEmpty) return const SizedBox.shrink();
+    final transfusions = <(MedicationOrder, TransfusionProgress)>[
+      for (final o in orders)
+        if (TransfusionProgress.isTransfusionOrder(o))
+          if (TransfusionProgress.of(o, administrations, transfusionObservations) case final p
+              when (o.status == MedicationOrderStatus.active && !p.isFinished) ||
+                  (o.status == MedicationOrderStatus.onHold && p.hadReaction))
+            (o, p),
+    ];
+    if (bags.isEmpty && boluses.isEmpty && replacements.isEmpty && transfusions.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final pastReaction = transfusions.isEmpty
+        ? null
+        : transfusionObservations.lastWhereOrNullReaction();
+    final given = TransfusionProgress.unitsGiven(orders, administrations);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
@@ -136,6 +163,16 @@ class FluidMarSection extends StatelessWidget {
           for (final (order, bag) in bags) _bagRow(order, bag, at),
           for (final (order, bolus) in boluses) _bolusRow(order, bolus, at),
           for (final (order, dose) in replacements) _replacementRow(order, dose, at),
+          if (pastReaction != null) _pastReactionBanner(pastReaction),
+          for (final (order, progress) in transfusions) _transfusionRow(order, progress, at),
+          if (transfusions.isNotEmpty && given.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              child: Text(
+                'Blood given: ${[for (final e in given.entries) '${_componentShort(e.key)} ${e.value}'].join(' · ')}',
+                style: TextStyle(fontSize: 12, color: Colors.grey.shade700, fontWeight: FontWeight.w600),
+              ),
+            ),
         ],
       ),
     );
@@ -266,6 +303,121 @@ class FluidMarSection extends StatelessWidget {
               label: Text(bolus.completed > 0 ? 'Start repeat' : 'Start bolus'),
               onPressed: () => onStartBolus(order),
             ),
+        ],
+      ),
+    );
+  }
+
+  static String _componentShort(BloodComponent c) => switch (c) {
+        BloodComponent.prbc => 'PRBC',
+        BloodComponent.wholeBlood => 'Whole blood',
+        BloodComponent.ffp => 'FFP',
+        BloodComponent.platelets => 'Platelets',
+        BloodComponent.cryoprecipitate => 'Cryo',
+      };
+
+  Widget _pastReactionBanner(TransfusionObservation o) {
+    return Container(
+      key: const ValueKey('fluid-past-reaction'),
+      margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFEF2F2),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: const Color(0xFFFCA5A5)),
+      ),
+      child: Row(
+        children: [
+          const Icon(LucideIcons.triangleAlert, size: 16, color: Color(0xFFDC2626)),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'Previous transfusion reaction: ${o.reaction!.type.displayName} '
+              '(${DateFormat('d MMM HH:mm').format(o.observedAt)})',
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFFB91C1C)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _transfusionRow(MedicationOrder order, TransfusionProgress p, DateTime at) {
+    final running = p.running;
+    final held = order.status == MedicationOrderStatus.onHold;
+    final detail = '${p.done} of ${p.ordered} unit${p.ordered == 1 ? '' : 's'} given · '
+        'max ${p.maxMinutes} min a unit';
+    final String status;
+    var alert = false;
+    if (held) {
+      status = 'Stopped after a reaction - on hold for a doctor to review';
+      alert = true;
+    } else if (running != null) {
+      final parts = ['Unit ${running.unitNumber} running ${running.runTime(at).inMinutes}min'];
+      if (running.fifteenMinuteCheck == null) {
+        final overdue = running.isCheckOverdue(at);
+        alert = overdue;
+        parts.add(overdue
+            ? '15-min check OVERDUE'
+            : '15-min check ${running.isCheckDue(at) ? 'due now' : 'at ${DateFormat('HH:mm').format(running.checkDueAt)}'}');
+      }
+      if (running.isOverTime(at, p.maxMinutes)) {
+        alert = true;
+        parts.add('over ${p.maxMinutes} min');
+      }
+      status = parts.join(' · ');
+    } else {
+      status = p.done == 0 ? 'Not started' : 'Next unit to check and start';
+    }
+    return Padding(
+      key: ValueKey('fluid-transfusion-${order.id}'),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _title(order, detail),
+          const SizedBox(height: 4),
+          Text(status,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: alert
+                    ? const Color(0xFFDC2626)
+                    : (running != null ? const Color(0xFFB45309) : Colors.grey.shade700),
+              )),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              if (running != null && !held) ...[
+                if (running.fifteenMinuteCheck == null && onUnitCheck != null)
+                  OutlinedButton.icon(
+                    icon: const Icon(LucideIcons.activity, size: 14),
+                    label: const Text('15-min check'),
+                    onPressed: () => onUnitCheck!(order, running),
+                  ),
+                if (onCompleteUnit != null)
+                  FilledButton.icon(
+                    icon: const Icon(LucideIcons.check, size: 14),
+                    label: const Text('Complete unit'),
+                    onPressed: () => onCompleteUnit!(order, running),
+                  ),
+                if (onReaction != null)
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFFDC2626)),
+                    icon: const Icon(LucideIcons.octagonAlert, size: 14),
+                    label: const Text('Reaction'),
+                    onPressed: () => onReaction!(order, running),
+                  ),
+              ] else if (p.canStart && !held && onStartUnit != null)
+                FilledButton.icon(
+                  icon: const Icon(LucideIcons.shieldCheck, size: 14),
+                  label: const Text('Check & start unit'),
+                  onPressed: () => onStartUnit!(order),
+                ),
+            ],
+          ),
         ],
       ),
     );
@@ -706,6 +858,527 @@ class _BolusCompleteDialogState extends State<BolusCompleteDialog> {
       actions: [
         TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
         FilledButton(onPressed: _save, child: const Text('Record')),
+      ],
+    );
+  }
+}
+
+extension on List<TransfusionObservation> {
+  /// The latest reaction, if the patient has had one.
+  TransfusionObservation? lastWhereOrNullReaction() {
+    for (var i = length - 1; i >= 0; i--) {
+      if (this[i].reaction != null) return this[i];
+    }
+    return null;
+  }
+}
+
+/// The vitals taken at a step of a blood unit. Blood pressure, heart rate
+/// and temperature are required; respiratory rate and SpO2 are optional.
+class _UnitVitals {
+  final bp = TextEditingController();
+  final hr = TextEditingController();
+  final temp = TextEditingController();
+  final rr = TextEditingController();
+  final spo2 = TextEditingController();
+
+  void dispose() {
+    for (final c in [bp, hr, temp, rr, spo2]) {
+      c.dispose();
+    }
+  }
+
+  String? get missing => bp.text.trim().isEmpty || hr.text.trim().isEmpty || temp.text.trim().isEmpty
+      ? 'Record blood pressure, heart rate and temperature.'
+      : null;
+
+  VitalEntry get entry => VitalEntry(
+        id: '',
+        patientId: '',
+        encounterId: '',
+        timestamp: DateTime.now(),
+        bloodPressure: bp.text.trim(),
+        heartRate: int.tryParse(hr.text.trim()),
+        temperature: double.tryParse(temp.text.trim()),
+        respiratoryRate: int.tryParse(rr.text.trim()),
+        spo2: int.tryParse(spo2.text.trim()),
+      );
+
+  Widget _field(TextEditingController c, String label, String suffix, String key, {String pattern = r'[0-9.]'}) =>
+      SizedBox(
+        width: 120,
+        child: TextField(
+          key: Key(key),
+          controller: c,
+          keyboardType: TextInputType.number,
+          inputFormatters: [FilteringTextInputFormatter.allow(RegExp(pattern))],
+          decoration: InputDecoration(
+            labelText: label,
+            suffixText: suffix,
+            border: const OutlineInputBorder(),
+            isDense: true,
+          ),
+        ),
+      );
+
+  Widget fields(String title) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              _field(bp, 'BP *', 'mmHg', 'tx-bp', pattern: r'[0-9/]'),
+              _field(hr, 'HR *', '/min', 'tx-hr'),
+              _field(temp, 'Temp *', '°C', 'tx-temp'),
+              _field(rr, 'RR', '/min', 'tx-rr'),
+              _field(spo2, 'SpO2', '%', 'tx-spo2'),
+            ],
+          ),
+        ],
+      );
+}
+
+Widget _errorText(String? error) => error == null
+    ? const SizedBox.shrink()
+    : Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: Text(error, style: const TextStyle(color: Color(0xFFDC2626), fontSize: 12)),
+      );
+
+/// What [TransfusionStartDialog] records.
+class TransfusionStart {
+  final String unitNumber;
+  final String witnessId;
+  final VitalEntry baseline;
+  final String? notes;
+
+  const TransfusionStart(this.unitNumber, this.witnessId, this.baseline, this.notes);
+}
+
+/// The two-nurse bedside check and baseline vitals before a blood unit
+/// starts. [witnesses] are the other staff who may co-sign (uid -> name).
+class TransfusionStartDialog extends StatefulWidget {
+  final MedicationOrder order;
+  final Map<String, String> witnesses;
+
+  const TransfusionStartDialog({super.key, required this.order, required this.witnesses});
+
+  @override
+  State<TransfusionStartDialog> createState() => _TransfusionStartDialogState();
+}
+
+class _TransfusionStartDialogState extends State<TransfusionStartDialog> {
+  final _unit = TextEditingController();
+  final _notes = TextEditingController();
+  final _vitals = _UnitVitals();
+  late final List<String> _checks;
+  late final List<bool> _checked;
+  String? _witness;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    final abo = widget.order.fluidProfile?.blood?.aboRhRequirement;
+    _checks = [
+      'Patient identity (name, date of birth, ID band) matches the unit and the request',
+      'ABO/Rh compatible with the patient${abo != null && abo.isNotEmpty ? ' ($abo)' : ''}',
+      'Unit number matches the compatibility label',
+      'Unit in date, bag intact, no clots or discolouration',
+    ];
+    _checked = List.filled(_checks.length, false);
+  }
+
+  @override
+  void dispose() {
+    _unit.dispose();
+    _notes.dispose();
+    _vitals.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final String? error;
+    if (_unit.text.trim().isEmpty) {
+      error = 'Enter the unit number.';
+    } else if (_checked.contains(false)) {
+      error = 'Both nurses must confirm every check.';
+    } else if (_witness == null) {
+      error = 'Choose the second nurse who checked the unit.';
+    } else {
+      error = _vitals.missing;
+    }
+    if (error != null) {
+      setState(() => _error = error);
+      return;
+    }
+    final notes = _notes.text.trim();
+    Navigator.of(context).pop(TransfusionStart(_unit.text.trim(), _witness!, _vitals.entry, notes.isEmpty ? null : notes));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final blood = widget.order.fluidProfile?.blood;
+    return AlertDialog(
+      title: Text('Check & start - ${widget.order.medicationName}'),
+      content: SizedBox(
+        width: 520,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (blood != null)
+                Text(
+                  [
+                    blood.component.displayName,
+                    if (blood.volumeMlPerUnit != null) '${_fmt(blood.volumeMlPerUnit!)} mL a unit',
+                    'no more than ${blood.maxDurationMinutes} min',
+                    if (blood.filterRequired) 'blood giving set (170-200 µm filter)',
+                  ].join(' · '),
+                  style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                ),
+              const SizedBox(height: 12),
+              TextField(
+                key: const Key('tx-unit'),
+                controller: _unit,
+                decoration: const InputDecoration(
+                  labelText: 'Unit number *',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 8),
+              for (var i = 0; i < _checks.length; i++)
+                CheckboxListTile(
+                  key: Key('tx-check-$i'),
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: Text(_checks[i], style: const TextStyle(fontSize: 13)),
+                  value: _checked[i],
+                  onChanged: (v) => setState(() => _checked[i] = v ?? false),
+                ),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<String>(
+                key: const Key('tx-witness'),
+                initialValue: _witness,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'Second nurse who checked *',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+                items: [
+                  for (final e in widget.witnesses.entries)
+                    DropdownMenuItem(value: e.key, child: Text(e.value, overflow: TextOverflow.ellipsis)),
+                ],
+                onChanged: (v) => setState(() => _witness = v),
+              ),
+              const SizedBox(height: 16),
+              _vitals.fields('Baseline vitals'),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _notes,
+                decoration: const InputDecoration(labelText: 'Notes', border: OutlineInputBorder(), isDense: true),
+              ),
+              _errorText(_error),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
+        FilledButton(onPressed: _save, child: const Text('Start unit')),
+      ],
+    );
+  }
+}
+
+/// What [TransfusionVitalsDialog] records. [reactionSuspected] means the
+/// nurse saw signs of a reaction: record it as one instead.
+class TransfusionVitals {
+  final VitalEntry? vitals;
+  final double? volumeMl;
+  final String? notes;
+  final bool reactionSuspected;
+
+  const TransfusionVitals({this.vitals, this.volumeMl, this.notes, this.reactionSuspected = false});
+}
+
+/// The 15-minute check of a running unit, or its completion with the
+/// volume given.
+class TransfusionVitalsDialog extends StatefulWidget {
+  final MedicationOrder order;
+  final TransfusionUnit unit;
+  final bool completion;
+  final int maxMinutes;
+  final DateTime? now;
+
+  const TransfusionVitalsDialog({
+    super.key,
+    required this.order,
+    required this.unit,
+    required this.completion,
+    this.maxMinutes = 240,
+    this.now,
+  });
+
+  @override
+  State<TransfusionVitalsDialog> createState() => _TransfusionVitalsDialogState();
+}
+
+class _TransfusionVitalsDialogState extends State<TransfusionVitalsDialog> {
+  final _vitals = _UnitVitals();
+  final _notes = TextEditingController();
+  late final TextEditingController _volume;
+  bool _reaction = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    final perUnit = widget.order.fluidProfile?.blood?.volumeMlPerUnit;
+    _volume = TextEditingController(text: perUnit != null ? _fmt(perUnit) : '');
+  }
+
+  @override
+  void dispose() {
+    _vitals.dispose();
+    _notes.dispose();
+    _volume.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    if (_reaction) {
+      Navigator.of(context).pop(const TransfusionVitals(reactionSuspected: true));
+      return;
+    }
+    final volume = double.tryParse(_volume.text.trim());
+    final String? error = widget.completion && (volume == null || volume <= 0)
+        ? 'Enter the volume given, in mL.'
+        : _vitals.missing;
+    if (error != null) {
+      setState(() => _error = error);
+      return;
+    }
+    final notes = _notes.text.trim();
+    Navigator.of(context).pop(TransfusionVitals(
+      vitals: _vitals.entry,
+      volumeMl: widget.completion ? volume : null,
+      notes: notes.isEmpty ? null : notes,
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final minutes = widget.unit.runTime(widget.now ?? DateTime.now()).inMinutes;
+    final over = minutes > widget.maxMinutes;
+    return AlertDialog(
+      title: Text(widget.completion
+          ? 'Complete unit ${widget.unit.unitNumber}'
+          : '15-minute check - unit ${widget.unit.unitNumber}'),
+      content: SizedBox(
+        width: 480,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Running $minutes min${over ? ' - over the ${widget.maxMinutes}-minute limit' : ''}',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: over ? const Color(0xFFDC2626) : Colors.grey.shade700,
+                ),
+              ),
+              const SizedBox(height: 12),
+              CheckboxListTile(
+                key: const Key('tx-reaction-signs'),
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                title: const Text(
+                  'Signs of a reaction (fever, rigors, rash, breathlessness, pain, falling BP)',
+                  style: TextStyle(fontSize: 13),
+                ),
+                value: _reaction,
+                onChanged: (v) => setState(() => _reaction = v ?? false),
+              ),
+              if (!_reaction) ...[
+                if (widget.completion) ...[
+                  const SizedBox(height: 8),
+                  TextField(
+                    key: const Key('tx-volume'),
+                    controller: _volume,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
+                    decoration: const InputDecoration(
+                      labelText: 'Volume given *',
+                      suffixText: 'mL',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                _vitals.fields(widget.completion ? 'Completion vitals' : 'Vitals at 15 minutes'),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _notes,
+                  decoration: const InputDecoration(labelText: 'Notes', border: OutlineInputBorder(), isDense: true),
+                ),
+              ],
+              _errorText(_error),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
+        FilledButton(
+          style: _reaction ? FilledButton.styleFrom(backgroundColor: const Color(0xFFDC2626)) : null,
+          onPressed: _save,
+          child: Text(_reaction ? 'Stop - record reaction' : 'Record'),
+        ),
+      ],
+    );
+  }
+}
+
+/// What [TransfusionReactionDialog] records.
+class TransfusionReactionRecord {
+  final TransfusionReaction reaction;
+  final double volumeMl;
+  final VitalEntry vitals;
+
+  const TransfusionReactionRecord(this.reaction, this.volumeMl, this.vitals);
+}
+
+/// Stops a unit for a reaction: what it was, what was done, what ran in,
+/// and the vitals.
+class TransfusionReactionDialog extends StatefulWidget {
+  final MedicationOrder order;
+  final TransfusionUnit unit;
+
+  const TransfusionReactionDialog({super.key, required this.order, required this.unit});
+
+  @override
+  State<TransfusionReactionDialog> createState() => _TransfusionReactionDialogState();
+}
+
+class _TransfusionReactionDialogState extends State<TransfusionReactionDialog> {
+  final _vitals = _UnitVitals();
+  final _symptoms = TextEditingController();
+  final _actions = TextEditingController(
+    text: 'Unit stopped; line kept open with 0.9% saline; doctor informed; unit and samples sent to the lab',
+  );
+  final _volume = TextEditingController();
+  TransfusionReactionType? _type;
+  String? _error;
+
+  @override
+  void dispose() {
+    _vitals.dispose();
+    _symptoms.dispose();
+    _actions.dispose();
+    _volume.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final volume = double.tryParse(_volume.text.trim());
+    final String? error;
+    if (_type == null) {
+      error = 'Choose the kind of reaction.';
+    } else if (volume == null || volume < 0) {
+      error = 'Enter the volume that ran in before the unit was stopped, in mL (0 if none).';
+    } else {
+      error = _vitals.missing;
+    }
+    if (error != null) {
+      setState(() => _error = error);
+      return;
+    }
+    String? text(TextEditingController c) => c.text.trim().isEmpty ? null : c.text.trim();
+    Navigator.of(context).pop(TransfusionReactionRecord(
+      TransfusionReaction(type: _type!, symptoms: text(_symptoms), actionsTaken: text(_actions)),
+      volume!,
+      _vitals.entry,
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text('Transfusion reaction - unit ${widget.unit.unitNumber}'),
+      content: SizedBox(
+        width: 520,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Stop the unit now. Keep the line open with 0.9% saline and call the doctor.',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFFDC2626)),
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  for (final t in TransfusionReactionType.values)
+                    ChoiceChip(
+                      label: Text(t.displayName),
+                      selected: _type == t,
+                      onSelected: (_) => setState(() => _type = t),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _symptoms,
+                decoration: const InputDecoration(labelText: 'Signs and symptoms', border: OutlineInputBorder(), isDense: true),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _actions,
+                maxLines: 2,
+                decoration: const InputDecoration(labelText: 'Actions taken', border: OutlineInputBorder(), isDense: true),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                key: const Key('tx-reaction-volume'),
+                controller: _volume,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
+                decoration: const InputDecoration(
+                  labelText: 'Volume that ran in *',
+                  suffixText: 'mL',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 12),
+              _vitals.fields('Vitals now'),
+              _errorText(_error),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
+        FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: const Color(0xFFDC2626)),
+          onPressed: _save,
+          child: const Text('Record reaction'),
+        ),
       ],
     );
   }

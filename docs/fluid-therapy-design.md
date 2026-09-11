@@ -651,6 +651,53 @@ covers pump volume checks and replacement-dose tasks (below).
     details); the grid and the Fluids section use the computed volume.
   - The migration has not been run against a database.
 
+### Phase 4a status: implemented 2026-09-11 (not yet committed or deployed)
+
+Phase 4 is split: **4a** is the blood unit at the bedside, done here. **4b**
+is albumin (batch required, vitals prompted for 20-25%) and the massive
+transfusion order set.
+
+- **Per unit** (`TransfusionProgress` in `transfusion.dart`), in the Fluids
+  section of the MAR, one unit at a time:
+  1. **Check & start unit.** Unit number; four checks both nurses confirm
+     (identity, ABO/Rh against the order's requirement, unit number against
+     the compatibility label, expiry and bag); the second nurse, chosen from
+     staff other than the signed-in user; baseline BP, HR and temperature
+     (RR and SpO2 optional). The start is a `transfusionStart` MAR record
+     with `witness_id` and `blood_unit_number`; it posts no volume.
+  2. **15-minute check.** Vitals. Shown as due from 15 minutes and red once
+     overdue (after 20).
+  3. **Complete unit.** Volume given (prefilled with the volume of a unit)
+     and completion vitals. The `transfusionComplete` record posts the
+     volume to the balance as a blood product. A unit that ran past the
+     order's time limit is flagged on the MAR and in the row.
+  4. **Reaction**, at any point, or from the 15-minute or completion
+     dialog's "signs of a reaction": the kind (febrile, allergic,
+     anaphylaxis, TACO, TRALI, haemolytic, other), signs, actions taken,
+     the volume that ran in, and vitals. The `reaction` record posts only
+     that volume, and the order goes on hold for a doctor to review; no
+     further unit can start on it.
+  - The order ends when every unit ordered is completed or stopped.
+  - Blood orders leave the one-off (STAT) task list.
+- **Observations** (migration `20260911210000`): `transfusion_observations`
+  keeps each step's vitals (a `vitals` row), linked to the unit's start,
+  and a reaction's details. `record_transfusion_event` writes the vitals,
+  the MAR record, the observation and the hold in one transaction, and
+  checks the second nurse. A check constraint on the MAR rejects a unit
+  start without a witness other than the nurse giving it, or without a unit
+  number.
+- **Past reactions.** The patient's observations are followed across
+  encounters; a past reaction shows as a banner on their blood orders.
+- **Ratio.** "Blood given: PRBC 4 · FFP 3 · Platelets 1" counts the units
+  of each component given this encounter.
+- **Known gaps:**
+  - The reaction is flagged on the MAR's blood orders, not yet on the
+    patient banner or allergy list.
+  - The 15-minute check is worked out on screen, not a stored task; it is
+    not in the nursing task lists or notifications.
+  - Albumin and the massive transfusion order set are Phase 4b.
+  - The migration has not been run against a database.
+
 ## 10. Verification
 
 **Unit tests**

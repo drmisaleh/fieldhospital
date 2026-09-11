@@ -17,6 +17,7 @@ import 'quick_adjust_medication_dialog.dart';
 import 'quick_titrate_medication_dialog.dart';
 import 'fluid_mar_section.dart';
 import '../../../../data/models/fluid_mar.dart';
+import '../../../../data/models/transfusion.dart';
 
 class MedicationChartWidget extends StatefulWidget {
   final String patientId;
@@ -926,8 +927,8 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
     // Filter pending STAT orders: once administered (given or a late/delayed
     // charting of the same dose), remove from active Matrix view.
     final pendingStatOrders = proj.statOrders.where((o) {
-      // A fluid bolus is started and completed in the Fluids section.
-      if (BolusProgress.isBolusOrder(o)) return false;
+      // A fluid bolus and a blood unit are given in the Fluids section.
+      if (BolusProgress.isBolusOrder(o) || TransfusionProgress.isTransfusionOrder(o)) return false;
       final isGivenInAdmin = _medController.administrations.any(
         (m) => m.medicationOrderId == o.id && m.status.countsAsAdministered,
       );
@@ -976,6 +977,11 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
             onCompleteBolus: _completeBolus,
             onPumpReading: _recordPumpReading,
             onGiveReplacement: _giveReplacement,
+            transfusionObservations: _medController.transfusionObservations.toList(),
+            onStartUnit: _startTransfusionUnit,
+            onUnitCheck: _recordTransfusionCheck,
+            onCompleteUnit: _completeTransfusionUnit,
+            onReaction: _recordTransfusionReaction,
           ),
 
           // Part 4: Continuous Infusions (if any)
@@ -2398,6 +2404,102 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
       Get.snackbar('Replacement Not Recorded', e is StateError ? e.message : '$e',
           backgroundColor: const Color(0xFFDC2626), colorText: Colors.white);
     }
+  }
+
+  /// The other staff who may co-sign a blood unit's bedside check.
+  Map<String, String> _witnessChoices() {
+    final auth = Get.isRegistered<AuthController>() ? Get.find<AuthController>() : null;
+    final me = auth?.user.value?.uid;
+    final users = [...?auth?.userCache.values]..sort((a, b) => a.name.compareTo(b.name));
+    return {for (final u in users) if (u.uid != me) u.uid: u.name};
+  }
+
+  Future<void> _transfusionStep(String failure, Future<Object?> Function() step) async {
+    try {
+      await step();
+    } catch (e) {
+      Get.snackbar(failure, e is StateError ? e.message : '$e',
+          backgroundColor: const Color(0xFFDC2626), colorText: Colors.white);
+    }
+  }
+
+  Future<void> _startTransfusionUnit(MedicationOrder order) async {
+    final start = await showDialog<TransfusionStart>(
+      context: context,
+      builder: (_) => TransfusionStartDialog(order: order, witnesses: _witnessChoices()),
+    );
+    if (start == null) return;
+    await _transfusionStep(
+      'Unit Not Started',
+      () => _medController.startTransfusionUnit(
+        order: order,
+        unitNumber: start.unitNumber,
+        witnessId: start.witnessId,
+        baseline: start.baseline,
+        notes: start.notes,
+      ),
+    );
+  }
+
+  Future<void> _recordTransfusionCheck(MedicationOrder order, TransfusionUnit unit) async {
+    final result = await showDialog<TransfusionVitals>(
+      context: context,
+      builder: (_) => TransfusionVitalsDialog(
+        order: order,
+        unit: unit,
+        completion: false,
+        maxMinutes: _medController.transfusionProgress(order).maxMinutes,
+      ),
+    );
+    if (result == null) return;
+    if (result.reactionSuspected) return _recordTransfusionReaction(order, unit);
+    await _transfusionStep(
+      'Check Not Recorded',
+      () => _medController.recordTransfusionCheck(order: order, unit: unit, vitals: result.vitals!, notes: result.notes),
+    );
+  }
+
+  Future<void> _completeTransfusionUnit(MedicationOrder order, TransfusionUnit unit) async {
+    final result = await showDialog<TransfusionVitals>(
+      context: context,
+      builder: (_) => TransfusionVitalsDialog(
+        order: order,
+        unit: unit,
+        completion: true,
+        maxMinutes: _medController.transfusionProgress(order).maxMinutes,
+      ),
+    );
+    if (result == null) return;
+    if (result.reactionSuspected) return _recordTransfusionReaction(order, unit);
+    await _transfusionStep(
+      'Unit Not Completed',
+      () => _medController.completeTransfusionUnit(
+        order: order,
+        unit: unit,
+        volumeMl: result.volumeMl!,
+        vitals: result.vitals!,
+        notes: result.notes,
+      ),
+    );
+  }
+
+  Future<void> _recordTransfusionReaction(MedicationOrder order, TransfusionUnit unit) async {
+    final result = await showDialog<TransfusionReactionRecord>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => TransfusionReactionDialog(order: order, unit: unit),
+    );
+    if (result == null) return;
+    await _transfusionStep(
+      'Reaction Not Recorded',
+      () => _medController.stopTransfusionForReaction(
+        order: order,
+        unit: unit,
+        reaction: result.reaction,
+        volumeMl: result.volumeMl,
+        vitals: result.vitals,
+      ),
+    );
   }
 
   void _openInfusionActionDialog(

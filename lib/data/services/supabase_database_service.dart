@@ -12,6 +12,7 @@ import '../models/clinical_value_interpretation.dart';
 import '../models/clinical_service.dart';
 import '../models/diagnosis_model.dart' hide DiagnosisPriority;
 import '../models/fluid_record.dart';
+import '../models/transfusion.dart';
 import '../models/roster_models.dart';
 import '../models/roster_board.dart';
 import '../models/user_profile.dart';
@@ -2162,6 +2163,63 @@ class SupabaseDatabaseService implements DatabaseService {
     } on PostgrestException catch (e) {
       throw StateError(e.message);
     }
+  }
+
+  @override
+  Future<String> recordTransfusionEvent({
+    required String medicationOrderId,
+    required TransfusionObservation observation,
+    MedicationAdministrationRecord? administration,
+    VitalEntry? vitals,
+    String? holdReason,
+  }) async {
+    // One transaction: record_transfusion_event checks the order and the
+    // second nurse, and writes the vitals, the MAR record, the observation
+    // and - after a reaction - the hold.
+    Map<String, dynamic>? administrationRow;
+    if (administration != null) {
+      administrationRow = _toRow(administration.toMap(), drop: {'id', 'createdAt'});
+      final occurrenceId = administration.doseOccurrenceId;
+      if (occurrenceId != null && !_uuidRegex.hasMatch(occurrenceId)) {
+        administrationRow['dose_occurrence_id'] = null;
+      }
+    }
+    Map<String, dynamic>? vitalsRow;
+    if (vitals != null) {
+      final user = Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
+      vitalsRow = _toRow(
+        vitals
+            .copyWith(
+              createdBy: vitals.createdBy ?? user?.uid,
+              takenBy: vitals.takenBy ?? vitals.createdBy ?? user?.uid,
+            )
+            .toMap(),
+        drop: {'id'},
+      )..addAll(_criticalityColumns(vitals));
+    }
+    try {
+      final id = await _db.rpc('record_transfusion_event', params: {
+        'p_order_id': medicationOrderId,
+        'p_observation': _toRow(observation.toMap(), drop: {'id', 'createdAt'}),
+        'p_administration': administrationRow,
+        'p_vitals': vitalsRow,
+        'p_hold_reason': holdReason,
+      });
+      return id as String;
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
+    }
+  }
+
+  @override
+  Stream<List<TransfusionObservation>> getTransfusionObservationsForPatientStream(String patientId) {
+    return _db
+        .from('transfusion_observations')
+        .stream(primaryKey: ['id'])
+        .eq('patient_id', patientId)
+        .map((rows) => [
+              for (final r in rows) TransfusionObservation.fromMap(_toModelMap(r), docId: r['id'] as String),
+            ]..sort((a, b) => a.observedAt.compareTo(b.observedAt)));
   }
 
   @override

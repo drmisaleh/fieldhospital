@@ -12,6 +12,8 @@ import '../../../../data/services/medication_scheduler_service.dart';
 import '../../../../data/services/clinical_plan_templates.dart';
 import '../../../../data/models/fluid_mar.dart';
 import '../../../../data/models/fluid_record.dart';
+import '../../../../data/models/transfusion.dart';
+import '../../../../data/models/vital_entry.dart';
 
 /// Thrown by [MedicationController.recordAdministration] when a PRN dose
 /// would exceed its configured interval/dose-count/cumulative-amount
@@ -45,6 +47,9 @@ class MedicationController extends GetxController {
   // The encounter's fluid balance, for replacement doses worked out from
   // the losses charted.
   final RxList<FluidRecord> fluidRecords = <FluidRecord>[].obs;
+  // The patient's transfusion observations, across encounters - a past
+  // reaction shows on later blood orders.
+  final RxList<TransfusionObservation> transfusionObservations = <TransfusionObservation>[].obs;
   final Rxn<MedicationChartProjection> chartProjection =
       Rxn<MedicationChartProjection>();
 
@@ -67,6 +72,7 @@ class MedicationController extends GetxController {
   StreamSubscription<List<MedicationAdministrationRecord>>? _adminsSub;
   StreamSubscription<List<DoseOccurrence>>? _occurrencesSub;
   StreamSubscription<List<FluidRecord>>? _fluidSub;
+  StreamSubscription<List<TransfusionObservation>>? _transfusionSub;
   Worker? _ordersWorker;
   Worker? _adminsWorker;
   Worker? _occurrencesWorker;
@@ -126,6 +132,7 @@ class MedicationController extends GetxController {
     administrations.clear();
     occurrences.clear();
     fluidRecords.clear();
+    transfusionObservations.clear();
     chartProjection.value = null;
 
     // Subscribed manually (not via RxList.bindStream) so we get a real
@@ -138,6 +145,9 @@ class MedicationController extends GetxController {
         .listen(administrations.assignAll);
     _occurrencesSub = _db.getDoseOccurrencesForEncounterStream(encounterId).listen(occurrences.assignAll);
     _fluidSub = _db.getFluidRecordsForEncounterStream(encounterId).listen(fluidRecords.assignAll);
+    _transfusionSub = _db
+        .getTransfusionObservationsForPatientStream(patientId)
+        .listen(transfusionObservations.assignAll);
 
     // Batch update chart projection when any stream changes
     _ordersWorker = ever(orders, (_) => _scheduleProjectionUpdate());
@@ -153,6 +163,7 @@ class MedicationController extends GetxController {
     _adminsSub?.cancel();
     _occurrencesSub?.cancel();
     _fluidSub?.cancel();
+    _transfusionSub?.cancel();
     _ordersWorker?.dispose();
     _adminsWorker?.dispose();
     _occurrencesWorker?.dispose();
@@ -160,6 +171,7 @@ class MedicationController extends GetxController {
     _adminsSub = null;
     _occurrencesSub = null;
     _fluidSub = null;
+    _transfusionSub = null;
     _ordersWorker = null;
     _adminsWorker = null;
     _occurrencesWorker = null;
@@ -1278,6 +1290,206 @@ class MedicationController extends GetxController {
         if (notes != null && notes.isNotEmpty) notes,
       ].join(' • '),
       volumeMl: given ? volumeMl : null,
+    );
+  }
+
+  String? get _currentUserId =>
+      Get.isRegistered<AuthController>() ? Get.find<AuthController>().user.value?.uid : null;
+
+  /// Where [order]'s units stand.
+  TransfusionProgress transfusionProgress(MedicationOrder order) =>
+      TransfusionProgress.of(order, administrations, transfusionObservations);
+
+  /// Starts a blood unit (docs/fluid-therapy-design.md §5.1) after the
+  /// bedside check: [witnessId] is the second nurse who checked the
+  /// patient's identity, ABO/Rh, the unit number and expiry, and [baseline]
+  /// the vitals before it starts. No volume is posted until it ends.
+  Future<String> startTransfusionUnit({
+    required MedicationOrder order,
+    required String unitNumber,
+    required String witnessId,
+    required VitalEntry baseline,
+    DateTime? at,
+    String? notes,
+  }) async {
+    if (!transfusionProgress(order).canStart) {
+      throw StateError('No further unit can be started on this order.');
+    }
+    final start = at ?? DateTime.now();
+    final unit = unitNumber.trim();
+    final id = await _db.recordTransfusionEvent(
+      medicationOrderId: order.id,
+      administration: _transfusionMar(
+        order,
+        at: start,
+        eventType: TransfusionEvent.start,
+        unitNumber: unit,
+        doseGiven: 'Unit started',
+        witnessId: witnessId,
+        notes: [
+          'Two-nurse bedside check: patient identity, ABO/Rh, unit number, expiry',
+          if (notes != null && notes.isNotEmpty) notes,
+        ].join(' • '),
+      ),
+      observation: _transfusionObservation(order, TransfusionTimepoint.baseline, at: start, unitNumber: unit),
+      vitals: baseline.copyWith(timestamp: start),
+    );
+    _scheduleProjectionUpdate();
+    return id;
+  }
+
+  /// The 15-minute check of a running [unit]: its vitals.
+  Future<String> recordTransfusionCheck({
+    required MedicationOrder order,
+    required TransfusionUnit unit,
+    required VitalEntry vitals,
+    DateTime? at,
+    String? notes,
+  }) {
+    final when = at ?? DateTime.now();
+    return _db.recordTransfusionEvent(
+      medicationOrderId: order.id,
+      observation: _transfusionObservation(order, TransfusionTimepoint.fifteenMinutes,
+          at: when, unit: unit, notes: notes),
+      vitals: vitals.copyWith(timestamp: when),
+    );
+  }
+
+  /// Completes a [unit] with the volume given - posted to the fluid
+  /// balance - and the completion vitals. A unit that ran past the order's
+  /// time limit is flagged on the MAR.
+  Future<String> completeTransfusionUnit({
+    required MedicationOrder order,
+    required TransfusionUnit unit,
+    required double volumeMl,
+    required VitalEntry vitals,
+    DateTime? at,
+    String? notes,
+  }) async {
+    final end = at ?? DateTime.now();
+    final minutes = end.difference(unit.startedAt).inMinutes;
+    final limit = transfusionProgress(order).maxMinutes;
+    final id = await _db.recordTransfusionEvent(
+      medicationOrderId: order.id,
+      administration: _transfusionMar(
+        order,
+        at: end,
+        eventType: TransfusionEvent.complete,
+        unitNumber: unit.unitNumber,
+        doseGiven: _fmtMl(volumeMl),
+        volumeMl: volumeMl,
+        notes: [
+          'Unit ${unit.unitNumber} completed: ${_fmtMl(volumeMl)} mL over $minutes min',
+          if (minutes > limit) 'RAN $minutes MIN - OVER THE $limit-MINUTE LIMIT',
+          if (notes != null && notes.isNotEmpty) notes,
+        ].join(' • '),
+      ),
+      observation: _transfusionObservation(order, TransfusionTimepoint.completion,
+          at: end, unit: unit, notes: notes),
+      vitals: vitals.copyWith(timestamp: end),
+    );
+    _scheduleProjectionUpdate();
+    return id;
+  }
+
+  /// Stops a [unit] for a reaction: only [volumeMl], what ran in, is posted,
+  /// and the order is put on hold for a doctor to review.
+  Future<String> stopTransfusionForReaction({
+    required MedicationOrder order,
+    required TransfusionUnit unit,
+    required TransfusionReaction reaction,
+    required double volumeMl,
+    required VitalEntry vitals,
+    DateTime? at,
+  }) async {
+    final when = at ?? DateTime.now();
+    final given = volumeMl > 0;
+    final id = await _db.recordTransfusionEvent(
+      medicationOrderId: order.id,
+      administration: _transfusionMar(
+        order,
+        at: when,
+        eventType: TransfusionEvent.reaction,
+        unitNumber: unit.unitNumber,
+        doseGiven: given ? _fmtMl(volumeMl) : 'Stopped',
+        volumeMl: given ? volumeMl : null,
+        notes: [
+          'Unit ${unit.unitNumber} STOPPED - ${reaction.type.displayName} reaction'
+              '${given ? ' after ${_fmtMl(volumeMl)} mL' : ''}',
+          if (reaction.symptoms != null && reaction.symptoms!.isNotEmpty) 'Signs: ${reaction.symptoms}',
+          if (reaction.actionsTaken != null && reaction.actionsTaken!.isNotEmpty)
+            'Actions: ${reaction.actionsTaken}',
+        ].join(' • '),
+      ),
+      observation: _transfusionObservation(order, TransfusionTimepoint.reaction,
+          at: when, unit: unit, reaction: reaction),
+      vitals: vitals.copyWith(timestamp: when),
+      holdReason: 'Transfusion reaction (${reaction.type.displayName}) - held for a doctor to review',
+    );
+    _scheduleProjectionUpdate();
+    _showSnackbar(
+      'Transfusion Stopped',
+      '${order.medicationName} is on hold for a doctor to review the reaction.',
+      backgroundColor: const Color(0xFFDC2626),
+      colorText: Colors.white,
+      duration: const Duration(seconds: 5),
+    );
+    return id;
+  }
+
+  MedicationAdministrationRecord _transfusionMar(
+    MedicationOrder order, {
+    required DateTime at,
+    required String eventType,
+    required String unitNumber,
+    required String doseGiven,
+    double? volumeMl,
+    String? witnessId,
+    String? notes,
+  }) {
+    return MedicationAdministrationRecord(
+      id: '',
+      medicationOrderId: order.id,
+      medicationName: order.medicationName,
+      patientId: order.patientId,
+      encounterId: order.encounterId,
+      scheduledTime: at,
+      administeredTime: at,
+      administeredById: _currentUserId,
+      witnessId: witnessId,
+      doseGiven: doseGiven,
+      administeredDoseUnit: volumeMl != null ? 'mL' : '',
+      routeUsed: order.route,
+      status: AdministrationStatus.given,
+      notes: notes,
+      createdAt: DateTime.now(),
+      eventType: eventType,
+      volumeMl: volumeMl,
+      bloodUnitNumber: unitNumber,
+    );
+  }
+
+  TransfusionObservation _transfusionObservation(
+    MedicationOrder order,
+    TransfusionTimepoint timepoint, {
+    required DateTime at,
+    TransfusionUnit? unit,
+    String? unitNumber,
+    TransfusionReaction? reaction,
+    String? notes,
+  }) {
+    return TransfusionObservation(
+      id: '',
+      patientId: order.patientId,
+      encounterId: order.encounterId,
+      medicationOrderId: order.id,
+      administrationId: unit?.start.id,
+      unitNumber: unit?.unitNumber ?? unitNumber,
+      timepoint: timepoint,
+      observedAt: at,
+      recordedById: _currentUserId,
+      reaction: reaction,
+      notes: notes != null && notes.isNotEmpty ? notes : null,
     );
   }
 

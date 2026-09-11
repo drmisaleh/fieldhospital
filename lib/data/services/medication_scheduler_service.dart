@@ -1,5 +1,6 @@
 import '../models/medication_models.dart';
 import '../models/fluid_mar.dart';
+import '../models/transfusion.dart';
 
 /// Result object for PRN medication availability calculations.
 class PrnAvailabilityResult {
@@ -440,6 +441,12 @@ class MedicationSchedulerService {
     // and the order ends once the first bolus and any repeats are given.
     if (BolusProgress.isBolusOrder(order)) {
       return BolusProgress.of(order, marRecords).isFinished;
+    }
+
+    // A blood order is given unit by unit; it ends once every unit ordered
+    // is completed or stopped.
+    if (TransfusionProgress.isTransfusionOrder(order)) {
+      return TransfusionProgress.of(order, marRecords).isFinished;
     }
 
     // Single Dose Course

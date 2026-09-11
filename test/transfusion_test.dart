@@ -1,0 +1,366 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart';
+import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
+import 'package:icrc_fieldhospital/data/models/fluid_calculators.dart';
+import 'package:icrc_fieldhospital/data/models/fluid_posting.dart';
+import 'package:icrc_fieldhospital/data/models/fluid_record.dart';
+import 'package:icrc_fieldhospital/data/models/transfusion.dart';
+import 'package:icrc_fieldhospital/data/models/vital_entry.dart';
+import 'package:icrc_fieldhospital/data/services/database_service.dart';
+import 'package:icrc_fieldhospital/data/services/medication_scheduler_service.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/controllers/medication_controller.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/widgets/fluid_mar_section.dart';
+
+final _t0 = DateTime(2026, 9, 11, 8);
+
+MedicationOrder _prbc({String id = 'b1', int units = 2, int maxMinutes = 180}) {
+  return FluidOrderDraft(
+    purpose: FluidPurpose.transfusion,
+    blood: BloodProductDetails(
+      component: BloodComponent.prbc,
+      units: units,
+      volumeMlPerUnit: 300,
+      maxDurationMinutes: maxMinutes,
+      indication: 'Hb 6 g/dL, bleeding',
+      consentRecorded: true,
+    ),
+  )
+      .toOrder(id: id, patientId: 'p', encounterId: 'e', planId: 'plan', startAt: _t0)
+      .copyWith(status: MedicationOrderStatus.active);
+}
+
+MedicationAdministrationRecord _mar(
+  String orderId,
+  DateTime at,
+  String event, {
+  String? unit,
+  double? volume,
+  String? witness,
+  String? by,
+}) {
+  return MedicationAdministrationRecord(
+    id: 'm${at.millisecondsSinceEpoch}$event$unit',
+    medicationOrderId: orderId,
+    patientId: 'p',
+    encounterId: 'e',
+    administeredTime: at,
+    administeredById: by,
+    witnessId: witness,
+    doseGiven: volume != null ? '$volume' : 'Unit started',
+    administeredDoseUnit: volume != null ? 'mL' : '',
+    routeUsed: 'IV',
+    status: AdministrationStatus.given,
+    createdAt: at,
+    eventType: event,
+    volumeMl: volume,
+    bloodUnitNumber: unit,
+  );
+}
+
+VitalEntry _vitals() => VitalEntry(
+      id: '',
+      patientId: '',
+      encounterId: '',
+      timestamp: DateTime.now(),
+      bloodPressure: '118/76',
+      heartRate: 84,
+      temperature: 36.9,
+    );
+
+void main() {
+  group('TransfusionProgress', () {
+    test('pairs each unit with its end and its 15-minute check', () {
+      final order = _prbc();
+      expect(TransfusionProgress.isTransfusionOrder(order), isTrue);
+      final startA = _mar('b1', _t0, TransfusionEvent.start, unit: 'A');
+      final endA = _mar('b1', _t0.add(const Duration(minutes: 90)), TransfusionEvent.complete, unit: 'A', volume: 290);
+      final startB = _mar('b1', _t0.add(const Duration(hours: 2)), TransfusionEvent.start, unit: 'B');
+      final check = TransfusionObservation(
+        id: 'o1',
+        patientId: 'p',
+        encounterId: 'e',
+        medicationOrderId: 'b1',
+        administrationId: startA.id,
+        timepoint: TransfusionTimepoint.fifteenMinutes,
+        observedAt: _t0.add(const Duration(minutes: 15)),
+      );
+
+      final p = TransfusionProgress.of(order, [startB, endA, startA], [check]);
+      expect(p.units.map((u) => u.unitNumber), ['A', 'B']);
+      expect(p.units.first.end, endA);
+      expect(p.units.first.fifteenMinuteCheck, check);
+      expect(p.running?.unitNumber, 'B');
+      expect(p.done, 1);
+      expect(p.canStart, isFalse, reason: 'one unit at a time');
+      expect(p.isFinished, isFalse);
+      expect(p.maxMinutes, 180);
+    });
+
+    test('the 15-minute check is due at 15, overdue after 20; a long unit is flagged', () {
+      final order = _prbc();
+      final unit = TransfusionProgress.of(order, [_mar('b1', _t0, TransfusionEvent.start, unit: 'A')]).running!;
+      expect(unit.isCheckDue(_t0.add(const Duration(minutes: 14))), isFalse);
+      expect(unit.isCheckDue(_t0.add(const Duration(minutes: 15))), isTrue);
+      expect(unit.isCheckOverdue(_t0.add(const Duration(minutes: 20))), isFalse);
+      expect(unit.isCheckOverdue(_t0.add(const Duration(minutes: 21))), isTrue);
+      expect(unit.isOverTime(_t0.add(const Duration(minutes: 181)), 180), isTrue);
+    });
+
+    test('a reaction stops further units; the order ends when every unit is done', () {
+      final order = _prbc();
+      final a = _mar('b1', _t0, TransfusionEvent.start, unit: 'A');
+      final stopped = _mar('b1', _t0.add(const Duration(minutes: 20)), TransfusionEvent.reaction, unit: 'A', volume: 60);
+      final p = TransfusionProgress.of(order, [a, stopped]);
+      expect(p.hadReaction, isTrue);
+      expect(p.canStart, isFalse);
+
+      final completeA = _mar('b1', _t0.add(const Duration(hours: 1)), TransfusionEvent.complete, unit: 'A', volume: 300);
+      final b = _mar('b1', _t0.add(const Duration(hours: 2)), TransfusionEvent.start, unit: 'B');
+      final bDone = _mar('b1', _t0.add(const Duration(hours: 3)), TransfusionEvent.complete, unit: 'B', volume: 300);
+      expect(MedicationSchedulerService.checkAndCompleteOrderCourse(order, const [], [a]), isFalse);
+      expect(MedicationSchedulerService.checkAndCompleteOrderCourse(order, const [], [a, completeA, b]), isFalse);
+      expect(MedicationSchedulerService.checkAndCompleteOrderCourse(order, const [], [a, completeA, b, bDone]), isTrue);
+    });
+
+    test('a start posts nothing; a completion or a reaction posts what ran in', () {
+      final order = _prbc();
+      expect(FluidPosting.discreteVolumeMl(order, _mar('b1', _t0, TransfusionEvent.start, unit: 'A')), isNull);
+      expect(FluidPosting.discreteVolumeMl(order, _mar('b1', _t0, TransfusionEvent.complete, unit: 'A', volume: 290)), 290);
+      expect(FluidPosting.discreteVolumeMl(order, _mar('b1', _t0, TransfusionEvent.reaction, unit: 'A', volume: 60)), 60);
+    });
+
+    test('counts the units of each component given', () {
+      final prbc = _prbc();
+      final ffp = FluidOrderDraft(
+        purpose: FluidPurpose.transfusion,
+        blood: const BloodProductDetails(component: BloodComponent.ffp, units: 2, volumeMlPerUnit: 250),
+      )
+          .toOrder(id: 'f1', patientId: 'p', encounterId: 'e', planId: 'plan', startAt: _t0)
+          .copyWith(status: MedicationOrderStatus.active);
+      final tally = TransfusionProgress.unitsGiven([prbc, ffp], [
+        _mar('b1', _t0, TransfusionEvent.start, unit: 'A'),
+        _mar('b1', _t0.add(const Duration(hours: 1)), TransfusionEvent.complete, unit: 'A', volume: 300),
+        _mar('f1', _t0, TransfusionEvent.start, unit: 'F1'),
+        _mar('f1', _t0.add(const Duration(minutes: 30)), TransfusionEvent.complete, unit: 'F1', volume: 250),
+        _mar('f1', _t0.add(const Duration(hours: 1)), TransfusionEvent.start, unit: 'F2'),
+      ]);
+      expect(tally, {BloodComponent.prbc: 1, BloodComponent.ffp: 1});
+    });
+  });
+
+  group('Through the controller and the mock', () {
+    setUp(Get.reset);
+
+    Future<(MockDatabaseService, MedicationController)> setUpController() async {
+      final db = MockDatabaseService();
+      Get.put<DatabaseService>(db);
+      final medCtrl = Get.put<MedicationController>(MedicationController());
+      medCtrl.bindEncounter(patientId: 'p', encounterId: 'e');
+      return (db, medCtrl);
+    }
+
+    Future<MedicationOrder> reload(MockDatabaseService db, String id) async =>
+        (await db.getMedicationOrdersForEncounterOnce('e')).firstWhere((o) => o.id == id);
+
+    Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 400));
+
+    test('a unit cannot start without a second nurse and its number', () async {
+      final (db, medCtrl) = await setUpController();
+      final id = await medCtrl.prescribeMedication(_prbc(id: ''));
+      final baseline = TransfusionObservation(
+        id: '',
+        patientId: 'p',
+        encounterId: 'e',
+        medicationOrderId: id,
+        timepoint: TransfusionTimepoint.baseline,
+        observedAt: DateTime.now(),
+      );
+      MedicationAdministrationRecord start({String? witness, String? by, String? unit}) =>
+          _mar(id, DateTime.now(), TransfusionEvent.start, unit: unit, witness: witness, by: by);
+
+      await expectLater(
+        db.recordTransfusionEvent(medicationOrderId: id, observation: baseline, administration: start(unit: 'A')),
+        throwsA(isA<StateError>().having((e) => e.message, 'message', contains('second nurse'))),
+      );
+      await expectLater(
+        db.recordTransfusionEvent(
+            medicationOrderId: id, observation: baseline, administration: start(witness: 'n1', by: 'n1', unit: 'A')),
+        throwsA(isA<StateError>().having((e) => e.message, 'message', contains('another nurse'))),
+      );
+      await expectLater(
+        db.recordTransfusionEvent(medicationOrderId: id, observation: baseline, administration: start(witness: 'n2')),
+        throwsA(isA<StateError>().having((e) => e.message, 'message', contains('unit'))),
+      );
+    });
+
+    test('check, start, 15-minute check, complete: the volume posts once, and the order ends', () async {
+      final (db, medCtrl) = await setUpController();
+      final id = await medCtrl.prescribeMedication(_prbc(id: '', units: 1));
+      var order = await reload(db, id);
+
+      await medCtrl.startTransfusionUnit(order: order, unitNumber: 'U-1', witnessId: 'n2', baseline: _vitals());
+      await settle();
+      expect(await db.getFluidRecordsForEncounterStream('e').first, isEmpty, reason: 'a start posts nothing');
+      final unit = medCtrl.transfusionProgress(order).running!;
+      expect(unit.unitNumber, 'U-1');
+      expect(unit.start.witnessId, 'n2');
+
+      await medCtrl.recordTransfusionCheck(order: order, unit: unit, vitals: _vitals());
+      await settle();
+      expect(medCtrl.transfusionProgress(order).running!.fifteenMinuteCheck, isNotNull);
+
+      order = await reload(db, id);
+      await medCtrl.completeTransfusionUnit(
+          order: order, unit: medCtrl.transfusionProgress(order).running!, volumeMl: 290, vitals: _vitals());
+      await Future<void>.delayed(const Duration(milliseconds: 800));
+
+      final posted = await db.getFluidRecordsForEncounterStream('e').first;
+      expect(posted.single.volume, 290);
+      expect(posted.single.category, FluidCategory.bloodProduct);
+      expect(posted.single.source, FluidRecordSource.transfusion);
+      final observations = await db.getTransfusionObservationsForPatientStream('p').first;
+      expect(observations.map((o) => o.timepoint), [
+        TransfusionTimepoint.baseline,
+        TransfusionTimepoint.fifteenMinutes,
+        TransfusionTimepoint.completion,
+      ]);
+      expect(observations.every((o) => o.vitalsId != null && o.administrationId == unit.start.id), isTrue);
+      expect((await db.getVitalsForEncounterStream('e').first).length, 3);
+      expect((await reload(db, id)).status, MedicationOrderStatus.completed);
+    });
+
+    test('a reaction stops the unit, posts only what ran in, and holds the order', () async {
+      final (db, medCtrl) = await setUpController();
+      final id = await medCtrl.prescribeMedication(_prbc(id: ''));
+      final order = await reload(db, id);
+      await medCtrl.startTransfusionUnit(order: order, unitNumber: 'U-1', witnessId: 'n2', baseline: _vitals());
+      await settle();
+
+      await medCtrl.stopTransfusionForReaction(
+        order: order,
+        unit: medCtrl.transfusionProgress(order).running!,
+        reaction: const TransfusionReaction(type: TransfusionReactionType.febrile, symptoms: 'T 38.9, rigors'),
+        volumeMl: 60,
+        vitals: _vitals(),
+      );
+      await settle();
+
+      expect((await db.getFluidRecordsForEncounterStream('e').first).single.volume, 60);
+      final held = await reload(db, id);
+      expect(held.status, MedicationOrderStatus.onHold);
+      final reaction = (await db.getTransfusionObservationsForPatientStream('p').first).last;
+      expect(reaction.timepoint, TransfusionTimepoint.reaction);
+      expect(reaction.reaction!.type, TransfusionReactionType.febrile);
+      await expectLater(
+        medCtrl.startTransfusionUnit(order: held, unitNumber: 'U-2', witnessId: 'n2', baseline: _vitals()),
+        throwsStateError,
+      );
+    });
+  });
+
+  group('On the MAR', () {
+    Future<void> pump(WidgetTester tester, Widget child) async {
+      tester.view.physicalSize = const Size(1400, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: SingleChildScrollView(child: child))));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a running unit shows an overdue check, the ratio, and a past reaction', (tester) async {
+      TransfusionUnit? reacted;
+      final order = _prbc();
+      await pump(
+        tester,
+        FluidMarSection(
+          orders: [order],
+          administrations: [
+            _mar('b1', _t0.subtract(const Duration(hours: 2)), TransfusionEvent.start, unit: 'U-0'),
+            _mar('b1', _t0.subtract(const Duration(hours: 1)), TransfusionEvent.complete, unit: 'U-0', volume: 300),
+            _mar('b1', _t0, TransfusionEvent.start, unit: 'U-1'),
+          ],
+          transfusionObservations: [
+            TransfusionObservation(
+              id: 'old',
+              patientId: 'p',
+              encounterId: 'earlier',
+              medicationOrderId: 'old-order',
+              timepoint: TransfusionTimepoint.reaction,
+              observedAt: DateTime(2026, 3, 2, 14, 5),
+              reaction: const TransfusionReaction(type: TransfusionReactionType.allergic),
+            ),
+          ],
+          now: _t0.add(const Duration(minutes: 25)),
+          onChangeBag: (o) {},
+          onStartBolus: (o) {},
+          onCompleteBolus: (o) {},
+          onStartUnit: (o) {},
+          onUnitCheck: (o, u) {},
+          onCompleteUnit: (o, u) {},
+          onReaction: (o, u) => reacted = u,
+        ),
+      );
+      expect(find.textContaining('15-min check OVERDUE'), findsOneWidget);
+      expect(find.textContaining('1 of 2 units given'), findsOneWidget);
+      expect(find.text('Blood given: PRBC 1'), findsOneWidget);
+      expect(find.textContaining('Previous transfusion reaction: Allergic'), findsOneWidget);
+      await tester.tap(find.text('Reaction'));
+      expect(reacted?.unitNumber, 'U-1');
+    });
+
+    testWidgets('the start dialog needs the unit, every check, a second nurse and vitals', (tester) async {
+      tester.view.physicalSize = const Size(1400, 1800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final results = <TransfusionStart?>[];
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => ElevatedButton(
+              onPressed: () async => results.add(await showDialog<TransfusionStart>(
+                context: context,
+                builder: (_) => TransfusionStartDialog(order: _prbc(), witnesses: const {'n2': 'Nurse Two'}),
+              )),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+
+      Future<void> start() async {
+        await tester.tap(find.text('Start unit'));
+        await tester.pumpAndSettle();
+      }
+
+      await start();
+      expect(find.text('Enter the unit number.'), findsOneWidget);
+      await tester.enterText(find.byKey(const Key('tx-unit')), 'DIN-4471');
+      await start();
+      expect(find.text('Both nurses must confirm every check.'), findsOneWidget);
+      for (var i = 0; i < 4; i++) {
+        await tester.tap(find.byKey(Key('tx-check-$i')));
+      }
+      await start();
+      expect(find.text('Choose the second nurse who checked the unit.'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('tx-witness')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Nurse Two').last);
+      await tester.pumpAndSettle();
+      await start();
+      expect(find.text('Record blood pressure, heart rate and temperature.'), findsOneWidget);
+      await tester.enterText(find.byKey(const Key('tx-bp')), '118/76');
+      await tester.enterText(find.byKey(const Key('tx-hr')), '84');
+      await tester.enterText(find.byKey(const Key('tx-temp')), '36.9');
+      await start();
+
+      final result = results.single!;
+      expect(result.unitNumber, 'DIN-4471');
+      expect(result.witnessId, 'n2');
+      expect(result.baseline.heartRate, 84);
+      expect(result.baseline.bloodPressure, '118/76');
+    });
+  });
+}

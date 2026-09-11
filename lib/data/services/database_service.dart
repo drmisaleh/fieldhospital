@@ -14,6 +14,7 @@ import '../models/clinical_action_models.dart';
 import '../models/surgical_dossier_models.dart';
 import '../models/fluid_record.dart';
 import '../models/fluid_posting.dart';
+import '../models/transfusion.dart';
 import '../models/roster_models.dart';
 import '../models/user_profile.dart';
 import '../models/roster_board.dart';
@@ -284,6 +285,26 @@ abstract class DatabaseService {
     String? discontinuedById,
     String? discontinueReason,
   });
+
+  /// Records one step of a blood unit in one transaction
+  /// (record_transfusion_event): [vitals], the MAR [administration] - a
+  /// unit's start (which needs a second nurse as witness and the unit's
+  /// number), completion or reaction - and the [observation], linked to the
+  /// unit's start. [holdReason], with a reaction, puts the order on hold for
+  /// a doctor to review. Throws [StateError] when the order is not an
+  /// active blood order or the check is missing. Returns the MAR record's
+  /// id, or the observation's when there is none.
+  Future<String> recordTransfusionEvent({
+    required String medicationOrderId,
+    required TransfusionObservation observation,
+    MedicationAdministrationRecord? administration,
+    VitalEntry? vitals,
+    String? holdReason,
+  });
+
+  /// Every transfusion observation of [patientId], across encounters - so a
+  /// past reaction shows on later blood orders.
+  Stream<List<TransfusionObservation>> getTransfusionObservationsForPatientStream(String patientId);
   Future<void> updateMedicationOrderStatus(
     String orderId,
     MedicationOrderStatus status, {
@@ -465,6 +486,7 @@ class MockDatabaseService implements DatabaseService {
   final RxList<MedicationOrderActionLog> _medicationOrderActions =
       <MedicationOrderActionLog>[].obs;
   final RxList<FluidRecord> _fluidRecords = <FluidRecord>[].obs;
+  final RxList<TransfusionObservation> _transfusionObservations = <TransfusionObservation>[].obs;
   final RxList<WhoSurgicalChecklist> _whoChecklists =
       <WhoSurgicalChecklist>[].obs;
   final RxList<SurgicalAnesthesiaRecord> _anesthesiaRecords =
@@ -3591,6 +3613,98 @@ class MockDatabaseService implements DatabaseService {
       }
     }
   }
+
+  @override
+  Future<String> recordTransfusionEvent({
+    required String medicationOrderId,
+    required TransfusionObservation observation,
+    MedicationAdministrationRecord? administration,
+    VitalEntry? vitals,
+    String? holdReason,
+  }) async {
+    // The same checks and writes record_transfusion_event makes.
+    await Future.delayed(const Duration(milliseconds: 100));
+    final idx = _medicationOrders.indexWhere((m) => m.id == medicationOrderId);
+    if (idx == -1) throw StateError('Medication order $medicationOrderId no longer exists.');
+    final order = _medicationOrders[idx];
+    if (order.therapyCategory != TherapyCategory.bloodProduct) {
+      throw StateError('Medication order $medicationOrderId is not a blood order.');
+    }
+    if (order.status != MedicationOrderStatus.active) {
+      throw StateError(
+        'This transfusion order is ${order.status.displayName.toLowerCase()}, so nothing more can be given on it.',
+      );
+    }
+    if (holdReason != null && observation.timepoint != TransfusionTimepoint.reaction) {
+      throw StateError('Only a reaction holds a transfusion order.');
+    }
+    final unit = observation.administrationId;
+    if (unit != null &&
+        !_medicationAdministrations.any((m) =>
+            m.id == unit && m.medicationOrderId == order.id && m.eventType == TransfusionEvent.start)) {
+      throw StateError('That unit was not started on this order.');
+    }
+    _checkTransfusionStart(administration);
+
+    String? vitalsId;
+    if (vitals != null) {
+      vitalsId = 'vital_${DateTime.now().microsecondsSinceEpoch}';
+      _vitals.add(vitals.copyWith(id: vitalsId, patientId: order.patientId, encounterId: order.encounterId));
+    }
+    final adminId = administration == null ? null : _insertAdministration(administration);
+    final saved = observation.copyWith(
+      id: 'tobs_${DateTime.now().microsecondsSinceEpoch}',
+      patientId: order.patientId,
+      encounterId: order.encounterId,
+      administrationId: unit ?? adminId,
+      vitalsId: vitalsId,
+      createdAt: DateTime.now(),
+    );
+    _transfusionObservations.add(saved);
+
+    if (holdReason != null) {
+      final held = order.copyWith(status: MedicationOrderStatus.onHold, updatedAt: DateTime.now());
+      _medicationOrders[idx] = held;
+      final actIdx = _clinicalActions.indexWhere((a) => a.id == order.id);
+      if (actIdx != -1) {
+        _clinicalActions[actIdx] = MedicationActionOrder.fromMedicationOrder(held);
+      }
+      await logMedicationOrderAction(MedicationOrderActionLog(
+        id: '',
+        medicationOrderId: order.id,
+        medicationName: order.medicationName,
+        actionType: MedicationOrderActionType.hold,
+        performedById: administration?.administeredById ?? observation.recordedById,
+        performedAt: observation.observedAt,
+        reason: holdReason,
+      ));
+    }
+    return adminId ?? saved.id;
+  }
+
+  /// A unit starts only after a second nurse has checked it - the MAR's
+  /// medication_administration_transfusion_start_check.
+  static void _checkTransfusionStart(MedicationAdministrationRecord? mar) {
+    if (mar == null || mar.eventType != TransfusionEvent.start) return;
+    final witness = mar.witnessId;
+    if (witness == null || witness.isEmpty) {
+      throw StateError('A second nurse must check the unit before it is started.');
+    }
+    if (witness == mar.administeredById) {
+      throw StateError('The second check must be by another nurse.');
+    }
+    if (mar.bloodUnitNumber == null || mar.bloodUnitNumber!.isEmpty) {
+      throw StateError("Record the unit's number before starting it.");
+    }
+  }
+
+  @override
+  Stream<List<TransfusionObservation>> getTransfusionObservationsForPatientStream(String patientId) =>
+      _createMockStream(
+        _transfusionObservations,
+        (list) => list.where((o) => o.patientId == patientId).toList()
+          ..sort((a, b) => a.observedAt.compareTo(b.observedAt)),
+      );
 
   @override
   Future<void> updateMedicationOrderStatus(
