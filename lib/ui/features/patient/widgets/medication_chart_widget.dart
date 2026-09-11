@@ -290,6 +290,17 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
     MedicationOrder order, [
     MedicationChartSlot? slot,
   ]) {
+    // A replacement dose is worked out from the losses in its window.
+    if (slot != null &&
+        ReplacementDose.isReplacementOrder(order) &&
+        !order.isOnHold &&
+        slot.occurrence.status != DoseOccurrenceStatus.administered) {
+      final dose = ReplacementDose.forOccurrence(order, slot.occurrence, _medController.fluidRecords.toList());
+      if (dose != null) {
+        _giveReplacement(order, dose);
+        return;
+      }
+    }
     showDialog(
       context: context,
       builder: (ctx) => AdministerMedicationDialog(
@@ -957,10 +968,14 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
           FluidMarSection(
             orders: proj.activeOrders,
             administrations: _medController.administrations.toList(),
+            occurrences: _medController.occurrences.toList(),
+            fluidRecords: _medController.fluidRecords.toList(),
             onChangeBag: (order) =>
                 _openInfusionActionDialog(order, InfusionActionMode.changeBag),
             onStartBolus: _startBolus,
             onCompleteBolus: _completeBolus,
+            onPumpReading: _recordPumpReading,
+            onGiveReplacement: _giveReplacement,
           ),
 
           // Part 4: Continuous Infusions (if any)
@@ -2344,6 +2359,43 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
       );
     } catch (e) {
       Get.snackbar('Bolus Not Recorded', e is StateError ? e.message : '$e',
+          backgroundColor: const Color(0xFFDC2626), colorText: Colors.white);
+    }
+  }
+
+  Future<void> _recordPumpReading(MedicationOrder order) async {
+    final reading = await showDialog<PumpReading>(
+      context: context,
+      builder: (_) => PumpReadingDialog(order: order, bag: BagProgress.of(order, DateTime.now())),
+    );
+    if (reading == null) return;
+    try {
+      await _medController.recordPumpReading(
+        order: order,
+        bagInfusedMl: reading.bagInfusedMl,
+        notes: reading.notes,
+      );
+    } catch (e) {
+      Get.snackbar('Pump Reading Not Recorded', e is StateError ? e.message : '$e',
+          backgroundColor: const Color(0xFFDC2626), colorText: Colors.white);
+    }
+  }
+
+  Future<void> _giveReplacement(MedicationOrder order, ReplacementDose dose) async {
+    final given = await showDialog<ReplacementGiven>(
+      context: context,
+      builder: (_) => ReplacementDoseDialog(order: order, dose: dose),
+    );
+    if (given == null) return;
+    try {
+      await _medController.giveReplacement(
+        order: order,
+        dose: dose,
+        volumeMl: given.volumeMl,
+        notes: given.notes,
+      );
+    } catch (e) {
+      Get.snackbar('Replacement Not Recorded', e is StateError ? e.message : '$e',
           backgroundColor: const Color(0xFFDC2626), colorText: Colors.white);
     }
   }

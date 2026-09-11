@@ -263,6 +263,10 @@ abstract class DatabaseService {
   /// [newBag] starts a new bag of [MedicationInfusionState.bagVolumeMl]
   /// (the first start and each bag change); any other event carries the
   /// bag forward.
+  /// [pumpReadingMl] is a pump volume check: the volume the pump says has
+  /// run in from the current bag. It overrides the estimate - the bag's
+  /// latest postings take up the difference, and the MAR record notes the
+  /// reading against the estimate (docs/fluid-therapy-design.md §6.2).
   /// Only the order's status, infusion state and stop fields change, so a
   /// stale in-memory order can't clobber anything else. Returns the MAR
   /// record id.
@@ -274,6 +278,7 @@ abstract class DatabaseService {
     required MedicationOrderStatus nextStatus,
     required MedicationInfusionState nextState,
     bool newBag = false,
+    double? pumpReadingMl,
     bool stop = false,
     String? discontinuedBy,
     String? discontinuedById,
@@ -3413,6 +3418,7 @@ class MockDatabaseService implements DatabaseService {
     required MedicationOrderStatus nextStatus,
     required MedicationInfusionState nextState,
     bool newBag = false,
+    double? pumpReadingMl,
     bool stop = false,
     String? discontinuedBy,
     String? discontinuedById,
@@ -3446,6 +3452,29 @@ class MockDatabaseService implements DatabaseService {
     final prior = existing.infusionState ?? const MedicationInfusionState();
     final countedFrom = prior.countedFrom;
     final delta = prior.volumeSinceCounted(eventTime);
+    var total = prior.totalVolumeAt(eventTime);
+
+    // A pump reading replaces the estimate of what has run in from this bag.
+    double? correction;
+    String? pumpNote;
+    final bagAt = prior.bagStartedAt;
+    final bagFrom = prior.bagStartedTotalMl;
+    if (pumpReadingMl != null) {
+      if (pumpReadingMl < 0) throw StateError('A pump reading cannot be negative.');
+      if (newBag || (prior.status != 'running' && prior.status != 'paused')) {
+        throw StateError('A pump reading is taken from a running or paused infusion.');
+      }
+      if (bagAt == null || bagFrom == null) {
+        throw StateError("This bag's start isn't known - record a bag change before a pump reading.");
+      }
+      final estimated = (total ?? 0) - bagFrom;
+      correction = pumpReadingMl - estimated;
+      total = bagFrom + pumpReadingMl;
+      pumpNote = 'Pump reading ${pumpReadingMl.round()} mL from this bag; '
+          'estimated ${estimated.round()} mL; '
+          'difference ${correction >= 0 ? '+' : ''}${correction.round()} mL';
+    }
+
     if (delta != null && delta < 0) _trimAccruals(orderId, eventTime);
     final running = nextState.status == 'running';
     final updated = existing.copyWith(
@@ -3454,11 +3483,12 @@ class MockDatabaseService implements DatabaseService {
         currentRate: nextState.currentRate,
         status: nextState.status,
         pausedAtRate: nextState.pausedAtRate,
-        totalVolumeInfusedMl: prior.totalVolumeAt(eventTime),
+        totalVolumeInfusedMl: total,
         rateMlPerHr: running ? nextState.rateMlPerHr : null,
         runningSince: running ? eventTime : null,
         bagVolumeMl: newBag ? nextState.bagVolumeMl : prior.bagVolumeMl,
-        bagStartedTotalMl: newBag ? (prior.totalVolumeAt(eventTime) ?? 0) : prior.bagStartedTotalMl,
+        bagStartedTotalMl: newBag ? (total ?? 0) : prior.bagStartedTotalMl,
+        bagStartedAt: newBag ? eventTime : prior.bagStartedAt,
       ),
       stopAt: stop ? eventTime : null,
       discontinuedAt: stop ? eventTime : null,
@@ -3475,8 +3505,19 @@ class MockDatabaseService implements DatabaseService {
       );
     }
 
+    // What this event adds to the balance: the run since it was last
+    // counted, and any pump correction.
+    final added = (delta != null && delta > 0 ? delta : 0.0) + (correction ?? 0.0);
     final adminId = _insertAdministration(
-      administration.copyWith(volumeMl: delta != null && delta > 0 ? delta : null),
+      administration.copyWith(
+        volumeMl: added > 0 ? added : null,
+        notes: pumpNote == null
+            ? administration.notes
+            : [
+                if (administration.notes != null && administration.notes!.isNotEmpty) administration.notes!,
+                pumpNote,
+              ].join(' • '),
+      ),
     );
     if (delta != null && delta > 0 && countedFrom != null) {
       _fluidRecords.add(FluidPosting.entry(
@@ -3490,8 +3531,65 @@ class MockDatabaseService implements DatabaseService {
         recordedById: administration.administeredById,
       ).copyWith(id: 'fluid_${DateTime.now().microsecondsSinceEpoch}'));
     }
+    if (correction != null && correction != 0) {
+      _correctBagPostings(updated, bagAt!, eventTime, correction, adminId);
+    }
     await logMedicationOrderAction(actionLog);
     return adminId;
+  }
+
+  /// Makes this bag's postings of [order], from [bagAt] to [upTo], add up to
+  /// what the pump read: [correction] mL more (onto the latest) or fewer
+  /// (taken off the latest first), as record_infusion_event does.
+  void _correctBagPostings(
+    MedicationOrder order,
+    DateTime bagAt,
+    DateTime upTo,
+    double correction,
+    String administrationId,
+  ) {
+    final rows = [
+      for (var i = 0; i < _fluidRecords.length; i++)
+        if (_fluidRecords[i] case final r
+            when r.medicationOrderId == order.id &&
+                r.status == FluidRecordStatus.active &&
+                r.coversFrom != null &&
+                r.coversTo != null &&
+                !r.coversFrom!.isBefore(bagAt) &&
+                !r.coversTo!.isAfter(upTo))
+          i,
+    ]..sort((a, b) => _fluidRecords[b].coversTo!.compareTo(_fluidRecords[a].coversTo!));
+    if (correction > 0) {
+      if (rows.isNotEmpty) {
+        final r = _fluidRecords[rows.first];
+        _fluidRecords[rows.first] = r.copyWith(volume: r.volume + correction);
+      } else if (bagAt.isBefore(upTo)) {
+        _fluidRecords.add(FluidPosting.entry(
+          order,
+          volume: correction,
+          timestamp: upTo,
+          continuous: true,
+          administrationId: administrationId,
+          coversFrom: bagAt,
+          coversTo: upTo,
+        ).copyWith(id: 'fluid_pump_${upTo.microsecondsSinceEpoch}'));
+      } else {
+        throw StateError('Nothing has run from this bag yet to check against the pump.');
+      }
+      return;
+    }
+    var left = -correction;
+    for (final i in rows) {
+      if (left <= 0) break;
+      final r = _fluidRecords[i];
+      if (r.volume <= left) {
+        _fluidRecords[i] = r.copyWith(status: FluidRecordStatus.cancelled);
+        left -= r.volume;
+      } else {
+        _fluidRecords[i] = r.copyWith(volume: r.volume - left);
+        left = 0;
+      }
+    }
   }
 
   @override

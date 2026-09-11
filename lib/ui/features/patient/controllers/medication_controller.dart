@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:intl/intl.dart';
 import '../../../../data/models/clinical_plan_model.dart';
 import '../../../../data/models/medication_models.dart';
 import '../../../../data/models/staged_medication_change.dart';
@@ -10,6 +11,7 @@ import '../../../../data/services/database_service.dart';
 import '../../../../data/services/medication_scheduler_service.dart';
 import '../../../../data/services/clinical_plan_templates.dart';
 import '../../../../data/models/fluid_mar.dart';
+import '../../../../data/models/fluid_record.dart';
 
 /// Thrown by [MedicationController.recordAdministration] when a PRN dose
 /// would exceed its configured interval/dose-count/cumulative-amount
@@ -40,6 +42,9 @@ class MedicationController extends GetxController {
   final RxList<MedicationAdministrationRecord> administrations =
       <MedicationAdministrationRecord>[].obs;
   final RxList<DoseOccurrence> occurrences = <DoseOccurrence>[].obs;
+  // The encounter's fluid balance, for replacement doses worked out from
+  // the losses charted.
+  final RxList<FluidRecord> fluidRecords = <FluidRecord>[].obs;
   final Rxn<MedicationChartProjection> chartProjection =
       Rxn<MedicationChartProjection>();
 
@@ -61,6 +66,7 @@ class MedicationController extends GetxController {
   StreamSubscription<List<MedicationOrder>>? _ordersSub;
   StreamSubscription<List<MedicationAdministrationRecord>>? _adminsSub;
   StreamSubscription<List<DoseOccurrence>>? _occurrencesSub;
+  StreamSubscription<List<FluidRecord>>? _fluidSub;
   Worker? _ordersWorker;
   Worker? _adminsWorker;
   Worker? _occurrencesWorker;
@@ -119,6 +125,7 @@ class MedicationController extends GetxController {
     orders.clear();
     administrations.clear();
     occurrences.clear();
+    fluidRecords.clear();
     chartProjection.value = null;
 
     // Subscribed manually (not via RxList.bindStream) so we get a real
@@ -130,6 +137,7 @@ class MedicationController extends GetxController {
         .getMedicationAdministrationsForEncounterStream(encounterId)
         .listen(administrations.assignAll);
     _occurrencesSub = _db.getDoseOccurrencesForEncounterStream(encounterId).listen(occurrences.assignAll);
+    _fluidSub = _db.getFluidRecordsForEncounterStream(encounterId).listen(fluidRecords.assignAll);
 
     // Batch update chart projection when any stream changes
     _ordersWorker = ever(orders, (_) => _scheduleProjectionUpdate());
@@ -144,12 +152,14 @@ class MedicationController extends GetxController {
     _ordersSub?.cancel();
     _adminsSub?.cancel();
     _occurrencesSub?.cancel();
+    _fluidSub?.cancel();
     _ordersWorker?.dispose();
     _adminsWorker?.dispose();
     _occurrencesWorker?.dispose();
     _ordersSub = null;
     _adminsSub = null;
     _occurrencesSub = null;
+    _fluidSub = null;
     _ordersWorker = null;
     _adminsWorker = null;
     _occurrencesWorker = null;
@@ -1167,6 +1177,107 @@ class MedicationController extends GetxController {
           ' • Reassessment: $reassessment',
       eventType: BolusProgress.completeEvent,
       volumeMl: volumeMl,
+    );
+  }
+
+  /// A pump volume check (docs/fluid-therapy-design.md §6.2): [bagInfusedMl]
+  /// is what the pump says has run in from the current bag. It overrides
+  /// the estimate - the difference is booked to the fluid balance and noted
+  /// on the MAR - and leaves the infusion as it was.
+  Future<String> recordPumpReading({
+    required MedicationOrder order,
+    required double bagInfusedMl,
+    DateTime? at,
+    String? notes,
+  }) async {
+    final state = order.infusionState;
+    if (state == null || (state.status != 'running' && state.status != 'paused')) {
+      throw StateError('A pump reading is taken from a running or paused infusion.');
+    }
+    final eventTime = at ?? DateTime.now();
+    final activeUser = Get.isRegistered<AuthController>() ? Get.find<AuthController>().user.value : null;
+    final reading = '${_fmtMl(bagInfusedMl)} mL';
+    final adminId = await _db.recordInfusionEvent(
+      administration: MedicationAdministrationRecord(
+        id: '',
+        medicationOrderId: order.id,
+        medicationName: order.medicationName,
+        patientId: order.patientId,
+        encounterId: order.encounterId,
+        scheduledTime: eventTime,
+        administeredTime: eventTime,
+        administeredById: activeUser?.uid,
+        doseGiven: 'Pump reading $reading',
+        administeredDoseUnit: 'mL',
+        routeUsed: order.route,
+        status: AdministrationStatus.given,
+        notes: notes != null && notes.isNotEmpty ? notes : null,
+        createdAt: DateTime.now(),
+        eventType: 'volumeCheck',
+        rateMlPerHr: state.rateMlPerHr,
+      ),
+      actionLog: MedicationOrderActionLog(
+        id: '',
+        medicationOrderId: order.id,
+        medicationName: order.medicationName,
+        actionType: MedicationOrderActionType.adjust,
+        performedById: activeUser?.uid,
+        performedAt: eventTime,
+        reason: 'Pump volume check: $reading from this bag',
+      ),
+      eventTime: eventTime,
+      requiredCurrentStatuses: [order.status],
+      nextStatus: order.status,
+      nextState: MedicationInfusionState(
+        currentRate: state.currentRate,
+        status: state.status,
+        pausedAtRate: state.pausedAtRate,
+        rateMlPerHr: state.rateMlPerHr,
+      ),
+      pumpReadingMl: bagInfusedMl,
+    );
+    _scheduleProjectionUpdate();
+    _showSnackbar(
+      'Pump Reading Recorded',
+      '${order.medicationName}: $reading from this bag',
+      backgroundColor: const Color(0xFF059669),
+      colorText: Colors.white,
+      duration: const Duration(seconds: 3),
+    );
+    return adminId;
+  }
+
+  /// Gives a replacement [dose] of [order]: [volumeMl] - the losses in its
+  /// window times the ratio, unless the nurse changed it - posted to the
+  /// fluid balance. With nothing to replace, the dose is recorded as held.
+  Future<String> giveReplacement({
+    required MedicationOrder order,
+    required ReplacementDose dose,
+    required double volumeMl,
+    DateTime? at,
+    String? notes,
+  }) {
+    final window = '${DateFormat('HH:mm').format(dose.windowFrom)}-${DateFormat('HH:mm').format(dose.windowTo)}';
+    final losses = '${dose.output.displayName.toLowerCase()} losses ${_fmtMl(dose.lostMl)} mL ($window)';
+    final given = volumeMl > 0;
+    return recordAdministration(
+      medicationOrderId: order.id,
+      doseOccurrenceId: dose.occurrence.id,
+      patientId: order.patientId,
+      encounterId: order.encounterId,
+      scheduledTime: dose.occurrence.scheduledDateTime,
+      administeredTime: at,
+      doseGiven: _fmtMl(volumeMl),
+      administeredDoseUnit: 'mL',
+      routeUsed: order.route,
+      status: given ? AdministrationStatus.given : AdministrationStatus.held,
+      reasonNotGiven: given ? null : 'No ${dose.output.displayName.toLowerCase()} losses to replace ($window)',
+      notes: [
+        'Replacing $losses at ${_fmtMl(dose.ratio)}:1',
+        if (given && (volumeMl - dose.volumeMl).abs() > 0.5) 'computed ${_fmtMl(dose.volumeMl)} mL',
+        if (notes != null && notes.isNotEmpty) notes,
+      ].join(' • '),
+      volumeMl: given ? volumeMl : null,
     );
   }
 

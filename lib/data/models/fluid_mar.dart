@@ -1,3 +1,7 @@
+import 'package:collection/collection.dart';
+
+import 'fluid_calculators.dart';
+import 'fluid_record.dart';
 import 'medication_models.dart';
 
 // Where a fluid stands at the bedside (docs/fluid-therapy-design.md §6):
@@ -108,5 +112,79 @@ class BolusProgress {
       completed: completed,
       allowed: 1 + (order.fluidProfile?.maxRepeats ?? 0),
     );
+  }
+}
+
+/// A replacement dose (docs/fluid-therapy-design.md §6.1): the losses charted
+/// in the window before it is due, and the volume to give for them. The
+/// window runs from the previous dose (exclusive) to this one (inclusive),
+/// so a loss is replaced once.
+class ReplacementDose {
+  final DoseOccurrence occurrence;
+  final FluidCategory output;
+  final DateTime windowFrom;
+  final DateTime windowTo;
+  final double lostMl;
+  final double ratio;
+
+  const ReplacementDose({
+    required this.occurrence,
+    required this.output,
+    required this.windowFrom,
+    required this.windowTo,
+    required this.lostMl,
+    required this.ratio,
+  });
+
+  double get volumeMl => lostMl * ratio;
+
+  bool isDue(DateTime now) => !windowTo.isAfter(now);
+
+  /// A fluid given every few hours for the losses charted since the last dose.
+  static bool isReplacementOrder(MedicationOrder order) =>
+      order.therapyCategory != TherapyCategory.medication &&
+      order.fluidProfile?.purpose == FluidPurpose.replacement &&
+      order.schedule.kind == ScheduleKind.fixedInterval;
+
+  /// The losses [order] replaces, or null when it doesn't say.
+  static FluidCategory? outputOf(MedicationOrder order) =>
+      FluidCategory.values.firstWhereOrNull((c) => c.name == order.fluidProfile?.replaceOutput);
+
+  static int windowHoursOf(MedicationOrder order) =>
+      order.fluidProfile?.replacementWindowHours ?? order.schedule.intervalHours ?? 4;
+
+  /// The dose [order] gives at [occurrence], from the losses in [records].
+  static ReplacementDose? forOccurrence(
+    MedicationOrder order,
+    DoseOccurrence occurrence,
+    List<FluidRecord> records,
+  ) {
+    final output = outputOf(order);
+    if (output == null) return null;
+    final hours = windowHoursOf(order);
+    final to = occurrence.scheduledDateTime;
+    return ReplacementDose(
+      occurrence: occurrence,
+      output: output,
+      windowFrom: to.subtract(Duration(hours: hours)),
+      windowTo: to,
+      lostMl: FluidCalc.replacementVolumeMl(records, output: output, hours: hours, until: to),
+      ratio: order.fluidProfile?.replacementRatio ?? 1,
+    );
+  }
+
+  /// The earliest dose of [order] still to give, or null when none is.
+  static ReplacementDose? next(
+    MedicationOrder order,
+    Iterable<DoseOccurrence> occurrences,
+    List<FluidRecord> records,
+  ) {
+    final pending = occurrences
+        .where((o) =>
+            o.medicationOrderId == order.id &&
+            o.administrationEventId == null &&
+            (o.status == DoseOccurrenceStatus.scheduled || o.status == DoseOccurrenceStatus.due))
+        .sorted((a, b) => a.scheduledDateTime.compareTo(b.scheduledDateTime));
+    return pending.isEmpty ? null : forOccurrence(order, pending.first, records);
   }
 }

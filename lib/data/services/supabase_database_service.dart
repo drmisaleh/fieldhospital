@@ -2122,6 +2122,7 @@ class SupabaseDatabaseService implements DatabaseService {
     required MedicationOrderStatus nextStatus,
     required MedicationInfusionState nextState,
     bool newBag = false,
+    double? pumpReadingMl,
     bool stop = false,
     String? discontinuedBy,
     String? discontinuedById,
@@ -2142,7 +2143,11 @@ class SupabaseDatabaseService implements DatabaseService {
         'p_event_time': AppDateTimeUtils.toUtcIsoRequired(eventTime),
         'p_required_statuses': [for (final s in requiredCurrentStatuses) s.name],
         'p_next_status': nextStatus.name,
-        'p_next_state': {...nextState.toMap(), if (newBag) 'newBag': true},
+        'p_next_state': {
+          ...nextState.toMap(),
+          if (newBag) 'newBag': true,
+          'pumpReadingMl': ?pumpReadingMl,
+        },
         'p_administration': administrationRow,
         'p_action': _toRow(actionLog.toMap(), drop: {'id'}),
         'p_stop': stop

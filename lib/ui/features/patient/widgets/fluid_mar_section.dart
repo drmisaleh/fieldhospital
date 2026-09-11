@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../data/models/fluid_mar.dart';
+import '../../../../data/models/fluid_record.dart';
 import '../../../../data/models/medication_models.dart';
 
 String _fmt(double v) => v == v.roundToDouble() ? v.toInt().toString() : v.toStringAsFixed(1);
@@ -60,16 +61,22 @@ class FluidPurposeBadge extends StatelessWidget {
 
 /// The MAR's fluids at a glance (docs/fluid-therapy-design.md §6.1): each
 /// running or paused fluid's bag - how much has run in, when it will run out,
-/// a prompt before it does - and each bolus to start, running or to complete.
-/// Drug infusions and a fluid's own start/titrate/pause/stop controls stay in
-/// the Continuous Infusions section.
+/// a prompt before it does, and a pump reading to check it against - each
+/// bolus to start, running or to complete, and each replacement dose with
+/// the losses it replaces. Drug infusions and a fluid's own
+/// start/titrate/pause/stop controls stay in the Continuous Infusions
+/// section.
 class FluidMarSection extends StatelessWidget {
   final List<MedicationOrder> orders;
   final List<MedicationAdministrationRecord> administrations;
+  final List<DoseOccurrence> occurrences;
+  final List<FluidRecord> fluidRecords;
   final DateTime? now;
   final void Function(MedicationOrder order) onChangeBag;
   final void Function(MedicationOrder order) onStartBolus;
   final void Function(MedicationOrder order) onCompleteBolus;
+  final void Function(MedicationOrder order)? onPumpReading;
+  final void Function(MedicationOrder order, ReplacementDose dose)? onGiveReplacement;
 
   const FluidMarSection({
     super.key,
@@ -78,6 +85,10 @@ class FluidMarSection extends StatelessWidget {
     required this.onChangeBag,
     required this.onStartBolus,
     required this.onCompleteBolus,
+    this.occurrences = const [],
+    this.fluidRecords = const [],
+    this.onPumpReading,
+    this.onGiveReplacement,
     this.now,
   });
 
@@ -94,7 +105,12 @@ class FluidMarSection extends StatelessWidget {
         if (o.status == MedicationOrderStatus.active && BolusProgress.isBolusOrder(o))
           (o, BolusProgress.of(o, administrations)),
     ].where((b) => !b.$2.isFinished).toList();
-    if (bags.isEmpty && boluses.isEmpty) return const SizedBox.shrink();
+    final replacements = <(MedicationOrder, ReplacementDose)>[
+      for (final o in orders)
+        if (o.status == MedicationOrderStatus.active && ReplacementDose.isReplacementOrder(o))
+          if (ReplacementDose.next(o, occurrences, fluidRecords) case final dose?) (o, dose),
+    ];
+    if (bags.isEmpty && boluses.isEmpty && replacements.isEmpty) return const SizedBox.shrink();
 
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
@@ -119,6 +135,7 @@ class FluidMarSection extends StatelessWidget {
           const Divider(height: 1),
           for (final (order, bag) in bags) _bagRow(order, bag, at),
           for (final (order, bolus) in boluses) _bolusRow(order, bolus, at),
+          for (final (order, dose) in replacements) _replacementRow(order, dose, at),
         ],
       ),
     );
@@ -183,6 +200,12 @@ class FluidMarSection extends StatelessWidget {
                   style: TextStyle(fontSize: 12, color: colour, fontWeight: FontWeight.w600),
                 ),
               ),
+              if (onPumpReading != null)
+                TextButton.icon(
+                  icon: const Icon(LucideIcons.gauge, size: 14),
+                  label: const Text('Pump reading'),
+                  onPressed: () => onPumpReading!(order),
+                ),
               if (running && (dueSoon || bag.isEmpty))
                 TextButton.icon(
                   icon: const Icon(LucideIcons.refreshCw, size: 14),
@@ -245,6 +268,273 @@ class FluidMarSection extends StatelessWidget {
             ),
         ],
       ),
+    );
+  }
+
+  Widget _replacementRow(MedicationOrder order, ReplacementDose dose, DateTime at) {
+    final due = dose.isDue(at);
+    final time = DateFormat('HH:mm').format(dose.windowTo);
+    final window = '${DateFormat('HH:mm').format(dose.windowFrom)}-$time';
+    final losses = '${dose.output.displayName} ${_fmt(dose.lostMl)} mL ($window)';
+    final status = due
+        ? 'Due $time: $losses → give ${_fmt(dose.volumeMl)} mL'
+        : 'Next $time: $losses so far';
+    return Padding(
+      key: ValueKey('fluid-replacement-${order.id}'),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _title(order, 'every ${ReplacementDose.windowHoursOf(order)} h, ${_fmt(dose.ratio)}:1'),
+                const SizedBox(height: 4),
+                Text(status,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: due ? const Color(0xFF7C3AED) : Colors.grey.shade700,
+                    )),
+              ],
+            ),
+          ),
+          if (due && onGiveReplacement != null)
+            FilledButton.icon(
+              icon: const Icon(LucideIcons.repeat, size: 14),
+              label: const Text('Give replacement'),
+              onPressed: () => onGiveReplacement!(order, dose),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// What [PumpReadingDialog] records: the volume the pump says has run in
+/// from the current bag.
+class PumpReading {
+  final double bagInfusedMl;
+  final String? notes;
+
+  const PumpReading(this.bagInfusedMl, this.notes);
+}
+
+/// A pump volume check: the nurse reads the pump's volume infused for the
+/// current bag, which replaces the estimate.
+class PumpReadingDialog extends StatefulWidget {
+  final MedicationOrder order;
+  final BagProgress? bag;
+
+  const PumpReadingDialog({super.key, required this.order, this.bag});
+
+  @override
+  State<PumpReadingDialog> createState() => _PumpReadingDialogState();
+}
+
+class _PumpReadingDialogState extends State<PumpReadingDialog> {
+  final _reading = TextEditingController();
+  final _notes = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _reading.dispose();
+    _notes.dispose();
+    super.dispose();
+  }
+
+  double? get _value => double.tryParse(_reading.text.trim());
+
+  void _save() {
+    final value = _value;
+    if (value == null || value < 0) {
+      setState(() => _error = 'Enter the volume the pump shows for this bag, in mL.');
+      return;
+    }
+    final notes = _notes.text.trim();
+    Navigator.of(context).pop(PumpReading(value, notes.isEmpty ? null : notes));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bag = widget.bag;
+    final value = _value;
+    final difference = bag != null && value != null ? value - bag.infusedMl : null;
+    final overBag = bag != null && value != null && value > bag.bagVolumeMl;
+    return AlertDialog(
+      title: Text('Pump reading - ${widget.order.medicationName}'),
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (bag != null)
+              Text(
+                'Estimated from the rate: ${_fmt(bag.infusedMl.roundToDouble())} of '
+                '${_fmt(bag.bagVolumeMl)} mL from this bag.',
+                style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
+              ),
+            const SizedBox(height: 12),
+            TextField(
+              key: const Key('pump-reading'),
+              controller: _reading,
+              autofocus: true,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
+              onChanged: (_) => setState(() => _error = null),
+              decoration: const InputDecoration(
+                labelText: 'Volume infused from this bag (pump) *',
+                suffixText: 'mL',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+            if (difference != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                'The balance will be corrected by ${difference >= 0 ? '+' : ''}${_fmt(difference.roundToDouble())} mL.',
+                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+              ),
+            ],
+            if (overBag) ...[
+              const SizedBox(height: 4),
+              const Text(
+                'That is more than the bag holds - check the reading.',
+                style: TextStyle(fontSize: 12, color: Color(0xFFD97706)),
+              ),
+            ],
+            const SizedBox(height: 12),
+            TextField(
+              controller: _notes,
+              decoration: const InputDecoration(
+                labelText: 'Notes',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 12),
+              Text(_error!, style: const TextStyle(color: Color(0xFFDC2626), fontSize: 12)),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
+        FilledButton(onPressed: _save, child: const Text('Record')),
+      ],
+    );
+  }
+}
+
+/// What [ReplacementDoseDialog] records: the volume given (0 when there was
+/// nothing to replace).
+class ReplacementGiven {
+  final double volumeMl;
+  final String? notes;
+
+  const ReplacementGiven(this.volumeMl, this.notes);
+}
+
+/// Gives a replacement dose, prefilled with the losses charted in its window
+/// times the ratio.
+class ReplacementDoseDialog extends StatefulWidget {
+  final MedicationOrder order;
+  final ReplacementDose dose;
+
+  const ReplacementDoseDialog({super.key, required this.order, required this.dose});
+
+  @override
+  State<ReplacementDoseDialog> createState() => _ReplacementDoseDialogState();
+}
+
+class _ReplacementDoseDialogState extends State<ReplacementDoseDialog> {
+  late final TextEditingController _volume;
+  final _notes = TextEditingController();
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _volume = TextEditingController(text: _fmt(widget.dose.volumeMl.roundToDouble()));
+  }
+
+  @override
+  void dispose() {
+    _volume.dispose();
+    _notes.dispose();
+    super.dispose();
+  }
+
+  double? get _value => double.tryParse(_volume.text.trim());
+
+  void _save() {
+    final value = _value;
+    if (value == null || value < 0) {
+      setState(() => _error = 'Enter the volume given, in mL - 0 if there was nothing to replace.');
+      return;
+    }
+    final notes = _notes.text.trim();
+    Navigator.of(context).pop(ReplacementGiven(value, notes.isEmpty ? null : notes));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dose = widget.dose;
+    final window = '${DateFormat('HH:mm').format(dose.windowFrom)}-${DateFormat('HH:mm').format(dose.windowTo)}';
+    final nothing = _value == 0;
+    return AlertDialog(
+      title: Text('Replacement - ${widget.order.medicationName}'),
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              '${dose.output.displayName} losses charted $window: ${_fmt(dose.lostMl)} mL.\n'
+              'Replace ${_fmt(dose.ratio)}:1 → ${_fmt(dose.volumeMl)} mL.',
+              style: TextStyle(fontSize: 13, color: Colors.grey.shade800),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              key: const Key('replacement-volume'),
+              controller: _volume,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
+              onChanged: (_) => setState(() => _error = null),
+              decoration: const InputDecoration(
+                labelText: 'Volume to give *',
+                suffixText: 'mL',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _notes,
+              decoration: const InputDecoration(
+                labelText: 'Notes',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 12),
+              Text(_error!, style: const TextStyle(color: Color(0xFFDC2626), fontSize: 12)),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
+        FilledButton(
+          onPressed: _save,
+          child: Text(nothing ? 'Record nothing to replace' : 'Record given'),
+        ),
+      ],
     );
   }
 }

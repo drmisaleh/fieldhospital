@@ -580,7 +580,7 @@ the built-in list.
 ### Phase 3a status: implemented 2026-09-11 (not yet committed or deployed)
 
 Phase 3 is split: **3a** covers bags, boluses and badges, done here. **3b**
-covers pump volume checks and replacement-dose tasks.
+covers pump volume checks and replacement-dose tasks (below).
 
 - **Bags.** `infusion_state` keeps `bagVolumeMl`, and `bagStartedTotalMl`, the
   running total when the bag went up. `record_infusion_event` sets them at the
@@ -614,6 +614,41 @@ covers pump volume checks and replacement-dose tasks.
     there.
   - Pump volume checks and replacement tasks are Phase 3b; transfusion
     bedside steps are Phase 4.
+  - The migration has not been run against a database.
+
+### Phase 3b status: implemented 2026-09-11 (not yet committed or deployed)
+
+- **Pump volume checks** (migration `20260911200000`):
+  - Each bag row in the Fluids section has a "Pump reading" button. The
+    nurse enters the pump's volume infused for the current bag; the dialog
+    shows the estimate and the correction it will make, and warns when the
+    reading is more than the bag holds.
+  - `record_infusion_event` takes it as `p_next_state.pumpReadingMl` (a
+    `volumeCheck` MAR event). The bag's total becomes the reading, and this
+    bag's postings take up the difference: added onto the latest, or taken
+    off the latest first. The MAR record carries the volume the event added
+    and notes the reading, the estimate and the difference.
+  - `infusion_state` keeps `bagStartedAt`, so a reading touches only the
+    current bag's postings. A bag hung before this build has none; a
+    reading on it is refused until its next bag change.
+  - The infusion is left as it was: same status, rate and bag.
+- **Replacement doses** (`ReplacementDose` in `fluid_mar.dart`):
+  - Each dose replaces the losses of the order's output (NG, drain, stoma,
+    stool, …) charted in the window before it: after the previous dose, up
+    to and including this one, so a loss is replaced once. Volume = losses
+    × ratio.
+  - The Fluids section shows the next dose: the losses so far, or, once
+    due, what to give, with "Give replacement". Tapping the dose in the
+    scheduled grid opens the same dialog, prefilled with the computed
+    volume, which the nurse can change.
+  - The volume given posts to the balance as a MAR dose. With nothing to
+    replace (0 mL), the dose is recorded as held, "no losses to replace".
+  - `MedicationController` now follows the encounter's fluid records for
+    this.
+- **Known gaps:**
+  - The MAR's own dose dialog still shows the estimated first dose for a
+    replacement order reached another way (e.g. from the occurrence
+    details); the grid and the Fluids section use the computed volume.
   - The migration has not been run against a database.
 
 ## 10. Verification

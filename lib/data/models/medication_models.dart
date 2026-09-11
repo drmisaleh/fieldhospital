@@ -679,6 +679,7 @@ class MedicationInfusionState {
   final DateTime? accruedUntil; // how far the hourly count has counted the current run — null until it has
   final double? bagVolumeMl; // the current bag's volume, from the start or last bag change
   final double? bagStartedTotalMl; // totalVolumeInfusedMl when the current bag went up
+  final DateTime? bagStartedAt; // when the current bag went up
 
   const MedicationInfusionState({
     this.currentRate,
@@ -690,6 +691,7 @@ class MedicationInfusionState {
     this.accruedUntil,
     this.bagVolumeMl,
     this.bagStartedTotalMl,
+    this.bagStartedAt,
   });
 
   Map<String, dynamic> toMap() {
@@ -703,6 +705,7 @@ class MedicationInfusionState {
       'accruedUntil': AppDateTimeUtils.toUtcIso(accruedUntil),
       'bagVolumeMl': bagVolumeMl,
       'bagStartedTotalMl': bagStartedTotalMl,
+      'bagStartedAt': AppDateTimeUtils.toUtcIso(bagStartedAt),
     };
   }
 
@@ -717,6 +720,7 @@ class MedicationInfusionState {
       accruedUntil: AppDateTimeUtils.parseToLocal(map['accruedUntil']),
       bagVolumeMl: (map['bagVolumeMl'] as num?)?.toDouble(),
       bagStartedTotalMl: (map['bagStartedTotalMl'] as num?)?.toDouble(),
+      bagStartedAt: AppDateTimeUtils.parseToLocal(map['bagStartedAt']),
     );
   }
 
@@ -730,6 +734,7 @@ class MedicationInfusionState {
     Object? accruedUntil = _unset,
     double? bagVolumeMl,
     double? bagStartedTotalMl,
+    DateTime? bagStartedAt,
   }) {
     return MedicationInfusionState(
       currentRate: identical(currentRate, _unset) ? this.currentRate : currentRate as String?,
@@ -741,6 +746,7 @@ class MedicationInfusionState {
       accruedUntil: identical(accruedUntil, _unset) ? this.accruedUntil : accruedUntil as DateTime?,
       bagVolumeMl: bagVolumeMl ?? this.bagVolumeMl,
       bagStartedTotalMl: bagStartedTotalMl ?? this.bagStartedTotalMl,
+      bagStartedAt: bagStartedAt ?? this.bagStartedAt,
     );
   }
 
@@ -1376,6 +1382,7 @@ class MedicationAdministrationRecord {
     String? eventType,
     double? rateMlPerHr,
     double? volumeMl,
+    String? notes,
   }) {
     return MedicationAdministrationRecord(
       id: id ?? this.id,
@@ -1393,7 +1400,7 @@ class MedicationAdministrationRecord {
       routeUsed: routeUsed,
       status: status ?? this.status,
       reasonNotGiven: reasonNotGiven,
-      notes: notes,
+      notes: notes ?? this.notes,
       createdAt: createdAt ?? this.createdAt,
       eventType: eventType ?? this.eventType,
       rateMlPerHr: rateMlPerHr ?? this.rateMlPerHr,
