@@ -1549,52 +1549,113 @@ class SupabaseDatabaseService implements DatabaseService {
     required ClinicalPlan plan,
     required List<ClinicalAction> actions,
   }) async {
+    // One transaction: create_clinical_plan writes the plan, its actions and
+    // every medication change, or none of them. Anything refused - a second
+    // open disposition order, an action this role may not place, an order it
+    // may not change - no longer leaves the plan saved without the rest.
+    // Dose times are still calculated here, by the same scheduler as
+    // everywhere else; the function stamps each new order's id onto them.
+    //
+    // Disposition actions in a plan are orders only; they do not discharge
+    // the encounter. executeEncounterDischarge carries them out.
     final now = DateTime.now();
     final user = Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
 
-    final planWithId = plan.copyWith(
-      createdById: plan.createdById ?? user?.uid,
-      createdAt: now,
-      updatedAt: now,
+    final planRow = _toRow(
+      plan
+          .copyWith(
+            createdById: plan.createdById ?? user?.uid,
+            createdAt: now,
+            updatedAt: now,
+          )
+          .toMap(),
+      drop: {'id'},
     );
 
-    // Matches the Firebase implementation's own semantics exactly: the plan
-    // is committed first and on its own, then each action is processed —
-    // medication actions sequentially (each needs the previous state),
-    // non-medication actions batched as one insert. This was never fully
-    // atomic in Firestore either (medication actions ran outside its batch,
-    // per that method's own doc comment), so this isn't a new race.
-    final planRow = _toRow(planWithId.toMap(), drop: {'id'});
-    final insertedPlan = await _db.from('plans').insert(planRow).select('id').single();
-    final planId = insertedPlan['id'] as String;
-
-    final nonMedicationRows = <Map<String, dynamic>>[];
+    final actionRows = <Map<String, dynamic>>[];
+    final medicationOps = <Map<String, dynamic>>[];
     for (final action in actions) {
       if (action is MedicationActionOrder) {
-        await _processMedicationAction(
-          action,
-          planId,
-          user?.name ?? 'Clinician',
-          user?.uid,
-        );
+        final op = _medicationPlanOp(action, clinicianName: user?.name ?? 'Clinician');
+        if (op != null) medicationOps.add(op);
         continue;
       }
       final row = _actionToRow(action);
-      row['plan_id'] = planId;
       row['requested_by_id'] = action.requestedById ?? user?.uid ?? _currentUserId;
-      row['created_at'] = AppDateTimeUtils.toUtcIsoRequired(now);
-      row['updated_at'] = AppDateTimeUtils.toUtcIsoRequired(now);
-      nonMedicationRows.add(row);
-
-      // Note: Disposition actions in clinical plans are orders/intents only.
-      // They do NOT prematurely close or discharge the encounter.
-      // Bedside nurse executes the disposition via executeEncounterDischarge.
-    }
-    if (nonMedicationRows.isNotEmpty) {
-      await _db.from('actions').insert(nonMedicationRows);
+      actionRows.add(row);
     }
 
-    return planId;
+    try {
+      final planId = await _db.rpc('create_clinical_plan', params: {
+        'p_plan': planRow,
+        'p_actions': actionRows,
+        'p_medication_ops': medicationOps,
+      });
+      return planId as String;
+    } on PostgrestException catch (e) {
+      throw StateError('${e.message} The plan was not saved.');
+    }
+  }
+
+  /// One medication change in a plan, as create_clinical_plan applies it -
+  /// the five kinds that used to be written one request at a time. Returns
+  /// null for a hold, resume or stop with no order to act on, which was
+  /// skipped then too.
+  Map<String, dynamic>? _medicationPlanOp(
+    MedicationActionOrder action, {
+    required String clinicianName,
+  }) {
+    final kind = action.orderType.toLowerCase();
+    final order = action.toMedicationOrder();
+    final targetOrderId = order.id.isNotEmpty ? order.id : action.id;
+
+    // A new order's row and its doses. The doses are calculated against a
+    // placeholder id; the function stamps the real one on.
+    Map<String, dynamic> newOrder(MedicationOrder o) => {
+      'order': _toRow(o.toMap(), overrides: _medOrderToRow, drop: {'id'}),
+      'occurrences': MedicationSchedulerService.calculateDoseOccurrences(
+        o.copyWith(id: 'preview'),
+      ).map((d) => _toRow(d.toMap(), drop: {'id', 'medicationOrderId'})).toList(),
+    };
+
+    switch (kind) {
+      case 'start':
+        return {
+          'kind': 'start',
+          ...newOrder(order),
+          'medication_name': order.medicationName,
+          'reason': 'Prescription added via clinical plan',
+        };
+      case 'adjust':
+        final parentId = order.parentOrderId ?? targetOrderId;
+        return {
+          'kind': 'adjust',
+          ...newOrder(order),
+          'target_order_id': parentId.isNotEmpty ? parentId : null,
+          'medication_name': order.medicationName,
+          'reason': action.indication ?? 'Regimen adjusted in clinical plan',
+          'discontinue_reason': 'Adjusted in clinical plan',
+          'clinician_name': clinicianName,
+        };
+      case 'hold':
+      case 'resume':
+      case 'stop':
+        if (targetOrderId.isEmpty) return null;
+        const defaultReasons = {
+          'hold': 'Placed on hold via clinical plan',
+          'resume': 'Resumed via clinical plan',
+          'stop': 'Discontinued via clinical plan',
+        };
+        return {
+          'kind': kind,
+          'target_order_id': targetOrderId,
+          'medication_name': action.medication,
+          'reason': action.indication ?? defaultReasons[kind],
+          'clinician_name': clinicianName,
+        };
+      default:
+        return null;
+    }
   }
 
   @override
@@ -1666,142 +1727,6 @@ class SupabaseDatabaseService implements DatabaseService {
       });
     } on PostgrestException catch (e) {
       throw StateError(e.message);
-    }
-  }
-
-  /// Cancels every future 'scheduled' occurrence for a medication order in
-  /// one statement — a Postgres single-UPDATE equivalent of the Firebase
-  /// implementation's per-row batch (_cancelFutureScheduledOccurrences).
-  Future<void> _cancelFutureScheduledOccurrences(String medicationOrderId) async {
-    await _db
-        .from('medication_occurrences')
-        .update({'status': 'cancelled'})
-        .eq('medication_order_id', medicationOrderId)
-        .eq('status', 'scheduled')
-        .gt('scheduled_date_time', AppDateTimeUtils.toUtcIsoRequired(DateTime.now()));
-  }
-
-  Future<void> _processMedicationAction(
-    MedicationActionOrder action,
-    String planId,
-    String clinicianName, [
-    String? clinicianId,
-  ]) async {
-    final orderType = action.orderType.toLowerCase();
-    final targetOrderId =
-        action.toMedicationOrder().id.isNotEmpty ? action.toMedicationOrder().id : action.id;
-
-    if (orderType == 'start') {
-      final order = action.toMedicationOrder().copyWith(planId: planId);
-      final newId = await createMedicationOrder(order);
-      final occurrences =
-          MedicationSchedulerService.calculateDoseOccurrences(order.copyWith(id: newId));
-      if (occurrences.isNotEmpty) {
-        await saveDoseOccurrences(occurrences);
-      }
-      await logMedicationOrderAction(MedicationOrderActionLog(
-        id: '',
-        medicationOrderId: newId,
-        medicationName: order.medicationName,
-        actionType: MedicationOrderActionType.add,
-        performedById: clinicianId,
-        performedAt: DateTime.now(),
-        reason: 'Prescription added via clinical plan',
-        planId: planId,
-      ));
-    } else if (orderType == 'adjust') {
-      final newOrder = action.toMedicationOrder().copyWith(planId: planId);
-      final parentId = newOrder.parentOrderId ?? targetOrderId;
-      if (parentId.isNotEmpty) {
-        await updateMedicationOrderStatus(
-          parentId,
-          MedicationOrderStatus.discontinued,
-          clinicianName: clinicianName,
-          clinicianId: clinicianId,
-          reason: 'Adjusted in clinical plan',
-        );
-        await _cancelFutureScheduledOccurrences(parentId);
-      }
-      final newId = await createMedicationOrder(newOrder);
-      final occurrences =
-          MedicationSchedulerService.calculateDoseOccurrences(newOrder.copyWith(id: newId));
-      if (occurrences.isNotEmpty) {
-        await saveDoseOccurrences(occurrences);
-      }
-      await logMedicationOrderAction(MedicationOrderActionLog(
-        id: '',
-        medicationOrderId: newId,
-        medicationName: newOrder.medicationName,
-        actionType: MedicationOrderActionType.adjust,
-        performedById: clinicianId,
-        performedAt: DateTime.now(),
-        reason: action.indication ?? 'Regimen adjusted in clinical plan',
-        planId: planId,
-      ));
-    } else if (orderType == 'hold') {
-      if (targetOrderId.isNotEmpty) {
-        await updateMedicationOrderStatus(
-          targetOrderId,
-          MedicationOrderStatus.onHold,
-          clinicianName: clinicianName,
-          clinicianId: clinicianId,
-          reason: action.indication ?? 'Placed on hold via clinical plan',
-          planId: planId,
-        );
-        await logMedicationOrderAction(MedicationOrderActionLog(
-          id: '',
-          medicationOrderId: targetOrderId,
-          medicationName: action.medication,
-          actionType: MedicationOrderActionType.hold,
-          performedById: clinicianId,
-          performedAt: DateTime.now(),
-          reason: action.indication ?? 'Placed on hold via clinical plan',
-          planId: planId,
-        ));
-      }
-    } else if (orderType == 'resume') {
-      if (targetOrderId.isNotEmpty) {
-        await updateMedicationOrderStatus(
-          targetOrderId,
-          MedicationOrderStatus.active,
-          clinicianName: clinicianName,
-          clinicianId: clinicianId,
-          reason: action.indication ?? 'Resumed via clinical plan',
-          planId: planId,
-        );
-        await logMedicationOrderAction(MedicationOrderActionLog(
-          id: '',
-          medicationOrderId: targetOrderId,
-          medicationName: action.medication,
-          actionType: MedicationOrderActionType.resume,
-          performedById: clinicianId,
-          performedAt: DateTime.now(),
-          reason: action.indication ?? 'Resumed via clinical plan',
-          planId: planId,
-        ));
-      }
-    } else if (orderType == 'stop') {
-      if (targetOrderId.isNotEmpty) {
-        await updateMedicationOrderStatus(
-          targetOrderId,
-          MedicationOrderStatus.discontinued,
-          clinicianName: clinicianName,
-          clinicianId: clinicianId,
-          reason: action.indication ?? 'Discontinued via clinical plan',
-          planId: planId,
-        );
-        await _cancelFutureScheduledOccurrences(targetOrderId);
-        await logMedicationOrderAction(MedicationOrderActionLog(
-          id: '',
-          medicationOrderId: targetOrderId,
-          medicationName: action.medication,
-          actionType: MedicationOrderActionType.stop,
-          performedById: clinicianId,
-          performedAt: DateTime.now(),
-          reason: action.indication ?? 'Discontinued via clinical plan',
-          planId: planId,
-        ));
-      }
     }
   }
 
