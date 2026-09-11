@@ -15,6 +15,7 @@ import '../../../../data/models/outpatient_clinic.dart';
 import '../../../../data/models/ward.dart';
 import '../../../../data/models/user_profile.dart';
 import '../../../../data/repositories/auth_repository.dart';
+import '../../../../data/repositories/patient_repository.dart';
 import '../../../../data/services/clinical_plan_templates.dart';
 import '../../../../data/services/database_service.dart';
 import '../../../../data/services/service_provider.dart';
@@ -75,6 +76,10 @@ class ClinicalPlanForm extends StatefulWidget {
   /// Called when the clinician saves, discards, or closes the form.
   final ValueChanged<PlanFormExit>? onExit;
 
+  /// Optional pre-computed flag or existing plans list to check if patient already has an initial management plan.
+  final bool? hasInitialManagementPlan;
+  final List<ClinicalPlan>? existingPlans;
+
   const ClinicalPlanForm({
     super.key,
     required this.patientId,
@@ -85,6 +90,8 @@ class ClinicalPlanForm extends StatefulWidget {
     this.isErEncounter = false,
     this.initialCategory = ActionCategory.laboratory,
     this.initialPlanType,
+    this.hasInitialManagementPlan,
+    this.existingPlans,
     this.onSectionChanged,
     this.onExit,
   });
@@ -97,6 +104,9 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
   final _titleController = TextEditingController();
   final _narrativeController = TextEditingController();
   PlanType _selectedPlanType = PlanType.initialManagement;
+  bool _hasInitialManagementPlan = false;
+  StreamSubscription? _plansPatientSub;
+  StreamSubscription? _plansEncounterSub;
   bool _isSaving = false;
   bool _isNarrativeCustomized = false;
 
@@ -256,14 +266,19 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         encounterId: widget.encounterId,
         planId: '',
         isErEncounter: widget.isErEncounter,
-        mode: medAct.orderType == 'start'
-            ? UnifiedMedicationFormMode.start
-            : UnifiedMedicationFormMode.adjust,
+        mode: UnifiedMedicationFormMode.plan,
         originalOrder: medAct.toMedicationOrder(),
         onSubmit: (order, {changes, adjustmentReason}) {
           setState(() {
             _stagedActions[idx] =
-                MedicationActionOrder.fromMedicationOrder(order);
+                MedicationActionOrder.fromMedicationOrder(
+                  order,
+                  originPlanTitle: medAct.originPlanTitle,
+                  requestedBy: medAct.requestedBy,
+                  requestedById: medAct.requestedById,
+                  actionReason: adjustmentReason ?? medAct.actionReason,
+                  actionChanges: changes ?? medAct.actionChanges,
+                );
             _updateGeneratedNarrative();
           });
           Get.snackbar(
@@ -289,6 +304,9 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     setState(() {
       _editingActionIndex = idx;
       _selectedCategory = act.actionCategory;
+      if (act is DispositionActionOrder) {
+        _autoSelectDispositionPlan();
+      }
 
       if (act is LabActionOrder) {
         _labPriority = act.priority;
@@ -584,6 +602,15 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
       field.value.text = read('text.${field.key}', field.value.text);
     }
     _selectedPlanType = read('planType', _selectedPlanType);
+    if (_hasInitialManagementPlan &&
+        _selectedPlanType == PlanType.initialManagement) {
+      final oldDefaultTitle = PlanType.initialManagement.displayName;
+      _selectedPlanType = PlanType.custom;
+      if (_titleController.text.isEmpty ||
+          _titleController.text == oldDefaultTitle) {
+        _titleController.text = PlanType.custom.displayName;
+      }
+    }
     _isNarrativeCustomized = read('narrativeCustomized', _isNarrativeCustomized);
     _stagedActions
       ..clear()
@@ -710,9 +737,25 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     widget.onExit?.call(exit);
   }
 
+  DatabaseService? _resolveDb() {
+    if (Get.isRegistered<DatabaseService>()) {
+      return Get.find<DatabaseService>();
+    }
+    if (Get.isRegistered<ServiceProvider>()) {
+      return Get.find<ServiceProvider>().db;
+    }
+    if (Get.isRegistered<PatientRepository>()) {
+      return Get.find<PatientRepository>().db;
+    }
+    return null;
+  }
+
   @override
   void initState() {
     super.initState();
+    _hasInitialManagementPlan = widget.hasInitialManagementPlan ??
+        (widget.existingPlans?.any((p) => p.planType == PlanType.initialManagement) ?? false);
+
     // External referral is a disposition order to referToHospital; a link
     // naming the referral section opens that form.
     if (widget.initialCategory == ActionCategory.referral) {
@@ -722,10 +765,14 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
       _selectedCategory = widget.initialCategory;
     }
     _selectedPlanType =
-        widget.initialPlanType ??
-        (_selectedCategory == ActionCategory.disposition
-            ? PlanType.dischargePlan
-            : PlanType.initialManagement);
+        widget.initialPlanType != null &&
+                (!_hasInitialManagementPlan || widget.initialPlanType != PlanType.initialManagement)
+            ? widget.initialPlanType!
+            : (_selectedCategory == ActionCategory.disposition
+                ? PlanType.dispositionPlan
+                : (_hasInitialManagementPlan
+                    ? PlanType.custom
+                    : PlanType.initialManagement));
     _titleController.text = _selectedPlanType.displayName;
 
     final patientCtrl = Get.isRegistered<PatientController>()
@@ -779,14 +826,48 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
       }
     }
 
-    // Listen to DatabaseService stream for live diagnoses
+    void checkPlansList(List<ClinicalPlan> list) {
+      final hasInit = list.any((p) => p.planType == PlanType.initialManagement);
+      if (hasInit && !_hasInitialManagementPlan) {
+        if (mounted) {
+          setState(() {
+            _hasInitialManagementPlan = true;
+            if (_selectedPlanType == PlanType.initialManagement) {
+              final oldDefaultTitle = PlanType.initialManagement.displayName;
+              _selectedPlanType = PlanType.custom;
+              if (_titleController.text.isEmpty ||
+                  _titleController.text == oldDefaultTitle) {
+                _titleController.text = PlanType.custom.displayName;
+              }
+            }
+          });
+        } else {
+          _hasInitialManagementPlan = true;
+          if (_selectedPlanType == PlanType.initialManagement) {
+            _selectedPlanType = PlanType.custom;
+            if (_titleController.text.isEmpty ||
+                _titleController.text == PlanType.initialManagement.displayName) {
+              _titleController.text = PlanType.custom.displayName;
+            }
+          }
+        }
+      }
+    }
+
+    // Listen to DatabaseService stream for live diagnoses and clinical plans
     try {
-      final db = Get.isRegistered<DatabaseService>()
-          ? Get.find<DatabaseService>()
-          : (Get.isRegistered<ServiceProvider>()
-                ? Get.find<ServiceProvider>().db
-                : null);
+      final db = _resolveDb();
       if (db != null) {
+        if (widget.patientId.isNotEmpty) {
+          _plansPatientSub = db
+              .getPlansForPatientStream(widget.patientId)
+              .listen(checkPlansList, onError: (_) {});
+        }
+        if (widget.encounterId.isNotEmpty) {
+          _plansEncounterSub = db
+              .getPlansForEncounterStream(widget.encounterId)
+              .listen(checkPlansList, onError: (_) {});
+        }
         if (widget.encounterId.isNotEmpty) {
           _dxEncounterSub = db
               .getDiagnosesForEncounterStream(widget.encounterId)
@@ -844,6 +925,8 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
   void dispose() {
     // Leaving by any route but Save or Discard: keep what was typed.
     _syncDraft();
+    _plansPatientSub?.cancel();
+    _plansEncounterSub?.cancel();
     _dxEncounterSub?.cancel();
     _dxPatientSub?.cancel();
     _titleController.dispose();
@@ -916,7 +999,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         encounterId: widget.encounterId,
         planId: '',
         isErEncounter: widget.isErEncounter,
-        mode: UnifiedMedicationFormMode.start,
+        mode: UnifiedMedicationFormMode.plan,
         onSubmit: (order, {changes, adjustmentReason}) {
           setState(() {
             _stagedActions.add(
@@ -2113,9 +2196,15 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     );
 
     setState(() {
-      _selectedPlanType = template.planType;
+      _selectedPlanType =
+          (_hasInitialManagementPlan && template.planType == PlanType.initialManagement)
+              ? PlanType.custom
+              : template.planType;
       _titleController.text = template.title;
       _stagedActions.addAll(actions);
+      if (actions.any((a) => a is DispositionActionOrder)) {
+        _autoSelectDispositionPlan();
+      }
       _updateGeneratedNarrative();
     });
 
@@ -2587,6 +2676,9 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
       } else {
         _stagedActions.add(newAction);
       }
+      if (newAction is DispositionActionOrder) {
+        _autoSelectDispositionPlan();
+      }
       _updateGeneratedNarrative();
     });
   }
@@ -2709,6 +2801,26 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     }
   }
 
+  void _selectCategory(ActionCategory cat) {
+    setState(() {
+      _selectedCategory = cat;
+      if (cat == ActionCategory.disposition) {
+        _autoSelectDispositionPlan();
+      }
+    });
+    widget.onSectionChanged?.call(cat);
+  }
+
+  void _autoSelectDispositionPlan() {
+    if (_selectedPlanType != PlanType.dispositionPlan) {
+      final oldDefaultTitle = _selectedPlanType.displayName;
+      _selectedPlanType = PlanType.dispositionPlan;
+      if (_titleController.text.isEmpty || _titleController.text == oldDefaultTitle) {
+        _titleController.text = PlanType.dispositionPlan.displayName;
+      }
+    }
+  }
+
   Widget _buildActionCategoryMenuButton(bool isDark) {
     return Theme(
       data: Theme.of(context).copyWith(
@@ -2728,9 +2840,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
       child: PopupMenuButton<ActionCategory>(
         tooltip: 'Quick Action Menu - Select any clinical action category',
         offset: const Offset(0, 46),
-        onSelected: (cat) {
-          setState(() => _selectedCategory = cat);
-        },
+        onSelected: (cat) => _selectCategory(cat),
         child: Container(
           height: 40,
           padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -2841,8 +2951,22 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     bool isDark,
     List<OrderSetTemplate> suggestedTemplates,
   ) {
+    final availablePlanTypes = PlanType.values.where((t) {
+      if (_hasInitialManagementPlan && t == PlanType.initialManagement) {
+        return false;
+      }
+      return true;
+    }).toList();
+
+    final effectivePlanType = availablePlanTypes.contains(_selectedPlanType)
+        ? _selectedPlanType
+        : (availablePlanTypes.contains(PlanType.custom)
+            ? PlanType.custom
+            : availablePlanTypes.first);
+
     final planTypeField = DropdownButtonFormField<PlanType>(
-      initialValue: _selectedPlanType,
+      key: ValueKey(effectivePlanType),
+      initialValue: effectivePlanType,
       decoration: InputDecoration(
         labelText: 'Plan Type',
         contentPadding: const EdgeInsets.symmetric(
@@ -2853,7 +2977,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
           borderRadius: BorderRadius.circular(12),
         ),
       ),
-      items: PlanType.values.map((t) {
+      items: availablePlanTypes.map((t) {
         return DropdownMenuItem(
           value: t,
           child: Row(
@@ -3071,8 +3195,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                         ),
                         selected: isSelected,
                         selectedColor: cat.color,
-                        onSelected: (_) =>
-                            setState(() => _selectedCategory = cat),
+                        onSelected: (_) => _selectCategory(cat),
                       ),
                     );
                   }).toList(),
@@ -5824,6 +5947,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                 onTap: () {
                   setState(() {
                     _selectedDisposition = opt.$1;
+                    _autoSelectDispositionPlan();
                     if (opt.$1 == EncounterDisposition.scheduleOpd &&
                         _dispositionClinic == null &&
                         clinics.isNotEmpty) {
@@ -6459,20 +6583,23 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
             ],
           ),
           const SizedBox(height: 10),
-          CheckboxListTile(
-            title: const Text(
-              'Daycare / Ambulatory Admission',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+          Material(
+            color: Colors.transparent,
+            child: CheckboxListTile(
+              title: const Text(
+                'Daycare / Ambulatory Admission',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+              ),
+              subtitle: const Text(
+                'For day procedures or short-stay observations',
+                style: TextStyle(fontSize: 10),
+              ),
+              value: _dispositionIsDaycare,
+              onChanged: (val) =>
+                  setState(() => _dispositionIsDaycare = val ?? false),
+              controlAffinity: ListTileControlAffinity.leading,
+              contentPadding: EdgeInsets.zero,
             ),
-            subtitle: const Text(
-              'For day procedures or short-stay observations',
-              style: TextStyle(fontSize: 10),
-            ),
-            value: _dispositionIsDaycare,
-            onChanged: (val) =>
-                setState(() => _dispositionIsDaycare = val ?? false),
-            controlAffinity: ListTileControlAffinity.leading,
-            contentPadding: EdgeInsets.zero,
           ),
           const SizedBox(height: 10),
           if (!_dispositionIsImmediate) ...[

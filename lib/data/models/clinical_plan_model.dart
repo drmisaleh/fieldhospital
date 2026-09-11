@@ -8,7 +8,7 @@ enum PlanType {
   wardRoundPlan,
   icuPlan,
   postOpPlan,
-  dischargePlan,
+  dispositionPlan,
   followUpPlan,
   custom;
 
@@ -24,8 +24,8 @@ enum PlanType {
         return 'ICU Plan';
       case PlanType.postOpPlan:
         return 'Post-operative Plan';
-      case PlanType.dischargePlan:
-        return 'Discharge Plan';
+      case PlanType.dispositionPlan:
+        return 'Disposition Plan';
       case PlanType.followUpPlan:
         return 'Follow-up Plan';
       case PlanType.custom:
@@ -45,7 +45,7 @@ enum PlanType {
         return LucideIcons.heartPulse;
       case PlanType.postOpPlan:
         return LucideIcons.scissors;
-      case PlanType.dischargePlan:
+      case PlanType.dispositionPlan:
         return LucideIcons.logOut;
       case PlanType.followUpPlan:
         return LucideIcons.calendarCheck;
@@ -66,7 +66,7 @@ enum PlanType {
         return const Color(0xFFDC2626); // Red
       case PlanType.postOpPlan:
         return const Color(0xFFD97706); // Amber
-      case PlanType.dischargePlan:
+      case PlanType.dispositionPlan:
         return const Color(0xFF4F46E5); // Indigo
       case PlanType.followUpPlan:
         return const Color(0xFF0891B2); // Cyan
@@ -78,6 +78,9 @@ enum PlanType {
   static PlanType fromString(String? val) {
     if (val == null || val.isEmpty) return PlanType.initialManagement;
     final lower = val.toLowerCase();
+    if (lower == 'dischargeplan' || lower == 'discharge' || lower == 'discharge plan') {
+      return PlanType.dispositionPlan;
+    }
     for (final t in PlanType.values) {
       if (t.name.toLowerCase() == lower || t.displayName.toLowerCase() == lower) {
         return t;

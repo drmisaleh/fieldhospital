@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
+import 'package:icrc_fieldhospital/data/models/clinical_plan_model.dart';
 import 'package:icrc_fieldhospital/data/models/user_profile.dart';
 import 'package:icrc_fieldhospital/data/repositories/auth_repository.dart';
 import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
@@ -374,5 +375,289 @@ void main() {
       await settle(tester);
     },
   );
+
+  testWidgets(
+    'selecting disposition category or action automatically chooses disposition plan',
+    (tester) async {
+      tester.view.physicalSize = const Size(1400, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await signInAs(tester, 'doctor');
+
+      await tester.pumpWidget(
+        const GetMaterialApp(
+          home: Scaffold(
+            body: ClinicalPlanForm(
+              patientId: 'p1',
+              encounterId: 'e1',
+            ),
+          ),
+        ),
+      );
+
+      // Initially Plan Type is Initial Management Plan
+      expect(find.text('Initial Management Plan'), findsAtLeastNWidgets(1));
+
+      // Open Quick Select menu and select Disposition
+      final quickSelect = find.text('Quick Select');
+      await tester.ensureVisible(quickSelect);
+      await tester.tap(quickSelect);
+      await tester.pumpAndSettle();
+
+      final dispItem = find.widgetWithText(
+        PopupMenuItem<ActionCategory>,
+        'Disposition / Referral',
+      );
+      expect(dispItem, findsOneWidget);
+      await tester.tap(dispItem);
+      await tester.pumpAndSettle();
+
+      // Plan type and title must automatically become Disposition Plan
+      expect(find.text('Disposition Plan'), findsAtLeastNWidgets(1));
+
+      // Tap an option card in the disposition form (e.g. Inpatient Admission)
+      final admitCard = find.text('Inpatient Admission');
+      await tester.ensureVisible(admitCard);
+      await tester.tap(admitCard);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Disposition Plan'), findsAtLeastNWidgets(1));
+      await settle(tester);
+    },
+  );
+
+  testWidgets(
+    'editing staged medication pre-fills old values and updates the action in place',
+    (tester) async {
+      tester.view.physicalSize = const Size(1400, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await signInAs(tester, 'doctor');
+
+      await tester.pumpWidget(
+        const GetMaterialApp(
+          home: Scaffold(
+            body: ClinicalPlanForm(
+              patientId: 'p1',
+              encounterId: 'e1',
+            ),
+          ),
+        ),
+      );
+
+      // Open Quick Select menu and select Medication
+      final quickSelect = find.text('Quick Select');
+      await tester.ensureVisible(quickSelect);
+      await tester.tap(quickSelect);
+      await tester.pumpAndSettle();
+
+      final medItem = find.widgetWithText(
+        PopupMenuItem<ActionCategory>,
+        'Medication',
+      );
+      expect(medItem, findsOneWidget);
+      await tester.tap(medItem);
+      await tester.pumpAndSettle();
+
+      // Tap 'ADD' card to stage a new medication
+      final addCard = find.text('ADD');
+      await tester.ensureVisible(addCard);
+      await tester.tap(addCard);
+      await tester.pumpAndSettle();
+
+      // Dialog opens: select Paracetamol from catalog
+      final paracetamolChip = find.text('Paracetamol');
+      expect(paracetamolChip, findsOneWidget);
+      await tester.tap(paracetamolChip);
+      await tester.pumpAndSettle();
+
+      // Submit staged medication
+      final stageBtn = find.text('Stage Medication Order');
+      expect(stageBtn, findsOneWidget);
+      await tester.tap(stageBtn);
+      await tester.pumpAndSettle();
+
+      // Staged action appears in the plan
+      expect(find.text('Actions in this Plan (1)'), findsOneWidget);
+      expect(find.textContaining('Paracetamol'), findsAtLeastNWidgets(1));
+
+      // Tap edit button on the staged medication action
+      final editMedBtn = find.byTooltip('Edit Medication Action');
+      expect(editMedBtn, findsOneWidget);
+      await tester.tap(editMedBtn);
+      await tester.pumpAndSettle();
+
+      // Modal dialog should open pre-filled with the old medication values
+      expect(find.text('Edit Medication in Plan'), findsOneWidget);
+      expect(find.text('Paracetamol'), findsAtLeastNWidgets(1));
+      expect(find.widgetWithText(TextFormField, '1'), findsAtLeastNWidgets(1));
+
+      // Change dose from 1 to 2
+      final doseField = find.widgetWithText(TextFormField, '1');
+      await tester.enterText(doseField, '2');
+      await tester.pumpAndSettle();
+
+      // Submit update
+      final updateMedBtn = find.text('Update Staged Medication');
+      expect(updateMedBtn, findsOneWidget);
+      await tester.tap(updateMedBtn);
+      await tester.pumpAndSettle();
+
+      // Verify staged action is updated in place
+      expect(find.text('Actions in this Plan (1)'), findsOneWidget);
+      expect(find.textContaining('Paracetamol 2 g'), findsAtLeastNWidgets(1));
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pump(const Duration(seconds: 5));
+      await settle(tester);
+    },
+  );
+
+  testWidgets(
+    'if patient has no initial management plan, it is available and selected by default',
+    (tester) async {
+      tester.view.physicalSize = const Size(1400, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await signInAs(tester, 'doctor');
+
+      await tester.pumpWidget(
+        const GetMaterialApp(
+          home: Scaffold(
+            body: ClinicalPlanForm(
+              patientId: 'p_no_init',
+              encounterId: 'e_no_init',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Initial Management Plan is selected by default
+      expect(find.text('Initial Management Plan'), findsAtLeastNWidgets(1));
+
+      // Open Plan Type dropdown
+      final planTypeDropdown = find.byKey(const ValueKey(PlanType.initialManagement));
+      expect(planTypeDropdown, findsOneWidget);
+      await tester.tap(planTypeDropdown);
+      await tester.pumpAndSettle();
+
+      // Initial Management Plan option is present in the menu
+      expect(
+        find.widgetWithText(DropdownMenuItem<PlanType>, 'Initial Management Plan'),
+        findsAtLeastNWidgets(1),
+      );
+      await settle(tester);
+    },
+  );
+
+  testWidgets(
+    'if patient has an initial management plan, hide it from plan type menu and select Clinical Management Plan',
+    (tester) async {
+      tester.view.physicalSize = const Size(1400, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await signInAs(tester, 'doctor');
+
+      await tester.pumpWidget(
+        const GetMaterialApp(
+          home: Scaffold(
+            body: ClinicalPlanForm(
+              patientId: 'p_has_init',
+              encounterId: 'e_has_init',
+              hasInitialManagementPlan: true,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Clinical Management Plan must be selected instead of Initial Management Plan
+      expect(find.text('Clinical Management Plan'), findsAtLeastNWidgets(1));
+
+      // Open Plan Type dropdown
+      final planTypeDropdown = find.byKey(const ValueKey(PlanType.custom));
+      expect(planTypeDropdown, findsOneWidget);
+      await tester.tap(planTypeDropdown);
+      await tester.pumpAndSettle();
+
+      // Initial Management Plan must be hidden from the menu
+      expect(
+        find.widgetWithText(DropdownMenuItem<PlanType>, 'Initial Management Plan'),
+        findsNothing,
+      );
+
+      // Clinical Management Plan is in the menu
+      expect(
+        find.widgetWithText(DropdownMenuItem<PlanType>, 'Clinical Management Plan'),
+        findsAtLeastNWidgets(1),
+      );
+      await settle(tester);
+    },
+  );
+
+  testWidgets(
+    'if patient plans in database contain initial management plan, it dynamically hides it and selects Clinical Management Plan',
+    (tester) async {
+      tester.view.physicalSize = const Size(1400, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await signInAs(tester, 'doctor');
+
+      // Seeded into the DatabaseService signInAs registers, which is the one
+      // the form reads plans from. The mock delays its writes with a real
+      // timer, which never fires in the widget test's fake time.
+      final now = DateTime.now();
+      await tester.runAsync(
+        () => Get.find<DatabaseService>().createClinicalPlanWithActions(
+          plan: ClinicalPlan(
+            id: 'existing_init_plan',
+            patientId: 'p_db_init',
+            encounterId: 'e_db_init',
+            title: 'Initial Management Plan',
+            planType: PlanType.initialManagement,
+            createdAt: now,
+            updatedAt: now,
+            status: PlanStatus.active,
+          ),
+          actions: [],
+        ),
+      );
+
+      await tester.pumpWidget(
+        const GetMaterialApp(
+          home: Scaffold(
+            body: ClinicalPlanForm(
+              patientId: 'p_db_init',
+              encounterId: 'e_db_init',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Clinical Management Plan must be selected
+      expect(find.text('Clinical Management Plan'), findsAtLeastNWidgets(1));
+
+      // Open dropdown
+      final planTypeDropdown = find.byKey(const ValueKey(PlanType.custom));
+      expect(planTypeDropdown, findsOneWidget);
+      await tester.tap(planTypeDropdown);
+      await tester.pumpAndSettle();
+
+      // Initial Management Plan is hidden from the menu
+      expect(
+        find.widgetWithText(DropdownMenuItem<PlanType>, 'Initial Management Plan'),
+        findsNothing,
+      );
+      await settle(tester);
+    },
+  );
 }
+
+
 

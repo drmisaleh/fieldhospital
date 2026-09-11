@@ -709,6 +709,8 @@ class MedicationActionOrder extends ClinicalAction {
     String? originPlanTitle,
     String requestedBy = 'Clinician',
     String? requestedById,
+    String? actionReason,
+    Map<String, Map<String, String>>? actionChanges,
   }) {
     return MedicationActionOrder(
       id: order.id,
@@ -738,6 +740,8 @@ class MedicationActionOrder extends ClinicalAction {
       originStartedAt: order.startAt,
       originStartedBy: requestedBy,
       originStartedById: requestedById,
+      actionReason: actionReason,
+      actionChanges: actionChanges,
     );
   }
 

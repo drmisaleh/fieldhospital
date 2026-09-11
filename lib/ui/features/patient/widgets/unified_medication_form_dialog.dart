@@ -313,7 +313,14 @@ class _UnifiedMedicationFormDialogState
     _minRateController = TextEditingController();
     _maxRateController = TextEditingController();
 
-    if (orig != null && widget.mode == UnifiedMedicationFormMode.adjust) {
+    if (orig != null) {
+      if (orig.route.isNotEmpty && !_routes.contains(orig.route)) {
+        _routes.add(orig.route);
+      }
+      if (orig.unit.isNotEmpty && !_units.contains(orig.unit)) {
+        _units.add(orig.unit);
+      }
+
       _searchController = TextEditingController(text: orig.medicationName);
       _medNameController = TextEditingController(text: orig.medicationName);
       _doseController = TextEditingController(text: orig.dose);
@@ -328,7 +335,9 @@ class _UnifiedMedicationFormDialogState
         text: orig.instructions ?? '',
       );
       _adjustmentReasonController = TextEditingController(
-        text: 'Clinical response adjustment',
+        text: widget.mode == UnifiedMedicationFormMode.adjust
+            ? 'Clinical response adjustment'
+            : '',
       );
 
       _minIntervalController = TextEditingController(
@@ -552,8 +561,8 @@ class _UnifiedMedicationFormDialogState
         widget.originalOrder != null;
     final orig = widget.originalOrder;
 
-    final version = isAdjusting ? (orig!.version + 1) : 1;
-    final parentId = isAdjusting ? orig!.id : null;
+    final version = isAdjusting ? (orig!.version + 1) : (orig?.version ?? 1);
+    final parentId = isAdjusting ? orig!.id : orig?.parentOrderId;
 
     final MedicationCourse course;
     if (_scheduleType == MedicationScheduleType.stat) {
@@ -774,14 +783,20 @@ class _UnifiedMedicationFormDialogState
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          widget.mode.title,
+                          (widget.mode == UnifiedMedicationFormMode.plan &&
+                                  widget.originalOrder != null)
+                              ? 'Edit Medication in Plan'
+                              : widget.mode.title,
                           style: const TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
                         Text(
-                          widget.mode.subtitle,
+                          (widget.mode == UnifiedMedicationFormMode.plan &&
+                                  widget.originalOrder != null)
+                              ? 'Update staged medication order within clinical plan'
+                              : widget.mode.subtitle,
                           style: TextStyle(
                             fontSize: 12,
                             color: Colors.grey.shade600,
@@ -1754,13 +1769,20 @@ class _UnifiedMedicationFormDialogState
                     icon: Icon(
                       isAdjust
                           ? LucideIcons.checkCheck
-                          : LucideIcons.plusCircle,
+                          : (widget.mode == UnifiedMedicationFormMode.plan &&
+                                  widget.originalOrder != null
+                              ? LucideIcons.check
+                              : LucideIcons.plusCircle),
                       size: 18,
                     ),
                     label: Text(
                       isAdjust
                           ? 'Confirm Regimen Adjustment'
-                          : 'Activate Medication Order',
+                          : (widget.mode == UnifiedMedicationFormMode.plan
+                              ? (widget.originalOrder != null
+                                  ? 'Update Staged Medication'
+                                  : 'Stage Medication Order')
+                              : 'Activate Medication Order'),
                     ),
                     onPressed: _handleFormSubmission,
                   ),

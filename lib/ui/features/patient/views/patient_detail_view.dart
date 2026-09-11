@@ -1817,7 +1817,7 @@ class PatientDetailView extends StatelessWidget {
                                               encounterId: enc.id,
                                               encounter: enc,
                                               section: ActionCategory .disposition,
-                                              type: PlanType.dischargePlan,
+                                              type: PlanType.dispositionPlan,
                                             ),
                                           ),
                                       ],

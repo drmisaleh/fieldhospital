@@ -86,7 +86,7 @@ class DischargeEncounterDialog extends StatefulWidget {
         encounter: encounter,
         patient: patient,
         section: ActionCategory.disposition,
-        type: PlanType.dischargePlan,
+        type: PlanType.dispositionPlan,
       );
       return;
     }

@@ -7213,7 +7213,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                         encounterId: encounter.id,
                         encounter: encounter,
                         section: ActionCategory.disposition,
-                        type: PlanType.dischargePlan,
+                        type: PlanType.dispositionPlan,
                       );
                     },
                   ),
@@ -7339,7 +7339,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                       patient: activePatient,
                       encounter: encounter,
                       section: ActionCategory.disposition,
-                      type: PlanType.dischargePlan,
+                      type: PlanType.dispositionPlan,
                     );
                   },
                 ),
@@ -8123,7 +8123,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                   patient: activePatient,
                   encounter: encounter,
                   section: ActionCategory.disposition,
-                  type: PlanType.dischargePlan,
+                  type: PlanType.dispositionPlan,
                 );
               },
             ),

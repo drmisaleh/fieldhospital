@@ -405,9 +405,9 @@ void main() {
         AppLinks.encounterPlan(
           'e1',
           section: ActionCategory.disposition,
-          type: PlanType.dischargePlan,
+          type: PlanType.dispositionPlan,
         ),
-        '/encounters/e1/plan?section=disposition&type=dischargePlan',
+        '/encounters/e1/plan?section=disposition&type=dispositionPlan',
       );
       expect(AppLinks.encounterPlan(null), Routes.DASHBOARD);
     });
@@ -441,7 +441,7 @@ void main() {
 
       final labs = pageFor('/encounters/e1/plan?section=laboratory');
       final discharge = pageFor(
-        '/encounters/e1/plan?section=disposition&type=dischargePlan',
+        '/encounters/e1/plan?section=disposition&type=dispositionPlan',
       );
       expect(
         discharge.key,
@@ -456,7 +456,7 @@ void main() {
 
       expect(viewOf(labs).section, ActionCategory.laboratory);
       expect(viewOf(discharge).section, ActionCategory.disposition);
-      expect(viewOf(discharge).type, PlanType.dischargePlan);
+      expect(viewOf(discharge).type, PlanType.dispositionPlan);
       // No section, or one the app does not know: the form's default.
       expect(
         viewOf(pageFor('/encounters/e1/plan')).section,

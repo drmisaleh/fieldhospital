@@ -589,7 +589,10 @@ class AppRouter {
                   section: ActionCategory.values
                           .asNameMap()[_named(state, 'section')] ??
                       ActionCategory.laboratory,
-                  type: PlanType.values.asNameMap()[_named(state, 'type')],
+                  type: PlanType.values.asNameMap()[_named(state, 'type')] ??
+                      (_named(state, 'type') != null
+                          ? PlanType.fromString(_named(state, 'type'))
+                          : null),
                 ),
               ),
             );
