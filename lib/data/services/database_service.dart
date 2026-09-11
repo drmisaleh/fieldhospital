@@ -14,6 +14,7 @@ import '../models/clinical_action_models.dart';
 import '../models/surgical_dossier_models.dart';
 import '../models/fluid_record.dart';
 import '../models/fluid_posting.dart';
+import '../models/fluid_mar.dart';
 import '../models/transfusion.dart';
 import '../models/roster_models.dart';
 import '../models/user_profile.dart';
@@ -3931,6 +3932,9 @@ class MockDatabaseService implements DatabaseService {
     final order = _medicationOrders.firstWhereOrNull(
       (o) => o.id == record.medicationOrderId,
     );
+    if (order != null && AlbuminDose.missingBatch(order, record)) {
+      throw StateError("Record the albumin's batch number when giving it.");
+    }
     var created = record.copyWith(
       id: id,
       administeredTime: record.administeredTime ?? DateTime.now(),

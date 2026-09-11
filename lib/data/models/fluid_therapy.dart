@@ -177,6 +177,7 @@ class BloodProductDetails {
   final String? indication;
   final bool consentRecorded;
   final String? emergencyReason;
+  final int? mtpPack; // the massive transfusion pack this order belongs to
 
   const BloodProductDetails({
     required this.component,
@@ -190,6 +191,7 @@ class BloodProductDetails {
     this.indication,
     this.consentRecorded = false,
     this.emergencyReason,
+    this.mtpPack,
   });
 
   Map<String, dynamic> toMap() {
@@ -205,6 +207,7 @@ class BloodProductDetails {
       if (indication != null) 'indication': indication,
       'consentRecorded': consentRecorded,
       if (emergencyReason != null) 'emergencyReason': emergencyReason,
+      if (mtpPack != null) 'mtpPack': mtpPack,
     };
   }
 
@@ -225,6 +228,7 @@ class BloodProductDetails {
       indication: map['indication']?.toString(),
       consentRecorded: map['consentRecorded'] == true,
       emergencyReason: map['emergencyReason']?.toString(),
+      mtpPack: (map['mtpPack'] as num?)?.toInt(),
     );
   }
 }
@@ -254,6 +258,7 @@ class FluidProfile {
   final double? deficitPercent;
   final int? deficitHours;
   final String? justification; // required for HES
+  final double? concentrationPercent; // albumin: 5, 20, 25
   final BloodProductDetails? blood;
 
   const FluidProfile({
@@ -277,6 +282,7 @@ class FluidProfile {
     this.deficitPercent,
     this.deficitHours,
     this.justification,
+    this.concentrationPercent,
     this.blood,
   });
 
@@ -303,6 +309,7 @@ class FluidProfile {
       if (deficitPercent != null) 'deficitPercent': deficitPercent,
       if (deficitHours != null) 'deficitHours': deficitHours,
       if (justification != null) 'justification': justification,
+      if (concentrationPercent != null) 'concentrationPercent': concentrationPercent,
       if (blood != null) 'blood': blood!.toMap(),
     };
   }
@@ -336,6 +343,7 @@ class FluidProfile {
       deficitPercent: (map['deficitPercent'] as num?)?.toDouble(),
       deficitHours: (map['deficitHours'] as num?)?.toInt(),
       justification: map['justification']?.toString(),
+      concentrationPercent: (map['concentrationPercent'] as num?)?.toDouble(),
       blood: BloodProductDetails.tryFromMap(map['blood']),
     );
   }

@@ -188,3 +188,35 @@ class ReplacementDose {
     return pending.isEmpty ? null : forOccurrence(order, pending.first, records);
   }
 }
+
+/// Albumin at the bedside (docs/fluid-therapy-design.md §5.3): each dose
+/// records the batch it came from, and the concentrated solutions (20-25%),
+/// which draw fluid into the circulation, prompt for vitals.
+class AlbuminDose {
+  AlbuminDose._();
+
+  static final RegExp _percent = RegExp(r'(\d+(?:\.\d+)?)\s*%');
+
+  static bool isAlbumin(MedicationOrder order) =>
+      order.therapyCategory != TherapyCategory.medication && order.fluidProfile?.fluidClass == FluidClass.albumin;
+
+  /// The albumin's strength: as prescribed, else read from its name.
+  static double? concentrationPercentOf(MedicationOrder order) {
+    final stored = order.fluidProfile?.concentrationPercent;
+    if (stored != null) return stored;
+    final match = _percent.firstMatch(order.fluidProfile?.productId ?? order.medicationName);
+    return match != null ? double.tryParse(match.group(1)!) : null;
+  }
+
+  /// 20% and 25% albumin: record MAP and heart rate when it is done.
+  static bool needsVitals(MedicationOrder order) =>
+      isAlbumin(order) && (concentrationPercentOf(order) ?? 0) >= 20;
+
+  /// [mar] gives albumin without its batch - which the database refuses
+  /// (20260911220000). A bolus's completion follows a start that has it.
+  static bool missingBatch(MedicationOrder order, MedicationAdministrationRecord mar) =>
+      isAlbumin(order) &&
+      mar.status.countsAsAdministered &&
+      mar.eventType != BolusProgress.completeEvent &&
+      (mar.lotNumber == null || mar.lotNumber!.trim().isEmpty);
+}

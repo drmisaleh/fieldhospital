@@ -34,6 +34,9 @@ class FluidOrderPanel extends StatefulWidget {
   final List<MedicationOrder> activeOrders;
   final String? editingOrderId;
   final DateTime? now;
+  // A new blood order may be a massive transfusion pack, which the form
+  // releases as one order per component.
+  final bool allowMassiveTransfusion;
   final void Function(FluidOrderDraft draft, List<FluidWarning> warnings) onChanged;
 
   const FluidOrderPanel({
@@ -49,6 +52,7 @@ class FluidOrderPanel extends StatefulWidget {
     this.activeOrders = const [],
     this.editingOrderId,
     this.now,
+    this.allowMassiveTransfusion = false,
   });
 
   @override
@@ -87,6 +91,8 @@ class _FluidOrderPanelState extends State<FluidOrderPanel> {
   bool _consent = false;
   FluidCategory _replaceOutput = FluidCategory.nasogastric;
   CrossmatchStatus _crossmatch = CrossmatchStatus.crossmatched;
+  bool _mtp = false; // this order is a massive transfusion pack
+  int? _mtpPack; // the pack an existing order belongs to
 
   List<TextEditingController> get _controllers => [
         _volume, _rate, _duration, _mlPerKg, _weight, _potassium, _ratio, _window,
@@ -162,6 +168,7 @@ class _FluidOrderPanelState extends State<FluidOrderPanel> {
       _indication.text = b.indication ?? '';
       _consent = b.consentRecorded;
       _emergencyReason.text = b.emergencyReason ?? '';
+      _mtpPack = b.mtpPack;
     }
   }
 
@@ -243,6 +250,7 @@ class _FluidOrderPanelState extends State<FluidOrderPanel> {
               indication: _str(_indication),
               consentRecorded: _consent,
               emergencyReason: _str(_emergencyReason),
+              mtpPack: _mtp ? 1 : _mtpPack, // the form numbers a new pack
             )
           : null,
     );
@@ -600,25 +608,49 @@ class _FluidOrderPanelState extends State<FluidOrderPanel> {
   List<Widget> _transfusionFields(FluidOrderDraft d) {
     final component = _product?.component ?? BloodComponent.prbc;
     return [
-      _dropdown<BloodComponent>(
-        label: 'Component',
-        value: component,
-        items: BloodComponent.values,
-        itemLabel: (c) => c.displayName,
-        onChanged: (c) {
-          _product = FluidFormulary.forComponent(c, widget.products);
-          _unitVolume.text = _fmt(_product!.volumesMl.first);
-          _emit();
-        },
-      ),
+      if (widget.allowMassiveTransfusion)
+        SwitchListTile(
+          key: const Key('fluid-mtp'),
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Massive transfusion pack (1:1:1)', style: TextStyle(fontSize: 13)),
+          subtitle: const Text('Releases packed red cells, FFP and platelets together',
+              style: TextStyle(fontSize: 12)),
+          value: _mtp,
+          onChanged: (v) {
+            _mtp = v;
+            if (v) {
+              _product = FluidFormulary.forComponent(BloodComponent.prbc, widget.products);
+              _unitVolume.text = _fmt(_product!.volumesMl.first);
+              if ((_int(_units) ?? 0) < 2) _units.text = '4';
+            }
+            _emit();
+          },
+        ),
+      if (_mtp)
+        _computed('Pack of ${_int(_units) ?? 0} units each of packed red cells, FFP and platelets')
+      else ...[
+        if (_mtpPack != null) _computed('Massive transfusion pack $_mtpPack'),
+        _dropdown<BloodComponent>(
+          label: 'Component',
+          value: component,
+          items: BloodComponent.values,
+          itemLabel: (c) => c.displayName,
+          onChanged: (c) {
+            _product = FluidFormulary.forComponent(c, widget.products);
+            _unitVolume.text = _fmt(_product!.volumesMl.first);
+            _emit();
+          },
+        ),
+      ],
       const SizedBox(height: 12),
       _row([
-        _numberField(_units, 'Units', decimal: false, key: const Key('fluid-units')),
-        _numberField(_unitVolume, 'Volume per unit', suffix: 'mL'),
+        _numberField(_units, _mtp ? 'Units of each' : 'Units', decimal: false, key: const Key('fluid-units')),
+        if (!_mtp) _numberField(_unitVolume, 'Volume per unit', suffix: 'mL'),
         _numberField(_duration, 'Each unit over', suffix: 'min', decimal: false,
             helper: 'No more than 240 min', key: const Key('fluid-duration')),
       ]),
-      if (d.effectiveVolumeMl != null && d.effectiveRateMlPerHr != null) ...[
+      if (!_mtp && d.effectiveVolumeMl != null && d.effectiveRateMlPerHr != null) ...[
         const SizedBox(height: 8),
         _computed('${_fmt(d.effectiveVolumeMl!)} mL in all; each unit at '
             '${_fmt(d.effectiveRateMlPerHr!.roundToDouble())} mL/hr'),

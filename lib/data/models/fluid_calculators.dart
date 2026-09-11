@@ -598,6 +598,49 @@ class FluidOrderDraft {
     return parts.join(' ');
   }
 
+  /// The components a massive transfusion pack releases together, 1:1:1.
+  static const List<BloodComponent> massiveTransfusionComponents = [
+    BloodComponent.prbc,
+    BloodComponent.ffp,
+    BloodComponent.platelets,
+  ];
+
+  /// The orders massive transfusion pack [pack] releases (docs/fluid-therapy-
+  /// design.md §4.4): packed red cells, plasma and platelets, this draft's
+  /// units of each, with its crossmatch, indication, consent and time per
+  /// unit, each at its component's usual volume per unit.
+  List<FluidOrderDraft> massiveTransfusionPack(
+    int pack, [
+    List<FluidProduct> products = FluidFormulary.builtIn,
+  ]) {
+    final b = blood!;
+    return [
+      for (final component in massiveTransfusionComponents)
+        () {
+          final product = FluidFormulary.forComponent(component, products);
+          return FluidOrderDraft(
+            purpose: FluidPurpose.transfusion,
+            product: product,
+            durationMinutes: durationMinutes,
+            blood: BloodProductDetails(
+              component: component,
+              units: b.units,
+              volumeMlPerUnit: product.volumesMl.isNotEmpty ? product.volumesMl.first : b.volumeMlPerUnit,
+              crossmatchStatus: b.crossmatchStatus,
+              crossmatchId: b.crossmatchId,
+              aboRhRequirement: b.aboRhRequirement,
+              filterRequired: b.filterRequired,
+              maxDurationMinutes: b.maxDurationMinutes,
+              indication: b.indication,
+              consentRecorded: b.consentRecorded,
+              emergencyReason: b.emergencyReason,
+              mtpPack: pack,
+            ),
+          );
+        }(),
+    ];
+  }
+
   /// The order this draft prescribes. [status] and [infusionState] carry an
   /// adjusted order's live state; a new continuous fluid waits on hold,
   /// paused at its rate, until a nurse starts it.
@@ -697,6 +740,7 @@ class FluidOrderDraft {
         deficitPercent: deficitPercent,
         deficitHours: deficitHours,
         justification: justification,
+        concentrationPercent: product?.concentrationPercent,
         blood: blood,
       ),
       parentOrderId: parentOrderId,

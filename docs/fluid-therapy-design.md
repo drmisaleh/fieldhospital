@@ -698,6 +698,39 @@ transfusion order set.
   - Albumin and the massive transfusion order set are Phase 4b.
   - The migration has not been run against a database.
 
+### Phase 4b status: implemented 2026-09-11 (not yet committed or deployed)
+
+- **Albumin** (`AlbuminDose` in `fluid_mar.dart`):
+  - An albumin order keeps its strength (`fluid_profile.concentrationPercent`,
+    from the formulary; read from its name for older orders), and its badge
+    shows it ("Albumin 20%").
+  - Starting it asks for the batch number (required) and, if ward policy
+    asks, a second nurse (optional). The batch goes on the MAR record's
+    `lot_number` and its notes.
+  - Completing 20% or 25% albumin requires MAP and heart rate, asks for
+    respiratory rate and SpO2, and warns about fluid overload.
+  - Migration `20260911220000` refuses a MAR record that gives albumin
+    without its batch (other than a bolus's completion, which follows its
+    start); the mock does the same.
+- **Massive transfusion pack:**
+  - A new blood order can be a "Massive transfusion pack (1:1:1)": the
+    form releases it as three STAT orders - packed red cells, FFP and
+    platelets - with the same units of each, the pack's crossmatch,
+    indication, consent and time per unit, at each component's usual
+    volume per unit.
+  - Each order carries its pack number (`fluid_profile.blood.mtpPack`),
+    numbered on from the encounter's earlier packs, and shows it as its
+    badge ("MTP pack 2"). Each unit is then given like any other (Phase 4a).
+  - The Fluids section counts the packs released alongside the units of
+    each component given.
+- **Known gaps:**
+  - Albumin vitals are recorded in the MAR's reassessment note, not as a
+    vitals entry.
+  - A pack's number comes from the orders the MAR has loaded; two
+    prescribers releasing a pack at the same moment could both number it
+    the same. The plan form doesn't see orders staged in other plans.
+  - The migration has not been run against a database.
+
 ## 10. Verification
 
 **Unit tests**

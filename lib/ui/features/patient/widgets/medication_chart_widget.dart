@@ -2341,6 +2341,18 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
   }
 
   Future<void> _startBolus(MedicationOrder order) async {
+    if (AlbuminDose.isAlbumin(order)) {
+      final albumin = await showDialog<AlbuminStart>(
+        context: context,
+        builder: (_) => AlbuminStartDialog(order: order, witnesses: _witnessChoices()),
+      );
+      if (albumin == null) return;
+      await _transfusionStep(
+        'Albumin Not Started',
+        () => _medController.startBolus(order: order, lotNumber: albumin.lotNumber, witnessId: albumin.witnessId),
+      );
+      return;
+    }
     final start = await showBolusStartDialog(context, order);
     if (start != true) return;
     try {
@@ -2354,7 +2366,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
   Future<void> _completeBolus(MedicationOrder order) async {
     final result = await showDialog<BolusCompletion>(
       context: context,
-      builder: (_) => BolusCompleteDialog(order: order),
+      builder: (_) => BolusCompleteDialog(order: order, requireVitals: AlbuminDose.needsVitals(order)),
     );
     if (result == null) return;
     try {

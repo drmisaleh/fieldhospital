@@ -707,6 +707,21 @@ class _UnifiedMedicationFormDialogState
       }
     }
 
+    // A massive transfusion pack is released as one STAT order per
+    // component.
+    final draft = _fluidDraft;
+    if (_prescribingMode != PrescribingMode.medication &&
+        draft != null &&
+        draft.blood?.mtpPack != null &&
+        widget.originalOrder == null &&
+        widget.mode != UnifiedMedicationFormMode.adjust) {
+      for (final d in draft.massiveTransfusionPack(_nextTransfusionPack(), _offeredFluidProducts())) {
+        widget.onSubmit(_buildFluidOrder(d, priority: ActionPriority.stat));
+      }
+      Navigator.of(context).pop();
+      return;
+    }
+
     final newOrder = _buildResultingOrder();
     Map<String, Map<String, String>>? changes;
     String? reason;
@@ -789,6 +804,7 @@ class _UnifiedMedicationFormDialogState
       recentRecords: records,
       activeOrders: orders,
       editingOrderId: widget.originalOrder?.id,
+      allowMassiveTransfusion: widget.originalOrder == null && widget.mode != UnifiedMedicationFormMode.adjust,
       onChanged: (draft, warnings) => setState(() {
         _fluidDraft = draft;
         _fluidWarnings = warnings;
@@ -802,7 +818,19 @@ class _UnifiedMedicationFormDialogState
       : FluidFormulary.builtIn;
 
   /// The order the fluid panel's draft prescribes, versioned like any other.
-  MedicationOrder _buildFluidOrder(FluidOrderDraft draft) {
+  /// The next massive transfusion pack's number in this encounter.
+  int _nextTransfusionPack() {
+    final orders = Get.isRegistered<MedicationController>()
+        ? Get.find<MedicationController>().orders.where((o) => o.encounterId == widget.encounterId)
+        : const <MedicationOrder>[];
+    return orders.fold<int>(0, (last, o) {
+          final pack = o.fluidProfile?.blood?.mtpPack ?? 0;
+          return pack > last ? pack : last;
+        }) +
+        1;
+  }
+
+  MedicationOrder _buildFluidOrder(FluidOrderDraft draft, {ActionPriority? priority}) {
     final orig = widget.originalOrder;
     final adjusting = widget.mode == UnifiedMedicationFormMode.adjust ? orig : null;
     return draft.toOrder(
@@ -812,7 +840,7 @@ class _UnifiedMedicationFormDialogState
       planId: widget.planId,
       diagnosisId: widget.diagnosisId,
       startAt: _startAt,
-      priority: _selectedPriority,
+      priority: priority ?? _selectedPriority,
       status: adjusting?.status,
       infusionState: adjusting?.infusionState,
       parentOrderId: adjusting?.id ?? orig?.parentOrderId,

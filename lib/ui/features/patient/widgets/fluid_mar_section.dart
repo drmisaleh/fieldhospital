@@ -20,10 +20,13 @@ class FluidPurposeBadge extends StatelessWidget {
     final profile = order.fluidProfile;
     if (order.therapyCategory == TherapyCategory.medication || profile == null) return null;
     if (order.therapyCategory == TherapyCategory.bloodProduct) {
-      return ('Transfusion', LucideIcons.droplet, const Color(0xFFDC2626));
+      final pack = profile.blood?.mtpPack;
+      return (pack != null ? 'MTP pack $pack' : 'Transfusion', LucideIcons.droplet, const Color(0xFFDC2626));
     }
     if (profile.fluidClass == FluidClass.albumin) {
-      return ('Albumin', LucideIcons.flaskConical, const Color(0xFFD97706));
+      final percent = AlbuminDose.concentrationPercentOf(order);
+      return (percent != null ? 'Albumin ${_fmt(percent)}%' : 'Albumin', LucideIcons.flaskConical,
+          const Color(0xFFD97706));
     }
     return switch (profile.purpose) {
       FluidPurpose.bolus => ('Fluid Bolus', LucideIcons.zap, const Color(0xFFEA580C)),
@@ -138,6 +141,7 @@ class FluidMarSection extends StatelessWidget {
         ? null
         : transfusionObservations.lastWhereOrNullReaction();
     final given = TransfusionProgress.unitsGiven(orders, administrations);
+    final packs = {for (final o in orders) ?o.fluidProfile?.blood?.mtpPack};
 
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
@@ -165,6 +169,14 @@ class FluidMarSection extends StatelessWidget {
           for (final (order, dose) in replacements) _replacementRow(order, dose, at),
           if (pastReaction != null) _pastReactionBanner(pastReaction),
           for (final (order, progress) in transfusions) _transfusionRow(order, progress, at),
+          if (transfusions.isNotEmpty && packs.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+              child: Text(
+                'Massive transfusion: ${packs.length} pack${packs.length == 1 ? '' : 's'} released',
+                style: const TextStyle(fontSize: 12, color: Color(0xFFB91C1C), fontWeight: FontWeight.w600),
+              ),
+            ),
           if (transfusions.isNotEmpty && given.isNotEmpty)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
@@ -726,8 +738,11 @@ class BolusCompletion {
 /// reassessment the order asks for.
 class BolusCompleteDialog extends StatefulWidget {
   final MedicationOrder order;
+  // Concentrated albumin: MAP and heart rate are required, and RR and SpO2
+  // asked for - it draws fluid into the circulation.
+  final bool requireVitals;
 
-  const BolusCompleteDialog({super.key, required this.order});
+  const BolusCompleteDialog({super.key, required this.order, this.requireVitals = false});
 
   @override
   State<BolusCompleteDialog> createState() => _BolusCompleteDialogState();
@@ -738,6 +753,8 @@ class _BolusCompleteDialogState extends State<BolusCompleteDialog> {
   final _map = TextEditingController();
   final _hr = TextEditingController();
   final _crt = TextEditingController();
+  final _rr = TextEditingController();
+  final _spo2 = TextEditingController();
   final _notes = TextEditingController();
   String? _response;
   bool _crackles = false;
@@ -753,7 +770,7 @@ class _BolusCompleteDialogState extends State<BolusCompleteDialog> {
 
   @override
   void dispose() {
-    for (final c in [_volume, _map, _hr, _crt, _notes]) {
+    for (final c in [_volume, _map, _hr, _crt, _rr, _spo2, _notes]) {
       c.dispose();
     }
     super.dispose();
@@ -769,11 +786,17 @@ class _BolusCompleteDialogState extends State<BolusCompleteDialog> {
       setState(() => _error = 'Record the response to the bolus.');
       return;
     }
+    if (widget.requireVitals && (_map.text.trim().isEmpty || _hr.text.trim().isEmpty)) {
+      setState(() => _error = 'Concentrated albumin: record MAP and heart rate.');
+      return;
+    }
     final parts = [
       'Response: ${_response!.toLowerCase()}',
       if (_map.text.trim().isNotEmpty) 'MAP ${_map.text.trim()} mmHg',
       if (_hr.text.trim().isNotEmpty) 'HR ${_hr.text.trim()}/min',
       if (_crt.text.trim().isNotEmpty) 'CRT ${_crt.text.trim()} s',
+      if (_rr.text.trim().isNotEmpty) 'RR ${_rr.text.trim()}/min',
+      if (_spo2.text.trim().isNotEmpty) 'SpO2 ${_spo2.text.trim()}%',
       _crackles ? 'new lung crackles' : 'no new lung crackles',
       if (_notes.text.trim().isNotEmpty) _notes.text.trim(),
     ];
@@ -824,13 +847,34 @@ class _BolusCompleteDialogState extends State<BolusCompleteDialog> {
               const SizedBox(height: 12),
               Row(
                 children: [
-                  Expanded(child: _number(_map, 'MAP', 'mmHg')),
+                  Expanded(
+                      child: _number(_map, widget.requireVitals ? 'MAP *' : 'MAP', 'mmHg',
+                          key: const Key('bolus-map'))),
                   const SizedBox(width: 8),
-                  Expanded(child: _number(_hr, 'Heart rate', '/min')),
+                  Expanded(
+                      child: _number(_hr, widget.requireVitals ? 'Heart rate *' : 'Heart rate', '/min',
+                          key: const Key('bolus-hr'))),
                   const SizedBox(width: 8),
                   Expanded(child: _number(_crt, 'CRT', 's')),
                 ],
               ),
+              if (widget.requireVitals) ...[
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(child: _number(_rr, 'Resp. rate', '/min')),
+                    const SizedBox(width: 8),
+                    Expanded(child: _number(_spo2, 'SpO2', '%')),
+                    const SizedBox(width: 8),
+                    const Expanded(child: SizedBox.shrink()),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Concentrated albumin draws fluid into the circulation - watch for overload.',
+                  style: TextStyle(fontSize: 12, color: Color(0xFFD97706)),
+                ),
+              ],
               CheckboxListTile(
                 dense: true,
                 contentPadding: EdgeInsets.zero,
@@ -1379,6 +1423,102 @@ class _TransfusionReactionDialogState extends State<TransfusionReactionDialog> {
           onPressed: _save,
           child: const Text('Record reaction'),
         ),
+      ],
+    );
+  }
+}
+
+/// What [AlbuminStartDialog] records.
+class AlbuminStart {
+  final String lotNumber;
+  final String? witnessId;
+
+  const AlbuminStart(this.lotNumber, this.witnessId);
+}
+
+/// Starts albumin: its batch, required, and - by ward policy - a second
+/// nurse. [witnesses] are the other staff (uid -> name).
+class AlbuminStartDialog extends StatefulWidget {
+  final MedicationOrder order;
+  final Map<String, String> witnesses;
+
+  const AlbuminStartDialog({super.key, required this.order, this.witnesses = const {}});
+
+  @override
+  State<AlbuminStartDialog> createState() => _AlbuminStartDialogState();
+}
+
+class _AlbuminStartDialogState extends State<AlbuminStartDialog> {
+  final _lot = TextEditingController();
+  String? _witness;
+  String? _error;
+
+  @override
+  void dispose() {
+    _lot.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final lot = _lot.text.trim();
+    if (lot.isEmpty) {
+      setState(() => _error = 'Enter the batch number from the bottle.');
+      return;
+    }
+    Navigator.of(context).pop(AlbuminStart(lot, _witness));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final order = widget.order;
+    final minutes = order.fluidProfile?.bolusDurationMinutes;
+    return AlertDialog(
+      title: Text('Start ${order.medicationName}'),
+      content: SizedBox(
+        width: 440,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Give ${order.dose} ${order.unit}${minutes != null ? ' over $minutes min' : ''}.',
+              style: TextStyle(fontSize: 13, color: Colors.grey.shade800),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              key: const Key('albumin-lot'),
+              controller: _lot,
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: 'Batch number *',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String?>(
+              key: const Key('albumin-witness'),
+              initialValue: _witness,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Second nurse (if ward policy asks)',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+              items: [
+                const DropdownMenuItem<String?>(value: null, child: Text('None')),
+                for (final e in widget.witnesses.entries)
+                  DropdownMenuItem<String?>(value: e.key, child: Text(e.value, overflow: TextOverflow.ellipsis)),
+              ],
+              onChanged: (v) => setState(() => _witness = v),
+            ),
+            _errorText(_error),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
+        FilledButton(onPressed: _save, child: const Text('Start')),
       ],
     );
   }

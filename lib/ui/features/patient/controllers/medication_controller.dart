@@ -716,6 +716,7 @@ class MedicationController extends GetxController {
     String? overrideHoldReason,
     String? eventType,
     double? volumeMl,
+    String? lotNumber,
   }) async {
     final targetOrder = orders.firstWhereOrNull((o) => o.id == medicationOrderId);
     final actualTime = administeredTime ?? DateTime.now();
@@ -833,6 +834,7 @@ class MedicationController extends GetxController {
       createdAt: DateTime.now(),
       eventType: eventType,
       volumeMl: volumeMl,
+      lotNumber: lotNumber != null && lotNumber.trim().isNotEmpty ? lotNumber.trim() : null,
     );
 
     final adminId = await _db.recordMedicationAdministration(record);
@@ -1138,10 +1140,14 @@ class MedicationController extends GetxController {
   /// Starts a fluid bolus (docs/fluid-therapy-design.md §6.1). The start is a
   /// MAR record with no volume; the volume is posted when the bolus is
   /// completed, and only the completion counts as a dose for the course.
+  /// Albumin records its batch ([lotNumber], required) and, by ward policy,
+  /// a second nurse ([witnessId]).
   Future<String> startBolus({
     required MedicationOrder order,
     DateTime? at,
     String? notes,
+    String? lotNumber,
+    String? witnessId,
   }) {
     final minutes = order.fluidProfile?.bolusDurationMinutes;
     final pending = occurrences.firstWhereOrNull((o) =>
@@ -1157,11 +1163,14 @@ class MedicationController extends GetxController {
       administeredDoseUnit: '',
       routeUsed: order.route,
       status: AdministrationStatus.given,
+      witnessId: witnessId,
       notes: [
         'Bolus started - ${order.dose} ${order.unit}${minutes != null ? ' over $minutes min' : ''}',
+        if (lotNumber != null && lotNumber.trim().isNotEmpty) 'Batch ${lotNumber.trim()}',
         if (notes != null && notes.isNotEmpty) notes,
       ].join(' • '),
       eventType: BolusProgress.startEvent,
+      lotNumber: lotNumber,
     );
   }
 
