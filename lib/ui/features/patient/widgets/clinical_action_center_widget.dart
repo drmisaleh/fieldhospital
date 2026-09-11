@@ -215,7 +215,11 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
                           onSelected: (_) => setState(() => _selectedCategoryFilter = null),
                         ),
                       ),
-                      ...ActionCategory.values.map((cat) {
+                      // External referral is a disposition order now, so it
+                      // is found under Disposition / Referral, not its own chip.
+                      ...ActionCategory.values
+                          .where((cat) => cat != ActionCategory.referral)
+                          .map((cat) {
                         final isSelected = _selectedCategoryFilter == cat;
                         return Padding(
                           padding: const EdgeInsets.only(right: 6),
@@ -330,7 +334,14 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
               var actions = snapshot.data ?? [];
 
               if (_selectedCategoryFilter != null) {
-                actions = actions.where((a) => a.actionCategory == _selectedCategoryFilter).toList();
+                // Older referral orders keep their own category; they belong
+                // under Disposition / Referral with the rest.
+                actions = actions
+                    .where((a) =>
+                        a.actionCategory == _selectedCategoryFilter ||
+                        (_selectedCategoryFilter == ActionCategory.disposition &&
+                            a.actionCategory == ActionCategory.referral))
+                    .toList();
               }
 
               if (_statusFilter == 'pending') {

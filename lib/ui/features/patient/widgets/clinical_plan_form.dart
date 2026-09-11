@@ -2733,19 +2733,13 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                   height: 40,
                   child: ListView(
                     scrollDirection: Axis.horizontal,
-                    children: ActionCategory.values.map((cat) {
-                      // External Referral is the disposition form with
-                      // referToHospital chosen; the two chips share it.
-                      final isReferralForm =
-                          _selectedCategory == ActionCategory.disposition &&
-                          _selectedDisposition ==
-                              EncounterDisposition.referToHospital;
-                      final isSelected = switch (cat) {
-                        ActionCategory.referral => isReferralForm,
-                        ActionCategory.disposition =>
-                          _selectedCategory == cat && !isReferralForm,
-                        _ => cat == _selectedCategory,
-                      };
+                    // External referral is a disposition order to
+                    // referToHospital, chosen inside the Disposition /
+                    // Referral form, so it has no chip of its own.
+                    children: ActionCategory.values
+                        .where((cat) => cat != ActionCategory.referral)
+                        .map((cat) {
+                      final isSelected = cat == _selectedCategory;
                       return Padding(
                         padding: const EdgeInsets.only(right: 8),
                         child: ChoiceChip(
@@ -2757,20 +2751,8 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                           label: Text(cat.displayName),
                           selected: isSelected,
                           selectedColor: cat.color,
-                          onSelected: (_) => setState(() {
-                            if (cat == ActionCategory.referral) {
-                              _selectedCategory = ActionCategory.disposition;
-                              _selectedDisposition =
-                                  EncounterDisposition.referToHospital;
-                            } else {
-                              if (cat == ActionCategory.disposition &&
-                                  isReferralForm) {
-                                _selectedDisposition =
-                                    EncounterDisposition.dischargeHome;
-                              }
-                              _selectedCategory = cat;
-                            }
-                          }),
+                          onSelected: (_) =>
+                              setState(() => _selectedCategory = cat),
                         ),
                       );
                     }).toList(),

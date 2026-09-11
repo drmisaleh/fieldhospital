@@ -49,7 +49,7 @@ enum ActionCategory {
       case ActionCategory.referral:
         return 'External Referral';
       case ActionCategory.disposition:
-        return 'Disposition';
+        return 'Disposition / Referral';
     }
   }
 
