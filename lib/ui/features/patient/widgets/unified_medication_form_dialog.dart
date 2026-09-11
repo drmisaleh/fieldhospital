@@ -252,6 +252,9 @@ class _UnifiedMedicationFormDialogState
     },
     {
       'name': 'Maintenance 0.9% Saline',
+      'therapy': 'ivFluid',
+      'purpose': 'maintenance',
+      'fluidClass': 'crystalloidIsotonic',
       'dose': '1000',
       'unit': 'mL',
       'route': 'IV',
@@ -609,9 +612,27 @@ class _UnifiedMedicationFormDialogState
           : null,
       adjustments: _adjustmentsController.text.trim().isNotEmpty ? _adjustmentsController.text.trim() : null,
       monitoringRequirements: _monitoringController.text.trim().isNotEmpty ? _monitoringController.text.trim() : null,
+      // What kind of therapy it is: kept from the order being changed, else
+      // taken from a catalogue preset such as Maintenance 0.9% Saline.
+      therapyCategory: orig?.therapyCategory ?? _catalogTherapy(medName),
+      fluidProfile: orig != null ? orig.fluidProfile : _catalogFluidProfile(medName),
+      diluentVolumeMl: orig?.diluentVolumeMl,
       parentOrderId: parentId,
       version: version,
     );
+  }
+
+  TherapyCategory _catalogTherapy(String name) {
+    final entry = _medicationCatalog.firstWhereOrNull((m) => m['name'] == name);
+    return TherapyCategory.fromString(entry?['therapy']);
+  }
+
+  FluidProfile? _catalogFluidProfile(String name) {
+    final entry = _medicationCatalog.firstWhereOrNull((m) => m['name'] == name);
+    final purpose = FluidPurpose.fromString(entry?['purpose']);
+    final fluidClass = FluidClass.fromString(entry?['fluidClass']);
+    if (purpose == null || fluidClass == null) return null;
+    return FluidProfile(purpose: purpose, fluidClass: fluidClass);
   }
 
   Future<void> _selectFirstDoseTime() async {

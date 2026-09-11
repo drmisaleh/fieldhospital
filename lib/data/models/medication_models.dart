@@ -1,6 +1,9 @@
 import 'package:intl/intl.dart';
 import 'clinical_action_models.dart';
 import '../../app/utils/app_datetime_utils.dart';
+import 'fluid_therapy.dart';
+
+export 'fluid_therapy.dart';
 
 /// Sentinel used by [MedicationOrder.copyWith] to distinguish "field not
 /// passed, keep existing value" from "field explicitly passed as null,
@@ -673,6 +676,7 @@ class MedicationInfusionState {
   final double? totalVolumeInfusedMl; // cumulative volume delivered, counted up to the last infusion event
   final double? rateMlPerHr; // the running rate as a volume — null unless running, or when the rate has no mL/hr equivalent (e.g. mcg/kg/min)
   final DateTime? runningSince; // when the current run began (the last start, resume, titration or bag change) — null unless running
+  final DateTime? accruedUntil; // how far the hourly count has counted the current run — null until it has
 
   const MedicationInfusionState({
     this.currentRate,
@@ -681,6 +685,7 @@ class MedicationInfusionState {
     this.totalVolumeInfusedMl,
     this.rateMlPerHr,
     this.runningSince,
+    this.accruedUntil,
   });
 
   Map<String, dynamic> toMap() {
@@ -691,6 +696,7 @@ class MedicationInfusionState {
       'totalVolumeInfusedMl': totalVolumeInfusedMl,
       'rateMlPerHr': rateMlPerHr,
       'runningSince': AppDateTimeUtils.toUtcIso(runningSince),
+      'accruedUntil': AppDateTimeUtils.toUtcIso(accruedUntil),
     };
   }
 
@@ -702,6 +708,7 @@ class MedicationInfusionState {
       totalVolumeInfusedMl: (map['totalVolumeInfusedMl'] as num?)?.toDouble(),
       rateMlPerHr: (map['rateMlPerHr'] as num?)?.toDouble(),
       runningSince: AppDateTimeUtils.parseToLocal(map['runningSince']),
+      accruedUntil: AppDateTimeUtils.parseToLocal(map['accruedUntil']),
     );
   }
 
@@ -712,6 +719,7 @@ class MedicationInfusionState {
     double? totalVolumeInfusedMl,
     Object? rateMlPerHr = _unset,
     Object? runningSince = _unset,
+    Object? accruedUntil = _unset,
   }) {
     return MedicationInfusionState(
       currentRate: identical(currentRate, _unset) ? this.currentRate : currentRate as String?,
@@ -720,25 +728,45 @@ class MedicationInfusionState {
       totalVolumeInfusedMl: totalVolumeInfusedMl ?? this.totalVolumeInfusedMl,
       rateMlPerHr: identical(rateMlPerHr, _unset) ? this.rateMlPerHr : rateMlPerHr as double?,
       runningSince: identical(runningSince, _unset) ? this.runningSince : runningSince as DateTime?,
+      accruedUntil: identical(accruedUntil, _unset) ? this.accruedUntil : accruedUntil as DateTime?,
     );
   }
 
-  /// [totalVolumeInfusedMl] with the current run counted up to [at] — the
-  /// same sum record_infusion_event makes. Unchanged when nothing is running
-  /// or the running rate has no mL/hr equivalent.
-  double? totalVolumeAt(DateTime at) {
+  /// Where the current run has been counted to: the later of when it began
+  /// and how far the hourly count has counted it. Null unless running.
+  DateTime? get countedFrom {
     final since = runningSince;
+    if (since == null) return null;
+    final accrued = accruedUntil;
+    return accrued != null && accrued.isAfter(since) ? accrued : since;
+  }
+
+  /// The volume run in from [countedFrom] to [at] — negative when [at] is
+  /// before it, for an event charted late, timed before the hourly count,
+  /// which takes that much back. Null when nothing is running or the rate
+  /// has no mL/hr equivalent; throws when [at] is before the run began.
+  double? volumeSinceCounted(DateTime at) {
+    final since = runningSince;
+    final from = countedFrom;
     final rate = rateMlPerHr;
-    if (status != 'running' || since == null || rate == null) {
-      return totalVolumeInfusedMl;
+    if (status != 'running' || since == null || from == null || rate == null) {
+      return null;
     }
     if (at.isBefore(since)) {
       throw StateError(
         "This event is timed before the infusion's current run started — check the event time.",
       );
     }
-    final hours = at.difference(since).inMilliseconds / Duration.millisecondsPerHour;
-    return (totalVolumeInfusedMl ?? 0) + rate * hours;
+    return rate * at.difference(from).inMilliseconds / Duration.millisecondsPerHour;
+  }
+
+  /// [totalVolumeInfusedMl] with the current run counted up to [at] — the
+  /// same sum record_infusion_event makes. Unchanged when nothing is running
+  /// or the running rate has no mL/hr equivalent.
+  double? totalVolumeAt(DateTime at) {
+    final delta = volumeSinceCounted(at);
+    if (delta == null) return totalVolumeInfusedMl;
+    return (totalVolumeInfusedMl ?? 0) + delta;
   }
 
   static final RegExp _rateRe = RegExp(
@@ -854,6 +882,13 @@ class MedicationOrder {
   // from the mostly-static prescribed config on [schedule].
   final MedicationInfusionState? infusionState;
 
+  // What kind of therapy this is and, for fluids, why and what is given
+  // (docs/fluid-therapy-design.md §3). [diluentVolumeMl] is the fluid an
+  // intermittent drug is given in, which counts towards the fluid balance.
+  final TherapyCategory therapyCategory;
+  final FluidProfile? fluidProfile;
+  final double? diluentVolumeMl;
+
   // --- Computed accessors ---
   String get frequency => schedule.formattedSchedule;
   String? get duration => course.formattedCourse;
@@ -919,6 +954,9 @@ class MedicationOrder {
     this.adjustments,
     this.monitoringRequirements,
     this.infusionState,
+    this.therapyCategory = TherapyCategory.medication,
+    this.fluidProfile,
+    this.diluentVolumeMl,
     this.parentOrderId,
     this.version = 1,
     this.discontinuedAt,
@@ -1009,6 +1047,9 @@ class MedicationOrder {
       'adjustments': adjustments,
       'monitoringRequirements': monitoringRequirements,
       'infusionState': infusionState?.toMap(),
+      'therapyCategory': therapyCategory.name,
+      'fluidProfile': fluidProfile?.toMap(),
+      'diluentVolumeMl': diluentVolumeMl,
       'parentOrderId': parentOrderId,
       'version': version,
       'discontinuedAt': AppDateTimeUtils.toUtcIso(discontinuedAt),
@@ -1071,6 +1112,9 @@ class MedicationOrder {
       infusionState: map['infusionState'] != null
           ? MedicationInfusionState.fromMap(Map<String, dynamic>.from(map['infusionState']))
           : null,
+      therapyCategory: TherapyCategory.fromString(map['therapyCategory']?.toString()),
+      fluidProfile: FluidProfile.tryFromMap(map['fluidProfile']),
+      diluentVolumeMl: (map['diluentVolumeMl'] as num?)?.toDouble(),
       parentOrderId: map['parentOrderId'],
       version: (map['version'] as num?)?.toInt() ?? 1,
       discontinuedAt: AppDateTimeUtils.parseToLocal(map['discontinuedAt']),
@@ -1105,6 +1149,9 @@ class MedicationOrder {
     String? adjustments,
     String? monitoringRequirements,
     Object? infusionState = _unset,
+    TherapyCategory? therapyCategory,
+    Object? fluidProfile = _unset,
+    Object? diluentVolumeMl = _unset,
     String? parentOrderId,
     int? version,
     DateTime? discontinuedAt,
@@ -1139,6 +1186,11 @@ class MedicationOrder {
       infusionState: identical(infusionState, _unset)
           ? this.infusionState
           : infusionState as MedicationInfusionState?,
+      therapyCategory: therapyCategory ?? this.therapyCategory,
+      fluidProfile: identical(fluidProfile, _unset) ? this.fluidProfile : fluidProfile as FluidProfile?,
+      diluentVolumeMl: identical(diluentVolumeMl, _unset)
+          ? this.diluentVolumeMl
+          : (diluentVolumeMl as num?)?.toDouble(),
       parentOrderId: parentOrderId ?? this.parentOrderId,
       version: version ?? this.version,
       discontinuedAt: discontinuedAt ?? this.discontinuedAt,
@@ -1170,6 +1222,16 @@ class MedicationAdministrationRecord {
   final String? notes;
   final DateTime createdAt;
 
+  // Structured infusion and fluid detail (docs/fluid-therapy-design.md §3.5).
+  final String? eventType; // start, titrate, bagChange, pause, resume, stop, ...
+  final double? rateMlPerHr; // the rate this event set, as a volume
+  final double? volumeMl; // the fluid this record put into the patient
+  final double? bagVolumeMl;
+  final String? lotNumber;
+  final String? bloodUnitNumber;
+  final String? lineSite;
+  final String? device;
+
   // Audit trail for corrections
   final bool isAmended;
   final String? amendedById;
@@ -1194,6 +1256,14 @@ class MedicationAdministrationRecord {
     this.reasonNotGiven,
     this.notes,
     required this.createdAt,
+    this.eventType,
+    this.rateMlPerHr,
+    this.volumeMl,
+    this.bagVolumeMl,
+    this.lotNumber,
+    this.bloodUnitNumber,
+    this.lineSite,
+    this.device,
     this.isAmended = false,
     this.amendedById,
     this.amendmentReason,
@@ -1219,6 +1289,14 @@ class MedicationAdministrationRecord {
       'reasonNotGiven': reasonNotGiven,
       'notes': notes,
       'createdAt': AppDateTimeUtils.toUtcIsoRequired(createdAt),
+      'eventType': eventType,
+      'rateMlPerHr': rateMlPerHr,
+      'volumeMl': volumeMl,
+      'bagVolumeMl': bagVolumeMl,
+      'lotNumber': lotNumber,
+      'bloodUnitNumber': bloodUnitNumber,
+      'lineSite': lineSite,
+      'device': device,
       'isAmended': isAmended,
       'amendedById': amendedById,
       'amendmentReason': amendmentReason,
@@ -1245,10 +1323,65 @@ class MedicationAdministrationRecord {
       reasonNotGiven: map['reasonNotGiven'],
       notes: map['notes'],
       createdAt: AppDateTimeUtils.parseToLocalRequired(map['createdAt']),
+      eventType: map['eventType']?.toString(),
+      rateMlPerHr: (map['rateMlPerHr'] as num?)?.toDouble(),
+      volumeMl: (map['volumeMl'] as num?)?.toDouble(),
+      bagVolumeMl: (map['bagVolumeMl'] as num?)?.toDouble(),
+      lotNumber: map['lotNumber']?.toString(),
+      bloodUnitNumber: map['bloodUnitNumber']?.toString(),
+      lineSite: map['lineSite']?.toString(),
+      device: map['device']?.toString(),
       isAmended: map['isAmended'] ?? false,
       amendedById: map['amendedById'],
       amendmentReason: map['amendmentReason'],
       amendedAt: AppDateTimeUtils.parseToLocal(map['amendedAt']),
+    );
+  }
+
+  MedicationAdministrationRecord copyWith({
+    String? id,
+    String? doseOccurrenceId,
+    DateTime? administeredTime,
+    AdministrationStatus? status,
+    DateTime? createdAt,
+    bool? isAmended,
+    String? amendedById,
+    String? amendmentReason,
+    DateTime? amendedAt,
+    String? eventType,
+    double? rateMlPerHr,
+    double? volumeMl,
+  }) {
+    return MedicationAdministrationRecord(
+      id: id ?? this.id,
+      medicationOrderId: medicationOrderId,
+      doseOccurrenceId: doseOccurrenceId ?? this.doseOccurrenceId,
+      medicationName: medicationName,
+      patientId: patientId,
+      encounterId: encounterId,
+      scheduledTime: scheduledTime,
+      administeredTime: administeredTime ?? this.administeredTime,
+      administeredById: administeredById,
+      witnessId: witnessId,
+      doseGiven: doseGiven,
+      administeredDoseUnit: administeredDoseUnit,
+      routeUsed: routeUsed,
+      status: status ?? this.status,
+      reasonNotGiven: reasonNotGiven,
+      notes: notes,
+      createdAt: createdAt ?? this.createdAt,
+      eventType: eventType ?? this.eventType,
+      rateMlPerHr: rateMlPerHr ?? this.rateMlPerHr,
+      volumeMl: volumeMl ?? this.volumeMl,
+      bagVolumeMl: bagVolumeMl,
+      lotNumber: lotNumber,
+      bloodUnitNumber: bloodUnitNumber,
+      lineSite: lineSite,
+      device: device,
+      isAmended: isAmended ?? this.isAmended,
+      amendedById: amendedById ?? this.amendedById,
+      amendmentReason: amendmentReason ?? this.amendmentReason,
+      amendedAt: amendedAt ?? this.amendedAt,
     );
   }
 }

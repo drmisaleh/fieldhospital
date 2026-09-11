@@ -255,6 +255,11 @@ class ClinicalPlanTemplates {
             route: 'IV',
             frequency: '125 mL/hr',
             indication: 'Rehydration',
+            therapyCategory: TherapyCategory.ivFluid,
+            fluidProfile: const FluidProfile(
+              purpose: FluidPurpose.maintenance,
+              fluidClass: FluidClass.crystalloidIsotonic,
+            ),
           ),
           MedicationActionOrder(
             id: '',
@@ -372,6 +377,13 @@ class ClinicalPlanTemplates {
             route: 'IV',
             frequency: 'Stat Bolus',
             indication: 'Resuscitation in hypotension/lactate > 4',
+            therapyCategory: TherapyCategory.ivFluid,
+            fluidProfile: const FluidProfile(
+              purpose: FluidPurpose.bolus,
+              fluidClass: FluidClass.crystalloidIsotonic,
+              doseMlPerKg: 30,
+              bolusDurationMinutes: 30,
+            ),
           ),
           MonitoringActionOrder(
             id: '',

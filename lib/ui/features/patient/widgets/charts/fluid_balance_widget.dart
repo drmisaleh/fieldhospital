@@ -5,6 +5,8 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../../data/models/clinical_service.dart';
 import '../../../../../data/models/patient.dart';
 import '../../../../../data/models/fluid_record.dart';
+import '../../../../../data/models/medication_models.dart';
+import '../../controllers/medication_controller.dart';
 import '../../controllers/patient_controller.dart';
 import '../../../../../ui/features/auth/controllers/auth_controller.dart';
 import '../../../workspace/widgets/patient_scope.dart';
@@ -66,6 +68,7 @@ class _FluidBalanceWidgetState extends State<FluidBalanceWidget> {
       final cutoff = now.subtract(_period.duration);
       final periodRecords =
           allRecords.where((r) => r.timestamp.isAfter(cutoff)).toList();
+      final running = _runningInfusions(now);
 
       final totalIn = periodRecords
           .where((r) => r.direction == FluidDirection.input)
@@ -116,6 +119,12 @@ class _FluidBalanceWidgetState extends State<FluidBalanceWidget> {
                     cumulativeNet, urineRate),
                 const SizedBox(height: 20),
 
+                // Running infusions, not yet counted
+                if (running.isNotEmpty) ...[
+                  _buildRunningInfusions(context, isDark, running),
+                  const SizedBox(height: 16),
+                ],
+
                 // Record list
                 _buildRecordList(context, isDark, allRecords),
               ],
@@ -124,6 +133,159 @@ class _FluidBalanceWidgetState extends State<FluidBalanceWidget> {
         ),
       );
     });
+  }
+
+  /// Running infusions on this encounter and what each has run in since it
+  /// was last counted - shown, never stored or added to the totals. The
+  /// MAR's infusion events and the hourly count post it.
+  List<({MedicationOrder order, double volume, DateTime since})> _runningInfusions(
+    DateTime now,
+  ) {
+    if (!Get.isRegistered<MedicationController>()) return const [];
+    final running = <({MedicationOrder order, double volume, DateTime since})>[];
+    for (final order in Get.find<MedicationController>().orders) {
+      final state = order.infusionState;
+      final since = state?.countedFrom;
+      if (order.encounterId != widget.encounter.id || state == null || since == null) {
+        continue;
+      }
+      double? volume;
+      try {
+        volume = state.volumeSinceCounted(now);
+      } on StateError {
+        volume = null;
+      }
+      if (volume != null && volume >= 1) {
+        running.add((order: order, volume: volume, since: since));
+      }
+    }
+    return running;
+  }
+
+  /// Fluid and blood orders on this encounter that haven't ended - their
+  /// volume reaches the balance from the MAR.
+  List<MedicationOrder> _chartedFluidOrders() {
+    if (!Get.isRegistered<MedicationController>()) return const [];
+    return Get.find<MedicationController>()
+        .orders
+        .where((o) =>
+            o.encounterId == widget.encounter.id &&
+            o.therapyCategory != TherapyCategory.medication &&
+            (o.status == MedicationOrderStatus.active ||
+                o.status == MedicationOrderStatus.onHold))
+        .toList();
+  }
+
+  Future<bool?> _confirmPossibleDuplicate(
+    BuildContext context,
+    List<MedicationOrder> orders,
+  ) {
+    final names = orders.map((o) => o.medicationName).toSet().join(', ');
+    return showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Already on the MAR?'),
+        content: Text(
+          '$names ${orders.length == 1 ? 'is' : 'are'} ordered for this patient. '
+          'What the MAR records as given is added to the balance automatically, '
+          'so entering it here as well would count it twice.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Add anyway'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRunningInfusions(
+    BuildContext context,
+    bool isDark,
+    List<({MedicationOrder order, double volume, DateTime since})> running,
+  ) {
+    return Container(
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF1E293B) : Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 2),
+            child: Text(
+              'Running Now (${running.length})',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+                letterSpacing: 0.4,
+                color: isDark ? Colors.white54 : const Color(0xFF64748B),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Text(
+              'Estimated from the rate. Added to the totals at the next infusion '
+              'event or hourly count.',
+              style: TextStyle(fontSize: 11, color: isDark ? Colors.white38 : Colors.grey),
+            ),
+          ),
+          const Divider(height: 1),
+          for (final r in running)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              child: Row(
+                children: [
+                  const Icon(LucideIcons.activity, size: 14, color: Color(0xFF0EA5E9)),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          r.order.medicationName,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: isDark ? Colors.white : const Color(0xFF0F172A),
+                          ),
+                        ),
+                        Text(
+                          '${r.order.infusionState?.rateMlPerHr?.toStringAsFixed(0)} mL/hr '
+                          'since ${DateFormat('HH:mm').format(r.since)}',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: isDark ? Colors.white38 : Colors.grey,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Text(
+                    '~+${r.volume.toStringAsFixed(0)} mL',
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.bold,
+                      fontStyle: FontStyle.italic,
+                      color: Color(0xFF0EA5E9),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
   }
 
   double? _getLatestWeight() {
@@ -407,13 +569,37 @@ class _FluidBalanceWidgetState extends State<FluidBalanceWidget> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            r.category.displayName,
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: isDark ? Colors.white : const Color(0xFF0F172A),
-                            ),
+                          Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  r.category.displayName,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: isDark ? Colors.white : const Color(0xFF0F172A),
+                                  ),
+                                ),
+                              ),
+                              if (r.isAutomatic) ...[
+                                const SizedBox(width: 6),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF0891B2).withValues(alpha: 0.12),
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                  child: Text(
+                                    r.source.badgeLabel,
+                                    style: const TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w600,
+                                      color: Color(0xFF0891B2),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
                           if (r.notes != null && r.notes!.isNotEmpty)
                             Text(
@@ -447,7 +633,18 @@ class _FluidBalanceWidgetState extends State<FluidBalanceWidget> {
                         ),
                       ],
                     ),
-                    if (widget.canEdit) ...[
+                    if (widget.canEdit && r.isAutomatic) ...[
+                      const SizedBox(width: 8),
+                      Tooltip(
+                        message: 'Recorded from the MAR - correct the MAR entry instead.',
+                        child: Icon(
+                          LucideIcons.lock,
+                          size: 14,
+                          color: isDark ? Colors.white38 : Colors.grey,
+                        ),
+                      ),
+                    ],
+                    if (widget.canEdit && !r.isAutomatic) ...[
                       const SizedBox(width: 8),
                       IconButton(
                         icon: const Icon(LucideIcons.trash2, size: 14),
@@ -595,7 +792,7 @@ class _FluidBalanceWidgetState extends State<FluidBalanceWidget> {
               FilledButton(
                 style: FilledButton.styleFrom(
                     backgroundColor: const Color(0xFF0891B2)),
-                onPressed: () {
+                onPressed: () async {
                   final vol = double.tryParse(volumeCtrl.text.trim());
                   if (vol == null || vol <= 0 || category == null) return;
 
@@ -613,8 +810,18 @@ class _FluidBalanceWidgetState extends State<FluidBalanceWidget> {
                     recordedById: authCtrl.user.value?.uid,
                     createdAt: DateTime.now(),
                   );
+                  // IV fluid or blood already ordered reaches the balance
+                  // from the MAR; entering it again would count it twice.
+                  final charted = _chartedFluidOrders();
+                  if (direction == FluidDirection.input &&
+                      (category == FluidCategory.ivFluid ||
+                          category == FluidCategory.bloodProduct) &&
+                      charted.isNotEmpty) {
+                    final addAnyway = await _confirmPossibleDuplicate(ctx, charted);
+                    if (addAnyway != true) return;
+                  }
                   widget.patientCtrl.addFluidRecord(record);
-                  Navigator.of(ctx).pop();
+                  if (ctx.mounted) Navigator.of(ctx).pop();
                 },
                 child: const Text('Save'),
               ),

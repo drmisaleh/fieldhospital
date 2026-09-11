@@ -2,14 +2,17 @@ import '../../app/utils/app_datetime_utils.dart';
 
 /// Clinical fluid balance record — tracks both inputs and outputs.
 ///
-/// Each document in the `fluidRecords` Firestore collection represents a
-/// single fluid event (e.g. 500 mL IV NS, 200 mL urine output).
+/// Each row of `fluid_records` is a single fluid event (e.g. 500 mL IV NS,
+/// 200 mL urine output). Most intake is posted from the MAR — a given dose,
+/// an infusion event, the hourly count of a running infusion — and carries
+/// the order and MAR record it came from; those rows are corrected on the
+/// MAR, not here. See docs/fluid-therapy-design.md §7.
 class FluidRecord {
   final String id;
   final String patientId;
   final String encounterId;
 
-  /// Clinical time the fluid event occurred (not Firestore write time).
+  /// Clinical time the fluid event occurred (not the write time).
   final DateTime timestamp;
 
   final FluidDirection direction;
@@ -25,8 +28,25 @@ class FluidRecord {
   final String? recordedById;
   final FluidRecordStatus status;
 
-  /// Firestore write timestamp — not the clinical timestamp.
+  /// Write timestamp — not the clinical timestamp.
   final DateTime? createdAt;
+
+  /// Where the entry came from: entered by hand, or posted from the MAR.
+  final FluidRecordSource source;
+
+  /// The medication order a posted entry's volume belongs to.
+  final String? medicationOrderId;
+
+  /// The MAR record that posted it — null for an hourly count of a running
+  /// infusion, which no MAR event made.
+  final String? medicationAdministrationId;
+
+  /// The order's FluidClass name, e.g. "crystalloidIsotonic".
+  final String? fluidClass;
+
+  /// The span of a continuous infusion this entry counts; null otherwise.
+  final DateTime? coversFrom;
+  final DateTime? coversTo;
 
   FluidRecord({
     required this.id,
@@ -41,7 +61,16 @@ class FluidRecord {
     this.recordedById,
     this.status = FluidRecordStatus.active,
     this.createdAt,
+    this.source = FluidRecordSource.manual,
+    this.medicationOrderId,
+    this.medicationAdministrationId,
+    this.fluidClass,
+    this.coversFrom,
+    this.coversTo,
   });
+
+  /// Posted from the MAR rather than entered by hand.
+  bool get isAutomatic => source != FluidRecordSource.manual;
 
   FluidRecord copyWith({
     String? id,
@@ -56,6 +85,12 @@ class FluidRecord {
     String? recordedById,
     FluidRecordStatus? status,
     DateTime? createdAt,
+    FluidRecordSource? source,
+    String? medicationOrderId,
+    String? medicationAdministrationId,
+    String? fluidClass,
+    DateTime? coversFrom,
+    DateTime? coversTo,
   }) {
     return FluidRecord(
       id: id ?? this.id,
@@ -70,6 +105,13 @@ class FluidRecord {
       recordedById: recordedById ?? this.recordedById,
       status: status ?? this.status,
       createdAt: createdAt ?? this.createdAt,
+      source: source ?? this.source,
+      medicationOrderId: medicationOrderId ?? this.medicationOrderId,
+      medicationAdministrationId:
+          medicationAdministrationId ?? this.medicationAdministrationId,
+      fluidClass: fluidClass ?? this.fluidClass,
+      coversFrom: coversFrom ?? this.coversFrom,
+      coversTo: coversTo ?? this.coversTo,
     );
   }
 
@@ -83,11 +125,19 @@ class FluidRecord {
       'category': category.name,
       'volume': volume,
       'status': status.name,
+      'source': source.name,
     };
     if (notes != null) map['notes'] = notes;
     if (recordedBy != null) map['recordedBy'] = recordedBy;
     if (recordedById != null) map['recordedById'] = recordedById;
     if (createdAt != null) map['createdAt'] = AppDateTimeUtils.toUtcIso(createdAt);
+    if (medicationOrderId != null) map['medicationOrderId'] = medicationOrderId;
+    if (medicationAdministrationId != null) {
+      map['medicationAdministrationId'] = medicationAdministrationId;
+    }
+    if (fluidClass != null) map['fluidClass'] = fluidClass;
+    if (coversFrom != null) map['coversFrom'] = AppDateTimeUtils.toUtcIso(coversFrom);
+    if (coversTo != null) map['coversTo'] = AppDateTimeUtils.toUtcIso(coversTo);
     return map;
   }
 
@@ -117,6 +167,12 @@ class FluidRecord {
         orElse: () => FluidRecordStatus.active,
       ),
       createdAt: AppDateTimeUtils.parseToLocal(map['createdAt']),
+      source: FluidRecordSource.fromString(map['source']?.toString()),
+      medicationOrderId: map['medicationOrderId']?.toString(),
+      medicationAdministrationId: map['medicationAdministrationId']?.toString(),
+      fluidClass: map['fluidClass']?.toString(),
+      coversFrom: AppDateTimeUtils.parseToLocal(map['coversFrom']),
+      coversTo: AppDateTimeUtils.parseToLocal(map['coversTo']),
     );
   }
 }
@@ -225,5 +281,37 @@ enum FluidRecordStatus {
       case FluidRecordStatus.amended:
         return 'Amended';
     }
+  }
+}
+
+/// Where a fluid entry came from. Stored in `fluid_records.source`.
+enum FluidRecordSource {
+  manual,
+  mar, // a given dose on the MAR
+  infusion, // a continuous infusion's events and hourly count
+  transfusion, // a blood product
+  theatre; // anaesthesia totals (Phase 5)
+
+  /// The badge the balance shows beside a posted entry.
+  String get badgeLabel {
+    switch (this) {
+      case FluidRecordSource.manual:
+        return '';
+      case FluidRecordSource.mar:
+        return 'MAR';
+      case FluidRecordSource.infusion:
+        return 'Infusion';
+      case FluidRecordSource.transfusion:
+        return 'Transfusion';
+      case FluidRecordSource.theatre:
+        return 'Theatre';
+    }
+  }
+
+  static FluidRecordSource fromString(String? value) {
+    for (final s in FluidRecordSource.values) {
+      if (s.name == value) return s;
+    }
+    return FluidRecordSource.manual;
   }
 }

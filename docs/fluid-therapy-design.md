@@ -473,6 +473,46 @@ jsonb check constraints are tested against the Dart enums in both directions (§
     carry the running segment over.
   - The migration has not yet been run against a database.
 
+### Phase 1 status: implemented 2026-09-11 (not yet committed or deployed)
+
+- **Data model.**
+  - `medication_orders` gains `therapy_category` (text with a check, nullable
+    so older clients' inserts still succeed), `fluid_profile` and
+    `diluent_volume_ml`.
+  - The MAR gains `event_type`, `rate_ml_per_hr`, `volume_ml`,
+    `bag_volume_ml`, `lot_number`, `blood_unit_number`, `line_site` and
+    `device`.
+  - `fluid_records` gains `medication_order_id`,
+    `medication_administration_id` (unique), `source`, `fluid_class` and
+    `covers_from`/`covers_to`. An exclusion constraint stops two active
+    entries counting the same minutes of one infusion.
+  - All in migration `20260911160000`. Dart: `fluid_therapy.dart`,
+    `fluid_posting.dart`.
+- **Posting (§7.1).**
+  - One-off and scheduled doses post through triggers on the MAR insert: a
+    fluid or blood dose in plain mL, or a drug's diluent. Status amendments
+    cancel or restore the entry.
+  - Continuous infusions post in `record_infusion_event` and in
+    `accrue_running_infusions()`, which is scheduled hourly only where
+    `pg_cron` is available. An event charted late takes back what the
+    hourly count booked past it.
+  - Posted entries can't be edited or deleted by hand.
+- **Balance screen.** Source badges and a lock on posted entries; a "Running
+  Now" card with provisional volumes; a duplicate warning on manual IV
+  fluid or blood entries.
+- **Tagging.** The order-set fluids and the form's "Maintenance 0.9% Saline"
+  preset are tagged. Existing orders are backfilled by name, route and unit.
+- **Known gaps, for Phase 2 and after:**
+  - The form sets `therapy_category` only through that one preset;
+    everything else is a medication until the Phase 2 toggle.
+  - Weight-based doses (30 mL/kg) post nothing until the weight is on the
+    order.
+  - A bolus posts when it's recorded as given; the start/complete split is
+    Phase 3.
+  - Amending an infusion event's MAR status doesn't adjust
+    `totalVolumeInfusedMl`.
+  - The migration has not been run against a database.
+
 ## 10. Verification
 
 **Unit tests**

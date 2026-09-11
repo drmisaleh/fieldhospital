@@ -939,6 +939,11 @@ class MedicationController extends GetxController {
       reasonNotGiven: actionType == 'pause' ? (rationale ?? 'Infusion paused') : null,
       notes: fullNotes,
       createdAt: DateTime.now(),
+      eventType: actionType == 'changeBag' ? 'bagChange' : actionType,
+      bagVolumeMl: bagVolumeMl,
+      lotNumber: (fluidLot != null && fluidLot.isNotEmpty) ? fluidLot : null,
+      lineSite: (lineSite != null && lineSite.isNotEmpty) ? lineSite : null,
+      device: (pumpChannel != null && pumpChannel.isNotEmpty) ? pumpChannel : null,
     );
 
     // The order's next state. recordInfusionEvent writes it together with
@@ -1040,7 +1045,7 @@ class MedicationController extends GetxController {
         : null;
 
     final adminId = await _db.recordInfusionEvent(
-      administration: record,
+      administration: record.copyWith(rateMlPerHr: nextRateMlPerHr),
       actionLog: MedicationOrderActionLog(
         id: '',
         medicationOrderId: medicationOrderId,

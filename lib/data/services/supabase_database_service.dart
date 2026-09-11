@@ -2278,6 +2278,14 @@ class SupabaseDatabaseService implements DatabaseService {
       reasonNotGiven: record.reasonNotGiven,
       notes: record.notes,
       createdAt: DateTime.now(),
+      eventType: record.eventType,
+      rateMlPerHr: record.rateMlPerHr,
+      volumeMl: record.volumeMl,
+      bagVolumeMl: record.bagVolumeMl,
+      lotNumber: record.lotNumber,
+      bloodUnitNumber: record.bloodUnitNumber,
+      lineSite: record.lineSite,
+      device: record.device,
     );
     final row = _toRow(newRecord.toMap(), drop: {'id'});
     final inserted =

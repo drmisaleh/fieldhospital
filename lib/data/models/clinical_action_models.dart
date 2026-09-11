@@ -585,6 +585,10 @@ class MedicationActionOrder extends ClinicalAction {
   final String? actionReason;
   final Map<String, Map<String, String>>? actionChanges;
 
+  // What kind of therapy a new order is, carried into [toMedicationOrder].
+  final TherapyCategory therapyCategory;
+  final FluidProfile? fluidProfile;
+
   // Embedded MedicationOrder reference or fields
   final MedicationOrder? _underlyingOrder;
   MedicationOrder? get underlyingOrder => _underlyingOrder;
@@ -616,6 +620,8 @@ class MedicationActionOrder extends ClinicalAction {
     this.originStartedById,
     this.actionReason,
     this.actionChanges,
+    this.therapyCategory = TherapyCategory.medication,
+    this.fluidProfile,
     MedicationOrder? underlyingOrder,
   })  : _underlyingOrder = underlyingOrder,
         super(
@@ -690,6 +696,8 @@ class MedicationActionOrder extends ClinicalAction {
               pausedAtRate: schedule.infusionRate,
             )
           : null,
+      therapyCategory: therapyCategory,
+      fluidProfile: fluidProfile,
       createdAt: createdAt,
       updatedAt: updatedAt,
       startAt: createdAt,
@@ -823,6 +831,8 @@ class MedicationActionOrder extends ClinicalAction {
           : null,
       'originStartedBy': originStartedBy,
       'actionReason': actionReason,
+      'therapyCategory': therapyCategory.name,
+      'fluidProfile': fluidProfile?.toMap(),
     };
   }
 

@@ -13,6 +13,7 @@ import '../models/clinical_plan_model.dart';
 import '../models/clinical_action_models.dart';
 import '../models/surgical_dossier_models.dart';
 import '../models/fluid_record.dart';
+import '../models/fluid_posting.dart';
 import '../models/roster_models.dart';
 import '../models/user_profile.dart';
 import '../models/roster_board.dart';
@@ -3389,6 +3390,12 @@ class MockDatabaseService implements DatabaseService {
         'action could be applied — action not applied. Refresh and try again.',
       );
     }
+    // The volume run in since it was last counted - negative for an event
+    // charted late, timed before the hourly count, which takes that back.
+    final prior = existing.infusionState ?? const MedicationInfusionState();
+    final countedFrom = prior.countedFrom;
+    final delta = prior.volumeSinceCounted(eventTime);
+    if (delta != null && delta < 0) _trimAccruals(orderId, eventTime);
     final running = nextState.status == 'running';
     final updated = existing.copyWith(
       status: nextStatus,
@@ -3396,9 +3403,7 @@ class MockDatabaseService implements DatabaseService {
         currentRate: nextState.currentRate,
         status: nextState.status,
         pausedAtRate: nextState.pausedAtRate,
-        totalVolumeInfusedMl:
-            (existing.infusionState ?? const MedicationInfusionState())
-                .totalVolumeAt(eventTime),
+        totalVolumeInfusedMl: prior.totalVolumeAt(eventTime),
         rateMlPerHr: running ? nextState.rateMlPerHr : null,
         runningSince: running ? eventTime : null,
       ),
@@ -3417,7 +3422,21 @@ class MockDatabaseService implements DatabaseService {
       );
     }
 
-    final adminId = await recordMedicationAdministration(administration);
+    final adminId = _insertAdministration(
+      administration.copyWith(volumeMl: delta != null && delta > 0 ? delta : null),
+    );
+    if (delta != null && delta > 0 && countedFrom != null) {
+      _fluidRecords.add(FluidPosting.entry(
+        updated,
+        volume: delta,
+        timestamp: eventTime,
+        continuous: true,
+        administrationId: adminId,
+        coversFrom: countedFrom,
+        coversTo: eventTime,
+        recordedById: administration.administeredById,
+      ).copyWith(id: 'fluid_${DateTime.now().microsecondsSinceEpoch}'));
+    }
     await logMedicationOrderAction(actionLog);
     return adminId;
   }
@@ -3635,27 +3654,127 @@ class MockDatabaseService implements DatabaseService {
     MedicationAdministrationRecord record,
   ) async {
     await Future.delayed(const Duration(milliseconds: 150));
+    return _insertAdministration(record);
+  }
+
+  /// The MAR insert, with what the database's triggers do on it: fill in the
+  /// volume a one-off dose puts in, and post it to the fluid balance.
+  String _insertAdministration(MedicationAdministrationRecord record) {
     final id = record.id.isEmpty
-        ? 'mar_${DateTime.now().millisecondsSinceEpoch}'
+        ? 'mar_${DateTime.now().microsecondsSinceEpoch}'
         : record.id;
-    final created = MedicationAdministrationRecord(
+    final order = _medicationOrders.firstWhereOrNull(
+      (o) => o.id == record.medicationOrderId,
+    );
+    var created = record.copyWith(
       id: id,
-      medicationOrderId: record.medicationOrderId,
-      patientId: record.patientId,
-      encounterId: record.encounterId,
-      scheduledTime: record.scheduledTime,
       administeredTime: record.administeredTime ?? DateTime.now(),
-      administeredById: record.administeredById,
-      witnessId: record.witnessId,
-      doseGiven: record.doseGiven,
-      routeUsed: record.routeUsed,
-      status: record.status,
-      reasonNotGiven: record.reasonNotGiven,
-      notes: record.notes,
       createdAt: DateTime.now(),
     );
+    if (order != null && created.volumeMl == null) {
+      final volume = FluidPosting.discreteVolumeMl(order, created);
+      if (volume != null) created = created.copyWith(volumeMl: volume);
+    }
     _medicationAdministrations.add(created);
+    if (order != null) _postDiscreteAdministration(order, created);
     return id;
+  }
+
+  /// A given one-off or scheduled dose's volume, to the fluid balance, once.
+  void _postDiscreteAdministration(
+    MedicationOrder order,
+    MedicationAdministrationRecord mar,
+  ) {
+    final volume = FluidPosting.discreteVolumeMl(order, mar);
+    if (volume == null) return;
+    if (_fluidRecords.any((r) => r.medicationAdministrationId == mar.id)) return;
+    _fluidRecords.add(FluidPosting.entry(
+      order,
+      volume: volume,
+      timestamp: mar.administeredTime ?? DateTime.now(),
+      continuous: false,
+      administrationId: mar.id,
+      recordedById: mar.administeredById,
+    ).copyWith(id: 'fluid_${DateTime.now().microsecondsSinceEpoch}'));
+  }
+
+  /// What the database's MAR status trigger does: an amendment that stops a
+  /// dose counting cancels its fluid entry; one that makes it count again
+  /// restores it, or posts it if it never was.
+  void _syncFluidPosting(MedicationAdministrationRecord mar) {
+    final counts = mar.status.countsAsAdministered;
+    final idx = _fluidRecords.indexWhere((r) => r.medicationAdministrationId == mar.id);
+    if (idx != -1) {
+      _fluidRecords[idx] = _fluidRecords[idx].copyWith(
+        status: counts ? FluidRecordStatus.active : FluidRecordStatus.cancelled,
+      );
+      return;
+    }
+    if (!counts) return;
+    final order = _medicationOrders.firstWhereOrNull((o) => o.id == mar.medicationOrderId);
+    if (order != null) _postDiscreteAdministration(order, mar);
+  }
+
+  /// Takes back hourly counts of [orderId]'s run booked past [at] - an event
+  /// charted late, timed before the last count - as record_infusion_event
+  /// does.
+  void _trimAccruals(String orderId, DateTime at) {
+    for (var i = 0; i < _fluidRecords.length; i++) {
+      final r = _fluidRecords[i];
+      final from = r.coversFrom;
+      final to = r.coversTo;
+      if (r.medicationOrderId != orderId ||
+          r.medicationAdministrationId != null ||
+          r.status != FluidRecordStatus.active ||
+          from == null ||
+          to == null ||
+          !to.isAfter(at)) {
+        continue;
+      }
+      if (!from.isBefore(at)) {
+        _fluidRecords[i] = r.copyWith(status: FluidRecordStatus.cancelled);
+      } else {
+        final kept = at.difference(from).inMilliseconds / to.difference(from).inMilliseconds;
+        _fluidRecords[i] = r.copyWith(volume: r.volume * kept, coversTo: at);
+      }
+    }
+  }
+
+  /// What the hourly accrue_running_infusions job does: counts every running
+  /// infusion up to [until] into its total and the fluid balance. Returns how
+  /// many it counted. Mock only - the database runs it on a schedule.
+  int accrueRunningInfusions(DateTime until) {
+    var count = 0;
+    for (var i = 0; i < _medicationOrders.length; i++) {
+      final order = _medicationOrders[i];
+      final state = order.infusionState;
+      final from = state?.countedFrom;
+      if (state == null ||
+          from == null ||
+          order.status != MedicationOrderStatus.active ||
+          order.schedule.kind != ScheduleKind.continuous ||
+          !until.isAfter(from)) {
+        continue;
+      }
+      final volume = state.volumeSinceCounted(until);
+      if (volume == null || volume <= 0) continue;
+      _fluidRecords.add(FluidPosting.entry(
+        order,
+        volume: volume,
+        timestamp: until,
+        continuous: true,
+        coversFrom: from,
+        coversTo: until,
+      ).copyWith(id: 'fluid_acc_${i}_${until.microsecondsSinceEpoch}'));
+      _medicationOrders[i] = order.copyWith(
+        infusionState: state.copyWith(
+          totalVolumeInfusedMl: (state.totalVolumeInfusedMl ?? 0) + volume,
+          accruedUntil: until,
+        ),
+      );
+      count++;
+    }
+    return count;
   }
 
   @override
@@ -3670,25 +3789,15 @@ class MockDatabaseService implements DatabaseService {
     final idx = _medicationAdministrations.indexWhere((m) => m.id == adminId);
     if (idx != -1) {
       final old = _medicationAdministrations[idx];
-      _medicationAdministrations[idx] = MedicationAdministrationRecord(
-        id: old.id,
-        medicationOrderId: old.medicationOrderId,
-        patientId: old.patientId,
-        encounterId: old.encounterId,
-        scheduledTime: old.scheduledTime,
-        administeredTime: old.administeredTime,
-        administeredById: old.administeredById,
-        witnessId: old.witnessId,
-        doseGiven: old.doseGiven,
-        routeUsed: old.routeUsed,
+      final amended = old.copyWith(
         status: AdministrationStatus.fromString(newStatus),
-        reasonNotGiven: old.reasonNotGiven,
-        notes: old.notes,
-        createdAt: old.createdAt,
         isAmended: true,
         amendedById: clinicianId,
         amendmentReason: reason,
+        amendedAt: DateTime.now(),
       );
+      _medicationAdministrations[idx] = amended;
+      _syncFluidPosting(amended);
     }
   }
 
@@ -3754,7 +3863,8 @@ class MockDatabaseService implements DatabaseService {
   Stream<List<FluidRecord>> getFluidRecordsForEncounterStream(
     String encounterId,
   ) {
-    return _fluidRecords.stream.map(
+    return _createMockStream(
+      _fluidRecords,
       (list) =>
           list.where((r) => r.encounterId == encounterId).toList()
             ..sort((a, b) => b.timestamp.compareTo(a.timestamp)),
