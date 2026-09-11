@@ -235,7 +235,10 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
 
   void _ensureTabController(int expectedLength) {
     if (_tabController.length != expectedLength) {
-      _tabController.dispose();
+      final old = _tabController;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        old.dispose();
+      });
       // From the location, not the old controller: a chart opened on
       // `/disposition` starts with six tabs and should land on the seventh
       // when the disposition order that adds it arrives.
@@ -2074,6 +2077,17 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                         const SizedBox(width: 6),
                         GestureDetector(
                           onTap: () async {
+                            // Completing a disposition order is the discharge
+                            // itself, which this chip cannot record.
+                            if (action.actionCategory ==
+                                ActionCategory.disposition) {
+                              Get.snackbar(
+                                'Disposition order',
+                                'Carry it out from the Disposition tab, where the discharge is recorded with it.',
+                                snackPosition: SnackPosition.BOTTOM,
+                              );
+                              return;
+                            }
                             final newStatus = action.isCompleted
                                 ? 'requested'
                                 : 'completed';
@@ -7640,14 +7654,14 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                       foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                     ),
-                    onPressed: () async {
-                      await patientCtrl.patientRepo.db.updateActionStatus(
-                        collectionName: order.actionCategory.collectionName,
-                        actionId: order.id,
-                        newStatus: 'completed',
-                      );
-                      Get.snackbar('Handover Complete', 'Referral Handover Confirmed');
-                    },
+                    // Handover is when the patient leaves: record it through
+                    // the discharge dialog, which executes the order with it.
+                    onPressed: () => DischargeEncounterDialog.show(
+                      context,
+                      encounter: encounter,
+                      patientId: activePatient.id,
+                      pendingDispositionOrder: order,
+                    ),
                   ),
                 if (!isReferral && order.status != 'completed' && order.status != 'executed') ...[
                   ElevatedButton.icon(
@@ -7668,23 +7682,6 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                           // Handled via stream refresh
                         },
                       );
-                    },
-                  ),
-                  const SizedBox(width: 6),
-                  OutlinedButton.icon(
-                    icon: const Icon(LucideIcons.check, size: 14),
-                    label: const Text('Mark Executed'),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: const Color(0xFF10B981),
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                    ),
-                    onPressed: () async {
-                      await patientCtrl.patientRepo.db.updateActionStatus(
-                        collectionName: order.actionCategory.collectionName,
-                        actionId: order.id,
-                        newStatus: 'executed',
-                      );
-                      Get.snackbar('Disposition', 'Disposition order marked executed');
                     },
                   ),
                 ],

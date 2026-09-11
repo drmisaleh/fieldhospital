@@ -2685,6 +2685,16 @@ class MockDatabaseService implements DatabaseService {
           'discharge was not carried out.',
         );
       }
+      // The same checks execute_encounter_discharge makes.
+      if (act.encounterId != encounterId) {
+        throw StateError(
+          'Disposition order $dispositionOrderId belongs to another encounter.',
+        );
+      }
+      if (const {'executed', 'completed', 'cancelled', 'discontinued'}
+          .contains(act.status)) {
+        throw StateError('This disposition order is already ${act.status}.');
+      }
       _clinicalActions[actIdx] = act.copyWith(
         status: 'executed',
         executedById: executedById,
@@ -3105,6 +3115,15 @@ class MockDatabaseService implements DatabaseService {
     final idx = _clinicalActions.indexWhere((a) => a.id == actionId);
     if (idx != -1) {
       final item = _clinicalActions[idx];
+      // As in Supabase: a disposition order is executed by discharging
+      // through it (executeEncounterDischarge), never by setting its status.
+      if (item is DispositionActionOrder &&
+          (newStatus == 'executed' || newStatus == 'completed')) {
+        throw StateError(
+          'A disposition order is carried out by discharging through it, not '
+          'by setting its status.',
+        );
+      }
       final map = item.toMap();
       map['status'] = newStatus;
       map['updatedAt'] = AppDateTimeUtils.toUtcIsoRequired(DateTime.now());

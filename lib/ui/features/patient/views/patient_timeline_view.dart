@@ -605,6 +605,16 @@ class PatientTimelineView extends StatelessWidget {
                         const SizedBox(width: 6),
                         GestureDetector(
                           onTap: () async {
+                            // Completing a disposition order is the discharge
+                            // itself, which this chip cannot record.
+                            if (action.actionCategory == ActionCategory.disposition) {
+                              Get.snackbar(
+                                'Disposition order',
+                                "Carry it out from the encounter's Disposition tab, where the discharge is recorded with it.",
+                                snackPosition: SnackPosition.BOTTOM,
+                              );
+                              return;
+                            }
                             final newStatus = action.isCompleted ? 'requested' : 'completed';
                             final patientCtrl = Get.find<PatientController>();
                             await patientCtrl.patientRepo.db.updateActionStatus(

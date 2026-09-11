@@ -7,7 +7,9 @@ import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/user_profile.dart';
 import '../../../../data/services/database_service.dart';
 import '../../auth/controllers/auth_controller.dart';
+import '../../dashboard/controllers/dashboard_controller.dart';
 
+import 'discharge_encounter_dialog.dart';
 import 'medication_action_trail_widget.dart';
 
 class ClinicalPlanCard extends StatefulWidget {
@@ -46,6 +48,30 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
   }
 
   Future<void> _updateStatus(ClinicalAction action, String nextStatus) async {
+    // A disposition order is carried out through the discharge dialog - the
+    // one path that runs the bedside checklist, creates the follow-up and
+    // records the discharge with it.
+    if (action is DispositionActionOrder) {
+      final encounter = Get.isRegistered<DashboardController>()
+          ? Get.find<DashboardController>().allEncounters
+              .firstWhereOrNull((e) => e.id == action.encounterId)
+          : null;
+      if (encounter == null) {
+        Get.snackbar(
+          'Disposition order',
+          "Open the patient's chart to carry this order out.",
+        );
+        return;
+      }
+      await DischargeEncounterDialog.show(
+        context,
+        encounter: encounter,
+        patientId: action.patientId,
+        pendingDispositionOrder: action,
+      );
+      if (widget.onRefresh != null) widget.onRefresh!();
+      return;
+    }
     try {
       final db = Get.find<DatabaseService>();
       await db.updateActionStatus(

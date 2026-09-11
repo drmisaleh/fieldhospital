@@ -1,4 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
+import 'package:icrc_fieldhospital/data/models/clinical_plan_model.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
 
@@ -121,4 +123,107 @@ void main() {
     expect(await followUps(), isEmpty);
     expect((await encounter(erId)).dischargeDateTime, isNull);
   });
+
+  test('executing a disposition order via executeEncounterDischarge updates the encounter', () async {
+    final plan = ClinicalPlan(
+      id: 'plan_1',
+      patientId: 'patient_1',
+      encounterId: erId,
+      title: 'Discharge Plan',
+      planType: PlanType.dischargePlan,
+      createdAt: DateTime.now(),
+      updatedAt: DateTime.now(),
+    );
+    final order = DispositionActionOrder(
+      id: 'disp_1',
+      patientId: 'patient_1',
+      encounterId: erId,
+      planId: 'plan_1',
+      createdAt: DateTime.now(),
+      updatedAt: DateTime.now(),
+      disposition: EncounterDisposition.dischargeHome,
+    );
+    await db.createClinicalPlanWithActions(plan: plan, actions: [order]);
+
+    await db.executeEncounterDischarge(
+      encounterId: erId,
+      patientId: 'patient_1',
+      dispositionOrderId: 'disp_1',
+      disposition: EncounterDisposition.dischargeHome,
+      executedById: 'nurse_1',
+    );
+
+    final enc = await encounter(erId);
+    expect(enc.disposition, EncounterDisposition.dischargeHome);
+    expect(enc.dischargeDateTime, isNotNull);
+    expect(enc.dischargedById, 'nurse_1');
+  });
+
+  Future<void> placeOrder(String id, {String? onEncounter}) async {
+    final encounterId = onEncounter ?? erId;
+    await db.createClinicalPlanWithActions(
+      plan: ClinicalPlan(
+        id: 'plan_$id',
+        patientId: 'patient_1',
+        encounterId: encounterId,
+        title: 'Discharge Plan',
+        planType: PlanType.dischargePlan,
+        createdAt: DateTime.now(),
+        updatedAt: DateTime.now(),
+      ),
+      actions: [
+        DispositionActionOrder(
+          id: id,
+          patientId: 'patient_1',
+          encounterId: encounterId,
+          planId: 'plan_$id',
+          createdAt: DateTime.now(),
+          updatedAt: DateTime.now(),
+          disposition: EncounterDisposition.dischargeHome,
+        ),
+      ],
+    );
+  }
+
+  Future<void> executeOrder(String id) => db.executeEncounterDischarge(
+        encounterId: erId,
+        patientId: 'patient_1',
+        dispositionOrderId: id,
+        disposition: EncounterDisposition.dischargeHome,
+        executedById: 'nurse_1',
+      );
+
+  test('setting a disposition order executed is refused; it takes a discharge',
+      () async {
+    await placeOrder('disp_2');
+
+    await expectLater(
+      db.updateActionStatus(
+        collectionName: ActionCategory.disposition.collectionName,
+        actionId: 'disp_2',
+        newStatus: 'executed',
+      ),
+      throwsStateError,
+    );
+
+    expect((await encounter(erId)).dischargeDateTime, isNull);
+    // Still open, so it can be carried out properly.
+    await executeOrder('disp_2');
+    expect((await encounter(erId)).dischargeDateTime, isNotNull);
+  });
+
+  test('an order from another encounter cannot discharge this one', () async {
+    await placeOrder('disp_3', onEncounter: 'enc_elsewhere');
+
+    await expectLater(executeOrder('disp_3'), throwsStateError);
+    expect((await encounter(erId)).dischargeDateTime, isNull);
+  });
+
+  test('an order is executed once', () async {
+    await placeOrder('disp_4');
+    await executeOrder('disp_4');
+
+    await expectLater(executeOrder('disp_4'), throwsStateError);
+  });
 }
+

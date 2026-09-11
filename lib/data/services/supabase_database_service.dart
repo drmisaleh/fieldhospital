@@ -22,7 +22,6 @@ import '../models/ward.dart';
 import '../models/master_data_audit_event.dart';
 import 'auth_service.dart';
 import 'database_service.dart';
-import 'follow_up_reconciliation.dart';
 import 'medication_scheduler_service.dart';
 import '../../app/utils/app_datetime_utils.dart';
 
@@ -1598,69 +1597,6 @@ class SupabaseDatabaseService implements DatabaseService {
     return planId;
   }
 
-  /// Deletes the follow-up an earlier discharge made, now that the disposition
-  /// no longer calls for it. follow_up_encounter_id references it with no ON
-  /// DELETE rule, so the pointer has to go first, and it is put back if the
-  /// row survives: RLS turns a delete without delete_records into a silent
-  /// no-op, and the follow-up's own clinical entries block it outright. Either
-  /// way the caller hears about it rather than an orphaned appointment being
-  /// left behind.
-  Future<void> _removeStaleFollowUp(
-    String encounterId,
-    ClinicalService followUp, {
-    String? previousPointer,
-  }) async {
-    await _db
-        .from('encounters')
-        .update({'follow_up_encounter_id': null})
-        .eq('id', encounterId);
-
-    String? reason;
-    try {
-      final deleted = await _db
-          .from('encounters')
-          .delete()
-          .eq('id', followUp.id)
-          .select('id');
-      if (deleted.isNotEmpty) return;
-    } on PostgrestException catch (e) {
-      reason = e.message;
-    }
-
-    await _db
-        .from('encounters')
-        .update({'follow_up_encounter_id': previousPointer})
-        .eq('id', encounterId);
-    throw StateError(
-      'The earlier ${followUp.type.displayName} follow-up could not be removed '
-      '(it already has clinical records, or you lack permission to delete '
-      'records${reason != null ? ': $reason' : ''}). Cancel it from its own '
-      'chart, then save again.',
-    );
-  }
-
-  /// The follow-up an earlier discharge of [encounterId] left: the one the
-  /// encounter row points at, else the newest encounter parented to it.
-  Future<ClinicalService?> _followUpOf(
-    Map<String, dynamic>? encounterRow,
-    String encounterId,
-  ) async {
-    final pointedAt = encounterRow?['follow_up_encounter_id'] as String?;
-    Map<String, dynamic>? row;
-    if (pointedAt != null) {
-      row = await _db.from('encounters').select().eq('id', pointedAt).maybeSingle();
-    }
-    row ??= await _db
-        .from('encounters')
-        .select()
-        .eq('parent_encounter_id', encounterId)
-        .order('timestamp', ascending: false)
-        .limit(1)
-        .maybeSingle();
-    if (row == null) return null;
-    return ClinicalService.fromMap(_toModelMap(row), docId: row['id'] as String);
-  }
-
   @override
   Future<void> executeEncounterDischarge({
     required String encounterId,
@@ -1690,217 +1626,39 @@ class SupabaseDatabaseService implements DatabaseService {
     String? receivingContact,
     required String executedById,
   }) async {
-    final now = DateTime.now();
-
-    // 1. If linked to a disposition order, execute it through
-    // execute_disposition_order. In one transaction it marks the order
-    // executed and, unless this is an internal transfer, stamps the discharge
-    // on the encounter - which is what lets a nurse, who may not discharge on
-    // their own, discharge on a clinician's order. It refuses before anything
-    // is written when the caller may not. The final encounter update below
-    // writes the same time and disposition back, which the transition guard
-    // allows because nothing changes.
-    if (dispositionOrderId != null && dispositionOrderId.isNotEmpty) {
-      try {
-        await _db.rpc('execute_disposition_order', params: {
-          'p_action_id': dispositionOrderId,
-          'p_disposition': disposition.name,
-          'p_discharged_at': AppDateTimeUtils.toUtcIsoRequired(dischargeDateTime ?? now),
-          'p_checklist': verifiedChecklist,
-        });
-      } on PostgrestException catch (e) {
-        throw StateError('${e.message} The discharge was not carried out.');
-      }
-    }
-
-    // 2. Fetch parent encounter for icrc_id if needed
-    Map<String, dynamic>? parentEnc;
+    // One transaction in the database: execute_encounter_discharge executes
+    // the disposition order if there is one, reconciles the follow-up
+    // encounter, writes the notes and stamps the discharge - completely or not
+    // at all, which the separate requests this replaced could not promise. It
+    // takes the patient from the encounter and the author from auth.uid(), so
+    // patientId and executedById are not sent.
+    //
+    // Not stored anywhere yet: takeHomeMedications, transportMode,
+    // escortPersonnel, receivingPhysician and receivingContact.
     try {
-      final res = await _db.from('encounters').select().eq('id', encounterId).maybeSingle();
-      if (res != null) parentEnc = res;
-    } catch (_) {}
-
-    // 3. Handle Internal Transfer
-    if (disposition == EncounterDisposition.internalTransfer) {
-      final updateRow = <String, dynamic>{
-        'ward_number': wardName ?? targetDepartment ?? wardId,
-        'bed_number': bedNumber,
-      };
-      await _db.from('encounters').update(updateRow).eq('id', encounterId);
-
-      final handoverContent = StringBuffer();
-      handoverContent.writeln('Internal Transfer to: ${wardName ?? targetDepartment ?? "Unit"}${bedNumber != null ? " (Bed $bedNumber)" : ""}');
-      if (transferReason != null && transferReason.isNotEmpty) {
-        handoverContent.writeln('Reason: $transferReason');
-      }
-      final entryRow = {
-        'encounter_id': encounterId,
-        'patient_id': patientId,
-        'type': 'genericNote',
-        'author_id': executedById,
-        'author_name': 'Staff',
-        'author_role': 'Provider',
-        'created_at': AppDateTimeUtils.toUtcIsoRequired(now),
-        'generic_note': {
-          'title': 'Internal Transfer Handover',
-          'content': handoverContent.toString(),
-          'category': 'Transfer Handover',
-        },
-      };
-      await _db.from('clinical_entries').insert(entryRow);
-      return;
+      await _db.rpc('execute_encounter_discharge', params: {
+        'p_encounter_id': encounterId,
+        'p_disposition': disposition.name,
+        'p_disposition_order_id':
+            (dispositionOrderId?.isNotEmpty ?? false) ? dispositionOrderId : null,
+        'p_discharged_at': AppDateTimeUtils.toUtcIso(dischargeDateTime),
+        'p_discharge_summary': dischargeSummary,
+        'p_checklist': verifiedChecklist,
+        'p_is_daycare': isDaycare,
+        'p_is_immediate': isImmediate,
+        'p_scheduled_admission_at': AppDateTimeUtils.toUtcIso(scheduledAdmissionDate),
+        'p_ward': wardName ?? targetDepartment ?? wardId,
+        'p_bed_number': bedNumber,
+        'p_transfer_reason': transferReason,
+        'p_clinic_id': clinicId,
+        'p_clinic_name': clinicName,
+        'p_opd_follow_up_at': AppDateTimeUtils.toUtcIso(opdFollowUpDate),
+        'p_opd_reason': opdReason,
+        'p_receiving_facility': receivingFacility,
+      });
+    } on PostgrestException catch (e) {
+      throw StateError('${e.message} The discharge was not carried out.');
     }
-
-    // 4. Handle Inpatient Admission / OPD / Discharges.
-    // A re-saved end-of-visit form runs this again: keep the follow-up an
-    // earlier save made if it is still the right kind, remove it if not, and
-    // only create one when there is none.
-    final followUpKind = FollowUpKind.of(disposition, isImmediate: isImmediate);
-    final existingFollowUp = await _followUpOf(parentEnc, encounterId);
-    ClinicalService? reusable;
-    if (existingFollowUp != null) {
-      if (followUpKind.matches(existingFollowUp)) {
-        reusable = existingFollowUp;
-      } else {
-        await _removeStaleFollowUp(
-          encounterId,
-          existingFollowUp,
-          previousPointer: parentEnc?['follow_up_encounter_id'] as String?,
-        );
-      }
-    }
-
-    String? followUpEncId;
-    if (reusable != null) {
-      // Same kind of follow-up as last time: carry the new details over.
-      final ward = wardName ?? targetDepartment ?? wardId;
-      final changes = switch (followUpKind) {
-        FollowUpKind.opd => <String, dynamic>{
-          if (opdFollowUpDate != null)
-            'admission_date_time': AppDateTimeUtils.toUtcIsoRequired(opdFollowUpDate),
-          if (clinicId != null) 'clinic_id': clinicId,
-          if (clinicName != null) 'clinic_name': clinicName,
-        },
-        FollowUpKind.scheduledAdmission => <String, dynamic>{
-          'is_daycare': isDaycare,
-          if (scheduledAdmissionDate != null)
-            'admission_date_time': AppDateTimeUtils.toUtcIsoRequired(scheduledAdmissionDate),
-          if (ward != null) 'ward_number': ward,
-        },
-        _ => <String, dynamic>{
-          'is_daycare': isDaycare,
-          if (ward != null) 'ward_number': ward,
-          if (bedNumber != null) 'bed_number': bedNumber,
-        },
-      };
-      if (changes.isNotEmpty) {
-        await _db.from('encounters').update(changes).eq('id', reusable.id);
-      }
-      followUpEncId = reusable.id;
-    } else if (disposition == EncounterDisposition.inpatientAdmission) {
-      if (isImmediate) {
-        final admRow = {
-          'patient_id': patientId,
-          'type': 'admission',
-          'is_daycare': isDaycare,
-          'timestamp': AppDateTimeUtils.toUtcIsoRequired(now),
-          'created_by': executedById,
-          'icrc_id': parentEnc?['icrc_id'],
-          'admission_date_time': AppDateTimeUtils.toUtcIsoRequired(now),
-          'ward_number': wardName ?? targetDepartment ?? wardId,
-          'bed_number': bedNumber,
-          'parent_encounter_id': encounterId,
-          'is_admission_scheduled': false,
-        };
-        final inserted = await _db.from('encounters').insert(admRow).select('id').single();
-        followUpEncId = inserted['id'] as String?;
-      } else {
-        final schedRow = {
-          'patient_id': patientId,
-          'type': 'admission',
-          'is_daycare': isDaycare,
-          'timestamp': AppDateTimeUtils.toUtcIsoRequired(now),
-          'created_by': executedById,
-          'icrc_id': parentEnc?['icrc_id'],
-          'admission_date_time': AppDateTimeUtils.toUtcIsoRequired(
-            scheduledAdmissionDate ?? now.add(const Duration(days: 7)),
-          ),
-          'ward_number': wardName ?? targetDepartment ?? wardId,
-          'parent_encounter_id': encounterId,
-          'is_admission_scheduled': true,
-        };
-        final inserted = await _db.from('encounters').insert(schedRow).select('id').single();
-        followUpEncId = inserted['id'] as String?;
-      }
-    } else if (disposition == EncounterDisposition.scheduleOpd) {
-      final opdRow = {
-        'patient_id': patientId,
-        'type': 'opd',
-        'timestamp': AppDateTimeUtils.toUtcIsoRequired(now),
-        'created_by': executedById,
-        'admission_date_time': AppDateTimeUtils.toUtcIsoRequired(
-          opdFollowUpDate ?? now.add(const Duration(days: 3)),
-        ),
-        'parent_encounter_id': encounterId,
-        'is_admission_scheduled': true,
-        'clinic_id': clinicId,
-        'clinic_name': clinicName,
-      };
-      final inserted = await _db.from('encounters').insert(opdRow).select('id').single();
-      followUpEncId = inserted['id'] as String?;
-
-      if (opdReason != null && opdReason.trim().isNotEmpty && followUpEncId != null) {
-        final entryRow = {
-          'encounter_id': followUpEncId,
-          'patient_id': patientId,
-          'type': 'initialAssessment',
-          'author_id': executedById,
-          'author_name': 'Staff',
-          'author_role': 'Provider',
-          'created_at': AppDateTimeUtils.toUtcIsoRequired(now),
-          'initial_assessment': {
-            'chiefComplaint': opdReason.trim(),
-            'hpi': '',
-            'pastMedicalHistory': '',
-            'physicalExam': {'generalAppearance': ''},
-          },
-        };
-        await _db.from('clinical_entries').insert(entryRow);
-      }
-    }
-
-    // 5. Save discharge summary clinical entry
-    if (dischargeSummary != null && dischargeSummary.trim().isNotEmpty) {
-      final summaryRow = {
-        'encounter_id': encounterId,
-        'patient_id': patientId,
-        'type': 'genericNote',
-        'author_id': executedById,
-        'author_name': 'Staff',
-        'author_role': 'Provider',
-        'created_at': AppDateTimeUtils.toUtcIsoRequired(now),
-        'generic_note': {
-          'title': 'Discharge Summary',
-          'content': dischargeSummary.trim(),
-          'category': 'Discharge Summary',
-        },
-      };
-      await _db.from('clinical_entries').insert(summaryRow);
-    }
-
-    // 6. Update parent encounter. A re-save keeps the time the patient
-    // actually left, and the follow-up pointer names whatever step 4 left.
-    final dischargedAt = dischargeDateTime ??
-        AppDateTimeUtils.parseToLocal(parentEnc?['discharge_date_time']) ??
-        now;
-    final updateEncRow = <String, dynamic>{
-      'discharge_date_time': AppDateTimeUtils.toUtcIsoRequired(dischargedAt),
-      'disposition': disposition.name,
-      'discharged_by_id': executedById,
-      'referred_hospital_name': disposition == EncounterDisposition.referToHospital ? receivingFacility : null,
-      'follow_up_encounter_id': followUpEncId,
-    };
-    await _db.from('encounters').update(updateEncRow).eq('id', encounterId);
   }
 
   /// Cancels every future 'scheduled' occurrence for a medication order in
@@ -2275,6 +2033,18 @@ class SupabaseDatabaseService implements DatabaseService {
           .from('medication_orders')
           .update({'status': newStatus, 'updated_at': now}).eq('id', actionId);
       return;
+    }
+
+    // A disposition order is executed by discharging through it
+    // (executeEncounterDischarge), which also creates the follow-up and
+    // records the discharge. Setting its status here would mark it done with
+    // none of that; actions_guard_disposition_status refuses it as well.
+    if (collectionName == ActionCategory.disposition.collectionName &&
+        (newStatus == 'executed' || newStatus == 'completed')) {
+      throw StateError(
+        'A disposition order is carried out by discharging through it, not by '
+        'setting its status.',
+      );
     }
 
     await _db.from('actions').update({'status': newStatus, 'updated_at': now}).eq('id', actionId);
