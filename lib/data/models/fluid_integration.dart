@@ -136,3 +136,239 @@ class FluidBalanceAlerts {
     return alerts;
   }
 }
+
+/// The report's input groups (docs/fluid-therapy-design.md §7.3): IV fluid
+/// by class, blood, and the rest.
+enum FluidInputGroup {
+  crystalloid('Crystalloid'),
+  colloid('Colloid'),
+  albumin('Albumin'),
+  ivUnclassified('IV fluid, type not recorded'),
+  blood('Blood products'),
+  oral('Oral'),
+  enteral('Enteral feed'),
+  parenteralNutrition('Parenteral nutrition'),
+  drugFluid('Drug infusions & diluent'),
+  other('Other');
+
+  const FluidInputGroup(this.label);
+  final String label;
+
+  static FluidInputGroup of(FluidRecord r) {
+    switch (r.category) {
+      case FluidCategory.ivFluid:
+        return switch (r.fluidClass) {
+          'crystalloidIsotonic' || 'crystalloidHypotonic' || 'crystalloidHypertonic' || 'dextrose' => crystalloid,
+          'colloidSynthetic' => colloid,
+          'albumin' => albumin,
+          'parenteralNutrition' => parenteralNutrition,
+          _ => ivUnclassified,
+        };
+      case FluidCategory.bloodProduct:
+        return blood;
+      case FluidCategory.oral:
+        return oral;
+      case FluidCategory.enteralFeeding:
+        return enteral;
+      case FluidCategory.parenteralNutrition:
+        return parenteralNutrition;
+      case FluidCategory.medicationFluid:
+        return drugFluid;
+      default:
+        return other;
+    }
+  }
+}
+
+/// The hourly chart's input columns.
+enum HourlyIn {
+  iv('IV'),
+  blood('Blood'),
+  enteral('Oral/NG'),
+  other('Other');
+
+  const HourlyIn(this.label);
+  final String label;
+
+  static HourlyIn of(FluidInputGroup g) => switch (g) {
+        FluidInputGroup.crystalloid ||
+        FluidInputGroup.colloid ||
+        FluidInputGroup.albumin ||
+        FluidInputGroup.ivUnclassified ||
+        FluidInputGroup.parenteralNutrition =>
+          iv,
+        FluidInputGroup.blood => blood,
+        FluidInputGroup.oral || FluidInputGroup.enteral => enteral,
+        FluidInputGroup.drugFluid || FluidInputGroup.other => other,
+      };
+}
+
+/// The hourly chart's output columns.
+enum HourlyOut {
+  urine('Urine'),
+  gi('GI'),
+  drain('Drain'),
+  other('Other');
+
+  const HourlyOut(this.label);
+  final String label;
+
+  static HourlyOut of(FluidCategory c) => switch (c) {
+        FluidCategory.urine => urine,
+        FluidCategory.nasogastric || FluidCategory.vomitus || FluidCategory.stool || FluidCategory.stoma => gi,
+        FluidCategory.drain => drain,
+        _ => other,
+      };
+}
+
+/// One hour of the chart.
+class FluidReportHour {
+  final DateTime start;
+  final Map<HourlyIn, double> input;
+  final Map<HourlyOut, double> output;
+
+  /// The day's balance to the end of this hour.
+  final double running;
+
+  /// Not yet reached.
+  final bool isFuture;
+
+  const FluidReportHour({
+    required this.start,
+    required this.input,
+    required this.output,
+    required this.running,
+    required this.isFuture,
+  });
+
+  double get totalIn => input.values.fold(0, (a, b) => a + b);
+  double get totalOut => output.values.fold(0, (a, b) => a + b);
+  double get net => totalIn - totalOut;
+}
+
+/// A charting day's fluid balance (docs/fluid-therapy-design.md §7.3): hour
+/// by hour, the day's totals by group, what the stay had brought forward,
+/// urine output against the weight, and the alerts at the day's end.
+class FluidBalanceReport {
+  /// Fluid charts here run 07:00 to 07:00.
+  static const int defaultStartHour = 7;
+
+  final DateTime dayStart;
+  final DateTime dayEnd;
+  final double? weightKg;
+  final List<FluidReportHour> hours;
+  final Map<FluidInputGroup, double> inputTotals;
+  final Map<FluidCategory, double> outputTotals;
+
+  /// The stay's balance before the day began.
+  final double broughtForward;
+  final double? urineMlPerKgPerHr;
+  final double? overloadPercent;
+  final List<FluidAlert> alerts;
+
+  /// The day's entries.
+  final int entries;
+
+  const FluidBalanceReport({
+    required this.dayStart,
+    required this.dayEnd,
+    required this.weightKg,
+    required this.hours,
+    required this.inputTotals,
+    required this.outputTotals,
+    required this.broughtForward,
+    required this.urineMlPerKgPerHr,
+    required this.overloadPercent,
+    required this.alerts,
+    required this.entries,
+  });
+
+  double get totalIn => inputTotals.values.fold(0, (a, b) => a + b);
+  double get totalOut => outputTotals.values.fold(0, (a, b) => a + b);
+  double get net => totalIn - totalOut;
+
+  /// The stay's balance at the day's end.
+  double get carriedForward => broughtForward + net;
+
+  /// The start of the charting day [at] falls in.
+  static DateTime chartDayStart(DateTime at, {int startHour = defaultStartHour}) {
+    final today = DateTime(at.year, at.month, at.day, startHour);
+    return at.isBefore(today) ? DateTime(at.year, at.month, at.day - 1, startHour) : today;
+  }
+
+  factory FluidBalanceReport.build(
+    Iterable<FluidRecord> records, {
+    required DateTime dayStart,
+    double? weightKg,
+    DateTime? now,
+  }) {
+    final at = now ?? DateTime.now();
+    final end = DateTime(dayStart.year, dayStart.month, dayStart.day + 1, dayStart.hour);
+    final active = records.where((r) => r.status == FluidRecordStatus.active).toList();
+    final day = active.where((r) => !r.timestamp.isBefore(dayStart) && r.timestamp.isBefore(end)).toList();
+
+    final inputTotals = <FluidInputGroup, double>{};
+    final outputTotals = <FluidCategory, double>{};
+    for (final r in day) {
+      if (r.direction == FluidDirection.input) {
+        final g = FluidInputGroup.of(r);
+        inputTotals[g] = (inputTotals[g] ?? 0) + r.volume;
+      } else {
+        outputTotals[r.category] = (outputTotals[r.category] ?? 0) + r.volume;
+      }
+    }
+
+    final hours = <FluidReportHour>[];
+    var running = 0.0;
+    for (var i = 0; i < 24; i++) {
+      final start = DateTime(dayStart.year, dayStart.month, dayStart.day, dayStart.hour + i);
+      final next = DateTime(dayStart.year, dayStart.month, dayStart.day, dayStart.hour + i + 1);
+      final input = <HourlyIn, double>{};
+      final output = <HourlyOut, double>{};
+      for (final r in day.where((r) => !r.timestamp.isBefore(start) && r.timestamp.isBefore(next))) {
+        if (r.direction == FluidDirection.input) {
+          final c = HourlyIn.of(FluidInputGroup.of(r));
+          input[c] = (input[c] ?? 0) + r.volume;
+        } else {
+          final c = HourlyOut.of(r.category);
+          output[c] = (output[c] ?? 0) + r.volume;
+        }
+      }
+      final hour = FluidReportHour(
+        start: start,
+        input: input,
+        output: output,
+        running: 0,
+        isFuture: start.isAfter(at),
+      );
+      running += hour.net;
+      hours.add(FluidReportHour(
+        start: start,
+        input: input,
+        output: output,
+        running: running,
+        isFuture: hour.isFuture,
+      ));
+    }
+
+    // Urine over the hours of the day that have passed.
+    final until = at.isBefore(end) ? at : end;
+    final elapsedHours = until.difference(dayStart).inMinutes / 60;
+    final urine = outputTotals[FluidCategory.urine] ?? 0;
+    final upToEnd = active.where((r) => r.timestamp.isBefore(end)).toList();
+
+    return FluidBalanceReport(
+      dayStart: dayStart,
+      dayEnd: end,
+      weightKg: weightKg,
+      hours: hours,
+      inputTotals: inputTotals,
+      outputTotals: outputTotals,
+      broughtForward: FluidBalanceAlerts.cumulativeNetMl(active.where((r) => r.timestamp.isBefore(dayStart))),
+      urineMlPerKgPerHr: weightKg != null && weightKg > 0 && elapsedHours >= 1 ? urine / weightKg / elapsedHours : null,
+      overloadPercent: FluidBalanceAlerts.overloadPercent(upToEnd, weightKg),
+      alerts: FluidBalanceAlerts.of(upToEnd, weightKg: weightKg, now: until),
+      entries: day.length,
+    );
+  }
+}

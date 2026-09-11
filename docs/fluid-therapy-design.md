@@ -767,6 +767,29 @@ Phase 5 is split: **5a** is theatre import and cumulative alerts, done here.
     notifications.
   - The migration has not been run against a database.
 
+### Phase 5b status: implemented 2026-09-11 (not yet committed or deployed)
+
+- **Fluid balance report** (`FluidBalanceReport` in `fluid_integration.dart`,
+  `fluid_balance_report_dialog.dart`), from a "Report" button on the fluid
+  balance:
+  - One charting day, 07:00 to 07:00 by default (00:00, 06:00 or 08:00 can
+    be chosen), stepping back and forward a day at a time.
+  - An hourly chart: input (IV, blood, oral/NG, other) and output (urine,
+    GI, drain, other) each hour, the hour's balance and the day's running
+    balance. Hours not yet reached are left blank.
+  - The day's totals: input split into crystalloid, colloid, albumin, IV
+    fluid of unrecorded type (hand entries and theatre colloids), blood,
+    oral, enteral, parenteral nutrition, drug infusions and diluent, and
+    other; output by category.
+  - The day's balance, the balance brought forward from earlier in the
+    stay, the stay's balance at the day's end, urine output in mL/kg/h over
+    the hours passed, fluid overload %, and the alerts of §7.3.
+  - A printable page, and "Copy text" for the same report as plain text.
+- **Known gaps:**
+  - There is no PDF or print button, as for the other printable documents;
+    the page is printed from the browser or copied.
+  - The report covers the encounter's records only, as the balance does.
+
 ## 10. Verification
 
 **Unit tests**

@@ -11,6 +11,7 @@ import '../../controllers/medication_controller.dart';
 import '../../controllers/patient_controller.dart';
 import '../../../../../ui/features/auth/controllers/auth_controller.dart';
 import '../../../workspace/widgets/patient_scope.dart';
+import 'fluid_balance_report_dialog.dart';
 
 // ---------------------------------------------------------------------------
 // Period selector enum
@@ -109,7 +110,7 @@ class _FluidBalanceWidgetState extends State<FluidBalanceWidget> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 // Header + add button
-                _buildHeader(context, isDark, allRecords.length),
+                _buildHeader(context, isDark, allRecords),
                 const SizedBox(height: 16),
 
                 // Period selector
@@ -352,7 +353,8 @@ class _FluidBalanceWidgetState extends State<FluidBalanceWidget> {
     return null;
   }
 
-  Widget _buildHeader(BuildContext context, bool isDark, int count) {
+  Widget _buildHeader(BuildContext context, bool isDark, List<FluidRecord> records) {
+    final count = records.length;
     return Row(
       children: [
         Container(
@@ -385,6 +387,18 @@ class _FluidBalanceWidgetState extends State<FluidBalanceWidget> {
           ],
         ),
         const Spacer(),
+        OutlinedButton.icon(
+          key: const ValueKey('fluid-balance-report'),
+          onPressed: () => FluidBalanceReportDialog.show(
+            context,
+            patient: widget.patient,
+            records: records,
+            weightKg: _getLatestWeight(),
+          ),
+          icon: const Icon(LucideIcons.fileText, size: 14),
+          label: const Text('Report'),
+        ),
+        const SizedBox(width: 8),
         if (widget.canEdit)
           FilledButton.icon(
             onPressed: () => _showAddFluidDialog(context),
