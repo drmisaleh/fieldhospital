@@ -135,6 +135,15 @@ class CommandRegistryService extends GetxService {
         onExecute: () => navigate(Routes.RADIOLOGY_PORTAL),
       ),
       CommandItem(
+        id: 'nav_pharmacy',
+        title: 'Go to Pharmacy Portal',
+        subtitle: 'Active prescriptions across the hospital',
+        icon: LucideIcons.pill,
+        category: CommandCategory.navigation,
+        keywords: const ['pharmacy', 'prescriptions', 'medication', 'drugs', 'dispensing'],
+        onExecute: () => navigate(Routes.PHARMACY_PORTAL),
+      ),
+      CommandItem(
         id: 'nav_settings',
         title: 'Go to System Settings',
         subtitle: 'Manage wards, clinics, configuration, and preferences',

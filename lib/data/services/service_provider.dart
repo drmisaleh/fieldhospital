@@ -460,6 +460,10 @@ class DelegatingDatabaseService implements DatabaseService {
   Future<void> updateDrugProduct(DrugProduct product) => _sp.db.updateDrugProduct(product);
 
   @override
+  Stream<List<MedicationOrder>> getActiveMedicationOrdersStream() =>
+      _sp.db.getActiveMedicationOrdersStream();
+
+  @override
   Stream<List<OutpatientClinic>> getOutpatientClinicsStream() =>
       _sp.db.getOutpatientClinicsStream();
 

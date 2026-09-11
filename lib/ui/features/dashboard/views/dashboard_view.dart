@@ -16,6 +16,7 @@ import 'opd_portal_view.dart';
 import 'er_portal_view.dart';
 import 'lab_portal_view.dart';
 import 'radiology_portal_view.dart';
+import '../../pharmacy/views/pharmacy_portal_view.dart';
 import '../../admin/views/user_management_view.dart';
 import '../widgets/master_data_audit_dialog.dart';
 import '../widgets/fluid_formulary_panel.dart';
@@ -57,6 +58,9 @@ class DashboardView extends StatelessWidget {
 
   factory DashboardView.radiologyPortal() =>
       const DashboardView(body: RadiologyPortalTab());
+
+  factory DashboardView.pharmacyPortal() =>
+      const DashboardView(body: PharmacyPortalTab());
 
   factory DashboardView.userManagement() =>
       const DashboardView(body: UserManagementView());

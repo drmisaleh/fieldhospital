@@ -146,6 +146,10 @@ abstract class DatabaseService {
   Future<String> addDrugProduct(DrugProduct product);
   Future<void> updateDrugProduct(DrugProduct product);
 
+  /// Every active or on-hold medication order in the hospital, newest first:
+  /// the pharmacy portal's queue (docs/pharmacy-portal-design.md §4).
+  Stream<List<MedicationOrder>> getActiveMedicationOrdersStream();
+
   Stream<List<AnthropometricMeasurement>> getAnthropometricsStream(
     String patientId,
   );
@@ -2080,6 +2084,15 @@ class MockDatabaseService implements DatabaseService {
     if (idx == -1) throw StateError('Product ${product.id} is not in the formulary.');
     _drugProducts[idx] = product;
   }
+
+  @override
+  Stream<List<MedicationOrder>> getActiveMedicationOrdersStream() => _createMockStream(
+        _medicationOrders,
+        (list) => list
+            .where((o) => o.status == MedicationOrderStatus.active || o.status == MedicationOrderStatus.onHold)
+            .toList()
+          ..sort((a, b) => b.createdAt.compareTo(a.createdAt)),
+      );
 
   @override
   Stream<List<OutpatientClinic>> getOutpatientClinicsStream() async* {

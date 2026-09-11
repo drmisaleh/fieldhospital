@@ -61,6 +61,7 @@ class AppRouter {
     Routes.OT_PORTAL: AppPermissions.accessOtPortal,
     Routes.LAB_PORTAL: AppPermissions.accessLabPortal,
     Routes.RADIOLOGY_PORTAL: AppPermissions.accessRadiologyPortal,
+    Routes.PHARMACY_PORTAL: AppPermissions.accessPharmacyPortal,
     Routes.ER_PORTAL: AppPermissions.accessErPortal,
     Routes.OPD_PORTAL: AppPermissions.accessOpdPortal,
     Routes.INPATIENT_PORTAL: AppPermissions.accessInpatientPortal,
@@ -306,6 +307,13 @@ class AppRouter {
           pageBuilder: (context, state) => NoTransitionPage<void>(
             key: state.pageKey,
             child: DashboardView.radiologyPortal(),
+          ),
+        ),
+        GoRoute(
+          path: Routes.PHARMACY_PORTAL,
+          pageBuilder: (context, state) => NoTransitionPage<void>(
+            key: state.pageKey,
+            child: DashboardView.pharmacyPortal(),
           ),
         ),
         GoRoute(

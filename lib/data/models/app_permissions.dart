@@ -66,6 +66,7 @@ class AppPermissions {
   static const enterLabResults = 'enter_lab_results';
   static const accessRadiologyPortal = 'access_radiology_portal';
   static const uploadImaging = 'upload_imaging';
+  static const accessPharmacyPortal = 'access_pharmacy_portal';
 
   // --- Staffing & Duty Roster ---
   /// Build and edit rosters: create shifts, add departments, assign staff.
@@ -273,6 +274,12 @@ class AppPermissions {
       label: 'Upload / Report Imaging',
       category: 'Portals & Diagnostics',
       description: 'Upload imaging studies, X-ray captures, and radiologist impressions',
+    ),
+    AppPermissionItem(
+      code: accessPharmacyPortal,
+      label: 'Access Pharmacy Portal',
+      category: 'Portals & Diagnostics',
+      description: 'View the hospital-wide queue of active prescriptions, and be notified of new ones',
     ),
 
     // Staffing & Duty Roster

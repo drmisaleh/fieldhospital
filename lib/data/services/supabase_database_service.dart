@@ -1047,6 +1047,24 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
+  Stream<List<MedicationOrder>> getActiveMedicationOrdersStream() {
+    // Filtered here, not with .inFilter('status', ...): a realtime filter is
+    // matched against the row after an update, so an order moving from
+    // active to discontinued would never be delivered and would sit in the
+    // queue as active. Streaming the table, as the app already does for
+    // encounters and vitals, sees the change.
+    return _db.from('medication_orders').stream(primaryKey: ['id']).map((rows) {
+      final list = [
+        for (final r in rows)
+          if (r['status'] == 'active' || r['status'] == 'onHold')
+            MedicationOrder.fromMap(_toModelMap(r, overrides: _medOrderToModel), docId: r['id'] as String),
+      ];
+      list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      return list;
+    });
+  }
+
+  @override
   Stream<List<OutpatientClinic>> getOutpatientClinicsStream() {
     return _db
         .from('outpatient_clinics')

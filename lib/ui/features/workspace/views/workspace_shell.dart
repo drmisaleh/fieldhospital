@@ -46,6 +46,7 @@ class WorkspaceShell extends StatelessWidget {
     Routes.USER_MANAGEMENT: 9,
     Routes.ROSTER: 10,
     Routes.ROSTER_CONFIG: 11,
+    Routes.PHARMACY_PORTAL: 12,
   };
 
   /// Whether this location shows the workspace header — the greeting, command
@@ -309,6 +310,15 @@ class WorkspaceShell extends StatelessWidget {
                       8,
                       LucideIcons.eye,
                       'Radiology Portal',
+                      isCollapsed,
+                      isDrawer: isDrawer,
+                    ),
+                  if (authCtrl.can(AppPermissions.accessPharmacyPortal))
+                    _sidebarItem(
+                      context,
+                      12,
+                      LucideIcons.pill,
+                      'Pharmacy Portal',
                       isCollapsed,
                       isDrawer: isDrawer,
                     ),

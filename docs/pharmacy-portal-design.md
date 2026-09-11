@@ -364,6 +364,37 @@ Each phase ships on its own and is useful on its own.
   the preset chips still prescribe by name rather than resolving to a
   product.
 
+### Phase 1 status: implemented 2026-09-12 (not yet committed or deployed)
+
+- Migration `20260912000000_pharmacy_portal.sql`: grants
+  `access_pharmacy_portal` to `pharmacist` and `admin` (idempotent; a
+  notice, not a failure, if no other role holds it, since `pharmacist` is
+  not a system role); trigger `medication_orders_notify_pharmacy` sends a
+  `pharmacy_order` notification when an order goes live (inserted active or
+  on hold, or moved out of draft by a plan commit), titled "New
+  prescription" or, for a regimen change, "Changed prescription". Stat,
+  urgent, emergency and one-time orders are `warning`; blood products are
+  skipped.
+- Recipients are `access_pharmacy_portal` holders for now; §3.5's
+  `verify_medication_order` arrives with Phase 2 and the trigger moves to it
+  then.
+- Portal: `/pharmacy-portal` (`PharmacyPortalTab`), gated in the router, in
+  the sidebar, the dashboard tab switch and the command palette. The queue
+  (`lib/data/models/pharmacy_queue.dart`) shows every active and on-hold
+  order except blood products: emergency, then STAT and one-time doses,
+  then urgent, then routine, newest first within each. Cards show the drug,
+  regimen, patient, ward and bed, time ordered and indication, with badges
+  for priority, on hold, changed, controlled, high alert and not in
+  formulary. Filters: all, urgent, not in formulary, controlled and high
+  alert; search by drug, patient, ward or ICRC id. "Open chart" goes to the
+  encounter's medication tab.
+- Data: `getActiveMedicationOrdersStream` on every database service. The
+  Supabase version streams `medication_orders` and filters by status in the
+  app, because a realtime `in` filter would never deliver an order's move to
+  discontinued. Streaming the whole table matches how encounters and vitals
+  are streamed today; a server-side view is the fix if it grows too large.
+- Tests: `test/pharmacy_portal_test.dart` (9 tests).
+
 Tests per phase, in the existing style (`test/*_test.dart`): model
 round-trips, queue projection (sorting and filters are pure functions over
 `List<MedicationOrder>`), supply run-out arithmetic, stock ledger arithmetic

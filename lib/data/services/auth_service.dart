@@ -161,6 +161,7 @@ class MockAuthService implements AuthService {
         AppPermissions.dispenseMedication,
         AppPermissions.administerMedication,
         AppPermissions.accessInpatientPortal,
+        AppPermissions.accessPharmacyPortal,
       ],
     ),
     const RoleDefinition(
