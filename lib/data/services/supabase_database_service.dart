@@ -1662,7 +1662,7 @@ class SupabaseDatabaseService implements DatabaseService {
   Future<void> executeEncounterDischarge({
     required String encounterId,
     required String patientId,
-    String? dispositionOrderId,
+    required String dispositionOrderId,
     required EncounterDisposition disposition,
     DateTime? dischargeDateTime,
     String? dischargeSummary,
@@ -1695,8 +1695,7 @@ class SupabaseDatabaseService implements DatabaseService {
       await _db.rpc('execute_encounter_discharge', params: {
         'p_encounter_id': encounterId,
         'p_disposition': disposition.name,
-        'p_disposition_order_id':
-            (dispositionOrderId?.isNotEmpty ?? false) ? dispositionOrderId : null,
+        'p_disposition_order_id': dispositionOrderId,
         'p_discharged_at': AppDateTimeUtils.toUtcIso(dischargeDateTime),
         'p_discharge_summary': dischargeSummary,
         'p_execution': execution?.toMap(),

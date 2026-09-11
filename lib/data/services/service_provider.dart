@@ -73,7 +73,7 @@ class ServiceProvider extends GetxController {
   Future<void> executeEncounterDischarge({
     required String encounterId,
     required String patientId,
-    String? dispositionOrderId,
+    required String dispositionOrderId,
     required EncounterDisposition disposition,
     DateTime? dischargeDateTime,
     String? dischargeSummary,
@@ -225,7 +225,7 @@ class DelegatingDatabaseService implements DatabaseService {
   Future<void> executeEncounterDischarge({
     required String encounterId,
     required String patientId,
-    String? dispositionOrderId,
+    required String dispositionOrderId,
     required EncounterDisposition disposition,
     DateTime? dischargeDateTime,
     String? dischargeSummary,

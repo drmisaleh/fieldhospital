@@ -8,6 +8,8 @@ import 'package:icrc_fieldhospital/app/routes/app_router.dart';
 import 'package:icrc_fieldhospital/app/routes/app_routes.dart';
 import 'package:icrc_fieldhospital/data/models/patient.dart';
 import 'package:icrc_fieldhospital/data/services/service_provider.dart';
+import 'package:icrc_fieldhospital/ui/features/dashboard/controllers/dashboard_controller.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/widgets/discharge_encounter_dialog.dart';
 import '../config/command_palette_config.dart';
 import '../models/command_item.dart';
 import '../services/command_registry_service.dart';
@@ -202,15 +204,27 @@ class CommandPaletteController extends GetxController {
           ),
           CommandItem(
             id: 'ctx_enc_discharge',
-            title: 'Discharge / End ER Visit',
-            subtitle: 'Complete disposition, departure status, and discharge summary',
+            title: 'Discharge / End Visit',
+            subtitle: 'Carry out the disposition order, or order it first',
             icon: LucideIcons.logOut,
             category: CommandCategory.contextual,
             trailingBadge: 'Active Encounter',
             badgeColor: const Color(0xFFEF4444),
             keywords: const ['discharge', 'end visit', 'disposition', 'transfer', 'triage out'],
             onExecute: () {
-              context.push(AppLinks.erEndVisit(encounterId));
+              // Every visit ends by carrying out a disposition order.
+              final encounter = Get.isRegistered<DashboardController>()
+                  ? Get.find<DashboardController>()
+                      .allEncounters
+                      .firstWhereOrNull((e) => e.id == encounterId)
+                  : null;
+              if (encounter == null) {
+                context.push(
+                  AppLinks.encounter(encounterId, tab: EncounterTab.disposition),
+                );
+                return;
+              }
+              DischargeEncounterDialog.begin(context, encounter: encounter);
             },
           ),
         ]);

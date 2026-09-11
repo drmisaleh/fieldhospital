@@ -7,8 +7,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../controllers/dashboard_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../../auth/controllers/auth_controller.dart';
-import '../../patient/views/clinical_plan_form_view.dart';
-import '../../../../data/models/clinical_plan_model.dart';
+import '../../patient/widgets/discharge_encounter_dialog.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/user_profile.dart';
@@ -436,7 +435,12 @@ class ErVisitCard extends StatelessWidget {
                                           }
                                         },
                                       ),
-                                      if (authCtrl.can(AppPermissions.createClinicalPlan))
+                                      // Ends the visit the one way there is:
+                                      // carry out its disposition order, or
+                                      // order it first.
+                                      if (authCtrl.can(AppPermissions.createClinicalPlan) ||
+                                          authCtrl.can(AppPermissions.nursingCarePlans) ||
+                                          authCtrl.can(AppPermissions.closeEncounter))
                                       ElevatedButton.icon(
                                         icon: const Icon(
                                           LucideIcons.doorOpen,
@@ -461,18 +465,12 @@ class ErVisitCard extends StatelessWidget {
                                             ),
                                           ),
                                         ),
-                                        onPressed: () {
-                                          if (patient != null) {
-                                            ClinicalPlanFormView.open(
-                                              context,
-                                              encounterId: visit.id,
-                                              patient: patient,
-                                              encounter: visit,
-                                              section: ActionCategory.disposition,
-                                              type: PlanType.dischargePlan,
-                                            );
-                                          }
-                                        },
+                                        onPressed: () =>
+                                            DischargeEncounterDialog.begin(
+                                          context,
+                                          encounter: visit,
+                                          patient: patient,
+                                        ),
                                       ),
                                     ],
                                   ),

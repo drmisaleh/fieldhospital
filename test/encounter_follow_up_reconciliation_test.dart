@@ -4,9 +4,9 @@ import 'package:icrc_fieldhospital/data/models/clinical_plan_model.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
 
-/// Re-saving an ER visit's end-of-visit form runs executeEncounterDischarge
-/// again. It has to update the follow-up the first save made, replace it when
-/// the disposition changed kind, and never leave two.
+/// Every encounter ends one way: a clinician orders the disposition, and it is
+/// carried out through executeEncounterDischarge, which records the bedside
+/// record on the order and the discharge on the encounter.
 void main() {
   late MockDatabaseService db;
   late String erId;
@@ -18,146 +18,6 @@ void main() {
       (await db.getAllEncountersStream().first)
           .where((e) => e.parentEncounterId == erId)
           .toList();
-
-  Future<void> endVisit(
-    EncounterDisposition disposition, {
-    bool isImmediate = true,
-    DateTime? opdDate,
-    DateTime? scheduledDate,
-    String? wardId,
-    DateTime? dischargeDateTime,
-  }) =>
-      db.executeEncounterDischarge(
-        encounterId: erId,
-        patientId: 'patient_1',
-        disposition: disposition,
-        isImmediate: isImmediate,
-        opdFollowUpDate: opdDate,
-        scheduledAdmissionDate: scheduledDate,
-        wardId: wardId,
-        dischargeDateTime: dischargeDateTime,
-        executedById: 'nurse_1',
-      );
-
-  setUp(() async {
-    db = MockDatabaseService();
-    erId = await db.addEncounter(
-      ClinicalService(
-        id: '',
-        patientId: 'patient_1',
-        type: ServiceType.er,
-        timestamp: DateTime(2026, 9, 10, 8),
-      ),
-    );
-  });
-
-  test('re-saving an OPD follow-up moves it rather than booking a second',
-      () async {
-    await endVisit(EncounterDisposition.scheduleOpd, opdDate: DateTime(2026, 9, 13));
-    await endVisit(EncounterDisposition.scheduleOpd, opdDate: DateTime(2026, 9, 20));
-
-    final opd = (await followUps()).single;
-    expect(opd.type, ServiceType.opd);
-    expect(opd.admissionDateTime, DateTime(2026, 9, 20));
-    expect((await encounter(erId)).followUpEncounterId, opd.id);
-  });
-
-  test('re-saving an admission changes its ward rather than admitting twice',
-      () async {
-    await endVisit(EncounterDisposition.inpatientAdmission, wardId: 'ward_a');
-    await endVisit(EncounterDisposition.inpatientAdmission, wardId: 'ward_b');
-
-    final admission = (await followUps()).single;
-    expect(admission.type, ServiceType.admission);
-    expect(admission.isAdmissionScheduled, isFalse);
-    expect(admission.wardNumber, 'ward_b');
-  });
-
-  test('changing the disposition replaces the follow-up with the new kind',
-      () async {
-    await endVisit(EncounterDisposition.scheduleOpd, opdDate: DateTime(2026, 9, 13));
-    await endVisit(
-      EncounterDisposition.inpatientAdmission,
-      isImmediate: false,
-      scheduledDate: DateTime(2026, 9, 17),
-    );
-
-    final scheduled = (await followUps()).single;
-    expect(scheduled.type, ServiceType.admission);
-    expect(scheduled.isAdmissionScheduled, isTrue);
-    expect(scheduled.admissionDateTime, DateTime(2026, 9, 17));
-    expect((await encounter(erId)).followUpEncounterId, scheduled.id);
-  });
-
-  test('a disposition with no follow-up removes the one a previous save made',
-      () async {
-    await endVisit(EncounterDisposition.scheduleOpd, opdDate: DateTime(2026, 9, 13));
-    await endVisit(EncounterDisposition.dischargeHome);
-
-    expect(await followUps(), isEmpty);
-    expect((await encounter(erId)).followUpEncounterId, isNull);
-  });
-
-  test('a re-save keeps the time the patient actually left', () async {
-    final leftAt = DateTime(2026, 9, 10, 12, 30);
-    await endVisit(EncounterDisposition.dischargeHome, dischargeDateTime: leftAt);
-    await endVisit(EncounterDisposition.dischargeHome);
-
-    expect((await encounter(erId)).dischargeDateTime, leftAt);
-  });
-
-  test('an order that cannot be marked executed stops the discharge',
-      () async {
-    await expectLater(
-      db.executeEncounterDischarge(
-        encounterId: erId,
-        patientId: 'patient_1',
-        dispositionOrderId: 'no_such_order',
-        disposition: EncounterDisposition.scheduleOpd,
-        opdFollowUpDate: DateTime(2026, 9, 13),
-        executedById: 'nurse_1',
-      ),
-      throwsStateError,
-    );
-
-    expect(await followUps(), isEmpty);
-    expect((await encounter(erId)).dischargeDateTime, isNull);
-  });
-
-  test('executing a disposition order via executeEncounterDischarge updates the encounter', () async {
-    final plan = ClinicalPlan(
-      id: 'plan_1',
-      patientId: 'patient_1',
-      encounterId: erId,
-      title: 'Discharge Plan',
-      planType: PlanType.dischargePlan,
-      createdAt: DateTime.now(),
-      updatedAt: DateTime.now(),
-    );
-    final order = DispositionActionOrder(
-      id: 'disp_1',
-      patientId: 'patient_1',
-      encounterId: erId,
-      planId: 'plan_1',
-      createdAt: DateTime.now(),
-      updatedAt: DateTime.now(),
-      disposition: EncounterDisposition.dischargeHome,
-    );
-    await db.createClinicalPlanWithActions(plan: plan, actions: [order]);
-
-    await db.executeEncounterDischarge(
-      encounterId: erId,
-      patientId: 'patient_1',
-      dispositionOrderId: 'disp_1',
-      disposition: EncounterDisposition.dischargeHome,
-      executedById: 'nurse_1',
-    );
-
-    final enc = await encounter(erId);
-    expect(enc.disposition, EncounterDisposition.dischargeHome);
-    expect(enc.dischargeDateTime, isNotNull);
-    expect(enc.dischargedById, 'nurse_1');
-  });
 
   Future<void> placeOrder(
     String id, {
@@ -197,6 +57,9 @@ void main() {
     String id, {
     EncounterDisposition disposition = EncounterDisposition.dischargeHome,
     DispositionExecution? execution,
+    String? wardId,
+    DateTime? opdDate,
+    String? opdReason,
   }) =>
       db.executeEncounterDischarge(
         encounterId: erId,
@@ -204,6 +67,9 @@ void main() {
         dispositionOrderId: id,
         disposition: disposition,
         execution: execution,
+        wardId: wardId,
+        opdFollowUpDate: opdDate,
+        opdReason: opdReason,
         executedById: 'nurse_1',
       );
 
@@ -211,6 +77,60 @@ void main() {
       (await db.getActionsForEncounterStream(erId).first)
           .whereType<DispositionActionOrder>()
           .firstWhere((a) => a.id == id);
+
+  setUp(() async {
+    db = MockDatabaseService();
+    erId = await db.addEncounter(
+      ClinicalService(
+        id: '',
+        patientId: 'patient_1',
+        type: ServiceType.er,
+        timestamp: DateTime(2026, 9, 10, 8),
+      ),
+    );
+  });
+
+  test('a discharge carries out an order; without one nothing is recorded',
+      () async {
+    await expectLater(
+      db.executeEncounterDischarge(
+        encounterId: erId,
+        patientId: 'patient_1',
+        dispositionOrderId: 'no_such_order',
+        disposition: EncounterDisposition.scheduleOpd,
+        opdFollowUpDate: DateTime(2026, 9, 13),
+        executedById: 'nurse_1',
+      ),
+      throwsStateError,
+    );
+
+    expect(await followUps(), isEmpty);
+    expect((await encounter(erId)).dischargeDateTime, isNull);
+  });
+
+  test('carrying out an order records the discharge', () async {
+    await placeOrder('disp_1');
+
+    await executeOrder('disp_1');
+
+    final enc = await encounter(erId);
+    expect(enc.disposition, EncounterDisposition.dischargeHome);
+    expect(enc.dischargeDateTime, isNotNull);
+    expect(enc.dischargedById, 'nurse_1');
+    expect((await order('disp_1')).status, 'executed');
+  });
+
+  test('an admission order creates the admission it orders', () async {
+    await placeOrder('disp_12', disposition: EncounterDisposition.inpatientAdmission);
+
+    await executeOrder('disp_12',
+        disposition: EncounterDisposition.inpatientAdmission, wardId: 'ward_a');
+
+    final admission = (await followUps()).single;
+    expect(admission.type, ServiceType.admission);
+    expect(admission.wardNumber, 'ward_a');
+    expect((await encounter(erId)).followUpEncounterId, admission.id);
+  });
 
   test('setting a disposition order executed is refused; it takes a discharge',
       () async {
@@ -342,31 +262,16 @@ void main() {
     expect((await order('disp_8')).isOpen, isTrue);
   });
 
-  test('ending the visit carries out the open order, even as another disposition',
-      () async {
-    await placeOrder('disp_9');
-
-    // What the ER end-of-visit form does when it finds the open order.
-    await executeOrder('disp_9', disposition: EncounterDisposition.leftAgainstMedicalAdvice);
-
-    expect((await order('disp_9')).status, 'executed');
-    expect((await encounter(erId)).disposition,
-        EncounterDisposition.leftAgainstMedicalAdvice);
-  });
-
   test('reverting a visit end removes its follow-up and reopens its order',
       () async {
     await placeOrder('disp_10', disposition: EncounterDisposition.scheduleOpd);
-    await db.executeEncounterDischarge(
-      encounterId: erId,
-      patientId: 'patient_1',
-      dispositionOrderId: 'disp_10',
+    await executeOrder(
+      'disp_10',
       disposition: EncounterDisposition.scheduleOpd,
-      opdFollowUpDate: DateTime(2026, 9, 14),
+      opdDate: DateTime(2026, 9, 14),
       // Written onto the follow-up with it, so it goes with it.
       opdReason: 'Wound check',
       execution: const DispositionExecution(conditionAtDischarge: 'Stable'),
-      executedById: 'nurse_1',
     );
     expect(await followUps(), hasLength(1));
 
@@ -383,9 +288,11 @@ void main() {
   });
 
   test('a follow-up with records of its own stops the revert', () async {
-    await endVisit(EncounterDisposition.inpatientAdmission, wardId: 'ward_a');
+    await placeOrder('disp_11', disposition: EncounterDisposition.inpatientAdmission);
+    await executeOrder('disp_11',
+        disposition: EncounterDisposition.inpatientAdmission, wardId: 'ward_a');
     final admission = (await followUps()).single;
-    await placeOrder('disp_11', onEncounter: admission.id);
+    await placeOrder('disp_13', onEncounter: admission.id);
 
     await expectLater(db.revertEncounterDischarge(erId), throwsStateError);
 
@@ -398,4 +305,3 @@ void main() {
     await expectLater(db.revertEncounterDischarge(erId), throwsStateError);
   });
 }
-

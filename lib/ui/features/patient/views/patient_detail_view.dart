@@ -21,6 +21,7 @@ import '../../../widgets/edit_allergies_dialog.dart';
 import '../../../widgets/edit_triage_dialog.dart';
 import '../../../widgets/edit_anthropometrics_dialog.dart';
 import 'clinical_plan_form_view.dart';
+import '../widgets/discharge_encounter_dialog.dart';
 import '../../../../app/routes/app_links.dart';
 
 class TimelineEvent {
@@ -1513,7 +1514,10 @@ class PatientDetailView extends StatelessWidget {
                                       const SizedBox(width: 8),
                                     ],
                                   ],
-                                  if (enc.type != ServiceType.er && authCtrl.can(AppPermissions.createClinicalPlan)) ...[
+                                  if (enc.type != ServiceType.er &&
+                                      (authCtrl.can(AppPermissions.createClinicalPlan) ||
+                                          authCtrl.can(AppPermissions.nursingCarePlans) ||
+                                          authCtrl.can(AppPermissions.closeEncounter))) ...[
                                     ElevatedButton.icon(
                                       icon: const Icon(
                                         LucideIcons.doorOpen,
@@ -2036,7 +2040,10 @@ class PatientDetailView extends StatelessWidget {
                                   ),
                                 ] else ...[
                                   if (enc.type == ServiceType.er) ...[
-                                    if (enc.dischargeDateTime == null && authCtrl.can(AppPermissions.createClinicalPlan)) ...[
+                                    if (enc.dischargeDateTime == null &&
+                                        (authCtrl.can(AppPermissions.createClinicalPlan) ||
+                                            authCtrl.can(AppPermissions.nursingCarePlans) ||
+                                            authCtrl.can(AppPermissions.closeEncounter))) ...[
                                       TextButton.icon(
                                         icon: const Icon(
                                           LucideIcons.doorOpen,
@@ -2058,12 +2065,10 @@ class PatientDetailView extends StatelessWidget {
                                           tapTargetSize:
                                               MaterialTapTargetSize.shrinkWrap,
                                         ),
-                                        onPressed: () => ClinicalPlanFormView.open(
+                                        onPressed: () =>
+                                            DischargeEncounterDialog.begin(
                                           context,
-                                          encounterId: enc.id,
                                           encounter: enc,
-                                          section: ActionCategory.disposition,
-                                          type: PlanType.dischargePlan,
                                         ),
                                       ),
                                     ],
@@ -2371,13 +2376,12 @@ class PatientDetailView extends StatelessWidget {
     ClinicalService enc,
     String patientId,
   ) {
-    ClinicalPlanFormView.open(
+    // Ends the visit the one way there is: carry out its disposition order,
+    // or order it first.
+    DischargeEncounterDialog.begin(
       context,
-      encounterId: enc.id,
-      patient: PatientScope.sessionOrFocused(context).selectedPatient.value,
       encounter: enc,
-      section: ActionCategory.disposition,
-      type: PlanType.dischargePlan,
+      patient: PatientScope.sessionOrFocused(context).selectedPatient.value,
     );
   }
 

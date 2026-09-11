@@ -144,17 +144,17 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
   final _procNameController = TextEditingController();
   final _procIndicationController = TextEditingController();
   bool _procConsent = false;
-  final ActionPriority _procPriority = ActionPriority.routine;
+  ActionPriority _procPriority = ActionPriority.routine;
 
   // Bedside form controllers
   final _bedsideNameController = TextEditingController();
   final _bedsideInstructionsController = TextEditingController();
-  final ActionPriority _bedsidePriority = ActionPriority.routine;
+  ActionPriority _bedsidePriority = ActionPriority.routine;
 
   // Consult form controllers
   String _consultSpecialty = 'General Surgery';
   final _consultReasonController = TextEditingController();
-  final String _consultUrgency = 'routine';
+  String _consultUrgency = 'routine';
 
   // Surgery inline form controllers & state
   final _surgeryProcedureController = TextEditingController();
@@ -175,6 +175,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
   );
   bool _surgeryConsentObtained = false;
   bool _surgeryIsTimeTBD = false; // Default: Scheduled for Morning (08:00 AM)
+  int? _editingActionIndex;
   String? _editingSurgeryId;
   String? _leadSurgeonId;
   String? _assistantSurgeonId;
@@ -182,39 +183,216 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
   final Set<String> _selectedSurgeryDiagnoses = {};
   bool _hasInitialSurgeryDiagnosisPopulated = false;
 
-  void _editStagedSurgery(SurgeryActionOrder surg) {
+
+  void _clearCategoryInputs(ActionCategory category) {
+    switch (category) {
+      case ActionCategory.laboratory:
+        _selectedLabTests.clear();
+        _labNotesController.clear();
+        break;
+      case ActionCategory.radiology:
+        _imagingIndicationController.clear();
+        break;
+      case ActionCategory.procedure:
+        _procNameController.clear();
+        _procIndicationController.clear();
+        break;
+      case ActionCategory.bedsideIntervention:
+        _bedsideNameController.clear();
+        _bedsideInstructionsController.clear();
+        break;
+      case ActionCategory.consultation:
+        _consultReasonController.clear();
+        break;
+      case ActionCategory.monitoring:
+        _monParamController.text = 'Vital Signs';
+        _monFreqController.text = 'q4h';
+        break;
+      case ActionCategory.nursingInstruction:
+        _nursingInstructionController.text = 'NPO';
+        _nursingNotesController.clear();
+        break;
+      case ActionCategory.followUp:
+        _followUpTitleController.clear();
+        _followUpTargetDate = null;
+        break;
+      case ActionCategory.surgery:
+        _surgeryProcedureController.clear();
+        _surgeryAssistantSurgeonController.clear();
+        _assistantSurgeonId = null;
+        _showAssistantSurgeonField = false;
+        _surgeryNotesController.clear();
+        break;
+      case ActionCategory.disposition:
+      case ActionCategory.referral:
+        _dispositionInstructionsCtrl.clear();
+        _dispositionSummaryCtrl.clear();
+        _dispositionHospitalCtrl.clear();
+        _dispositionDeptCtrl.clear();
+        _dispositionReasonCtrl.clear();
+        _dispositionTransferReasonCtrl.clear();
+        _dispositionBedCtrl.clear();
+        _takeHomeMeds.clear();
+        break;
+      case ActionCategory.medication:
+        break;
+    }
+  }
+
+  void _cancelEditingAction() {
     setState(() {
-      _selectedCategory = ActionCategory.surgery;
-      _editingSurgeryId = surg.id;
-      _surgeryProcedureController.text = surg.procedureName;
-      _surgerySurgeonController.text =
-          surg.operatingSurgeon ??
-          (surg.surgeonName.isNotEmpty ? surg.surgeonName : 'On-Duty Surgeon');
-      _surgeryAssistantSurgeonController.text =
-          surg.assistantSurgeon ??
-          (surg.operativeReport?.assistantSurgeon ?? '');
-      _leadSurgeonId = surg.operativeReport?.primarySurgeonId;
-      _assistantSurgeonId = surg.operativeReport?.assistantSurgeonId;
-      _showAssistantSurgeonField = _surgeryAssistantSurgeonController.text
-          .trim()
-          .isNotEmpty;
-      _surgeryNotesController.text = surg.surgicalNotes ?? '';
-      _surgeryRoom =
-          (surg.operatingRoom != null && surg.operatingRoom!.isNotEmpty)
-          ? surg.operatingRoom!
-          : 'TBD';
-      _surgeryUrgency = surg.urgency.isNotEmpty ? surg.urgency.toLowerCase() : 'urgent';
-      _surgeryScheduledDate = surg.preferredDate ?? DateTime.now();
-      _surgeryIsTimeTBD = surg.isTimeTBD;
-      _surgeryConsentObtained = surg.consentObtained;
-      _selectedSurgeryDiagnoses.clear();
-      if (surg.preOpDiagnosis != null && surg.preOpDiagnosis!.isNotEmpty) {
-        final split = surg.preOpDiagnosis!.split(RegExp(r'[,;]\s*'));
-        for (final s in split) {
-          if (s.trim().isNotEmpty) {
-            _selectedSurgeryDiagnoses.add(s.trim());
+      final cat = _selectedCategory;
+      _editingActionIndex = null;
+      _editingSurgeryId = null;
+      _clearCategoryInputs(cat);
+    });
+  }
+
+  void _editStagedMedication(MedicationActionOrder medAct, int idx) {
+    showDialog(
+      context: context,
+      builder: (ctx) => UnifiedMedicationFormDialog(
+        patientId: widget.patientId,
+        encounterId: widget.encounterId,
+        planId: '',
+        isErEncounter: widget.isErEncounter,
+        mode: medAct.orderType == 'start'
+            ? UnifiedMedicationFormMode.start
+            : UnifiedMedicationFormMode.adjust,
+        originalOrder: medAct.toMedicationOrder(),
+        onSubmit: (order, {changes, adjustmentReason}) {
+          setState(() {
+            _stagedActions[idx] =
+                MedicationActionOrder.fromMedicationOrder(order);
+            _updateGeneratedNarrative();
+          });
+          Get.snackbar(
+            'Medication Updated',
+            'Updated: ${order.formattedRegimen}',
+            backgroundColor: const Color(0xFF065F46),
+            colorText: Colors.white,
+          );
+        },
+      ),
+    );
+  }
+
+  void _editStagedAction(int idx) {
+    if (idx < 0 || idx >= _stagedActions.length) return;
+    final act = _stagedActions[idx];
+
+    if (act is MedicationActionOrder) {
+      _editStagedMedication(act, idx);
+      return;
+    }
+
+    setState(() {
+      _editingActionIndex = idx;
+      _selectedCategory = act.actionCategory;
+
+      if (act is LabActionOrder) {
+        _labPriority = act.priority;
+        _selectedLabTests.clear();
+        _selectedLabTests.addAll(act.tests);
+        _labNotesController.text = act.clinicalNotes ?? '';
+      } else if (act is RadiologyActionOrder) {
+        _imagingPriority = act.priority;
+        _imagingModality = act.modality;
+        _imagingBodySiteController.text = act.bodySite;
+        _imagingIndicationController.text = act.clinicalIndication ?? '';
+        _imagingContrast = act.contrast;
+      } else if (act is ProcedureActionOrder) {
+        _procPriority = act.priority;
+        _procNameController.text = act.procedureName;
+        _procIndicationController.text = act.indication ?? '';
+        _procConsent = act.consentObtained;
+      } else if (act is BedsideActionOrder) {
+        _bedsidePriority = act.priority;
+        _bedsideNameController.text = act.interventionName;
+        _bedsideInstructionsController.text = act.instructions ?? '';
+      } else if (act is ConsultationActionOrder) {
+        _consultSpecialty = act.specialty;
+        _consultUrgency = act.urgency;
+        _consultReasonController.text = act.reason;
+      } else if (act is SurgeryActionOrder) {
+        _editingSurgeryId = act.id;
+        _surgeryProcedureController.text = act.procedureName;
+        _surgerySurgeonController.text =
+            act.operatingSurgeon ??
+            (act.surgeonName.isNotEmpty ? act.surgeonName : 'On-Duty Surgeon');
+        _surgeryAssistantSurgeonController.text =
+            act.assistantSurgeon ??
+            (act.operativeReport?.assistantSurgeon ?? '');
+        _leadSurgeonId = act.operativeReport?.primarySurgeonId;
+        _assistantSurgeonId = act.operativeReport?.assistantSurgeonId;
+        _showAssistantSurgeonField = _surgeryAssistantSurgeonController.text
+            .trim()
+            .isNotEmpty;
+        _surgeryNotesController.text = act.surgicalNotes ?? '';
+        _surgeryRoom =
+            (act.operatingRoom != null && act.operatingRoom!.isNotEmpty)
+            ? act.operatingRoom!
+            : 'TBD';
+        _surgeryUrgency = act.urgency.isNotEmpty ? act.urgency.toLowerCase() : 'urgent';
+        _surgeryScheduledDate = act.preferredDate ?? DateTime.now();
+        _surgeryIsTimeTBD = act.isTimeTBD;
+        _surgeryConsentObtained = act.consentObtained;
+        _selectedSurgeryDiagnoses.clear();
+        if (act.preOpDiagnosis != null && act.preOpDiagnosis!.isNotEmpty) {
+          final split = act.preOpDiagnosis!.split(RegExp(r'[,;]\s*'));
+          for (final s in split) {
+            if (s.trim().isNotEmpty) {
+              _selectedSurgeryDiagnoses.add(s.trim());
+            }
           }
         }
+      } else if (act is MonitoringActionOrder) {
+        _monParamController.text = act.parameter;
+        _monFreqController.text = act.frequency;
+      } else if (act is NursingInstructionActionOrder) {
+        _nursingInstructionController.text = act.instruction;
+        _nursingNotesController.text = act.notes ?? '';
+      } else if (act is FollowUpActionOrder) {
+        _followUpTitleController.text = act.followUpTitle;
+        _followUpTargetDate = act.targetDate;
+      } else if (act is DispositionActionOrder) {
+        _selectedDisposition = act.disposition;
+        _dispositionCondition = act.conditionAtDisposition ?? 'Stable';
+        _dispositionIsImmediate = act.isImmediate ?? false;
+        _dispositionIsDaycare = act.isDaycare ?? false;
+        if (act.scheduledDate != null) {
+          _dispositionScheduledAdmDate = act.scheduledDate!;
+          _dispositionOpdDate = act.scheduledDate!;
+        }
+        _dispositionWardId = act.targetWardId;
+        _dispositionBedCtrl.text = act.bedNumber ?? '';
+        _dispositionInstructionsCtrl.text = act.instructions ?? '';
+        _dispositionSummaryCtrl.text = act.dischargeSummary ?? '';
+        _dispositionHospitalCtrl.text = act.receivingFacility ?? '';
+        _dispositionDeptCtrl.text = act.targetDepartment ?? '';
+        _dispositionReasonCtrl.text = act.transferReason ?? '';
+        _dispositionTransferReasonCtrl.text = act.transferReason ?? '';
+        if (act.transportMode != null) {
+          _dispositionTransportMode = act.transportMode!;
+        }
+        if (act.escortPersonnel != null) {
+          _dispositionEscort = act.escortPersonnel!;
+        }
+        _dispositionEnRouteSupportCtrl.text = act.enRouteSupport ?? '';
+        _dispositionReceivingDoctorCtrl.text = act.receivingPhysician ?? '';
+        _dispositionReceivingPhoneCtrl.text = act.receivingContact ?? '';
+        _takeHomeMeds.clear();
+        if (act.takeHomeMedications != null) {
+          _takeHomeMeds.addAll(act.takeHomeMedications!);
+        }
+        _chkDischargeVitalsStable =
+            act.checklistItems?.contains('Vitals Stable (<2h)') ?? false;
+        _chkDischargeLinesRemoved =
+            act.checklistItems?.contains('Lines / Cannulas Removed') ?? false;
+        _chkDischargeMedsExplained =
+            act.checklistItems?.contains('Take-Home Meds Explained') ?? false;
+        _chkDischargeFollowUpCommunicated =
+            act.checklistItems?.contains('Follow-up Plan Communicated') ?? false;
       }
     });
   }
@@ -370,6 +548,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         'surgeryScheduledDate': _surgeryScheduledDate,
         'surgeryConsentObtained': _surgeryConsentObtained,
         'surgeryIsTimeTBD': _surgeryIsTimeTBD,
+        'editingActionIndex': _editingActionIndex,
         'editingSurgeryId': _editingSurgeryId,
         'leadSurgeonId': _leadSurgeonId,
         'assistantSurgeonId': _assistantSurgeonId,
@@ -423,6 +602,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     _surgeryScheduledDate = read('surgeryScheduledDate', _surgeryScheduledDate);
     _surgeryConsentObtained = read('surgeryConsentObtained', _surgeryConsentObtained);
     _surgeryIsTimeTBD = read('surgeryIsTimeTBD', _surgeryIsTimeTBD);
+    _editingActionIndex = read('editingActionIndex', _editingActionIndex);
     _editingSurgeryId = read('editingSurgeryId', _editingSurgeryId);
     _leadSurgeonId = read('leadSurgeonId', _leadSurgeonId);
     _assistantSurgeonId = read('assistantSurgeonId', _assistantSurgeonId);
@@ -2371,32 +2551,6 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
           consentObtained: _surgeryConsentObtained,
         );
 
-        if (_editingSurgeryId != null) {
-          final idx = _stagedActions.indexWhere(
-            (a) => a.id == _editingSurgeryId,
-          );
-          if (idx >= 0) {
-            setState(() {
-              _stagedActions[idx] = newAction;
-              _editingSurgeryId = null;
-              _surgeryProcedureController.clear();
-              _surgeryAssistantSurgeonController.clear();
-              _assistantSurgeonId = null;
-              _showAssistantSurgeonField = false;
-              _surgeryNotesController.clear();
-              _updateGeneratedNarrative();
-            });
-            Get.snackbar(
-              'Surgery Updated',
-              'Surgical schedule for "$procName" updated',
-              snackPosition: SnackPosition.BOTTOM,
-              backgroundColor: const Color(0xFF7C3AED),
-              colorText: Colors.white,
-            );
-            return;
-          }
-        }
-
         _surgeryProcedureController.clear();
         _surgeryAssistantSurgeonController.clear();
         _assistantSurgeonId = null;
@@ -2407,6 +2561,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
 
     // An encounter holds one open disposition order, so a plan carries one.
     if (newAction is DispositionActionOrder &&
+        _editingActionIndex == null &&
         _stagedActions.any((a) => a is DispositionActionOrder)) {
       Get.snackbar(
         'Validation Error',
@@ -2416,7 +2571,22 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     }
 
     setState(() {
-      _stagedActions.add(newAction);
+      if (_editingActionIndex != null &&
+          _editingActionIndex! >= 0 &&
+          _editingActionIndex! < _stagedActions.length) {
+        _stagedActions[_editingActionIndex!] = newAction;
+        _editingActionIndex = null;
+        _editingSurgeryId = null;
+        Get.snackbar(
+          'Action Updated',
+          '${newAction.title} updated in clinical plan',
+          snackPosition: SnackPosition.BOTTOM,
+          backgroundColor: newAction.actionCategory.color,
+          colorText: Colors.white,
+        );
+      } else {
+        _stagedActions.add(newAction);
+      }
       _updateGeneratedNarrative();
     });
   }
@@ -2539,6 +2709,882 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     }
   }
 
+  Widget _buildActionCategoryMenuButton(bool isDark) {
+    return Theme(
+      data: Theme.of(context).copyWith(
+        popupMenuTheme: PopupMenuThemeData(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: BorderSide(
+              color: isDark
+                  ? const Color(0xFF334155)
+                  : const Color(0xFFCBD5E1),
+            ),
+          ),
+          color: isDark ? const Color(0xFF1E293B) : Colors.white,
+          elevation: 8,
+        ),
+      ),
+      child: PopupMenuButton<ActionCategory>(
+        tooltip: 'Quick Action Menu - Select any clinical action category',
+        offset: const Offset(0, 46),
+        onSelected: (cat) {
+          setState(() => _selectedCategory = cat);
+        },
+        child: Container(
+          height: 40,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
+            color: _selectedCategory.color.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: _selectedCategory.color.withValues(alpha: 0.55),
+              width: 1.5,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                LucideIcons.layoutGrid,
+                size: 16,
+                color: _selectedCategory.color,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                'Quick Select',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.bold,
+                  color: _selectedCategory.color,
+                ),
+              ),
+              const SizedBox(width: 4),
+              Icon(
+                LucideIcons.chevronDown,
+                size: 14,
+                color: _selectedCategory.color,
+              ),
+            ],
+          ),
+        ),
+        itemBuilder: (context) {
+          final categories = ActionCategory.values
+              .where((cat) => cat != ActionCategory.referral)
+              .toList();
+          return categories.map((cat) {
+            final isCurrent = cat == _selectedCategory;
+            final count = _stagedActions
+                .where((a) => a.actionCategory == cat)
+                .length;
+            return PopupMenuItem<ActionCategory>(
+              value: cat,
+              height: 44,
+              child: Row(
+                children: [
+                  Container(
+                    width: 30,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      color: cat.color.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Icon(cat.icon, color: cat.color, size: 15),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      cat.displayName,
+                      style: TextStyle(
+                        fontWeight:
+                            isCurrent ? FontWeight.bold : FontWeight.w500,
+                        fontSize: 13,
+                        color: isCurrent ? cat.color : null,
+                      ),
+                    ),
+                  ),
+                  if (count > 0) ...[
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: cat.color.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        '$count staged',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                          color: cat.color,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                  ],
+                  if (isCurrent)
+                    Icon(LucideIcons.check, size: 16, color: cat.color)
+                  else
+                    const SizedBox(width: 16),
+                ],
+              ),
+            );
+          }).toList();
+        },
+      ),
+    );
+  }
+
+  Widget _buildPlanMetadataCard(
+    bool isDark,
+    List<OrderSetTemplate> suggestedTemplates,
+  ) {
+    final planTypeField = DropdownButtonFormField<PlanType>(
+      initialValue: _selectedPlanType,
+      decoration: InputDecoration(
+        labelText: 'Plan Type',
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 12,
+        ),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+        ),
+      ),
+      items: PlanType.values.map((t) {
+        return DropdownMenuItem(
+          value: t,
+          child: Row(
+            children: [
+              Icon(t.icon, color: t.color, size: 18),
+              const SizedBox(width: 8),
+              Text(t.displayName),
+            ],
+          ),
+        );
+      }).toList(),
+      onChanged: (val) {
+        if (val != null) {
+          setState(() {
+            _selectedPlanType = val;
+            _titleController.text = val.displayName;
+          });
+        }
+      },
+    );
+
+    final titleField = TextField(
+      controller: _titleController,
+      decoration: InputDecoration(
+        labelText: 'Plan Title',
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 12,
+        ),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+        ),
+      ),
+    );
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF1E293B) : Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final isCompact = constraints.maxWidth < 600;
+              if (isCompact) {
+                return Column(
+                  children: [
+                    planTypeField,
+                    const SizedBox(height: 12),
+                    titleField,
+                  ],
+                );
+              }
+              return Row(
+                children: [
+                  Expanded(flex: 2, child: planTypeField),
+                  const SizedBox(width: 16),
+                  Expanded(flex: 3, child: titleField),
+                ],
+              );
+            },
+          ),
+          if (suggestedTemplates.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                const Icon(
+                  LucideIcons.sparkles,
+                  size: 15,
+                  color: Color(0xFF8B5CF6),
+                ),
+                const SizedBox(width: 6),
+                const Text(
+                  'Diagnosis-Aware Order Sets',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF8B5CF6),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: suggestedTemplates.map((tmpl) {
+                return ActionChip(
+                  avatar: const Icon(
+                    LucideIcons.plus,
+                    size: 14,
+                    color: Color(0xFF7C3AED),
+                  ),
+                  label: Text(tmpl.title),
+                  backgroundColor: const Color(
+                    0xFF7C3AED,
+                  ).withValues(alpha: 0.1),
+                  side: const BorderSide(color: Color(0xFF8B5CF6)),
+                  onPressed: () => _applyOrderSet(tmpl),
+                );
+              }).toList(),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildActionCategorySelector(bool isDark) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            const Text(
+              'Add Clinical Actions to Plan',
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: _selectedCategory.color.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    _selectedCategory.icon,
+                    size: 13,
+                    color: _selectedCategory.color,
+                  ),
+                  const SizedBox(width: 5),
+                  Text(
+                    _selectedCategory.displayName,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: _selectedCategory.color,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            // Fixed quick action menu button
+            _buildActionCategoryMenuButton(isDark),
+            const SizedBox(width: 10),
+            // Scrollable action category chips
+            Expanded(
+              child: SizedBox(
+                height: 40,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  // External referral is a disposition order to
+                  // referToHospital, chosen inside the Disposition /
+                  // Referral form, so it has no chip of its own.
+                  children: ActionCategory.values
+                      .where((cat) => cat != ActionCategory.referral)
+                      .map((cat) {
+                    final isSelected = cat == _selectedCategory;
+                    final stagedCount = _stagedActions
+                        .where((a) => a.actionCategory == cat)
+                        .length;
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ChoiceChip(
+                        avatar: Icon(
+                          cat.icon,
+                          size: 15,
+                          color: isSelected ? Colors.white : cat.color,
+                        ),
+                        label: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(cat.displayName),
+                            if (stagedCount > 0) ...[
+                              const SizedBox(width: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 5,
+                                  vertical: 1,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: isSelected
+                                      ? Colors.white.withValues(alpha: 0.3)
+                                      : cat.color.withValues(alpha: 0.15),
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Text(
+                                  '$stagedCount',
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.bold,
+                                    color: isSelected
+                                        ? Colors.white
+                                        : cat.color,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                        selected: isSelected,
+                        selectedColor: cat.color,
+                        onSelected: (_) =>
+                            setState(() => _selectedCategory = cat),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildCategoryFormContainer(bool isDark) {
+    final isEditing = _editingActionIndex != null;
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF1E293B) : Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: _selectedCategory.color.withValues(
+            alpha: isEditing ? 0.6 : 0.35,
+          ),
+          width: isEditing ? 2 : 1.5,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: _selectedCategory.color.withValues(
+              alpha: isEditing ? 0.1 : 0.05,
+            ),
+            blurRadius: isEditing ? 12 : 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (isEditing) ...[
+            Container(
+              margin: const EdgeInsets.only(bottom: 14),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: _selectedCategory.color.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: _selectedCategory.color.withValues(alpha: 0.4),
+                  width: 1.5,
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    LucideIcons.pencil,
+                    size: 16,
+                    color: _selectedCategory.color,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Editing Staged ${_selectedCategory.displayName} Action',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.bold,
+                            color: _selectedCategory.color,
+                          ),
+                        ),
+                        Text(
+                          'Modify fields below and tap Update to save changes to this staged action.',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: isDark ? Colors.grey[400] : Colors.grey[600],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: _cancelEditingAction,
+                    icon: const Icon(LucideIcons.x, size: 14),
+                    label: const Text(
+                      'Cancel Edit',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor:
+                          isDark ? Colors.grey[300] : Colors.grey[700],
+                      side: BorderSide(
+                        color: isDark
+                            ? Colors.grey[600]!
+                            : Colors.grey[400]!,
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          _buildCategoryForm(isDark),
+          if (_selectedCategory != ActionCategory.medication) ...[
+            const SizedBox(height: 16),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                if (isEditing) ...[
+                  TextButton(
+                    onPressed: _cancelEditingAction,
+                    child: const Text('Cancel Edit'),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                ElevatedButton.icon(
+                  onPressed: _addCurrentAction,
+                  icon: Icon(
+                    isEditing ? LucideIcons.check : LucideIcons.plus,
+                    size: 16,
+                  ),
+                  label: Text(
+                    isEditing
+                        ? 'Update ${_selectedCategory.displayName} Action'
+                        : 'Add ${_selectedCategory.displayName} Action',
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: _selectedCategory.color,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 18,
+                      vertical: 12,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStagedActionsList(bool isDark) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF1E293B) : Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                children: [
+                  const Icon(LucideIcons.listChecks, size: 16),
+                  const SizedBox(width: 8),
+                  Text(
+                    'Actions in this Plan (${_stagedActions.length})',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 14,
+                    ),
+                  ),
+                ],
+              ),
+              if (_stagedActions.isNotEmpty)
+                TextButton.icon(
+                  onPressed: () => setState(() {
+                    _stagedActions.clear();
+                    _updateGeneratedNarrative();
+                  }),
+                  icon: const Icon(
+                    LucideIcons.trash2,
+                    size: 14,
+                    color: Colors.red,
+                  ),
+                  label: const Text(
+                    'Clear All',
+                    style: TextStyle(color: Colors.red, fontSize: 12),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (_stagedActions.isEmpty)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(24),
+              decoration: BoxDecoration(
+                color: isDark
+                    ? const Color(0xFF0F172A)
+                    : const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: isDark
+                      ? const Color(0xFF334155)
+                      : const Color(0xFFE2E8F0),
+                ),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    LucideIcons.clipboardList,
+                    size: 28,
+                    color: isDark ? Colors.grey[500] : Colors.grey[400],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'No actions added yet',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: isDark ? Colors.grey[300] : Colors.grey[700],
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Select a category on the left or use an Order Set to stage actions.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: isDark ? Colors.grey[400] : Colors.grey[600],
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else
+            ListView.separated(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: _stagedActions.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 8),
+              itemBuilder: (context, idx) {
+                final act = _stagedActions[idx];
+                final isMedAction = act is MedicationActionOrder;
+                final isCurrentlyEditing = _editingActionIndex == idx;
+                return Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: isCurrentlyEditing
+                        ? act.actionCategory.color.withValues(
+                            alpha: isDark ? 0.16 : 0.08,
+                          )
+                        : (isDark
+                            ? const Color(0xFF0F172A)
+                            : const Color(0xFFF8FAFC)),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: isCurrentlyEditing
+                          ? act.actionCategory.color
+                          : (isDark
+                              ? const Color(0xFF334155)
+                              : const Color(0xFFE2E8F0)),
+                      width: isCurrentlyEditing ? 1.5 : 1.0,
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: act.actionCategory.color.withValues(
+                                alpha: 0.15,
+                              ),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Icon(
+                              act.actionCategory.icon,
+                              color: act.actionCategory.color,
+                              size: 16,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment:
+                                  CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  act.title,
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 13,
+                                    color: isCurrentlyEditing
+                                        ? act.actionCategory.color
+                                        : null,
+                                  ),
+                                ),
+                                if (act.description != null &&
+                                    act.description!.isNotEmpty)
+                                  Text(
+                                    act.description!,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: isDark
+                                          ? Colors.grey[400]
+                                          : Colors.grey[600],
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          if (isCurrentlyEditing) ...[
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
+                              ),
+                              margin: const EdgeInsets.only(right: 6),
+                              decoration: BoxDecoration(
+                                color: act.actionCategory.color.withValues(
+                                  alpha: 0.2,
+                                ),
+                                borderRadius: BorderRadius.circular(4),
+                                border: Border.all(
+                                  color: act.actionCategory.color,
+                                  width: 0.8,
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    LucideIcons.pencil,
+                                    size: 10,
+                                    color: act.actionCategory.color,
+                                  ),
+                                  const SizedBox(width: 3),
+                                  Text(
+                                    'Editing',
+                                    style: TextStyle(
+                                      color: act.actionCategory.color,
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: act.priority.color.withValues(
+                                alpha: 0.15,
+                              ),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              act.priority.displayName,
+                              style: TextStyle(
+                                color: act.priority.color,
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          IconButton(
+                            icon: Icon(
+                              isCurrentlyEditing
+                                  ? LucideIcons.x
+                                  : LucideIcons.pencil,
+                              size: 15,
+                              color: isCurrentlyEditing
+                                  ? Colors.orange
+                                  : (isDark
+                                      ? const Color(0xFF94A3B8)
+                                      : const Color(0xFF64748B)),
+                            ),
+                            tooltip: isCurrentlyEditing
+                                ? 'Cancel Edit'
+                                : 'Edit ${act.actionCategory.displayName} Action',
+                            onPressed: () {
+                              if (isCurrentlyEditing) {
+                                _cancelEditingAction();
+                              } else {
+                                _editStagedAction(idx);
+                              }
+                            },
+                          ),
+                          IconButton(
+                            icon: const Icon(
+                              LucideIcons.trash2,
+                              size: 15,
+                              color: Colors.grey,
+                            ),
+                            tooltip: 'Remove Action',
+                            onPressed: () => setState(() {
+                              if (_editingActionIndex == idx) {
+                                _editingActionIndex = null;
+                                _editingSurgeryId = null;
+                                _clearCategoryInputs(_selectedCategory);
+                              } else if (_editingActionIndex != null &&
+                                  idx < _editingActionIndex!) {
+                                _editingActionIndex = _editingActionIndex! - 1;
+                              }
+                              _stagedActions.removeAt(idx);
+                              _updateGeneratedNarrative();
+                            }),
+                          ),
+                        ],
+                      ),
+                      if (isMedAction)
+                        Padding(
+                          padding: const EdgeInsets.only(left: 44, top: 4),
+                          child: MedicationActionTrailWidget(
+                            action: act,
+                            compact: true,
+                          ),
+                        ),
+                    ],
+                  ),
+                );
+              },
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildNarrativeCard(bool isDark) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: isDark
+            ? const Color(0xFF0F172A)
+            : const Color(0xFFEFF6FF),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: const Color(0xFF3B82F6).withValues(alpha: 0.3),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Row(
+                children: [
+                  Icon(
+                    LucideIcons.sparkles,
+                    size: 15,
+                    color: Color(0xFF2563EB),
+                  ),
+                  SizedBox(width: 6),
+                  Text(
+                    'Narrative Plan Summary',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13,
+                      color: Color(0xFF2563EB),
+                    ),
+                  ),
+                ],
+              ),
+              TextButton(
+                onPressed: () => setState(
+                  () => _isNarrativeCustomized =
+                      !_isNarrativeCustomized,
+                ),
+                child: Text(
+                  _isNarrativeCustomized
+                      ? 'Reset Auto-Summary'
+                      : 'Edit Text',
+                  style: const TextStyle(fontSize: 11),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _narrativeController,
+            maxLines: 3,
+            decoration: InputDecoration(
+              hintText: 'Auto-generated plan summary...',
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            onChanged: (_) => _isNarrativeCustomized = true,
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -2548,12 +3594,11 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
 
     return Column(
       children: [
-        // Dialog Header
+        // Workspace Header
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
           decoration: BoxDecoration(
             color: isDark ? const Color(0xFF1E293B) : Colors.white,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
             border: Border(
               bottom: BorderSide(
                 color: isDark
@@ -2573,21 +3618,79 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                 child: Icon(
                   _selectedPlanType.icon,
                   color: _selectedPlanType.color,
-                  size: 24,
+                  size: 22,
                 ),
               ),
-              const SizedBox(width: 16),
+              const SizedBox(width: 14),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      'New Clinical Management Plan',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 18,
-                      ),
+                    Row(
+                      children: [
+                        const Text(
+                          'New Clinical Management Plan',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 18,
+                          ),
+                        ),
+                        if (widget.patient != null) ...[
+                          const SizedBox(width: 12),
+                          Flexible(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: isDark
+                                    ? const Color(0xFF0F172A)
+                                    : const Color(0xFFF1F5F9),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                  color: isDark
+                                      ? const Color(0xFF334155)
+                                      : const Color(0xFFCBD5E1),
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    LucideIcons.user,
+                                    size: 13,
+                                    color: Colors.grey,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Flexible(
+                                    child: Text(
+                                      widget.patient!.name,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                        fontSize: 12,
+                                      ),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    '(${widget.patient!.age}y, ${widget.patient!.gender.name.toUpperCase()})',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: isDark
+                                          ? Colors.grey[400]
+                                          : Colors.grey[600],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
+                    const SizedBox(height: 2),
                     Text(
                       'Group multiple clinical actions under one decision point',
                       style: TextStyle(
@@ -2609,467 +3712,91 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
 
         // Body Content
         Expanded(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Plan Metadata (Type & Title) - Responsive for small screens
-                LayoutBuilder(
-                  builder: (context, constraints) {
-                    final isCompact = constraints.maxWidth < 600;
-                    final planTypeField = DropdownButtonFormField<PlanType>(
-                      initialValue: _selectedPlanType,
-                      decoration: InputDecoration(
-                        labelText: 'Plan Type',
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                      items: PlanType.values.map((t) {
-                        return DropdownMenuItem(
-                          value: t,
-                          child: Row(
-                            children: [
-                              Icon(t.icon, color: t.color, size: 18),
-                              const SizedBox(width: 8),
-                              Text(t.displayName),
-                            ],
-                          ),
-                        );
-                      }).toList(),
-                      onChanged: (val) {
-                        if (val != null) {
-                          setState(() {
-                            _selectedPlanType = val;
-                            _titleController.text = val.displayName;
-                          });
-                        }
-                      },
-                    );
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final isWide = constraints.maxWidth >= 960;
+              final metadataCard = _buildPlanMetadataCard(
+                isDark,
+                suggestedTemplates,
+              );
+              final actionSelector = _buildActionCategorySelector(isDark);
+              final categoryForm = _buildCategoryFormContainer(isDark);
+              final stagedList = _buildStagedActionsList(isDark);
+              final narrativeCard = _buildNarrativeCard(isDark);
 
-                    final titleField = TextField(
-                      controller: _titleController,
-                      decoration: InputDecoration(
-                        labelText: 'Plan Title',
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                    );
-
-                    if (isCompact) {
-                      return Column(
-                        children: [
-                          planTypeField,
-                          const SizedBox(height: 12),
-                          titleField,
-                        ],
-                      );
-                    }
-
-                    return Row(
-                      children: [
-                        Expanded(flex: 2, child: planTypeField),
-                        const SizedBox(width: 16),
-                        Expanded(flex: 3, child: titleField),
-                      ],
-                    );
-                  },
-                ),
-
-                const SizedBox(height: 20),
-
-                // Diagnosis-aware Order Sets / Suggestions Bar
-                if (suggestedTemplates.isNotEmpty) ...[
-                  Row(
-                    children: [
-                      const Icon(
-                        LucideIcons.sparkles,
-                        size: 16,
-                        color: Color(0xFF8B5CF6),
-                      ),
-                      const SizedBox(width: 6),
-                      const Text(
-                        'Diagnosis-Aware Order Sets',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.bold,
-                          color: Color(0xFF8B5CF6),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: suggestedTemplates.map((tmpl) {
-                      return ActionChip(
-                        avatar: const Icon(
-                          LucideIcons.plus,
-                          size: 14,
-                          color: Color(0xFF7C3AED),
-                        ),
-                        label: Text(tmpl.title),
-                        backgroundColor: const Color(
-                          0xFF7C3AED,
-                        ).withValues(alpha: 0.1),
-                        side: const BorderSide(color: Color(0xFF8B5CF6)),
-                        onPressed: () => _applyOrderSet(tmpl),
-                      );
-                    }).toList(),
-                  ),
-                  const SizedBox(height: 24),
-                ],
-
-                // Action Category Selector Bar
-                const Text(
-                  'Add Clinical Actions to Plan',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 12),
-                SizedBox(
-                  height: 40,
-                  child: ListView(
-                    scrollDirection: Axis.horizontal,
-                    // External referral is a disposition order to
-                    // referToHospital, chosen inside the Disposition /
-                    // Referral form, so it has no chip of its own.
-                    children: ActionCategory.values
-                        .where((cat) => cat != ActionCategory.referral)
-                        .map((cat) {
-                      final isSelected = cat == _selectedCategory;
-                      return Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: ChoiceChip(
-                          avatar: Icon(
-                            cat.icon,
-                            size: 16,
-                            color: isSelected ? Colors.white : cat.color,
-                          ),
-                          label: Text(cat.displayName),
-                          selected: isSelected,
-                          selectedColor: cat.color,
-                          onSelected: (_) =>
-                              setState(() => _selectedCategory = cat),
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                ),
-
-                const SizedBox(height: 16),
-
-                // Inline Specialized Action Form Box
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: isDark
-                        ? const Color(0xFF1E293B)
-                        : const Color(0xFFF8FAFC),
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(
-                      color: _selectedCategory.color.withValues(alpha: 0.3),
-                    ),
+              if (isWide) {
+                return SingleChildScrollView(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 24,
+                    vertical: 20,
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _buildCategoryForm(isDark),
-                      if (_selectedCategory != ActionCategory.medication) ...[
-                        const SizedBox(height: 12),
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: ElevatedButton.icon(
-                            onPressed: _addCurrentAction,
-                            icon: Icon(
-                              _editingSurgeryId != null &&
-                                      _selectedCategory ==
-                                          ActionCategory.surgery
-                                  ? LucideIcons.check
-                                  : LucideIcons.plus,
-                              size: 16,
-                            ),
-                            label: Text(
-                              _editingSurgeryId != null &&
-                                      _selectedCategory ==
-                                          ActionCategory.surgery
-                                  ? 'Update Surgery Action'
-                                  : 'Add ${_selectedCategory.displayName} Action',
-                            ),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: _selectedCategory.color,
-                              foregroundColor: Colors.white,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-
-                const SizedBox(height: 24),
-
-                // Staged Actions Accordion / List
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      'Actions in this Plan (${_stagedActions.length})',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 14,
-                      ),
-                    ),
-                    if (_stagedActions.isNotEmpty)
-                      TextButton.icon(
-                        onPressed: () => setState(() {
-                          _stagedActions.clear();
-                          _updateGeneratedNarrative();
-                        }),
-                        icon: const Icon(
-                          LucideIcons.trash2,
-                          size: 14,
-                          color: Colors.red,
-                        ),
-                        label: const Text(
-                          'Clear All',
-                          style: TextStyle(color: Colors.red, fontSize: 12),
-                        ),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-
-                if (_stagedActions.isEmpty)
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(24),
-                    decoration: BoxDecoration(
-                      color: isDark
-                          ? const Color(0xFF0F172A)
-                          : const Color(0xFFF1F5F9),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Center(
-                      child: Text(
-                        'No actions added yet. Select a category above or click an Order Set.',
-                        style: TextStyle(
-                          color: isDark ? Colors.grey[400] : Colors.grey[600],
-                        ),
-                      ),
-                    ),
-                  )
-                else
-                  ListView.separated(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    itemCount: _stagedActions.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 8),
-                    itemBuilder: (context, idx) {
-                      final act = _stagedActions[idx];
-                      final isMedAction = act is MedicationActionOrder;
-                      return Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: isDark
-                              ? const Color(0xFF1E293B)
-                              : Colors.white,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: isDark
-                                ? const Color(0xFF334155)
-                                : const Color(0xFFE2E8F0),
-                          ),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
+                      metadataCard,
+                      const SizedBox(height: 20),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // Left Column: Action Selection & Form
+                          Expanded(
+                            flex: 6,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Container(
-                                  padding: const EdgeInsets.all(8),
-                                  decoration: BoxDecoration(
-                                    color: act.actionCategory.color.withValues(
-                                      alpha: 0.15,
-                                    ),
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: Icon(
-                                    act.actionCategory.icon,
-                                    color: act.actionCategory.color,
-                                    size: 18,
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        act.title,
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                          fontSize: 13,
-                                        ),
-                                      ),
-                                      if (act.description != null)
-                                        Text(
-                                          act.description!,
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            color: isDark
-                                                ? Colors.grey[400]
-                                                : Colors.grey[600],
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                ),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 4,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: act.priority.color.withValues(
-                                      alpha: 0.15,
-                                    ),
-                                    borderRadius: BorderRadius.circular(6),
-                                  ),
-                                  child: Text(
-                                    act.priority.displayName,
-                                    style: TextStyle(
-                                      color: act.priority.color,
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                ),
-                                if (act is SurgeryActionOrder) ...[
-                                  const SizedBox(width: 4),
-                                  IconButton(
-                                    icon: const Icon(
-                                      LucideIcons.pencil,
-                                      size: 15,
-                                      color: Color(0xFF7C3AED),
-                                    ),
-                                    tooltip: 'Edit Surgery Schedule',
-                                    onPressed: () => _editStagedSurgery(act),
-                                  ),
-                                ],
-                                IconButton(
-                                  icon: const Icon(
-                                    LucideIcons.x,
-                                    size: 16,
-                                    color: Colors.grey,
-                                  ),
-                                  onPressed: () => setState(() {
-                                    _stagedActions.removeAt(idx);
-                                    _updateGeneratedNarrative();
-                                  }),
-                                ),
+                                actionSelector,
+                                const SizedBox(height: 14),
+                                categoryForm,
                               ],
                             ),
-                            if (isMedAction)
-                              Padding(
-                                padding: const EdgeInsets.only(left: 44),
-                                child: MedicationActionTrailWidget(
-                                  action: act,
-                                  compact: true,
-                                ),
-                              ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
-
-                const SizedBox(height: 24),
-
-                // Narrative Summary Card (Auto-generated & Editable)
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: isDark
-                        ? const Color(0xFF0F172A)
-                        : const Color(0xFFEFF6FF),
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(
-                      color: const Color(0xFF3B82F6).withValues(alpha: 0.3),
-                    ),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Row(
-                            children: [
-                              Icon(
-                                LucideIcons.sparkles,
-                                size: 16,
-                                color: Color(0xFF2563EB),
-                              ),
-                              SizedBox(width: 6),
-                              Text(
-                                'Narrative Plan Summary',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 13,
-                                  color: Color(0xFF2563EB),
-                                ),
-                              ),
-                            ],
                           ),
-                          TextButton(
-                            onPressed: () => setState(
-                              () => _isNarrativeCustomized =
-                                  !_isNarrativeCustomized,
-                            ),
-                            child: Text(
-                              _isNarrativeCustomized
-                                  ? 'Reset Auto-Summary'
-                                  : 'Edit Text',
-                              style: const TextStyle(fontSize: 11),
+                          const SizedBox(width: 20),
+                          // Right Column: Staged Actions & Narrative Plan
+                          Expanded(
+                            flex: 5,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                stagedList,
+                                const SizedBox(height: 16),
+                                narrativeCard,
+                              ],
                             ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 8),
-                      TextField(
-                        controller: _narrativeController,
-                        maxLines: 3,
-                        decoration: InputDecoration(
-                          hintText: 'Auto-generated plan summary...',
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                        ),
-                        onChanged: (_) => _isNarrativeCustomized = true,
-                      ),
                     ],
                   ),
+                );
+              }
+
+              // Compact View (< 960px)
+              return SingleChildScrollView(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    metadataCard,
+                    const SizedBox(height: 16),
+                    actionSelector,
+                    const SizedBox(height: 14),
+                    categoryForm,
+                    const SizedBox(height: 20),
+                    stagedList,
+                    const SizedBox(height: 16),
+                    narrativeCard,
+                  ],
                 ),
-              ],
-            ),
+              );
+            },
           ),
         ),
 
-        // Footer Actions
+        // Workspace Footer Actions
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
           decoration: BoxDecoration(
             color: isDark ? const Color(0xFF1E293B) : Colors.white,
-            borderRadius: const BorderRadius.vertical(
-              bottom: Radius.circular(20),
-            ),
             border: Border(
               top: BorderSide(
                 color: isDark
@@ -3079,8 +3806,63 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
             ),
           ),
           child: Row(
-            mainAxisAlignment: MainAxisAlignment.end,
             children: [
+              // Summary of staged actions
+              Expanded(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 5,
+                    ),
+                      decoration: BoxDecoration(
+                        color: _stagedActions.isEmpty
+                            ? (isDark
+                                ? const Color(0xFF334155)
+                                : const Color(0xFFF1F5F9))
+                            : _selectedPlanType.color.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: _stagedActions.isEmpty
+                              ? (isDark
+                                  ? const Color(0xFF475569)
+                                  : const Color(0xFFCBD5E1))
+                              : _selectedPlanType.color.withValues(alpha: 0.4),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            _stagedActions.isEmpty
+                                ? LucideIcons.info
+                                : LucideIcons.listChecks,
+                            size: 15,
+                            color: _stagedActions.isEmpty
+                                ? Colors.grey
+                                : _selectedPlanType.color,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            _stagedActions.isEmpty
+                                ? 'No actions staged yet'
+                                : '${_stagedActions.length} action${_stagedActions.length == 1 ? '' : 's'} staged',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: _stagedActions.isEmpty
+                                  ? (isDark
+                                      ? Colors.grey[400]
+                                      : Colors.grey[600])
+                                  : _selectedPlanType.color,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
               // Discard, not Cancel: closing already keeps the draft, so
               // this button is the one that throws it away.
               TextButton(
@@ -3359,7 +4141,8 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                 Expanded(
                   flex: 2,
                   child: DropdownButtonFormField<String>(
-                    value: _imagingModality,
+                    isExpanded: true,
+                    initialValue: _imagingModality,
                     decoration: InputDecoration(
                       labelText: 'Imaging Modality',
                       isDense: true,
@@ -5130,16 +5913,17 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         const Divider(),
         const SizedBox(height: 12),
 
-        // Condition at Disposition selector
-        Row(
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
               'Patient Condition at Disposition:',
               style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(height: 8),
             Wrap(
               spacing: 6,
+              runSpacing: 6,
               children: ['Stable', 'Improved', 'Good', 'Guarded', 'Critical']
                   .map((cond) {
                     final isSelected = _dispositionCondition == cond;

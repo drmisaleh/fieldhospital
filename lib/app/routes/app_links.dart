@@ -160,12 +160,6 @@ abstract class AppLinks {
   static String newEncounter(String? patientId) =>
       _patient(patientId, suffix: '/encounters/new');
 
-  /// The ER end-of-visit form for an encounter.
-  static String erEndVisit(String? encounterId) {
-    if (_isEmpty(encounterId)) return Routes.ER_END_VISIT;
-    return '${Routes.ER_END_VISIT}/$encounterId';
-  }
-
   /// The clinical entry (progress note) form.
   static String clinicalEntry({
     String? encounterId,

@@ -51,7 +51,6 @@ void main() {
         AppLinks.newEncounter('p1'),
         equals('/patients/p1/encounters/new'),
       );
-      expect(AppLinks.erEndVisit('e1'), equals('/er-end-visit/e1'));
     });
 
     test('carries context as a query parameter', () {

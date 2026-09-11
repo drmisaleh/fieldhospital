@@ -6,26 +6,31 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/clinical_action_models.dart';
+import '../../../../data/models/clinical_plan_model.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/outpatient_clinic.dart';
+import '../../../../data/models/patient.dart';
 import '../../../../data/services/service_provider.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../controllers/patient_controller.dart';
+import '../views/clinical_plan_form_view.dart';
 
-/// Modal dialog allowing bedside nurses or clinicians to finalize and execute
-/// a patient's disposition, discharge, inpatient admission, internal transfer,
-/// or external referral.
+/// The one discharge form. Every encounter, of any type, ends by carrying
+/// out a disposition order here - home, admission, internal transfer,
+/// referral, OPD follow-up, against advice or death - with the bedside
+/// checklist and what was confirmed at the bedside recorded on the order.
+/// [begin] is the way in.
 class DischargeEncounterDialog extends StatefulWidget {
   final ClinicalService encounter;
   final String patientId;
-  final DispositionActionOrder? pendingDispositionOrder;
+  final DispositionActionOrder pendingDispositionOrder;
   final VoidCallback? onDischargeComplete;
 
   const DischargeEncounterDialog({
     super.key,
     required this.encounter,
     required this.patientId,
-    this.pendingDispositionOrder,
+    required this.pendingDispositionOrder,
     this.onDischargeComplete,
   });
 
@@ -33,7 +38,7 @@ class DischargeEncounterDialog extends StatefulWidget {
     BuildContext context, {
     required ClinicalService encounter,
     required String patientId,
-    DispositionActionOrder? pendingDispositionOrder,
+    required DispositionActionOrder pendingDispositionOrder,
     VoidCallback? onDischargeComplete,
   }) {
     return showDialog(
@@ -48,6 +53,50 @@ class DischargeEncounterDialog extends StatefulWidget {
     );
   }
 
+  /// Ends a visit the one way there is: carries out its open disposition
+  /// order, or - for a clinician who can place one - opens the plan form on
+  /// Disposition / Referral to order it first.
+  static Future<void> begin(
+    BuildContext context, {
+    required ClinicalService encounter,
+    Patient? patient,
+  }) async {
+    final db = Get.find<PatientController>().patientRepo.db;
+    final actions = await db.getActionsForEncounterStream(encounter.id).first;
+    final open = actions
+        .whereType<DispositionActionOrder>()
+        .where((o) => o.isOpen)
+        .toList()
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    if (!context.mounted) return;
+
+    if (open.isNotEmpty) {
+      await show(
+        context,
+        encounter: encounter,
+        patientId: encounter.patientId,
+        pendingDispositionOrder: open.first,
+      );
+      return;
+    }
+    if (Get.find<AuthController>().can(AppPermissions.createClinicalPlan)) {
+      ClinicalPlanFormView.open(
+        context,
+        encounterId: encounter.id,
+        encounter: encounter,
+        patient: patient,
+        section: ActionCategory.disposition,
+        type: PlanType.dischargePlan,
+      );
+      return;
+    }
+    Get.snackbar(
+      'No disposition ordered',
+      "A clinician orders the disposition from a plan's Disposition / "
+          'Referral section; it can then be carried out here.',
+    );
+  }
+
   @override
   State<DischargeEncounterDialog> createState() => _DischargeEncounterDialogState();
 }
@@ -55,7 +104,8 @@ class DischargeEncounterDialog extends StatefulWidget {
 class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
   final _formKey = GlobalKey<FormState>();
 
-  late EncounterDisposition _selectedDisposition;
+  /// As ordered; the dialog carries the order out, it does not change it.
+  late final EncounterDisposition _selectedDisposition;
 
   // Controllers
   final _summaryCtrl = TextEditingController();
@@ -109,40 +159,34 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
 
   void _initFromExisting() {
     final order = widget.pendingDispositionOrder;
-    if (order != null) {
-      _selectedDisposition = order.disposition;
-      _isImmediate = order.isImmediate ?? true;
-      _isDaycare = order.isDaycare ?? false;
-      if (order.scheduledDate != null) {
-        _scheduledAdmissionDate = order.scheduledDate!;
-        _opdFollowUpDate = order.scheduledDate!;
-      }
-      _targetDeptCtrl.text = order.targetDepartment ?? '';
-      _transferReasonCtrl.text = order.transferReason ?? '';
-      _bedCtrl.text = order.bedNumber ?? '';
-      _hospitalCtrl.text = order.receivingFacility ?? '';
-      _receivingDocCtrl.text = order.receivingPhysician ?? '';
-      _receivingContactCtrl.text = order.receivingContact ?? '';
-      _enRouteCtrl.text = order.enRouteSupport ?? '';
-      // An older value outside the shared lists would crash the dropdown.
-      if (kReferralTransportModes.contains(order.transportMode)) {
-        _transportMode = order.transportMode!;
-      }
-      if (kReferralEscorts.contains(order.escortPersonnel)) {
-        _escortPersonnel = order.escortPersonnel!;
-      }
-      _instructionsCtrl.text = order.instructions ?? '';
-      _summaryCtrl.text = order.dischargeSummary ?? '';
-      if (order.takeHomeMedications != null && order.takeHomeMedications!.isNotEmpty) {
-        _medicationsCtrl.text = order.takeHomeMedications!.join('\n');
-      }
-      if (order.conditionAtDisposition != null && order.conditionAtDisposition!.isNotEmpty) {
-        _conditionAtDischarge = order.conditionAtDisposition!;
-      }
-    } else {
-      _selectedDisposition = widget.encounter.disposition ?? EncounterDisposition.dischargeHome;
-      _hospitalCtrl.text = widget.encounter.referredHospitalName ?? '';
-      _bedCtrl.text = widget.encounter.bedNumber ?? '';
+    _selectedDisposition = order.disposition;
+    _isImmediate = order.isImmediate ?? true;
+    _isDaycare = order.isDaycare ?? false;
+    if (order.scheduledDate != null) {
+      _scheduledAdmissionDate = order.scheduledDate!;
+      _opdFollowUpDate = order.scheduledDate!;
+    }
+    _targetDeptCtrl.text = order.targetDepartment ?? '';
+    _transferReasonCtrl.text = order.transferReason ?? '';
+    _bedCtrl.text = order.bedNumber ?? '';
+    _hospitalCtrl.text = order.receivingFacility ?? '';
+    _receivingDocCtrl.text = order.receivingPhysician ?? '';
+    _receivingContactCtrl.text = order.receivingContact ?? '';
+    _enRouteCtrl.text = order.enRouteSupport ?? '';
+    // An older value outside the shared lists would crash the dropdown.
+    if (kReferralTransportModes.contains(order.transportMode)) {
+      _transportMode = order.transportMode!;
+    }
+    if (kReferralEscorts.contains(order.escortPersonnel)) {
+      _escortPersonnel = order.escortPersonnel!;
+    }
+    _instructionsCtrl.text = order.instructions ?? '';
+    _summaryCtrl.text = order.dischargeSummary ?? '';
+    if (order.takeHomeMedications != null && order.takeHomeMedications!.isNotEmpty) {
+      _medicationsCtrl.text = order.takeHomeMedications!.join('\n');
+    }
+    if (order.conditionAtDisposition != null && order.conditionAtDisposition!.isNotEmpty) {
+      _conditionAtDischarge = order.conditionAtDisposition!;
     }
 
     final patCtrl = Get.find<PatientController>();
@@ -195,14 +239,13 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // Pending Doctor Order Banner
-                      if (widget.pendingDispositionOrder != null)
-                        _buildDoctorOrderBanner(theme, authCtrl),
+                      // The order being carried out
+                      _buildDoctorOrderBanner(theme, authCtrl),
 
-                      // Disposition Picker
-                      _buildSectionTitle(theme, 'Select Final Disposition', LucideIcons.checkCircle),
+                      // Disposition, as ordered
+                      _buildSectionTitle(theme, 'Disposition', LucideIcons.checkCircle),
                       const SizedBox(height: 8),
-                      _buildDispositionCards(theme, authCtrl),
+                      _buildOrderedDisposition(theme),
                       const SizedBox(height: 20),
 
                       // Dynamic Disposition Fields
@@ -274,7 +317,7 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
   }
 
   Widget _buildDoctorOrderBanner(ThemeData theme, AuthController authCtrl) {
-    final order = widget.pendingDispositionOrder!;
+    final order = widget.pendingDispositionOrder;
     final doctorName = order.requestedById != null
         ? authCtrl.getUserName(order.requestedById!)
         : 'Attending Clinician';
@@ -337,73 +380,45 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
     );
   }
 
-  Widget _buildDispositionCards(ThemeData theme, AuthController authCtrl) {
-    // Carrying an order out as written is a nurse's to do; sending the
-    // patient somewhere else takes the authority to discharge, which
-    // execute_encounter_discharge enforces. Say so here, before the form is
-    // filled, rather than there.
-    final ordered = widget.pendingDispositionOrder?.disposition;
-    final locked =
-        ordered != null && !authCtrl.can(AppPermissions.closeEncounter);
-
+  Widget _buildOrderedDisposition(ThemeData theme) {
+    // An order is carried out as written. Sending the patient somewhere else
+    // is a change to the order - cancel it and place another - not something
+    // decided while carrying it out.
+    final d = _selectedDisposition;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: EncounterDisposition.values.map((d) {
-            final isSelected = _selectedDisposition == d;
-            final enabled = !locked || d == ordered;
-            return Opacity(
-              opacity: enabled ? 1 : 0.4,
-              child: InkWell(
-                onTap: enabled
-                    ? () => setState(() => _selectedDisposition = d)
-                    : null,
-                borderRadius: BorderRadius.circular(8),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 150),
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: isSelected ? d.color.withValues(alpha: 0.15) : theme.colorScheme.surface,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: isSelected ? d.color : theme.dividerColor,
-                      width: isSelected ? 1.8 : 1,
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(d.icon, size: 16, color: isSelected ? d.color : theme.colorScheme.onSurfaceVariant),
-                      const SizedBox(width: 8),
-                      Text(
-                        d.displayName,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                          color: isSelected ? d.color : theme.colorScheme.onSurface,
-                        ),
-                      ),
-                    ],
-                  ),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: d.color.withValues(alpha: 0.15),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: d.color, width: 1.8),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(d.icon, size: 16, color: d.color),
+              const SizedBox(width: 8),
+              Text(
+                d.displayName,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                  color: d.color,
                 ),
               ),
-            );
-          }).toList(),
-        ),
-        if (locked) ...[
-          const SizedBox(height: 8),
-          Text(
-            'This order is for ${ordered.displayName}. Carrying out a different '
-            'disposition takes the close-encounter permission; ask the ordering '
-            'clinician to change the order instead.',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
+            ],
           ),
-        ],
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'To send the patient somewhere else, cancel this order and place a '
+          'new one.',
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
       ],
     );
   }
@@ -1032,7 +1047,7 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
       await ServiceProvider.to.executeEncounterDischarge(
         encounterId: widget.encounter.id,
         patientId: widget.patientId,
-        dispositionOrderId: widget.pendingDispositionOrder?.id,
+        dispositionOrderId: widget.pendingDispositionOrder.id,
         disposition: _selectedDisposition,
         dischargeDateTime: DateTime.now(),
         dischargeSummary: _summaryCtrl.text.trim().isNotEmpty ? _summaryCtrl.text.trim() : null,

@@ -210,32 +210,18 @@ class _ClinicalPlanFormViewState extends State<ClinicalPlanFormView> {
             ? const Color(0xFF0F172A)
             : const Color(0xFFF8FAFC),
         body: SafeArea(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1100),
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Material(
-                  color: isDark ? const Color(0xFF1E293B) : Colors.white,
-                  borderRadius: BorderRadius.circular(20),
-                  clipBehavior: Clip.antiAlias,
-                  elevation: 1,
-                  child: ClinicalPlanForm(
-                    patientId: encounter.patientId,
-                    encounterId: encounter.id,
-                    patient: patient,
-                    encounter: encounter,
-                    activeDiagnoses: _activeDiagnoses(encounter.patientId),
-                    isErEncounter: encounter.type == ServiceType.er,
-                    initialCategory: widget.section,
-                    initialPlanType: widget.type,
-                    onSectionChanged: (section) =>
-                        _showSection(context, section),
-                    onExit: (exit) => _exit(context, exit, encounter.id),
-                  ),
-                ),
-              ),
-            ),
+          child: ClinicalPlanForm(
+            patientId: encounter.patientId,
+            encounterId: encounter.id,
+            patient: patient,
+            encounter: encounter,
+            activeDiagnoses: _activeDiagnoses(encounter.patientId),
+            isErEncounter: encounter.type == ServiceType.er,
+            initialCategory: widget.section,
+            initialPlanType: widget.type,
+            onSectionChanged: (section) =>
+                _showSection(context, section),
+            onExit: (exit) => _exit(context, exit, encounter.id),
           ),
         ),
       );

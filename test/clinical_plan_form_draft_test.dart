@@ -149,28 +149,37 @@ void main() {
     expect(find.text('For encounter e1'), findsNothing);
   });
 
+  /// Signs in as [role] from the offline role matrix, where doctors and
+  /// surgeons may create plans and nurses may not.
+  Future<AuthController> signInAs(WidgetTester tester, String role) async {
+    Get.put<DatabaseService>(MockDatabaseService());
+    final auth = Get.put(AuthController(AuthRepository(MockAuthService())));
+    auth.user.value = UserProfile(
+      uid: 'u1',
+      name: 'Test Clinician',
+      email: 't@x.org',
+      role: role,
+    );
+    // The matrix loads asynchronously from onInit.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(auth.permissionsReady, isTrue, reason: 'roles did not load');
+    return auth;
+  }
+
+  /// Past the mock database's write latency and any snackbar, so no timer
+  /// is left pending when the test ends.
+  Future<void> settle(WidgetTester tester) async {
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+  }
+
   group('saving needs createClinicalPlan', () {
     // The database refuses the insert anyway (RLS on `plans`); this is about
     // telling the clinician before the round trip, in words, and without
     // touching what they entered.
-
-    /// Signs in as [role] from the offline role matrix, where doctors and
-    /// surgeons may create plans and nurses may not.
-    Future<AuthController> signInAs(WidgetTester tester, String role) async {
-      Get.put<DatabaseService>(MockDatabaseService());
-      final auth = Get.put(AuthController(AuthRepository(MockAuthService())));
-      auth.user.value = UserProfile(
-        uid: 'u1',
-        name: 'Test Clinician',
-        email: 't@x.org',
-        role: role,
-      );
-      // The matrix loads asynchronously from onInit.
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 500));
-      expect(auth.permissionsReady, isTrue, reason: 'roles did not load');
-      return auth;
-    }
 
     /// Opens the form on Disposition, whose default (discharge home) stages an
     /// action with nothing filled in - the shortest path to a real save.
@@ -192,14 +201,6 @@ void main() {
       );
     }
 
-    /// Past the mock database's write latency and any snackbar, so no timer
-    /// is left pending when the test ends.
-    Future<void> settle(WidgetTester tester) async {
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
-      await tester.pump(const Duration(seconds: 5));
-      await tester.pumpAndSettle();
-    }
 
     Future<void> save(WidgetTester tester) =>
         tester.tap(find.text('Save & Dispatch Plan'));
@@ -249,4 +250,129 @@ void main() {
       await settle(tester);
     });
   });
+
+  testWidgets(
+    'quick select menu button allows quickly switching action category',
+    (tester) async {
+      tester.view.physicalSize = const Size(1400, 1100);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      final sections = <ActionCategory>[];
+      await tester.pumpWidget(
+        GetMaterialApp(
+          home: Scaffold(
+            body: ClinicalPlanForm(
+              patientId: 'p1',
+              encounterId: 'e1',
+              onSectionChanged: sections.add,
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('Quick Select'), findsOneWidget);
+      // Tap the fixed quick select menu button
+      await tester.tap(find.text('Quick Select'));
+      await tester.pumpAndSettle();
+
+      // The popup menu displays the categories; tap Imaging / Radiology
+      final radiologyItem = find.widgetWithText(
+        PopupMenuItem<ActionCategory>,
+        'Imaging / Radiology',
+      );
+      expect(radiologyItem, findsOneWidget);
+      await tester.tap(radiologyItem);
+      await tester.pumpAndSettle();
+
+      // Verify category changed and form updates active category
+      expect(sections, contains(ActionCategory.radiology));
+      expect(find.text('Imaging Modality'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'allows editing a staged action in place without creating duplicates',
+    (tester) async {
+      tester.view.physicalSize = const Size(1400, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await signInAs(tester, 'doctor');
+
+      await tester.pumpWidget(
+        const GetMaterialApp(
+          home: Scaffold(
+            body: ClinicalPlanForm(
+              patientId: 'p1',
+              encounterId: 'e1',
+            ),
+          ),
+        ),
+      );
+
+      // Default category is Laboratory. Select CBC.
+      final cbcFinder = find.text('CBC');
+      await tester.ensureVisible(cbcFinder);
+      await tester.tap(cbcFinder);
+      await tester.pumpAndSettle();
+
+      // Add the laboratory action
+      final addBtnFinder = find.text('Add Laboratory Action');
+      await tester.ensureVisible(addBtnFinder);
+      await tester.tap(addBtnFinder);
+      await tester.pumpAndSettle();
+
+      // Verify staged action exists in the plan
+      expect(find.text('Actions in this Plan (1)'), findsOneWidget);
+      expect(find.text('CBC'), findsAtLeastNWidgets(1));
+
+      // Tap the Edit button for the staged action
+      final editBtn = find.byTooltip('Edit Laboratory Action');
+      await tester.ensureVisible(editBtn);
+      await tester.tap(editBtn);
+      await tester.pumpAndSettle();
+
+      // Verify editing banner and state
+      expect(find.text('Editing Staged Laboratory Action'), findsOneWidget);
+      expect(find.text('Update Laboratory Action'), findsOneWidget);
+      expect(find.text('Cancel Edit'), findsAtLeastNWidgets(1));
+
+      // Change priority to STAT
+      final statChip = find.text('STAT');
+      expect(statChip, findsAtLeastNWidgets(1));
+      await tester.ensureVisible(statChip.first);
+      await tester.tap(statChip.first);
+      await tester.pumpAndSettle();
+
+      // Tap Update Laboratory Action
+      final updateBtn = find.text('Update Laboratory Action');
+      await tester.ensureVisible(updateBtn);
+      await tester.tap(updateBtn);
+      await tester.pumpAndSettle();
+
+      // Verify action was updated in place: count is still 1, priority is STAT
+      expect(find.text('Actions in this Plan (1)'), findsOneWidget);
+      expect(find.text('STAT'), findsAtLeastNWidgets(1));
+      expect(find.text('Editing Staged Laboratory Action'), findsNothing);
+      expect(find.text('Add Laboratory Action'), findsOneWidget);
+
+      // Test cancel edit functionality
+      final editBtnAgain = find.byTooltip('Edit Laboratory Action');
+      await tester.ensureVisible(editBtnAgain);
+      await tester.tap(editBtnAgain);
+      await tester.pumpAndSettle();
+      expect(find.text('Editing Staged Laboratory Action'), findsOneWidget);
+
+      final cancelBtn = find.text('Cancel Edit').first;
+      await tester.ensureVisible(cancelBtn);
+      await tester.tap(cancelBtn);
+      await tester.pumpAndSettle();
+      expect(find.text('Editing Staged Laboratory Action'), findsNothing);
+      expect(find.text('Add Laboratory Action'), findsOneWidget);
+      expect(find.text('Actions in this Plan (1)'), findsOneWidget);
+      await settle(tester);
+    },
+  );
 }
+

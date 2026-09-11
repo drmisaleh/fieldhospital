@@ -11,7 +11,6 @@ import '../../ui/features/patient/views/patient_detail_view.dart';
 import '../../ui/features/patient/views/patient_timeline_view.dart';
 import '../../ui/features/patient/views/encounter_detail_view.dart';
 import '../../ui/features/patient/views/encounter_form_view.dart';
-import '../../ui/features/patient/views/er_end_visit_form_view.dart';
 import '../../ui/features/patient/views/vitals_form_view.dart';
 import '../../ui/features/patient/views/anthropometrics_history_view.dart';
 import '../../ui/features/patient/views/clinical_entry_form_view.dart';
@@ -452,25 +451,21 @@ class AppRouter {
           redirect: (context, state) =>
               AppLinks.encounter(_named(state, 'encounterId')),
         ),
+        // The ER end-visit form is gone: every visit ends by carrying out a
+        // disposition order, from the chart's Disposition / Referral tab.
         GoRoute(
           path: '${Routes.ER_END_VISIT}/:encounterId',
-          pageBuilder: (context, state) {
-            final encounterId = state.pathParameters['encounterId'];
-            return NoTransitionPage<void>(
-              key: state.pageKey,
-              child: _guard(AppPermissions.closeEncounter, ErEndVisitFormView(encounterId: encounterId)),
-            );
-          },
+          redirect: (context, state) => AppLinks.encounter(
+            state.pathParameters['encounterId'],
+            tab: EncounterTab.disposition,
+          ),
         ),
         GoRoute(
           path: Routes.ER_END_VISIT,
-          pageBuilder: (context, state) {
-            final encounterId = state.uri.queryParameters['encounterId'];
-            return NoTransitionPage<void>(
-              key: state.pageKey,
-              child: _guard(AppPermissions.closeEncounter, ErEndVisitFormView(encounterId: encounterId)),
-            );
-          },
+          redirect: (context, state) => AppLinks.encounter(
+            _named(state, 'encounterId'),
+            tab: EncounterTab.disposition,
+          ),
         ),
 
         // Lab Request Detail (from Lab Portal)

@@ -35,7 +35,7 @@ abstract class DatabaseService {
   Future<void> executeEncounterDischarge({
     required String encounterId,
     required String patientId,
-    String? dispositionOrderId,
+    required String dispositionOrderId,
     required EncounterDisposition disposition,
     DateTime? dischargeDateTime,
     String? dischargeSummary,
@@ -2653,7 +2653,7 @@ class MockDatabaseService implements DatabaseService {
   Future<void> executeEncounterDischarge({
     required String encounterId,
     required String patientId,
-    String? dispositionOrderId,
+    required String dispositionOrderId,
     required EncounterDisposition disposition,
     DateTime? dischargeDateTime,
     String? dischargeSummary,
@@ -2677,10 +2677,10 @@ class MockDatabaseService implements DatabaseService {
     // The facility the order names, for a referral the dialog left blank.
     String? orderedFacility;
 
-    // 1. If linked to a disposition order, mark it executed - and, as the
-    // Supabase service does, stop before anything else is written if it
-    // cannot be.
-    if (dispositionOrderId != null && dispositionOrderId.isNotEmpty) {
+    // 1. The disposition order this discharge carries out - every discharge
+    // carries one out. As in Supabase, stop before anything else is written
+    // if it cannot be.
+    {
       final actIdx = _clinicalActions.indexWhere((a) => a.id == dispositionOrderId);
       final act = actIdx >= 0 ? _clinicalActions[actIdx] : null;
       if (act is! DispositionActionOrder) {
