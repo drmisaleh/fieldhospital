@@ -587,26 +587,18 @@ class ErVisitCard extends StatelessWidget {
                                             );
                                             if (confirmed != true) return;
 
-                                            final followUp = dashCtrl
-                                                .allEncounters
-                                                .firstWhereOrNull(
-                                                  (e) =>
-                                                      e.parentEncounterId ==
-                                                      visit.id,
-                                                );
-                                            if (followUp != null) {
-                                              await patientCtrl.deleteEncounter(
-                                                followUp.id,
+                                            // One transaction: the follow-up
+                                            // the discharge made, the discharge
+                                            // and the order it carried out.
+                                            try {
+                                              await patientCtrl.patientRepo.db
+                                                  .revertEncounterDischarge(
+                                                visit.id,
                                               );
+                                            } catch (e) {
+                                              Get.snackbar('Revert Error', '$e');
+                                              return;
                                             }
-                                            final reverted = visit.copyWith(
-                                              dischargeDateTime: null,
-                                              referredHospitalName: null,
-                                              clearDisposition: true,
-                                            );
-                                            await patientCtrl.updateEncounter(
-                                              reverted,
-                                            );
                                             if (!context.mounted) return;
                                             Get.snackbar(
                                               'Visit End Cancelled',

@@ -61,6 +61,12 @@ abstract class DatabaseService {
   /// [executeEncounterDischarge], which records the discharge.
   Future<void> dispatchDispositionOrder(String dispositionOrderId);
 
+  /// Reverts an ended visit to in progress: clears the discharge, removes the
+  /// follow-up encounter it created, and reopens the disposition order it
+  /// carried out - all or none of it. Refuses when the follow-up already has
+  /// clinical records of its own.
+  Future<void> revertEncounterDischarge(String encounterId);
+
   Stream<List<ClinicalEntry>> getClinicalEntriesStream(String encounterId);
   Future<String> addClinicalEntry(ClinicalEntry entry);
   Future<void> updateClinicalEntry(ClinicalEntry entry);
@@ -2890,6 +2896,70 @@ class MockDatabaseService implements DatabaseService {
         clearFollowUpEncounterId: followUpEncId == null,
       );
       _encounters.refresh();
+    }
+  }
+
+  @override
+  Future<void> revertEncounterDischarge(String encounterId) async {
+    // The same steps revert_encounter_discharge takes.
+    final encIdx = _encounters.indexWhere((e) => e.id == encounterId);
+    if (encIdx < 0) {
+      throw StateError('Encounter $encounterId was not found.');
+    }
+    final enc = _encounters[encIdx];
+    if (enc.dischargeDateTime == null && enc.disposition == null) {
+      throw StateError('This visit has not been ended, so there is nothing to revert.');
+    }
+
+    final followUp = _followUpOf(enc, encounterId);
+    if (followUp != null) {
+      // The visit-reason note the discharge wrote goes with the follow-up;
+      // anything else on it stops the revert.
+      bool writtenWithIt(ClinicalEntry e) =>
+          e.encounterId == followUp.id &&
+          e.type == ClinicalEntryType.initialAssessment &&
+          e.createdAt == followUp.timestamp;
+      final hasRecords = _clinicalEntries.any(
+            (e) => e.encounterId == followUp.id && !writtenWithIt(e),
+          ) ||
+          _clinicalActions.any((a) => a.encounterId == followUp.id);
+      if (hasRecords) {
+        throw StateError(
+          'The ${followUp.type.displayName} follow-up already has clinical '
+          'records, so the visit was not reverted. Handle it from its own '
+          'chart first.',
+        );
+      }
+      _clinicalEntries.removeWhere(writtenWithIt);
+      _encounters.removeWhere((e) => e.id == followUp.id);
+    }
+
+    final idx = _encounters.indexWhere((e) => e.id == encounterId);
+    _encounters[idx] = _encounters[idx].copyWith(
+      clearDisposition: true,
+      clearFollowUpEncounterId: true,
+    );
+    _encounters.refresh();
+
+    final orders = _clinicalActions
+        .whereType<DispositionActionOrder>()
+        .where((a) => a.encounterId == encounterId)
+        .toList();
+    final executed = orders.where((a) => a.status == 'executed').toList()
+      ..sort((a, b) => (b.executedAt ?? b.updatedAt)
+          .compareTo(a.executedAt ?? a.updatedAt));
+    if (executed.isNotEmpty && !orders.any((a) => a.isOpen)) {
+      final order = executed.first;
+      final i = _clinicalActions.indexWhere((a) => a.id == order.id);
+      _clinicalActions[i] = parseClinicalActionFromMap({
+        ...order.toMap(),
+        'status': order.dispatchedAt != null ? 'dispatched' : 'ordered',
+        'executedById': null,
+        'executedAt': null,
+        'execution': null,
+        'updatedAt': AppDateTimeUtils.toUtcIsoRequired(DateTime.now()),
+      });
+      _clinicalActions.refresh();
     }
   }
 

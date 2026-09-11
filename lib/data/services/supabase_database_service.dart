@@ -1731,6 +1731,19 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
+  Future<void> revertEncounterDischarge(String encounterId) async {
+    // One transaction: revert_encounter_discharge clears the discharge,
+    // removes the follow-up it created and reopens the order it carried out.
+    try {
+      await _db.rpc('revert_encounter_discharge', params: {
+        'p_encounter_id': encounterId,
+      });
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
+    }
+  }
+
+  @override
   Future<void> updateClinicalPlan(ClinicalPlan plan) async {
     final updated = plan.copyWith(updatedAt: DateTime.now());
     await _db

@@ -353,5 +353,49 @@ void main() {
     expect((await encounter(erId)).disposition,
         EncounterDisposition.leftAgainstMedicalAdvice);
   });
+
+  test('reverting a visit end removes its follow-up and reopens its order',
+      () async {
+    await placeOrder('disp_10', disposition: EncounterDisposition.scheduleOpd);
+    await db.executeEncounterDischarge(
+      encounterId: erId,
+      patientId: 'patient_1',
+      dispositionOrderId: 'disp_10',
+      disposition: EncounterDisposition.scheduleOpd,
+      opdFollowUpDate: DateTime(2026, 9, 14),
+      // Written onto the follow-up with it, so it goes with it.
+      opdReason: 'Wound check',
+      execution: const DispositionExecution(conditionAtDischarge: 'Stable'),
+      executedById: 'nurse_1',
+    );
+    expect(await followUps(), hasLength(1));
+
+    await db.revertEncounterDischarge(erId);
+
+    final enc = await encounter(erId);
+    expect(enc.dischargeDateTime, isNull);
+    expect(enc.disposition, isNull);
+    expect(enc.followUpEncounterId, isNull);
+    expect(await followUps(), isEmpty);
+    final reopened = await order('disp_10');
+    expect(reopened.status, 'ordered');
+    expect(reopened.execution, isNull);
+  });
+
+  test('a follow-up with records of its own stops the revert', () async {
+    await endVisit(EncounterDisposition.inpatientAdmission, wardId: 'ward_a');
+    final admission = (await followUps()).single;
+    await placeOrder('disp_11', onEncounter: admission.id);
+
+    await expectLater(db.revertEncounterDischarge(erId), throwsStateError);
+
+    // Nothing was reverted.
+    expect((await encounter(erId)).dischargeDateTime, isNotNull);
+    expect(await followUps(), hasLength(1));
+  });
+
+  test('a visit that has not ended has nothing to revert', () async {
+    await expectLater(db.revertEncounterDischarge(erId), throwsStateError);
+  });
 }
 

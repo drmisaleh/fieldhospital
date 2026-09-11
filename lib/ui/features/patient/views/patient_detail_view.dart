@@ -14,7 +14,6 @@ import '../../../../data/models/surgical_record.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/clinical_plan_model.dart';
 import '../../../../data/models/app_permissions.dart';
-import '../../dashboard/controllers/dashboard_controller.dart';
 import '../../../widgets/attachment_section.dart';
 import '../../../widgets/anthropometric_trend_chart.dart';
 import '../../../widgets/vitals_trend_chart.dart';
@@ -2929,23 +2928,14 @@ class PatientDetailView extends StatelessWidget {
 
     if (confirmed != true) return;
 
-    // Delete any linked follow-up encounter
-    final dashCtrl = Get.find<DashboardController>();
-    final followUp = dashCtrl.allEncounters.firstWhereOrNull(
-      (e) => e.parentEncounterId == enc.id,
-    );
-    if (followUp != null) {
-      await patientCtrl.deleteEncounter(followUp.id);
+    // One transaction: the follow-up the discharge made, the discharge
+    // itself, and the order it carried out.
+    try {
+      await patientCtrl.patientRepo.db.revertEncounterDischarge(enc.id);
+    } catch (e) {
+      Get.snackbar('Revert Error', '$e');
+      return;
     }
-
-    // Revert: clear discharge fields
-    final reverted = enc.copyWith(
-      dischargeDateTime: null,
-      referredHospitalName: null,
-      clearDisposition: true,
-    );
-
-    await patientCtrl.updateEncounter(reverted);
 
     if (!context.mounted) return;
     Get.snackbar(

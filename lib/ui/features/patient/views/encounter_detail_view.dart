@@ -7140,16 +7140,19 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                       );
                       if (confirmed != true) return;
 
+                      // One transaction: the follow-up the discharge made,
+                      // the discharge itself, and the order it carried out.
                       final patientCtrl = Get.find<PatientController>();
-                      if (followUp != null) {
-                        await patientCtrl.deleteEncounter(followUp.id);
+                      try {
+                        await patientCtrl.patientRepo.db
+                            .revertEncounterDischarge(encounter.id);
+                        Get.snackbar(
+                          'Visit End Cancelled',
+                          'The visit is in progress again.',
+                        );
+                      } catch (e) {
+                        Get.snackbar('Revert Error', '$e');
                       }
-                      final reverted = encounter.copyWith(
-                        dischargeDateTime: null,
-                        referredHospitalName: null,
-                        clearDisposition: true,
-                      );
-                      await patientCtrl.updateEncounter(reverted);
                     },
                   ),
                 if (canEdit) ...[
