@@ -9,7 +9,6 @@ import '../../auth/controllers/auth_controller.dart';
 import '../../../../data/services/database_service.dart';
 import '../../../../data/services/medication_scheduler_service.dart';
 import '../../../../data/services/clinical_plan_templates.dart';
-import '../../../../app/utils/app_datetime_utils.dart';
 
 /// Thrown by [MedicationController.recordAdministration] when a PRN dose
 /// would exceed its configured interval/dose-count/cumulative-amount
@@ -942,9 +941,8 @@ class MedicationController extends GetxController {
       createdAt: DateTime.now(),
     );
 
-    final adminId = await _db.recordMedicationAdministration(record);
-
-    // Update live state of the MedicationOrder in Firestore & local state.
+    // The order's next state. recordInfusionEvent writes it together with
+    // the MAR record and the trail entry, in one transaction.
     String statusStr = targetOrder.currentInfusionStatus ?? 'running';
     MedicationOrderStatus orderStatus = targetOrder.status;
     String? nextCurrentInfusionRate = rate;
@@ -1029,30 +1027,21 @@ class MedicationController extends GetxController {
       _ => <MedicationOrderStatus>[],
     };
 
-    final nextInfusionState = MedicationInfusionState(
-      currentRate: nextCurrentInfusionRate,
-      status: statusStr,
-      pausedAtRate: nextPausedAtRate,
-      totalVolumeInfusedMl: targetOrder.totalVolumeInfusedMl,
-    );
+    // The running rate as a volume, so the database can count what is
+    // infused; null for a rate it can't convert (e.g. mcg/kg/min).
+    final nextRateMlPerHr = statusStr == 'running'
+        ? MedicationInfusionState.mlPerHour(
+            nextCurrentInfusionRate,
+            dose: targetOrder.dose,
+            unit: targetOrder.unit,
+            carrierFluid: targetOrder.carrierFluid,
+            concentration: targetOrder.concentration,
+          )
+        : null;
 
-    await _db.updateInfusionOrderState(
-      orderId: medicationOrderId,
-      requiredCurrentStatuses: requiredStatuses,
-      fields: {
-        'infusionState': nextInfusionState.toMap(),
-        'status': orderStatus.name,
-        'stopAt': AppDateTimeUtils.toUtcIso(actionType == 'stop' ? eventTime : targetOrder.stopAt),
-        'discontinuedAt': AppDateTimeUtils.toUtcIso(actionType == 'stop' ? eventTime : targetOrder.discontinuedAt),
-        'discontinuedBy': actionType == 'stop' ? (activeUser?.name ?? 'Nurse') : targetOrder.discontinuedBy,
-        'discontinuedById': actionType == 'stop' ? effectiveAdministeredById : targetOrder.discontinuedById,
-        'discontinueReason': actionType == 'stop' ? logReason : targetOrder.discontinueReason,
-        'updatedAt': AppDateTimeUtils.toUtcIsoRequired(DateTime.now()),
-      },
-    );
-
-    await _db.logMedicationOrderAction(
-      MedicationOrderActionLog(
+    final adminId = await _db.recordInfusionEvent(
+      administration: record,
+      actionLog: MedicationOrderActionLog(
         id: '',
         medicationOrderId: medicationOrderId,
         medicationName: targetOrder.medicationName,
@@ -1061,6 +1050,19 @@ class MedicationController extends GetxController {
         performedAt: eventTime,
         reason: logReason,
       ),
+      eventTime: eventTime,
+      requiredCurrentStatuses: requiredStatuses,
+      nextStatus: orderStatus,
+      nextState: MedicationInfusionState(
+        currentRate: nextCurrentInfusionRate,
+        status: statusStr,
+        pausedAtRate: nextPausedAtRate,
+        rateMlPerHr: nextRateMlPerHr,
+      ),
+      stop: actionType == 'stop',
+      discontinuedBy: activeUser?.name ?? 'Nurse',
+      discontinuedById: effectiveAdministeredById,
+      discontinueReason: logReason,
     );
 
     _scheduleProjectionUpdate();

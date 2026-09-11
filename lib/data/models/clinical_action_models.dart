@@ -641,7 +641,7 @@ class MedicationActionOrder extends ClinicalAction {
     );
 
     final MedicationCourse course;
-    if (frequency == 'STAT') {
+    if (schedule.kind == ScheduleKind.oneTime) {
       course = const MedicationCourse(kind: CourseKind.singleDose);
     } else if (duration != null && duration!.isNotEmpty) {
       final matchDays = RegExp(r'(\d+)\s*day', caseSensitive: false).firstMatch(duration!);
@@ -662,6 +662,12 @@ class MedicationActionOrder extends ClinicalAction {
       course = const MedicationCourse(kind: CourseKind.untilDiscontinued);
     }
 
+    // A new continuous infusion waits on hold until a nurse starts it at the
+    // bedside, as prescribeMedication places it.
+    final baseStatus = MedicationOrderStatus.fromString(status);
+    final startsOnHold = schedule.kind == ScheduleKind.continuous &&
+        baseStatus == MedicationOrderStatus.active;
+
     return MedicationOrder(
       id: id,
       patientId: patientId,
@@ -677,7 +683,13 @@ class MedicationActionOrder extends ClinicalAction {
       course: course,
       indication: indication,
       priority: priority,
-      status: MedicationOrderStatus.fromString(status),
+      status: startsOnHold ? MedicationOrderStatus.onHold : baseStatus,
+      infusionState: startsOnHold
+          ? MedicationInfusionState(
+              status: 'paused',
+              pausedAtRate: schedule.infusionRate,
+            )
+          : null,
       createdAt: createdAt,
       updatedAt: updatedAt,
       startAt: createdAt,

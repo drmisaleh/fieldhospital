@@ -2571,6 +2571,14 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                                   color: Colors.grey.shade700,
                                 ),
                               ),
+                              if (order.totalVolumeInfusedMl != null)
+                                Text(
+                                  'Infused: ${order.totalVolumeInfusedMl!.round()} mL (to last event)',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: Colors.grey.shade700,
+                                  ),
+                                ),
                             ],
                           ),
                         ),

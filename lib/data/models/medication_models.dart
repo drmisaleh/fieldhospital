@@ -239,6 +239,20 @@ class MedicationSchedule {
     if (upper == 'STAT') {
       return const MedicationSchedule(kind: ScheduleKind.oneTime);
     }
+    // A bolus is one finite dose ("Stat Bolus"), never a repeating schedule.
+    if (upper.contains('BOLUS')) {
+      return const MedicationSchedule(kind: ScheduleKind.oneTime);
+    }
+    // A bare volume rate ("125 mL/hr") is a continuous infusion at that rate.
+    final volumeRate =
+        RegExp(r'^(\d+(?:\.\d+)?)\s*ML\s*/\s*(?:HR|H|HOUR)$').firstMatch(upper);
+    if (volumeRate != null) {
+      return MedicationSchedule(
+        kind: ScheduleKind.continuous,
+        infusionRate: '${volumeRate.group(1)} mL/hr',
+        dosingUnit: 'mL/hr',
+      );
+    }
     if (upper == 'CONTINUOUS') {
       return MedicationSchedule(
         kind: ScheduleKind.continuous,
@@ -656,13 +670,17 @@ class MedicationInfusionState {
   final String? currentRate; // live RUNNING rate — null unless status == 'running'
   final String? status; // "running", "paused", "stopped"
   final String? pausedAtRate; // rate the infusion was running at when paused — for display/resume prefill only, never treated as "running"
-  final double? totalVolumeInfusedMl; // cumulative volume delivered
+  final double? totalVolumeInfusedMl; // cumulative volume delivered, counted up to the last infusion event
+  final double? rateMlPerHr; // the running rate as a volume — null unless running, or when the rate has no mL/hr equivalent (e.g. mcg/kg/min)
+  final DateTime? runningSince; // when the current run began (the last start, resume, titration or bag change) — null unless running
 
   const MedicationInfusionState({
     this.currentRate,
     this.status,
     this.pausedAtRate,
     this.totalVolumeInfusedMl,
+    this.rateMlPerHr,
+    this.runningSince,
   });
 
   Map<String, dynamic> toMap() {
@@ -671,6 +689,8 @@ class MedicationInfusionState {
       'status': status,
       'pausedAtRate': pausedAtRate,
       'totalVolumeInfusedMl': totalVolumeInfusedMl,
+      'rateMlPerHr': rateMlPerHr,
+      'runningSince': AppDateTimeUtils.toUtcIso(runningSince),
     };
   }
 
@@ -680,6 +700,8 @@ class MedicationInfusionState {
       status: map['status'],
       pausedAtRate: map['pausedAtRate'],
       totalVolumeInfusedMl: (map['totalVolumeInfusedMl'] as num?)?.toDouble(),
+      rateMlPerHr: (map['rateMlPerHr'] as num?)?.toDouble(),
+      runningSince: AppDateTimeUtils.parseToLocal(map['runningSince']),
     );
   }
 
@@ -688,13 +710,113 @@ class MedicationInfusionState {
     String? status,
     Object? pausedAtRate = _unset,
     double? totalVolumeInfusedMl,
+    Object? rateMlPerHr = _unset,
+    Object? runningSince = _unset,
   }) {
     return MedicationInfusionState(
       currentRate: identical(currentRate, _unset) ? this.currentRate : currentRate as String?,
       status: status ?? this.status,
       pausedAtRate: identical(pausedAtRate, _unset) ? this.pausedAtRate : pausedAtRate as String?,
       totalVolumeInfusedMl: totalVolumeInfusedMl ?? this.totalVolumeInfusedMl,
+      rateMlPerHr: identical(rateMlPerHr, _unset) ? this.rateMlPerHr : rateMlPerHr as double?,
+      runningSince: identical(runningSince, _unset) ? this.runningSince : runningSince as DateTime?,
     );
+  }
+
+  /// [totalVolumeInfusedMl] with the current run counted up to [at] — the
+  /// same sum record_infusion_event makes. Unchanged when nothing is running
+  /// or the running rate has no mL/hr equivalent.
+  double? totalVolumeAt(DateTime at) {
+    final since = runningSince;
+    final rate = rateMlPerHr;
+    if (status != 'running' || since == null || rate == null) {
+      return totalVolumeInfusedMl;
+    }
+    if (at.isBefore(since)) {
+      throw StateError(
+        "This event is timed before the infusion's current run started — check the event time.",
+      );
+    }
+    final hours = at.difference(since).inMilliseconds / Duration.millisecondsPerHour;
+    return (totalVolumeInfusedMl ?? 0) + rate * hours;
+  }
+
+  static final RegExp _rateRe = RegExp(
+    r'^\s*(\d+(?:\.\d+)?)\s*([a-zµ]+)\s*/\s*(hr|h|hour|min)\s*$',
+    caseSensitive: false,
+  );
+  static final RegExp _concentrationRe = RegExp(
+    r'^\s*(\d+(?:\.\d+)?)\s*([a-zµ]+)\s*/\s*(\d+(?:\.\d+)?)?\s*ml\s*$',
+    caseSensitive: false,
+  );
+  static final RegExp _bagVolumeRe = RegExp(
+    r'^\s*(\d+(?:\.\d+)?)\s*ml\b',
+    caseSensitive: false,
+  );
+  static const Map<String, double> _massInMcg = {
+    'g': 1e6,
+    'mg': 1e3,
+    'mcg': 1,
+    'µg': 1,
+    'ug': 1,
+  };
+
+  /// The volume rate of an infusion [rate] string, in mL/hr, or null when
+  /// the order doesn't hold enough to know it — a weight-based rate such as
+  /// mcg/kg/min, or a drug rate with no concentration to divide by.
+  ///
+  /// "125 mL/hr" is read as it stands. A drug rate ("1000 units/hr",
+  /// "8 mcg/min") is divided by the concentration: [concentration] when it
+  /// reads as "amount unit / volume mL", else [dose] [unit] over the carrier
+  /// bag's volume ("250 mL Normal Saline 0.9%").
+  static double? mlPerHour(
+    String? rate, {
+    String? dose,
+    String? unit,
+    String? carrierFluid,
+    String? concentration,
+  }) {
+    final m = _rateRe.firstMatch(rate ?? '');
+    if (m == null) return null;
+    final value = double.parse(m.group(1)!);
+    final perHour = m.group(3)!.toLowerCase() == 'min' ? value * 60 : value;
+    final rateUnit = m.group(2)!;
+    if (_normaliseUnit(rateUnit) == 'ml') return perHour;
+
+    double? amountPerMl;
+    String? amountUnit;
+    final c = _concentrationRe.firstMatch(concentration ?? '');
+    if (c != null) {
+      final volume = c.group(3) != null ? double.parse(c.group(3)!) : 1.0;
+      amountPerMl = double.parse(c.group(1)!) / volume;
+      amountUnit = c.group(2);
+    } else {
+      final bag = _bagVolumeRe.firstMatch(carrierFluid ?? '');
+      final amount = double.tryParse((dose ?? '').trim());
+      if (bag != null && amount != null) {
+        amountPerMl = amount / double.parse(bag.group(1)!);
+        amountUnit = unit;
+      }
+    }
+    if (amountPerMl == null || amountPerMl <= 0 || amountUnit == null) return null;
+
+    final from = _normaliseUnit(rateUnit);
+    final to = _normaliseUnit(amountUnit);
+    final double ratio;
+    if (from == to) {
+      ratio = 1;
+    } else if (_massInMcg.containsKey(from) && _massInMcg.containsKey(to)) {
+      ratio = _massInMcg[from]! / _massInMcg[to]!;
+    } else {
+      return null;
+    }
+    return perHour * ratio / amountPerMl;
+  }
+
+  static String _normaliseUnit(String unit) {
+    final u = unit.trim().toLowerCase();
+    if (u == 'u' || u == 'unit' || u == 'units') return 'units';
+    return u;
   }
 }
 

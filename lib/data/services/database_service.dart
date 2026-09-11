@@ -239,18 +239,32 @@ abstract class DatabaseService {
   Future<String> createMedicationOrder(MedicationOrder order);
   Future<void> updateMedicationOrder(MedicationOrder order);
 
-  /// Applies a narrow, field-level infusion-state transition, guarded by
-  /// re-reading the order's current status immediately before writing —
-  /// throws [StateError] if it isn't one of [requiredCurrentStatuses] (pass
-  /// an empty list to skip the guard). Used instead of a whole-document
-  /// [updateMedicationOrder] overwrite so a stale in-memory order can't
-  /// silently clobber a concurrent status change, and so unrelated order
-  /// fields (dose, instructions, etc.) are never touched by an infusion
-  /// lifecycle action.
-  Future<void> updateInfusionOrderState({
-    required String orderId,
+  /// Records one continuous-infusion event - start, titrate, bag change,
+  /// pause, resume or stop - all or none of it:
+  /// - checks the order (its id is [administration]'s) is a continuous
+  ///   infusion that hasn't ended and is still in one of
+  ///   [requiredCurrentStatuses] (empty = any), else throws [StateError];
+  /// - counts the volume infused since the run began into
+  ///   [MedicationInfusionState.totalVolumeInfusedMl]
+  ///   ([MedicationInfusionState.totalVolumeAt]);
+  /// - moves the order to [nextStatus] and [nextState], whose total and
+  ///   runningSince it sets itself; [stop] also discontinues it at
+  ///   [eventTime];
+  /// - writes [administration] to the MAR and [actionLog] to the trail.
+  /// Only the order's status, infusion state and stop fields change, so a
+  /// stale in-memory order can't clobber anything else. Returns the MAR
+  /// record id.
+  Future<String> recordInfusionEvent({
+    required MedicationAdministrationRecord administration,
+    required MedicationOrderActionLog actionLog,
+    required DateTime eventTime,
     required List<MedicationOrderStatus> requiredCurrentStatuses,
-    required Map<String, dynamic> fields,
+    required MedicationOrderStatus nextStatus,
+    required MedicationInfusionState nextState,
+    bool stop = false,
+    String? discontinuedBy,
+    String? discontinuedById,
+    String? discontinueReason,
   });
   Future<void> updateMedicationOrderStatus(
     String orderId,
@@ -2480,9 +2494,13 @@ class MockDatabaseService implements DatabaseService {
       final newId = order.id.isEmpty
           ? 'med_${DateTime.now().millisecondsSinceEpoch}'
           : order.id;
+      // A continuous infusion keeps the on-hold status it was placed with,
+      // as create_clinical_plan inserts it, until a nurse starts it.
       final savedOrder = order.copyWith(
         id: newId,
-        status: MedicationOrderStatus.active,
+        status: order.status == MedicationOrderStatus.onHold
+            ? MedicationOrderStatus.onHold
+            : MedicationOrderStatus.active,
       );
       _medicationOrders.add(savedOrder);
 
@@ -3336,17 +3354,34 @@ class MockDatabaseService implements DatabaseService {
   }
 
   @override
-  Future<void> updateInfusionOrderState({
-    required String orderId,
+  Future<String> recordInfusionEvent({
+    required MedicationAdministrationRecord administration,
+    required MedicationOrderActionLog actionLog,
+    required DateTime eventTime,
     required List<MedicationOrderStatus> requiredCurrentStatuses,
-    required Map<String, dynamic> fields,
+    required MedicationOrderStatus nextStatus,
+    required MedicationInfusionState nextState,
+    bool stop = false,
+    String? discontinuedBy,
+    String? discontinuedById,
+    String? discontinueReason,
   }) async {
+    // The same steps record_infusion_event takes.
     await Future.delayed(const Duration(milliseconds: 100));
+    final orderId = administration.medicationOrderId;
     final idx = _medicationOrders.indexWhere((m) => m.id == orderId);
     if (idx == -1) {
       throw StateError('Medication order $orderId no longer exists.');
     }
     final existing = _medicationOrders[idx];
+    if (existing.status == MedicationOrderStatus.discontinued ||
+        existing.status == MedicationOrderStatus.completed ||
+        existing.status == MedicationOrderStatus.cancelled) {
+      throw StateError(
+        'This infusion order has ended (${existing.status.displayName}), so no '
+        'further infusion events can be recorded on it.',
+      );
+    }
     if (requiredCurrentStatuses.isNotEmpty &&
         !requiredCurrentStatuses.contains(existing.status)) {
       throw StateError(
@@ -3354,8 +3389,26 @@ class MockDatabaseService implements DatabaseService {
         'action could be applied — action not applied. Refresh and try again.',
       );
     }
-    final merged = <String, dynamic>{...existing.toMap(), ...fields};
-    final updated = MedicationOrder.fromMap(merged, docId: orderId);
+    final running = nextState.status == 'running';
+    final updated = existing.copyWith(
+      status: nextStatus,
+      infusionState: MedicationInfusionState(
+        currentRate: nextState.currentRate,
+        status: nextState.status,
+        pausedAtRate: nextState.pausedAtRate,
+        totalVolumeInfusedMl:
+            (existing.infusionState ?? const MedicationInfusionState())
+                .totalVolumeAt(eventTime),
+        rateMlPerHr: running ? nextState.rateMlPerHr : null,
+        runningSince: running ? eventTime : null,
+      ),
+      stopAt: stop ? eventTime : null,
+      discontinuedAt: stop ? eventTime : null,
+      discontinuedBy: stop ? discontinuedBy : null,
+      discontinuedById: stop ? discontinuedById : null,
+      discontinueReason: stop ? discontinueReason : null,
+      updatedAt: DateTime.now(),
+    );
     _medicationOrders[idx] = updated;
     final actIdx = _clinicalActions.indexWhere((a) => a.id == orderId);
     if (actIdx != -1) {
@@ -3363,6 +3416,10 @@ class MockDatabaseService implements DatabaseService {
         updated,
       );
     }
+
+    final adminId = await recordMedicationAdministration(administration);
+    await logMedicationOrderAction(actionLog);
+    return adminId;
   }
 
   @override

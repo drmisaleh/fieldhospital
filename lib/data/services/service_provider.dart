@@ -700,15 +700,29 @@ class DelegatingDatabaseService implements DatabaseService {
       _sp.db.updateMedicationOrder(order);
 
   @override
-  Future<void> updateInfusionOrderState({
-    required String orderId,
+  Future<String> recordInfusionEvent({
+    required MedicationAdministrationRecord administration,
+    required MedicationOrderActionLog actionLog,
+    required DateTime eventTime,
     required List<MedicationOrderStatus> requiredCurrentStatuses,
-    required Map<String, dynamic> fields,
+    required MedicationOrderStatus nextStatus,
+    required MedicationInfusionState nextState,
+    bool stop = false,
+    String? discontinuedBy,
+    String? discontinuedById,
+    String? discontinueReason,
   }) =>
-      _sp.db.updateInfusionOrderState(
-        orderId: orderId,
+      _sp.db.recordInfusionEvent(
+        administration: administration,
+        actionLog: actionLog,
+        eventTime: eventTime,
         requiredCurrentStatuses: requiredCurrentStatuses,
-        fields: fields,
+        nextStatus: nextStatus,
+        nextState: nextState,
+        stop: stop,
+        discontinuedBy: discontinuedBy,
+        discontinuedById: discontinuedById,
+        discontinueReason: discontinueReason,
       );
 
   @override

@@ -2079,29 +2079,48 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
-  Future<void> updateInfusionOrderState({
-    required String orderId,
+  Future<String> recordInfusionEvent({
+    required MedicationAdministrationRecord administration,
+    required MedicationOrderActionLog actionLog,
+    required DateTime eventTime,
     required List<MedicationOrderStatus> requiredCurrentStatuses,
-    required Map<String, dynamic> fields,
+    required MedicationOrderStatus nextStatus,
+    required MedicationInfusionState nextState,
+    bool stop = false,
+    String? discontinuedBy,
+    String? discontinuedById,
+    String? discontinueReason,
   }) async {
-    final row =
-        await _db.from('medication_orders').select('status').eq('id', orderId).maybeSingle();
-    if (row == null) {
-      throw StateError('Medication order $orderId no longer exists.');
+    // One transaction: record_infusion_event checks the order's status,
+    // counts the volume infused, moves the order on, and writes the MAR
+    // record and the trail entry.
+    final administrationRow =
+        _toRow(administration.toMap(), drop: {'id', 'createdAt'});
+    final occurrenceId = administration.doseOccurrenceId;
+    if (occurrenceId != null && !_uuidRegex.hasMatch(occurrenceId)) {
+      administrationRow['dose_occurrence_id'] = null;
     }
-    if (requiredCurrentStatuses.isNotEmpty) {
-      final currentStatus = MedicationOrderStatus.fromString(row['status'] as String?);
-      if (!requiredCurrentStatuses.contains(currentStatus)) {
-        throw StateError(
-          'Medication order status changed to ${currentStatus.displayName} before this '
-          'action could be applied — action not applied. Refresh and try again.',
-        );
-      }
+    try {
+      final id = await _db.rpc('record_infusion_event', params: {
+        'p_order_id': administration.medicationOrderId,
+        'p_event_time': AppDateTimeUtils.toUtcIsoRequired(eventTime),
+        'p_required_statuses': [for (final s in requiredCurrentStatuses) s.name],
+        'p_next_status': nextStatus.name,
+        'p_next_state': nextState.toMap(),
+        'p_administration': administrationRow,
+        'p_action': _toRow(actionLog.toMap(), drop: {'id'}),
+        'p_stop': stop
+            ? {
+                'discontinued_by': discontinuedBy,
+                'discontinued_by_id': discontinuedById,
+                'discontinue_reason': discontinueReason,
+              }
+            : null,
+      });
+      return id as String;
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
     }
-    await _db
-        .from('medication_orders')
-        .update(_toRow(fields, overrides: _medOrderToRow))
-        .eq('id', orderId);
   }
 
   @override
