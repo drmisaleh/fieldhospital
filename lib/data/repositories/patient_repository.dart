@@ -7,6 +7,7 @@ import '../models/clinical_entry.dart';
 import '../models/clinical_action_models.dart';
 import '../services/database_service.dart';
 import '../models/fluid_record.dart';
+import '../models/fluid_calculators.dart';
 
 class PatientRepository {
   final DatabaseService _db;
@@ -123,6 +124,12 @@ class PatientRepository {
   Future<void> deleteOutpatientClinic(String clinicId) {
     return _db.deleteOutpatientClinic(clinicId);
   }
+
+  Stream<List<FluidProduct>> getFluidProductsStream() => _db.getFluidProductsStream();
+
+  Future<String> addFluidProduct(FluidProduct product) => _db.addFluidProduct(product);
+
+  Future<void> updateFluidProduct(FluidProduct product) => _db.updateFluidProduct(product);
 
   Stream<List<AnthropometricMeasurement>> getAnthropometricsStream(String patientId) {
     return _db.getAnthropometricsStream(patientId);

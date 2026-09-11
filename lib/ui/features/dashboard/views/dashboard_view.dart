@@ -17,6 +17,7 @@ import 'lab_portal_view.dart';
 import 'radiology_portal_view.dart';
 import '../../admin/views/user_management_view.dart';
 import '../widgets/master_data_audit_dialog.dart';
+import '../widgets/fluid_formulary_panel.dart';
 
 /// Names the body widget for each dashboard section.
 ///
@@ -635,6 +636,8 @@ class _SettingsTab extends StatelessWidget {
           _buildWardConfigPanel(context, theme, isDark),
           const SizedBox(height: 24),
           _buildOTConfigPanel(context, theme, isDark),
+          const SizedBox(height: 24),
+          const FluidFormularyPanel(),
         ],
       ),
     );

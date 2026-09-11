@@ -10,6 +10,7 @@ import '../../../../data/models/fluid_record.dart';
 import '../../workspace/widgets/patient_scope.dart';
 import '../controllers/patient_session_controller.dart';
 import 'fluid_order_panel.dart';
+import '../controllers/patient_controller.dart';
 
 enum UnifiedMedicationFormMode {
   start,
@@ -319,7 +320,7 @@ class _UnifiedMedicationFormDialogState
     final orig = widget.originalOrder;
     _prescribingMode = PrescribingMode.of(orig);
     _fluidDraft = orig != null && _prescribingMode != PrescribingMode.medication
-        ? FluidOrderDraft.fromOrder(orig)
+        ? FluidOrderDraft.fromOrder(orig, products: _offeredFluidProducts())
         : null;
 
     _customIntervalController = TextEditingController(text: '36');
@@ -781,6 +782,7 @@ class _UnifiedMedicationFormDialogState
       key: ValueKey(_prescribingMode),
       mode: _prescribingMode,
       initial: _fluidDraft,
+      products: _offeredFluidProducts(),
       recordedWeightKg: weightKg,
       weightRecordedAt: weightAt,
       isPaediatric: patient != null && patient.id == widget.patientId ? patient.age < 18 : null,
@@ -793,6 +795,11 @@ class _UnifiedMedicationFormDialogState
       }),
     );
   }
+
+  /// The formulary's active fluids, or the built-in list until it loads.
+  List<FluidProduct> _offeredFluidProducts() => Get.isRegistered<PatientController>()
+      ? Get.find<PatientController>().offeredFluidProducts
+      : FluidFormulary.builtIn;
 
   /// The order the fluid panel's draft prescribes, versioned like any other.
   MedicationOrder _buildFluidOrder(FluidOrderDraft draft) {

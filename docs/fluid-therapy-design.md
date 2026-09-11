@@ -551,6 +551,32 @@ the built-in list.
     task that fills each dose from charted output is Phase 3.
   - The fluid list is built in until Phase 2b.
 
+### Phase 2b status: implemented 2026-09-11 (not yet committed or deployed)
+
+- **`fluid_products` table** (migration `20260911180000`):
+  - one row per fluid, colloid or blood component, with its class, blood
+    component, bag sizes (or the volume of one unit), albumin concentration,
+    HES flag, and electrolytes (Na, K, Cl in mmol/L; glucose in g/L;
+    osmolarity);
+  - archived with `is_active` rather than deleted, so orders that named a
+    withdrawn fluid still find it;
+  - `sort_order` sets the order fluids are offered in, and names are unique
+    ignoring case;
+  - `history` is diverted to `audit_events`, like the other master data;
+  - any active user can read it; writing needs `configure_facility`;
+  - it streams live, and is seeded with the Phase 2a list.
+- **Settings.** An "IV Fluid & Blood Formulary" panel lists the fluids by
+  class. With `configure_facility` you can add, edit, archive and reactivate
+  them; edits and archiving need a reason, and edits record what changed.
+- **Prescribing.** The fluid panel offers the formulary's active fluids
+  (`PatientController.offeredFluidProducts`). `FluidFormulary.builtIn` is the
+  fallback until the table loads.
+- **Known gaps:**
+  - The blood-duration check and the posting rules key on the fluid class on
+    the order, not on the formulary row, so editing a formulary fluid doesn't
+    change orders already placed. This is deliberate.
+  - The migration has not been run against a database.
+
 ## 10. Verification
 
 **Unit tests**

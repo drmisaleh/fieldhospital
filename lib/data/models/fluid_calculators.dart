@@ -1,5 +1,7 @@
+import '../../app/utils/app_datetime_utils.dart';
 import 'clinical_action_models.dart';
 import 'fluid_record.dart';
+import 'master_data_audit_event.dart';
 
 // Fluid prescribing (docs/fluid-therapy-design.md §4): which form a
 // prescription is, the fluids on offer, the calculators, the safety checks,
@@ -57,69 +59,221 @@ enum PrescribingMode {
   }
 }
 
-/// A fluid the prescriber can pick. Built in until the fluid_products
-/// master-data table (Phase 2b) replaces this list.
+/// A fluid the prescriber can pick: a row of the fluid_products master-data
+/// table (docs/fluid-therapy-design.md §3.6), edited from Settings.
+/// [FluidFormulary.builtIn] is the list the table is seeded with, and what
+/// is offered until it has loaded.
 class FluidProduct {
+  final String id;
   final String name;
   final FluidClass fluidClass;
   final List<double> volumesMl; // bag sizes, or the volume of one unit of blood
-  final TherapyCategory therapy;
   final BloodComponent? component;
   final double? concentrationPercent; // albumin: 5, 20, 25
   final bool isHes;
+  final double? sodiumMmolPerL;
+  final double? potassiumMmolPerL;
+  final double? chlorideMmolPerL;
+  final double? glucoseGPerL;
+  final double? osmolarity; // mOsm/L
+  final bool isActive; // archived fluids aren't offered, but orders that named them still resolve
+  final int sortOrder;
+  final DateTime? createdAt;
+  final List<MasterDataAuditEvent> history;
 
   const FluidProduct(
     this.name,
     this.fluidClass,
     this.volumesMl, {
-    this.therapy = TherapyCategory.ivFluid,
+    this.id = '',
     this.component,
     this.concentrationPercent,
     this.isHes = false,
+    this.sodiumMmolPerL,
+    this.potassiumMmolPerL,
+    this.chlorideMmolPerL,
+    this.glucoseGPerL,
+    this.osmolarity,
+    this.isActive = true,
+    this.sortOrder = 0,
+    this.createdAt,
+    this.history = const [],
   });
+
+  TherapyCategory get therapy => fluidClass == FluidClass.bloodComponent
+      ? TherapyCategory.bloodProduct
+      : TherapyCategory.ivFluid;
 
   /// Gives free water to a child's maintenance - a hyponatraemia risk.
   bool get isHypotonicInChildren =>
       fluidClass == FluidClass.crystalloidHypotonic || fluidClass == FluidClass.dextrose;
+
+  /// Formulary order: sort order, then name.
+  static int compare(FluidProduct a, FluidProduct b) => a.sortOrder != b.sortOrder
+      ? a.sortOrder.compareTo(b.sortOrder)
+      : a.name.toLowerCase().compareTo(b.name.toLowerCase());
+
+  Map<String, dynamic> toMap() {
+    return {
+      'id': id,
+      'name': name,
+      'therapyCategory': therapy.name,
+      'fluidClass': fluidClass.name,
+      'component': component?.name,
+      'volumesMl': volumesMl,
+      'concentrationPercent': concentrationPercent,
+      'isHes': isHes,
+      'sodiumMmolPerL': sodiumMmolPerL,
+      'potassiumMmolPerL': potassiumMmolPerL,
+      'chlorideMmolPerL': chlorideMmolPerL,
+      'glucoseGPerL': glucoseGPerL,
+      'osmolarity': osmolarity,
+      'isActive': isActive,
+      'sortOrder': sortOrder,
+      if (createdAt != null) 'createdAt': AppDateTimeUtils.toUtcIso(createdAt),
+      'history': history.map((e) => e.toMap()).toList(),
+    };
+  }
+
+  factory FluidProduct.fromMap(Map<String, dynamic> map, {String? docId}) {
+    double? n(Object? v) => (v as num?)?.toDouble();
+    final rawHistory = map['history'];
+    return FluidProduct(
+      map['name']?.toString() ?? '',
+      FluidClass.fromString(map['fluidClass']?.toString()) ?? FluidClass.crystalloidIsotonic,
+      [for (final v in (map['volumesMl'] as List?) ?? const []) (v as num).toDouble()],
+      id: docId ?? map['id']?.toString() ?? '',
+      component: BloodComponent.fromString(map['component']?.toString()),
+      concentrationPercent: n(map['concentrationPercent']),
+      isHes: map['isHes'] == true,
+      sodiumMmolPerL: n(map['sodiumMmolPerL']),
+      potassiumMmolPerL: n(map['potassiumMmolPerL']),
+      chlorideMmolPerL: n(map['chlorideMmolPerL']),
+      glucoseGPerL: n(map['glucoseGPerL']),
+      osmolarity: n(map['osmolarity']),
+      isActive: map['isActive'] != false,
+      sortOrder: (map['sortOrder'] as num?)?.toInt() ?? 0,
+      createdAt: AppDateTimeUtils.parseToLocal(map['createdAt']),
+      history: rawHistory is List
+          ? [
+              for (final e in rawHistory.whereType<Map>())
+                MasterDataAuditEvent.fromMap(Map<String, dynamic>.from(e)),
+            ]
+          : const [],
+    );
+  }
+
+  FluidProduct copyWith({
+    String? id,
+    String? name,
+    bool? isActive,
+    int? sortOrder,
+    DateTime? createdAt,
+    List<MasterDataAuditEvent>? history,
+  }) {
+    return FluidProduct(
+      name ?? this.name,
+      fluidClass,
+      volumesMl,
+      id: id ?? this.id,
+      component: component,
+      concentrationPercent: concentrationPercent,
+      isHes: isHes,
+      sodiumMmolPerL: sodiumMmolPerL,
+      potassiumMmolPerL: potassiumMmolPerL,
+      chlorideMmolPerL: chlorideMmolPerL,
+      glucoseGPerL: glucoseGPerL,
+      osmolarity: osmolarity,
+      isActive: isActive ?? this.isActive,
+      sortOrder: sortOrder ?? this.sortOrder,
+      createdAt: createdAt ?? this.createdAt,
+      history: history ?? this.history,
+    );
+  }
+
+  /// What an edit from [before] changed, for the audit trail.
+  Map<String, dynamic> changesFrom(FluidProduct before) {
+    final changes = <String, dynamic>{};
+    void compare(String field, Object? from, Object? to) {
+      if ('$from' != '$to') changes[field] = {'from': from, 'to': to};
+    }
+
+    compare('name', before.name, name);
+    compare('fluidClass', before.fluidClass.name, fluidClass.name);
+    compare('component', before.component?.name, component?.name);
+    compare('volumesMl', before.volumesMl.join(', '), volumesMl.join(', '));
+    compare('concentrationPercent', before.concentrationPercent, concentrationPercent);
+    compare('isHes', before.isHes, isHes);
+    compare('sodiumMmolPerL', before.sodiumMmolPerL, sodiumMmolPerL);
+    compare('potassiumMmolPerL', before.potassiumMmolPerL, potassiumMmolPerL);
+    compare('chlorideMmolPerL', before.chlorideMmolPerL, chlorideMmolPerL);
+    compare('glucoseGPerL', before.glucoseGPerL, glucoseGPerL);
+    compare('osmolarity', before.osmolarity, osmolarity);
+    return changes;
+  }
 }
 
 class FluidFormulary {
   FluidFormulary._();
 
-  static const List<FluidProduct> products = [
-    FluidProduct('0.9% Sodium Chloride', FluidClass.crystalloidIsotonic, [250, 500, 1000]),
-    FluidProduct("Ringer's Lactate (Hartmann's)", FluidClass.crystalloidIsotonic, [500, 1000]),
-    FluidProduct('Plasma-Lyte 148', FluidClass.crystalloidIsotonic, [500, 1000]),
-    FluidProduct('0.45% Sodium Chloride', FluidClass.crystalloidHypotonic, [500, 1000]),
-    FluidProduct('0.45% Sodium Chloride + 5% Dextrose', FluidClass.crystalloidHypotonic, [500, 1000]),
-    FluidProduct('0.18% Sodium Chloride + 4% Dextrose', FluidClass.crystalloidHypotonic, [500, 1000]),
-    FluidProduct('5% Dextrose', FluidClass.dextrose, [250, 500, 1000]),
-    FluidProduct('10% Dextrose', FluidClass.dextrose, [250, 500]),
-    FluidProduct('3% Sodium Chloride', FluidClass.crystalloidHypertonic, [250, 500]),
-    FluidProduct('Albumin 5%', FluidClass.albumin, [250, 500], concentrationPercent: 5),
-    FluidProduct('Albumin 20%', FluidClass.albumin, [50, 100], concentrationPercent: 20),
-    FluidProduct('Albumin 25%', FluidClass.albumin, [50, 100], concentrationPercent: 25),
-    FluidProduct('Gelatin 4% (Gelofusine)', FluidClass.colloidSynthetic, [500]),
-    FluidProduct('Hydroxyethyl Starch 6% (HES)', FluidClass.colloidSynthetic, [500], isHes: true),
+  /// The list fluid_products is seeded with (20260911180000), offered until
+  /// the table has loaded.
+  static const List<FluidProduct> builtIn = [
+    FluidProduct('0.9% Sodium Chloride', FluidClass.crystalloidIsotonic, [250, 500, 1000],
+        sodiumMmolPerL: 154, chlorideMmolPerL: 154, osmolarity: 308, sortOrder: 10),
+    FluidProduct("Ringer's Lactate (Hartmann's)", FluidClass.crystalloidIsotonic, [500, 1000],
+        sodiumMmolPerL: 131, potassiumMmolPerL: 5, chlorideMmolPerL: 111, osmolarity: 278, sortOrder: 20),
+    FluidProduct('Plasma-Lyte 148', FluidClass.crystalloidIsotonic, [500, 1000],
+        sodiumMmolPerL: 140, potassiumMmolPerL: 5, chlorideMmolPerL: 98, osmolarity: 294, sortOrder: 30),
+    FluidProduct('0.45% Sodium Chloride', FluidClass.crystalloidHypotonic, [500, 1000],
+        sodiumMmolPerL: 77, chlorideMmolPerL: 77, osmolarity: 154, sortOrder: 40),
+    FluidProduct('0.45% Sodium Chloride + 5% Dextrose', FluidClass.crystalloidHypotonic, [500, 1000],
+        sodiumMmolPerL: 77, chlorideMmolPerL: 77, glucoseGPerL: 50, osmolarity: 406, sortOrder: 50),
+    FluidProduct('0.18% Sodium Chloride + 4% Dextrose', FluidClass.crystalloidHypotonic, [500, 1000],
+        sodiumMmolPerL: 31, chlorideMmolPerL: 31, glucoseGPerL: 40, osmolarity: 284, sortOrder: 60),
+    FluidProduct('5% Dextrose', FluidClass.dextrose, [250, 500, 1000],
+        glucoseGPerL: 50, osmolarity: 278, sortOrder: 70),
+    FluidProduct('10% Dextrose', FluidClass.dextrose, [250, 500],
+        glucoseGPerL: 100, osmolarity: 555, sortOrder: 80),
+    FluidProduct('3% Sodium Chloride', FluidClass.crystalloidHypertonic, [250, 500],
+        sodiumMmolPerL: 513, chlorideMmolPerL: 513, osmolarity: 1026, sortOrder: 90),
+    FluidProduct('Albumin 5%', FluidClass.albumin, [250, 500], concentrationPercent: 5, sortOrder: 100),
+    FluidProduct('Albumin 20%', FluidClass.albumin, [50, 100], concentrationPercent: 20, sortOrder: 110),
+    FluidProduct('Albumin 25%', FluidClass.albumin, [50, 100], concentrationPercent: 25, sortOrder: 120),
+    FluidProduct('Gelatin 4% (Gelofusine)', FluidClass.colloidSynthetic, [500],
+        sodiumMmolPerL: 154, chlorideMmolPerL: 120, osmolarity: 274, sortOrder: 130),
+    FluidProduct('Hydroxyethyl Starch 6% (HES)', FluidClass.colloidSynthetic, [500],
+        isHes: true, sodiumMmolPerL: 154, chlorideMmolPerL: 154, osmolarity: 308, sortOrder: 140),
     FluidProduct('Packed Red Blood Cells', FluidClass.bloodComponent, [280],
-        therapy: TherapyCategory.bloodProduct, component: BloodComponent.prbc),
+        component: BloodComponent.prbc, sortOrder: 150),
     FluidProduct('Whole Blood', FluidClass.bloodComponent, [480],
-        therapy: TherapyCategory.bloodProduct, component: BloodComponent.wholeBlood),
+        component: BloodComponent.wholeBlood, sortOrder: 160),
     FluidProduct('Fresh Frozen Plasma', FluidClass.bloodComponent, [250],
-        therapy: TherapyCategory.bloodProduct, component: BloodComponent.ffp),
+        component: BloodComponent.ffp, sortOrder: 170),
     FluidProduct('Platelet Concentrate', FluidClass.bloodComponent, [250],
-        therapy: TherapyCategory.bloodProduct, component: BloodComponent.platelets),
+        component: BloodComponent.platelets, sortOrder: 180),
     FluidProduct('Cryoprecipitate', FluidClass.bloodComponent, [15],
-        therapy: TherapyCategory.bloodProduct, component: BloodComponent.cryoprecipitate),
+        component: BloodComponent.cryoprecipitate, sortOrder: 190),
   ];
 
-  /// The fluids offered for [purpose].
-  static List<FluidProduct> forPurpose(FluidPurpose purpose) {
+  /// The fluids to offer: the formulary table's active ones, or [builtIn]
+  /// while it hasn't loaded (or has nothing active).
+  static List<FluidProduct> offered(Iterable<FluidProduct> fromTable) {
+    final active = fromTable.where((p) => p.isActive).toList();
+    return active.isEmpty ? builtIn : active;
+  }
+
+  /// The active fluids in [products] offered for [purpose].
+  static List<FluidProduct> forPurpose(
+    FluidPurpose purpose, [
+    List<FluidProduct> products = builtIn,
+  ]) {
+    final active = products.where((p) => p.isActive);
     switch (purpose) {
       case FluidPurpose.transfusion:
-        return products.where((p) => p.component != null).toList();
+        return active.where((p) => p.component != null).toList();
       case FluidPurpose.volumeExpansion:
-        return products
+        return active
             .where((p) =>
                 p.fluidClass == FluidClass.albumin ||
                 p.fluidClass == FluidClass.colloidSynthetic)
@@ -131,7 +285,7 @@ class FluidFormulary {
       case FluidPurpose.replacement:
       case FluidPurpose.deficit:
       case FluidPurpose.linePatency:
-        return products
+        return active
             .where((p) =>
                 p.fluidClass == FluidClass.crystalloidIsotonic ||
                 p.fluidClass == FluidClass.crystalloidHypotonic ||
@@ -141,15 +295,25 @@ class FluidFormulary {
     }
   }
 
-  static FluidProduct? byName(String? name) {
-    for (final p in products) {
+  /// The fluid called [name] - archived ones included, so an order that
+  /// named one still resolves - in [products], else in [builtIn].
+  static FluidProduct? byName(String? name, [List<FluidProduct> products = builtIn]) {
+    for (final p in [...products, ...builtIn]) {
       if (p.name == name) return p;
     }
     return null;
   }
 
-  static FluidProduct forComponent(BloodComponent component) =>
-      products.firstWhere((p) => p.component == component);
+  /// The active [component] in [products], else the built-in one.
+  static FluidProduct forComponent(
+    BloodComponent component, [
+    List<FluidProduct> products = builtIn,
+  ]) {
+    for (final p in products) {
+      if (p.isActive && p.component == component) return p;
+    }
+    return builtIn.firstWhere((p) => p.component == component);
+  }
 }
 
 /// The fluid calculators (docs/fluid-therapy-design.md §4.2).
@@ -331,14 +495,17 @@ class FluidOrderDraft {
       product?.name ?? blood?.component.displayName ?? purpose.displayName;
 
   /// The draft an existing fluid or blood order was prescribed as.
-  factory FluidOrderDraft.fromOrder(MedicationOrder order) {
+  factory FluidOrderDraft.fromOrder(
+    MedicationOrder order, {
+    List<FluidProduct> products = FluidFormulary.builtIn,
+  }) {
     final profile = order.fluidProfile;
     final purpose = profile?.purpose ??
         (order.schedule.kind == ScheduleKind.continuous
             ? FluidPurpose.maintenance
             : FluidPurpose.bolus);
-    final product = FluidFormulary.byName(order.medicationName) ??
-        FluidFormulary.byName(profile?.productId) ??
+    final product = FluidFormulary.byName(order.medicationName, products) ??
+        FluidFormulary.byName(profile?.productId, products) ??
         (profile != null ? FluidProduct(order.medicationName, profile.fluidClass, const []) : null);
     final volume = order.unit.trim().toLowerCase() == 'ml' ? double.tryParse(order.dose) : null;
     return FluidOrderDraft(

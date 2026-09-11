@@ -26,6 +26,7 @@ import '../models/surgical_dossier_models.dart';
 import '../models/fluid_record.dart';
 import '../models/roster_models.dart';
 import '../models/roster_board.dart';
+import '../models/fluid_calculators.dart';
 
 class ServiceProvider extends GetxController {
   final RxBool isMockMode = false.obs;
@@ -437,6 +438,15 @@ class DelegatingDatabaseService implements DatabaseService {
 
   @override
   Future<void> deleteOT(String otId) => _sp.db.deleteOT(otId);
+
+  @override
+  Stream<List<FluidProduct>> getFluidProductsStream() => _sp.db.getFluidProductsStream();
+
+  @override
+  Future<String> addFluidProduct(FluidProduct product) => _sp.db.addFluidProduct(product);
+
+  @override
+  Future<void> updateFluidProduct(FluidProduct product) => _sp.db.updateFluidProduct(product);
 
   @override
   Stream<List<OutpatientClinic>> getOutpatientClinicsStream() =>

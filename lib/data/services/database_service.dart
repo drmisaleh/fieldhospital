@@ -21,6 +21,7 @@ import '../models/master_data_audit_event.dart';
 import 'follow_up_reconciliation.dart';
 import 'medication_scheduler_service.dart';
 import '../../app/utils/app_datetime_utils.dart';
+import '../models/fluid_calculators.dart';
 
 abstract class DatabaseService {
   Stream<List<Patient>> getPatientsStream();
@@ -125,6 +126,13 @@ abstract class DatabaseService {
   Future<String> addOutpatientClinic(OutpatientClinic clinic);
   Future<void> updateOutpatientClinic(OutpatientClinic clinic);
   Future<void> deleteOutpatientClinic(String clinicId);
+
+  /// The fluid formulary (docs/fluid-therapy-design.md §3.6): every fluid,
+  /// archived ones included, in formulary order. A name may appear once
+  /// (ignoring case); a second one throws [StateError].
+  Stream<List<FluidProduct>> getFluidProductsStream();
+  Future<String> addFluidProduct(FluidProduct product);
+  Future<void> updateFluidProduct(FluidProduct product);
 
   Stream<List<AnthropometricMeasurement>> getAnthropometricsStream(
     String patientId,
@@ -434,6 +442,7 @@ class MockDatabaseService implements DatabaseService {
   final RxList<Ward> _wards = <Ward>[].obs;
   final RxList<OperationTheater> _operationTheaters = <OperationTheater>[].obs;
   final RxList<OutpatientClinic> _outpatientClinics = <OutpatientClinic>[].obs;
+  final RxList<FluidProduct> _fluidProducts = <FluidProduct>[].obs;
   final RxList<LabActionOrder> _labRequests = <LabActionOrder>[].obs;
   final RxList<RadiologyActionOrder> _radiologyRequests =
       <RadiologyActionOrder>[].obs;
@@ -460,6 +469,12 @@ class MockDatabaseService implements DatabaseService {
   }
 
   void _initializeMockData() {
+    // The fluid formulary, seeded as 20260911180000 seeds fluid_products.
+    _fluidProducts.assignAll([
+      for (var i = 0; i < FluidFormulary.builtIn.length; i++)
+        FluidFormulary.builtIn[i].copyWith(id: 'fp_${i + 1}', createdAt: DateTime(2026, 1, 1)),
+    ]);
+
     final now = DateTime.now();
 
     // Generate initial Wards
@@ -1915,6 +1930,37 @@ class MockDatabaseService implements DatabaseService {
   Future<void> deleteAnthropometricMeasurement(String id) async {
     await Future.delayed(const Duration(milliseconds: 300));
     _anthropometrics.removeWhere((a) => a.id == id);
+  }
+
+  @override
+  Stream<List<FluidProduct>> getFluidProductsStream() => _createMockStream(
+        _fluidProducts,
+        (list) => [...list]..sort(FluidProduct.compare),
+      );
+
+  void _checkFluidNameFree(FluidProduct product) {
+    final name = product.name.trim().toLowerCase();
+    if (_fluidProducts.any((p) => p.id != product.id && p.name.trim().toLowerCase() == name)) {
+      throw StateError('A fluid called "${product.name}" is already in the formulary.');
+    }
+  }
+
+  @override
+  Future<String> addFluidProduct(FluidProduct product) async {
+    await Future.delayed(const Duration(milliseconds: 100));
+    _checkFluidNameFree(product);
+    final id = product.id.isEmpty ? 'fp_${DateTime.now().microsecondsSinceEpoch}' : product.id;
+    _fluidProducts.add(product.copyWith(id: id, createdAt: product.createdAt ?? DateTime.now()));
+    return id;
+  }
+
+  @override
+  Future<void> updateFluidProduct(FluidProduct product) async {
+    await Future.delayed(const Duration(milliseconds: 100));
+    _checkFluidNameFree(product);
+    final idx = _fluidProducts.indexWhere((p) => p.id == product.id);
+    if (idx == -1) throw StateError('Fluid ${product.id} is not in the formulary.');
+    _fluidProducts[idx] = product;
   }
 
   @override

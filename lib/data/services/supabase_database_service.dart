@@ -24,6 +24,7 @@ import 'auth_service.dart';
 import 'database_service.dart';
 import 'medication_scheduler_service.dart';
 import '../../app/utils/app_datetime_utils.dart';
+import '../models/fluid_calculators.dart';
 
 /// Supabase/Postgres implementation of [DatabaseService].
 ///
@@ -974,6 +975,40 @@ class SupabaseDatabaseService implements DatabaseService {
       await updateOT(updated);
     } else {
       await _db.from('operation_theaters').delete().eq('id', otId);
+    }
+  }
+
+  @override
+  Stream<List<FluidProduct>> getFluidProductsStream() {
+    return _db.from('fluid_products').stream(primaryKey: ['id']).map((rows) => [
+          for (final r in rows) FluidProduct.fromMap(_toModelMap(r), docId: r['id'] as String),
+        ]..sort(FluidProduct.compare));
+  }
+
+  StateError _fluidProductError(PostgrestException e, FluidProduct product) => StateError(
+        e.code == '23505'
+            ? 'A fluid called "${product.name}" is already in the formulary.'
+            : e.message,
+      );
+
+  @override
+  Future<String> addFluidProduct(FluidProduct product) async {
+    final row = _toRow(product.toMap(), drop: {'id', 'createdAt'});
+    try {
+      final inserted = await _db.from('fluid_products').insert(row).select('id').single();
+      return inserted['id'] as String;
+    } on PostgrestException catch (e) {
+      throw _fluidProductError(e, product);
+    }
+  }
+
+  @override
+  Future<void> updateFluidProduct(FluidProduct product) async {
+    final row = _toRow(product.toMap(), drop: {'id', 'createdAt'});
+    try {
+      await _db.from('fluid_products').update(row).eq('id', product.id);
+    } on PostgrestException catch (e) {
+      throw _fluidProductError(e, product);
     }
   }
 

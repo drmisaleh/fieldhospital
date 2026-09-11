@@ -26,6 +26,7 @@ extension PrescribingModeIcon on PrescribingMode {
 class FluidOrderPanel extends StatefulWidget {
   final PrescribingMode mode;
   final FluidOrderDraft? initial;
+  final List<FluidProduct> products; // the formulary's active fluids
   final double? recordedWeightKg;
   final DateTime? weightRecordedAt;
   final bool? isPaediatric;
@@ -40,6 +41,7 @@ class FluidOrderPanel extends StatefulWidget {
     required this.mode,
     required this.onChanged,
     this.initial,
+    this.products = FluidFormulary.builtIn,
     this.recordedWeightKg,
     this.weightRecordedAt,
     this.isPaediatric,
@@ -149,7 +151,7 @@ class _FluidOrderPanelState extends State<FluidOrderPanel> {
     _justification.text = d.justification ?? '';
     final b = d.blood;
     if (b != null) {
-      _product = FluidFormulary.forComponent(b.component);
+      _product = FluidFormulary.forComponent(b.component, widget.products);
       _units.text = b.units.toString();
       _unitVolume.text = _text(b.volumeMlPerUnit);
       _duration.text = b.maxDurationMinutes.toString();
@@ -165,7 +167,7 @@ class _FluidOrderPanelState extends State<FluidOrderPanel> {
 
   /// Switches purpose and fills in that purpose's usual starting values.
   void _selectPurpose(FluidPurpose purpose, {bool notify = true}) {
-    final products = FluidFormulary.forPurpose(purpose);
+    final products = FluidFormulary.forPurpose(purpose, widget.products);
     _purpose = purpose;
     _product = products.isNotEmpty ? products.first : null;
     _byWeight = false;
@@ -190,11 +192,11 @@ class _FluidOrderPanelState extends State<FluidOrderPanel> {
         _volume.text = '500';
         _rate.text = '10';
       case FluidPurpose.volumeExpansion:
-        _product = FluidFormulary.byName('Albumin 20%') ?? _product;
+        _product = FluidFormulary.byName('Albumin 20%', widget.products) ?? _product;
         _volume.text = '100';
         _duration.text = '30';
       case FluidPurpose.transfusion:
-        _product = FluidFormulary.forComponent(BloodComponent.prbc);
+        _product = FluidFormulary.forComponent(BloodComponent.prbc, widget.products);
         _units.text = '1';
         _unitVolume.text = _fmt(_product!.volumesMl.first);
         _duration.text = '120';
@@ -604,7 +606,7 @@ class _FluidOrderPanelState extends State<FluidOrderPanel> {
         items: BloodComponent.values,
         itemLabel: (c) => c.displayName,
         onChanged: (c) {
-          _product = FluidFormulary.forComponent(c);
+          _product = FluidFormulary.forComponent(c, widget.products);
           _unitVolume.text = _fmt(_product!.volumesMl.first);
           _emit();
         },
@@ -705,7 +707,7 @@ class _FluidOrderPanelState extends State<FluidOrderPanel> {
   @override
   Widget build(BuildContext context) {
     final d = _draft();
-    final products = FluidFormulary.forPurpose(_purpose);
+    final products = FluidFormulary.forPurpose(_purpose, widget.products);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

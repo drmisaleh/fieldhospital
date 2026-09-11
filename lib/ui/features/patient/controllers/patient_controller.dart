@@ -15,6 +15,7 @@ import '../../../../data/models/master_data_audit_event.dart';
 import '../../../../data/services/auth_service.dart';
 import 'patient_session_controller.dart';
 import 'patient_session_registry.dart';
+import '../../../../data/models/fluid_calculators.dart';
 
 class PatientController extends GetxController {
   final PatientRepository _patientRepo;
@@ -66,6 +67,13 @@ class PatientController extends GetxController {
   final RxBool isLoading = false.obs;
   final RxList<Ward> wards = <Ward>[].obs;
   final RxList<OutpatientClinic> outpatientClinics = <OutpatientClinic>[].obs;
+
+  /// The fluid formulary: every fluid, archived ones included.
+  final RxList<FluidProduct> fluidProducts = <FluidProduct>[].obs;
+
+  /// The fluids offered when prescribing: the formulary's active ones, or
+  /// the built-in list until it has loaded.
+  List<FluidProduct> get offeredFluidProducts => FluidFormulary.offered(fluidProducts);
 
   // The per-encounter binding guards that used to live here moved into
   // PatientSessionController, one set per open chart. A single slot could
@@ -128,6 +136,7 @@ class PatientController extends GetxController {
     allVitals.bindStream(_patientRepo.getAllVitals());
     wards.bindStream(_patientRepo.getWardsStream());
     outpatientClinics.bindStream(_patientRepo.getOutpatientClinicsStream());
+    fluidProducts.bindStream(_patientRepo.getFluidProductsStream());
   }
 
   /// Ensure an open chart exists for [patientId].
@@ -771,6 +780,78 @@ class PatientController extends GetxController {
       );
     } finally {
       isLoading.value = false;
+    }
+  }
+
+  MasterDataAuditEvent _fluidProductAudit(
+    String action,
+    String? reason, [
+    Map<String, dynamic>? changes,
+  ]) {
+    final user = Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
+    return MasterDataAuditEvent(
+      eventId: 'audit_${DateTime.now().microsecondsSinceEpoch}',
+      timestamp: DateTime.now(),
+      userId: user?.uid ?? 'system',
+      userName: user?.name ?? 'System',
+      action: action,
+      reason: reason,
+      changes: changes == null || changes.isEmpty ? null : changes,
+    );
+  }
+
+  /// Adds [product] to the fluid formulary. Returns whether it was saved.
+  Future<bool> addFluidProduct(FluidProduct product) async {
+    try {
+      await _patientRepo.addFluidProduct(product.copyWith(
+        history: [_fluidProductAudit('create', 'Added to the fluid formulary')],
+      ));
+      _showNotification('Fluid Added', '"${product.name}" is now offered when prescribing.');
+      return true;
+    } catch (e) {
+      _showNotification('Error', 'Failed to add "${product.name}": ${e is StateError ? e.message : e}');
+      return false;
+    }
+  }
+
+  /// Saves an edit to a formulary fluid, recording what changed and why.
+  Future<bool> updateFluidProduct(FluidProduct product, {required String reason}) async {
+    final before = fluidProducts.firstWhereOrNull((p) => p.id == product.id);
+    try {
+      await _patientRepo.updateFluidProduct(product.copyWith(history: [
+        ...product.history,
+        _fluidProductAudit('update', reason, before == null ? null : product.changesFrom(before)),
+      ]));
+      _showNotification('Fluid Updated', '"${product.name}" updated.');
+      return true;
+    } catch (e) {
+      _showNotification('Error', 'Failed to update "${product.name}": ${e is StateError ? e.message : e}');
+      return false;
+    }
+  }
+
+  /// Archives a formulary fluid - it stops being offered, but orders that
+  /// named it keep it - or reactivates it.
+  Future<bool> setFluidProductActive(
+    FluidProduct product, {
+    required bool active,
+    required String reason,
+  }) async {
+    try {
+      await _patientRepo.updateFluidProduct(product.copyWith(
+        isActive: active,
+        history: [...product.history, _fluidProductAudit(active ? 'reactivate' : 'archive', reason)],
+      ));
+      _showNotification(
+        active ? 'Fluid Reactivated' : 'Fluid Archived',
+        active
+            ? '"${product.name}" is offered when prescribing again.'
+            : '"${product.name}" is no longer offered when prescribing.',
+      );
+      return true;
+    } catch (e) {
+      _showNotification('Error', 'Failed to update "${product.name}": ${e is StateError ? e.message : e}');
+      return false;
     }
   }
 
