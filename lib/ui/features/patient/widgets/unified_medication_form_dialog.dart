@@ -5,6 +5,11 @@ import 'package:intl/intl.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/services/medication_scheduler_service.dart';
 import '../controllers/medication_controller.dart';
+import '../../../../data/models/fluid_calculators.dart';
+import '../../../../data/models/fluid_record.dart';
+import '../../workspace/widgets/patient_scope.dart';
+import '../controllers/patient_session_controller.dart';
+import 'fluid_order_panel.dart';
 
 enum UnifiedMedicationFormMode {
   start,
@@ -125,6 +130,13 @@ class _UnifiedMedicationFormDialogState
   late ActionPriority _selectedPriority;
   late MedicationScheduleType _scheduleType;
   late DateTime _startAt;
+
+  // Medication, IV fluid, or blood & colloids (docs/fluid-therapy-design.md
+  // §4.1). In the fluid modes the fluid panel replaces the fields below and
+  // its draft becomes the order.
+  late PrescribingMode _prescribingMode;
+  FluidOrderDraft? _fluidDraft;
+  List<FluidWarning> _fluidWarnings = const [];
 
   static const List<Map<String, String>> _frequencyOptions = [
     {'code': 'QD', 'label': 'QD — Once daily (morning)'},
@@ -305,6 +317,10 @@ class _UnifiedMedicationFormDialogState
   void initState() {
     super.initState();
     final orig = widget.originalOrder;
+    _prescribingMode = PrescribingMode.of(orig);
+    _fluidDraft = orig != null && _prescribingMode != PrescribingMode.medication
+        ? FluidOrderDraft.fromOrder(orig)
+        : null;
 
     _customIntervalController = TextEditingController(text: '36');
     _dosingUnitController = TextEditingController(text: 'mL/hr');
@@ -482,6 +498,10 @@ class _UnifiedMedicationFormDialogState
   }
 
   MedicationOrder _buildResultingOrder() {
+    final fluidDraft = _fluidDraft;
+    if (_prescribingMode != PrescribingMode.medication && fluidDraft != null) {
+      return _buildFluidOrder(fluidDraft);
+    }
     final medName = _medNameController.text.trim();
     final dose = _doseController.text.trim();
     final unit = _unitController.text.trim();
@@ -674,6 +694,18 @@ class _UnifiedMedicationFormDialogState
 
     if (!_formKey.currentState!.validate()) return;
 
+    if (_prescribingMode != PrescribingMode.medication) {
+      final blocking = _fluidWarnings.where((w) => w.blocks).toList();
+      if (_fluidDraft == null || blocking.isNotEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(blocking.isNotEmpty
+              ? blocking.first.message
+              : 'Complete the fluid order first.'),
+        ));
+        return;
+      }
+    }
+
     final newOrder = _buildResultingOrder();
     Map<String, Map<String, String>>? changes;
     String? reason;
@@ -686,6 +718,99 @@ class _UnifiedMedicationFormDialogState
 
     widget.onSubmit(newOrder, changes: changes, adjustmentReason: reason);
     Navigator.of(context).pop();
+  }
+
+  /// Medication, IV fluid or blood & colloids. Fixed once an order exists:
+  /// changing what kind of therapy it is means a new order.
+  Widget _buildPrescribingModeToggle() {
+    final locked = widget.originalOrder != null;
+    return SegmentedButton<PrescribingMode>(
+      segments: [
+        for (final m in PrescribingMode.values)
+          ButtonSegment(value: m, label: Text(m.label), icon: Icon(m.icon, size: 16)),
+      ],
+      selected: {_prescribingMode},
+      showSelectedIcon: false,
+      onSelectionChanged: locked
+          ? null
+          : (selection) => setState(() {
+                _prescribingMode = selection.first;
+                _fluidDraft = null;
+                _fluidWarnings = const [];
+              }),
+    );
+  }
+
+  Widget _buildFluidPanel() {
+    PatientSessionController? session;
+    try {
+      session = PatientScope.sessionFor(widget.patientId);
+    } catch (_) {
+      session = null;
+    }
+
+    // The latest recorded weight, from anthropometrics or vitals.
+    double? weightKg = widget.patientWeightKg;
+    DateTime? weightAt;
+    if (session != null) {
+      final measured = <(double, DateTime)>[
+        for (final a in session.selectedPatientAnthropometrics)
+          if (a.patientId == widget.patientId && a.weight != null) (a.weight!, a.timestamp),
+        for (final v in session.selectedEncounterVitals)
+          if (v.encounterId == widget.encounterId && v.weight != null) (v.weight!, v.timestamp),
+      ]..sort((a, b) => b.$2.compareTo(a.$2));
+      if (measured.isNotEmpty) {
+        weightKg = measured.first.$1;
+        weightAt = measured.first.$2;
+      }
+    }
+    final patient = session?.selectedPatient.value;
+    final records = session == null
+        ? const <FluidRecord>[]
+        : session.selectedEncounterFluidRecords
+            .where((r) => r.encounterId == widget.encounterId)
+            .toList();
+    final orders = Get.isRegistered<MedicationController>()
+        ? Get.find<MedicationController>()
+            .orders
+            .where((o) => o.encounterId == widget.encounterId)
+            .toList()
+        : const <MedicationOrder>[];
+
+    return FluidOrderPanel(
+      key: ValueKey(_prescribingMode),
+      mode: _prescribingMode,
+      initial: _fluidDraft,
+      recordedWeightKg: weightKg,
+      weightRecordedAt: weightAt,
+      isPaediatric: patient != null && patient.id == widget.patientId ? patient.age < 18 : null,
+      recentRecords: records,
+      activeOrders: orders,
+      editingOrderId: widget.originalOrder?.id,
+      onChanged: (draft, warnings) => setState(() {
+        _fluidDraft = draft;
+        _fluidWarnings = warnings;
+      }),
+    );
+  }
+
+  /// The order the fluid panel's draft prescribes, versioned like any other.
+  MedicationOrder _buildFluidOrder(FluidOrderDraft draft) {
+    final orig = widget.originalOrder;
+    final adjusting = widget.mode == UnifiedMedicationFormMode.adjust ? orig : null;
+    return draft.toOrder(
+      id: adjusting != null ? '' : (orig?.id ?? ''),
+      patientId: widget.patientId,
+      encounterId: widget.encounterId,
+      planId: widget.planId,
+      diagnosisId: widget.diagnosisId,
+      startAt: _startAt,
+      priority: _selectedPriority,
+      status: adjusting?.status,
+      infusionState: adjusting?.infusionState,
+      parentOrderId: adjusting?.id ?? orig?.parentOrderId,
+      version: adjusting != null ? adjusting.version + 1 : (orig?.version ?? 1),
+    );
   }
 
   Widget _buildReasonChip(String label, String defaultText) {
@@ -814,10 +939,14 @@ class _UnifiedMedicationFormDialogState
               const SizedBox(height: 12),
               const Divider(),
               const SizedBox(height: 8),
+              _buildPrescribingModeToggle(),
+              const SizedBox(height: 12),
 
               Expanded(
                 child: SingleChildScrollView(
-                  child: Column(
+                  child: _prescribingMode != PrescribingMode.medication
+                      ? _buildFluidPanel()
+                      : Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       // ADJUST mode Banner: Current vs Adjusted Diff

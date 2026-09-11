@@ -513,6 +513,44 @@ jsonb check constraints are tested against the Dart enums in both directions (§
     `totalVolumeInfusedMl`.
   - The migration has not been run against a database.
 
+### Phase 2a status: implemented 2026-09-11 (not yet committed or deployed)
+
+Phase 2 is split: **2a** is prescribing, done here. **2b** is the
+`fluid_products` master-data table and its admin screen, which will replace
+the built-in list.
+
+- **Toggle.** The medication form opens with Medication / IV Fluid Therapy /
+  Blood & Colloids. It is fixed once an order exists. Each fluid mode replaces
+  the form's body with `FluidOrderPanel` (`fluid_order_panel.dart`), whose
+  draft becomes the order. The plan form gets this through the same dialog.
+- **Purposes and calculators** (`fluid_calculators.dart`):
+  - maintenance, with Holliday–Segar and adult 25 mL/kg/day suggestions;
+  - bolus, by volume or mL/kg over 15/30/60 min, showing the pump rate;
+  - replacement, with a preview from charted output;
+  - deficit (% × kg × 10 over hours);
+  - line patency;
+  - albumin/colloid, with a helper for albumin after paracentesis;
+  - transfusion: component, units, time per unit, crossmatch status including
+    emergency O-neg, filter, indication and consent.
+- **Weight.** The latest weight comes from anthropometrics or vitals, or an
+  estimate is entered. It is saved on the order with its time and an
+  "estimated" flag.
+- **Safety checks** (`FluidSafety`):
+  - Blocking: incomplete orders; mL/kg with no weight; HES without a
+    justification; blood over 240 minutes a unit, without consent or an
+    indication, or emergency blood without a reason.
+  - Warnings: hypotonic maintenance in a child; potassium over 40 mmol/L or
+    10 mmol/hr; projected 24-hour intake over 50 mL/kg (or 4 L); a second
+    maintenance fluid; a stale weight.
+- **Database.** Migration `20260911170000` enforces 1–240 minutes per unit on
+  blood orders that carry blood details.
+- **Known gaps:**
+  - A bolus is saved as a one-off dose that carries its duration in the
+    profile. `ScheduleKind.bolus` waits for Phase 3's MAR work.
+  - Replacement doses are prescribed with an estimated first dose; the MAR
+    task that fills each dose from charted output is Phase 3.
+  - The fluid list is built in until Phase 2b.
+
 ## 10. Verification
 
 **Unit tests**

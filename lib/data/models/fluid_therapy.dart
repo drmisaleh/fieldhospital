@@ -52,7 +52,7 @@ enum FluidPurpose {
       case FluidPurpose.linePatency:
         return 'Line Patency';
       case FluidPurpose.volumeExpansion:
-        return 'Volume Expansion';
+        return 'Albumin / Colloid';
       case FluidPurpose.transfusion:
         return 'Transfusion';
       case FluidPurpose.nutrition:
@@ -107,6 +107,128 @@ enum FluidClass {
   }
 }
 
+enum BloodComponent {
+  prbc,
+  wholeBlood,
+  ffp,
+  platelets,
+  cryoprecipitate;
+
+  String get displayName {
+    switch (this) {
+      case BloodComponent.prbc:
+        return 'Packed Red Blood Cells';
+      case BloodComponent.wholeBlood:
+        return 'Whole Blood';
+      case BloodComponent.ffp:
+        return 'Fresh Frozen Plasma';
+      case BloodComponent.platelets:
+        return 'Platelet Concentrate';
+      case BloodComponent.cryoprecipitate:
+        return 'Cryoprecipitate';
+    }
+  }
+
+  static BloodComponent? fromString(String? value) {
+    for (final c in BloodComponent.values) {
+      if (c.name == value) return c;
+    }
+    return null;
+  }
+}
+
+enum CrossmatchStatus {
+  crossmatched,
+  typeSpecific,
+  emergencyUncrossmatchedONeg;
+
+  String get displayName {
+    switch (this) {
+      case CrossmatchStatus.crossmatched:
+        return 'Crossmatched';
+      case CrossmatchStatus.typeSpecific:
+        return 'Type-specific';
+      case CrossmatchStatus.emergencyUncrossmatchedONeg:
+        return 'Emergency uncrossmatched (O neg)';
+    }
+  }
+
+  static CrossmatchStatus fromString(String? value) {
+    for (final c in CrossmatchStatus.values) {
+      if (c.name == value) return c;
+    }
+    return CrossmatchStatus.crossmatched;
+  }
+}
+
+/// A blood order's transfusion detail (docs/fluid-therapy-design.md §4.4).
+/// [maxDurationMinutes] is per unit and may not exceed 240.
+class BloodProductDetails {
+  static const int maxAllowedDurationMinutes = 240;
+
+  final BloodComponent component;
+  final int units;
+  final double? volumeMlPerUnit;
+  final CrossmatchStatus crossmatchStatus;
+  final String? crossmatchId;
+  final String? aboRhRequirement;
+  final bool filterRequired;
+  final int maxDurationMinutes;
+  final String? indication;
+  final bool consentRecorded;
+  final String? emergencyReason;
+
+  const BloodProductDetails({
+    required this.component,
+    required this.units,
+    this.volumeMlPerUnit,
+    this.crossmatchStatus = CrossmatchStatus.crossmatched,
+    this.crossmatchId,
+    this.aboRhRequirement,
+    this.filterRequired = true,
+    this.maxDurationMinutes = 120,
+    this.indication,
+    this.consentRecorded = false,
+    this.emergencyReason,
+  });
+
+  Map<String, dynamic> toMap() {
+    return {
+      'component': component.name,
+      'units': units,
+      if (volumeMlPerUnit != null) 'volumeMlPerUnit': volumeMlPerUnit,
+      'crossmatchStatus': crossmatchStatus.name,
+      if (crossmatchId != null) 'crossmatchId': crossmatchId,
+      if (aboRhRequirement != null) 'aboRhRequirement': aboRhRequirement,
+      'filterRequired': filterRequired,
+      'maxDurationMinutes': maxDurationMinutes,
+      if (indication != null) 'indication': indication,
+      'consentRecorded': consentRecorded,
+      if (emergencyReason != null) 'emergencyReason': emergencyReason,
+    };
+  }
+
+  static BloodProductDetails? tryFromMap(Object? value) {
+    if (value is! Map) return null;
+    final map = Map<String, dynamic>.from(value);
+    final component = BloodComponent.fromString(map['component']?.toString());
+    if (component == null) return null;
+    return BloodProductDetails(
+      component: component,
+      units: (map['units'] as num?)?.toInt() ?? 1,
+      volumeMlPerUnit: (map['volumeMlPerUnit'] as num?)?.toDouble(),
+      crossmatchStatus: CrossmatchStatus.fromString(map['crossmatchStatus']?.toString()),
+      crossmatchId: map['crossmatchId']?.toString(),
+      aboRhRequirement: map['aboRhRequirement']?.toString(),
+      filterRequired: map['filterRequired'] != false,
+      maxDurationMinutes: (map['maxDurationMinutes'] as num?)?.toInt() ?? 120,
+      indication: map['indication']?.toString(),
+      consentRecorded: map['consentRecorded'] == true,
+      emergencyReason: map['emergencyReason']?.toString(),
+    );
+  }
+}
+
 /// Why and what a fluid or blood order gives. Stored in
 /// `medication_orders.fluid_profile` (jsonb, camelCase keys). Required for
 /// [TherapyCategory.ivFluid] and [TherapyCategory.bloodProduct] orders; null
@@ -125,6 +247,14 @@ class FluidProfile {
   final String? reassessCriteria;
   final String? stopCriteria;
   final double? maxTotalVolumeMl;
+  final double? potassiumMmolPerL; // KCl added to the bag
+  final String? replaceOutput; // FluidCategory name of the loss replaced, e.g. "nasogastric"
+  final double? replacementRatio; // 1.0 = mL for mL
+  final int? replacementWindowHours;
+  final double? deficitPercent;
+  final int? deficitHours;
+  final String? justification; // required for HES
+  final BloodProductDetails? blood;
 
   const FluidProfile({
     required this.purpose,
@@ -140,6 +270,14 @@ class FluidProfile {
     this.reassessCriteria,
     this.stopCriteria,
     this.maxTotalVolumeMl,
+    this.potassiumMmolPerL,
+    this.replaceOutput,
+    this.replacementRatio,
+    this.replacementWindowHours,
+    this.deficitPercent,
+    this.deficitHours,
+    this.justification,
+    this.blood,
   });
 
   Map<String, dynamic> toMap() {
@@ -158,6 +296,14 @@ class FluidProfile {
       if (reassessCriteria != null) 'reassessCriteria': reassessCriteria,
       if (stopCriteria != null) 'stopCriteria': stopCriteria,
       if (maxTotalVolumeMl != null) 'maxTotalVolumeMl': maxTotalVolumeMl,
+      if (potassiumMmolPerL != null) 'potassiumMmolPerL': potassiumMmolPerL,
+      if (replaceOutput != null) 'replaceOutput': replaceOutput,
+      if (replacementRatio != null) 'replacementRatio': replacementRatio,
+      if (replacementWindowHours != null) 'replacementWindowHours': replacementWindowHours,
+      if (deficitPercent != null) 'deficitPercent': deficitPercent,
+      if (deficitHours != null) 'deficitHours': deficitHours,
+      if (justification != null) 'justification': justification,
+      if (blood != null) 'blood': blood!.toMap(),
     };
   }
 
@@ -183,6 +329,14 @@ class FluidProfile {
       reassessCriteria: map['reassessCriteria']?.toString(),
       stopCriteria: map['stopCriteria']?.toString(),
       maxTotalVolumeMl: (map['maxTotalVolumeMl'] as num?)?.toDouble(),
+      potassiumMmolPerL: (map['potassiumMmolPerL'] as num?)?.toDouble(),
+      replaceOutput: map['replaceOutput']?.toString(),
+      replacementRatio: (map['replacementRatio'] as num?)?.toDouble(),
+      replacementWindowHours: (map['replacementWindowHours'] as num?)?.toInt(),
+      deficitPercent: (map['deficitPercent'] as num?)?.toDouble(),
+      deficitHours: (map['deficitHours'] as num?)?.toInt(),
+      justification: map['justification']?.toString(),
+      blood: BloodProductDetails.tryFromMap(map['blood']),
     );
   }
 }
