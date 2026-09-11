@@ -577,6 +577,45 @@ the built-in list.
     change orders already placed. This is deliberate.
   - The migration has not been run against a database.
 
+### Phase 3a status: implemented 2026-09-11 (not yet committed or deployed)
+
+Phase 3 is split: **3a** covers bags, boluses and badges, done here. **3b**
+covers pump volume checks and replacement-dose tasks.
+
+- **Bags.** `infusion_state` keeps `bagVolumeMl`, and `bagStartedTotalMl`, the
+  running total when the bag went up. `record_infusion_event` sets them at the
+  first start and at each bag change, and every other event and the hourly
+  count carry them forward (migration `20260911190000`). The infusion dialog's
+  bag size now defaults to the order's own volume, or its carrier bag's.
+- **Fluids section on the MAR** (`fluid_mar_section.dart`). For each running
+  or paused fluid it shows:
+  - a bag progress bar;
+  - "about HH:mm" for when the bag will run out;
+  - a "Change bag" prompt 30 minutes before, and a warning if the bag should
+    already be empty.
+- **Boluses:**
+  - A bolus is started ("Start bolus"), then completed ("Record completed"),
+    with the volume actually given and a reassessment: response, MAP, heart
+    rate, CRT, lung crackles.
+  - Only the completion puts volume into the balance and counts as a dose.
+  - A bolus order ends once the first bolus and any repeats allowed are
+    given, so "may repeat ×2" stays open for the repeats, like an as-needed
+    order.
+  - Boluses leave the one-off (STAT) task list.
+- **Badges.** Fluid orders carry a purpose badge (Maintenance Fluid, Fluid
+  Bolus, Replacement, Transfusion, Albumin, and so on).
+- **Decision:** there is no `ScheduleKind.bolus`. A one-off order whose
+  profile purpose is bolus or volume expansion is enough (`BolusProgress`).
+- **Known gaps:**
+  - Infusions already running before this build have no bag until their next
+    bag change.
+  - The Fluids section sits above the Continuous Infusions section rather
+    than replacing it; a fluid's start, titrate, pause and stop controls stay
+    there.
+  - Pump volume checks and replacement tasks are Phase 3b; transfusion
+    bedside steps are Phase 4.
+  - The migration has not been run against a database.
+
 ## 10. Verification
 
 **Unit tests**

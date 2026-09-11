@@ -677,6 +677,8 @@ class MedicationInfusionState {
   final double? rateMlPerHr; // the running rate as a volume — null unless running, or when the rate has no mL/hr equivalent (e.g. mcg/kg/min)
   final DateTime? runningSince; // when the current run began (the last start, resume, titration or bag change) — null unless running
   final DateTime? accruedUntil; // how far the hourly count has counted the current run — null until it has
+  final double? bagVolumeMl; // the current bag's volume, from the start or last bag change
+  final double? bagStartedTotalMl; // totalVolumeInfusedMl when the current bag went up
 
   const MedicationInfusionState({
     this.currentRate,
@@ -686,6 +688,8 @@ class MedicationInfusionState {
     this.rateMlPerHr,
     this.runningSince,
     this.accruedUntil,
+    this.bagVolumeMl,
+    this.bagStartedTotalMl,
   });
 
   Map<String, dynamic> toMap() {
@@ -697,6 +701,8 @@ class MedicationInfusionState {
       'rateMlPerHr': rateMlPerHr,
       'runningSince': AppDateTimeUtils.toUtcIso(runningSince),
       'accruedUntil': AppDateTimeUtils.toUtcIso(accruedUntil),
+      'bagVolumeMl': bagVolumeMl,
+      'bagStartedTotalMl': bagStartedTotalMl,
     };
   }
 
@@ -709,6 +715,8 @@ class MedicationInfusionState {
       rateMlPerHr: (map['rateMlPerHr'] as num?)?.toDouble(),
       runningSince: AppDateTimeUtils.parseToLocal(map['runningSince']),
       accruedUntil: AppDateTimeUtils.parseToLocal(map['accruedUntil']),
+      bagVolumeMl: (map['bagVolumeMl'] as num?)?.toDouble(),
+      bagStartedTotalMl: (map['bagStartedTotalMl'] as num?)?.toDouble(),
     );
   }
 
@@ -720,6 +728,8 @@ class MedicationInfusionState {
     Object? rateMlPerHr = _unset,
     Object? runningSince = _unset,
     Object? accruedUntil = _unset,
+    double? bagVolumeMl,
+    double? bagStartedTotalMl,
   }) {
     return MedicationInfusionState(
       currentRate: identical(currentRate, _unset) ? this.currentRate : currentRate as String?,
@@ -729,6 +739,8 @@ class MedicationInfusionState {
       rateMlPerHr: identical(rateMlPerHr, _unset) ? this.rateMlPerHr : rateMlPerHr as double?,
       runningSince: identical(runningSince, _unset) ? this.runningSince : runningSince as DateTime?,
       accruedUntil: identical(accruedUntil, _unset) ? this.accruedUntil : accruedUntil as DateTime?,
+      bagVolumeMl: bagVolumeMl ?? this.bagVolumeMl,
+      bagStartedTotalMl: bagStartedTotalMl ?? this.bagStartedTotalMl,
     );
   }
 
@@ -767,6 +779,19 @@ class MedicationInfusionState {
     final delta = volumeSinceCounted(at);
     if (delta == null) return totalVolumeInfusedMl;
     return (totalVolumeInfusedMl ?? 0) + delta;
+  }
+
+  /// The volume given from the current bag by [at], or null when the bag
+  /// isn't known (an infusion started before bags were tracked).
+  double? bagInfusedAt(DateTime at) {
+    if (bagVolumeMl == null) return null;
+    double? total;
+    try {
+      total = totalVolumeAt(at);
+    } on StateError {
+      total = totalVolumeInfusedMl;
+    }
+    return (total ?? 0) - (bagStartedTotalMl ?? 0);
   }
 
   static final RegExp _rateRe = RegExp(

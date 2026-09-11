@@ -111,7 +111,20 @@ class _InfusionActionDialogState extends State<InfusionActionDialog> {
     _pumpChannelController = TextEditingController(text: _commonPumpChannels.first);
     _rationaleController = TextEditingController(text: _commonTitrationReasons.first);
     _vitalTriggerController = TextEditingController();
-    _bagVolumeController = TextEditingController(text: '500');
+    // The order's own volume when it is dosed in mL, else its carrier bag's.
+    final orderVolume = widget.order.unit.trim().toLowerCase() == 'ml'
+        ? double.tryParse(widget.order.dose.trim())
+        : null;
+    final carrierVolume = RegExp(r'^\s*(\d+)\s*ml\b', caseSensitive: false)
+        .firstMatch(widget.order.carrierFluid ?? '')
+        ?.group(1);
+    _bagVolumeController = TextEditingController(
+      text: orderVolume != null
+          ? (orderVolume == orderVolume.roundToDouble()
+              ? orderVolume.toInt().toString()
+              : orderVolume.toString())
+          : (carrierVolume ?? '500'),
+    );
     _fluidLotController = TextEditingController();
     _notesController = TextEditingController();
   }

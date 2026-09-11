@@ -1,4 +1,5 @@
 import '../models/medication_models.dart';
+import '../models/fluid_mar.dart';
 
 /// Result object for PRN medication availability calculations.
 class PrnAvailabilityResult {
@@ -434,6 +435,12 @@ class MedicationSchedulerService {
     if (order.status != MedicationOrderStatus.active) return false;
 
     final now = referenceTime ?? DateTime.now();
+
+    // A fluid bolus is started, then completed; only a completion is a dose,
+    // and the order ends once the first bolus and any repeats are given.
+    if (BolusProgress.isBolusOrder(order)) {
+      return BolusProgress.of(order, marRecords).isFinished;
+    }
 
     // Single Dose Course
     if (order.course.kind == CourseKind.singleDose || order.isStat) {

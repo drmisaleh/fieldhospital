@@ -15,6 +15,8 @@ import 'medication_plan_history_badge.dart';
 import 'medication_version_badge.dart';
 import 'quick_adjust_medication_dialog.dart';
 import 'quick_titrate_medication_dialog.dart';
+import 'fluid_mar_section.dart';
+import '../../../../data/models/fluid_mar.dart';
 
 class MedicationChartWidget extends StatefulWidget {
   final String patientId;
@@ -913,6 +915,8 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
     // Filter pending STAT orders: once administered (given or a late/delayed
     // charting of the same dose), remove from active Matrix view.
     final pendingStatOrders = proj.statOrders.where((o) {
+      // A fluid bolus is started and completed in the Fluids section.
+      if (BolusProgress.isBolusOrder(o)) return false;
       final isGivenInAdmin = _medController.administrations.any(
         (m) => m.medicationOrderId == o.id && m.status.countsAsAdministered,
       );
@@ -948,6 +952,16 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
             _buildPrnOrdersSection(proj.prnOrders, proj),
             const SizedBox(height: 16),
           ],
+
+          // Fluids: bags running out, boluses to start or complete
+          FluidMarSection(
+            orders: proj.activeOrders,
+            administrations: _medController.administrations.toList(),
+            onChangeBag: (order) =>
+                _openInfusionActionDialog(order, InfusionActionMode.changeBag),
+            onStartBolus: _startBolus,
+            onCompleteBolus: _completeBolus,
+          ),
 
           // Part 4: Continuous Infusions (if any)
           if (proj.continuousOrders.isNotEmpty) ...[
@@ -2305,6 +2319,35 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
     );
   }
 
+  Future<void> _startBolus(MedicationOrder order) async {
+    final start = await showBolusStartDialog(context, order);
+    if (start != true) return;
+    try {
+      await _medController.startBolus(order: order);
+    } catch (e) {
+      Get.snackbar('Bolus Not Started', e is StateError ? e.message : '$e',
+          backgroundColor: const Color(0xFFDC2626), colorText: Colors.white);
+    }
+  }
+
+  Future<void> _completeBolus(MedicationOrder order) async {
+    final result = await showDialog<BolusCompletion>(
+      context: context,
+      builder: (_) => BolusCompleteDialog(order: order),
+    );
+    if (result == null) return;
+    try {
+      await _medController.completeBolus(
+        order: order,
+        volumeMl: result.volumeMl,
+        reassessment: result.reassessment,
+      );
+    } catch (e) {
+      Get.snackbar('Bolus Not Recorded', e is StateError ? e.message : '$e',
+          backgroundColor: const Color(0xFFDC2626), colorText: Colors.white);
+    }
+  }
+
   void _openInfusionActionDialog(
     MedicationOrder order, [
     InfusionActionMode mode = InfusionActionMode.titrate,
@@ -2578,6 +2621,11 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                                     fontSize: 12,
                                     color: Colors.grey.shade700,
                                   ),
+                                ),
+                              if (FluidPurposeBadge.describe(order) != null)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 4),
+                                  child: FluidPurposeBadge(order: order),
                                 ),
                             ],
                           ),

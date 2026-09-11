@@ -260,6 +260,9 @@ abstract class DatabaseService {
   ///   runningSince it sets itself; [stop] also discontinues it at
   ///   [eventTime];
   /// - writes [administration] to the MAR and [actionLog] to the trail.
+  /// [newBag] starts a new bag of [MedicationInfusionState.bagVolumeMl]
+  /// (the first start and each bag change); any other event carries the
+  /// bag forward.
   /// Only the order's status, infusion state and stop fields change, so a
   /// stale in-memory order can't clobber anything else. Returns the MAR
   /// record id.
@@ -270,6 +273,7 @@ abstract class DatabaseService {
     required List<MedicationOrderStatus> requiredCurrentStatuses,
     required MedicationOrderStatus nextStatus,
     required MedicationInfusionState nextState,
+    bool newBag = false,
     bool stop = false,
     String? discontinuedBy,
     String? discontinuedById,
@@ -3408,6 +3412,7 @@ class MockDatabaseService implements DatabaseService {
     required List<MedicationOrderStatus> requiredCurrentStatuses,
     required MedicationOrderStatus nextStatus,
     required MedicationInfusionState nextState,
+    bool newBag = false,
     bool stop = false,
     String? discontinuedBy,
     String? discontinuedById,
@@ -3452,6 +3457,8 @@ class MockDatabaseService implements DatabaseService {
         totalVolumeInfusedMl: prior.totalVolumeAt(eventTime),
         rateMlPerHr: running ? nextState.rateMlPerHr : null,
         runningSince: running ? eventTime : null,
+        bagVolumeMl: newBag ? nextState.bagVolumeMl : prior.bagVolumeMl,
+        bagStartedTotalMl: newBag ? (prior.totalVolumeAt(eventTime) ?? 0) : prior.bagStartedTotalMl,
       ),
       stopAt: stop ? eventTime : null,
       discontinuedAt: stop ? eventTime : null,

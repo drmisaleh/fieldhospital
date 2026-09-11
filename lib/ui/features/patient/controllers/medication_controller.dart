@@ -9,6 +9,7 @@ import '../../auth/controllers/auth_controller.dart';
 import '../../../../data/services/database_service.dart';
 import '../../../../data/services/medication_scheduler_service.dart';
 import '../../../../data/services/clinical_plan_templates.dart';
+import '../../../../data/models/fluid_mar.dart';
 
 /// Thrown by [MedicationController.recordAdministration] when a PRN dose
 /// would exceed its configured interval/dose-count/cumulative-amount
@@ -691,6 +692,8 @@ class MedicationController extends GetxController {
     String? overrideReason,
     bool overrideHold = false,
     String? overrideHoldReason,
+    String? eventType,
+    double? volumeMl,
   }) async {
     final targetOrder = orders.firstWhereOrNull((o) => o.id == medicationOrderId);
     final actualTime = administeredTime ?? DateTime.now();
@@ -806,6 +809,8 @@ class MedicationController extends GetxController {
       reasonNotGiven: reasonNotGiven,
       notes: effectiveNotes,
       createdAt: DateTime.now(),
+      eventType: eventType,
+      volumeMl: volumeMl,
     );
 
     final adminId = await _db.recordMedicationAdministration(record);
@@ -1044,6 +1049,14 @@ class MedicationController extends GetxController {
           )
         : null;
 
+    // A new bag goes up at the start and at each bag change - its volume, so
+    // the MAR can show what is left: as charted, else the order's volume in
+    // mL, else its carrier bag's.
+    final newBag = actionType == 'start' || actionType == 'changeBag';
+    final bagVolume = newBag
+        ? (bagVolumeMl ?? _orderBagVolumeMl(targetOrder))
+        : null;
+
     final adminId = await _db.recordInfusionEvent(
       administration: record.copyWith(rateMlPerHr: nextRateMlPerHr),
       actionLog: MedicationOrderActionLog(
@@ -1063,7 +1076,9 @@ class MedicationController extends GetxController {
         status: statusStr,
         pausedAtRate: nextPausedAtRate,
         rateMlPerHr: nextRateMlPerHr,
+        bagVolumeMl: bagVolume,
       ),
+      newBag: newBag,
       stop: actionType == 'stop',
       discontinuedBy: activeUser?.name ?? 'Nurse',
       discontinuedById: effectiveAdministeredById,
@@ -1081,6 +1096,78 @@ class MedicationController extends GetxController {
     );
 
     return adminId;
+  }
+
+  /// The volume of [order]'s bag: its own volume when it is dosed in mL (a
+  /// fluid), else the carrier bag's ("250 mL Normal Saline 0.9%").
+  static double? _orderBagVolumeMl(MedicationOrder order) {
+    if (order.unit.trim().toLowerCase() == 'ml') {
+      final volume = double.tryParse(order.dose.trim());
+      if (volume != null) return volume;
+    }
+    final carrier = RegExp(r'^\s*(\d+(?:\.\d+)?)\s*ml\b', caseSensitive: false)
+        .firstMatch(order.carrierFluid ?? '');
+    return carrier != null ? double.parse(carrier.group(1)!) : null;
+  }
+
+  static String _fmtMl(double v) =>
+      v == v.roundToDouble() ? v.toInt().toString() : v.toStringAsFixed(1);
+
+  /// Starts a fluid bolus (docs/fluid-therapy-design.md §6.1). The start is a
+  /// MAR record with no volume; the volume is posted when the bolus is
+  /// completed, and only the completion counts as a dose for the course.
+  Future<String> startBolus({
+    required MedicationOrder order,
+    DateTime? at,
+    String? notes,
+  }) {
+    final minutes = order.fluidProfile?.bolusDurationMinutes;
+    final pending = occurrences.firstWhereOrNull((o) =>
+        o.medicationOrderId == order.id && o.status != DoseOccurrenceStatus.administered);
+    return recordAdministration(
+      medicationOrderId: order.id,
+      doseOccurrenceId: pending?.id,
+      patientId: order.patientId,
+      encounterId: order.encounterId,
+      scheduledTime: pending?.scheduledDateTime,
+      administeredTime: at,
+      doseGiven: 'Bolus started',
+      administeredDoseUnit: '',
+      routeUsed: order.route,
+      status: AdministrationStatus.given,
+      notes: [
+        'Bolus started - ${order.dose} ${order.unit}${minutes != null ? ' over $minutes min' : ''}',
+        if (notes != null && notes.isNotEmpty) notes,
+      ].join(' • '),
+      eventType: BolusProgress.startEvent,
+    );
+  }
+
+  /// Records a running bolus as completed, with the volume actually given -
+  /// posted to the fluid balance - and the reassessment.
+  Future<String> completeBolus({
+    required MedicationOrder order,
+    required double volumeMl,
+    required String reassessment,
+    DateTime? at,
+  }) {
+    final end = at ?? DateTime.now();
+    final start = BolusProgress.of(order, administrations).runningStart?.administeredTime;
+    final minutes = start != null ? end.difference(start).inMinutes : null;
+    return recordAdministration(
+      medicationOrderId: order.id,
+      patientId: order.patientId,
+      encounterId: order.encounterId,
+      administeredTime: end,
+      doseGiven: _fmtMl(volumeMl),
+      administeredDoseUnit: 'mL',
+      routeUsed: order.route,
+      status: AdministrationStatus.given,
+      notes: 'Bolus completed: ${_fmtMl(volumeMl)} mL${minutes != null ? ' over $minutes min' : ''}'
+          ' • Reassessment: $reassessment',
+      eventType: BolusProgress.completeEvent,
+      volumeMl: volumeMl,
+    );
   }
 
   /// Validates, deduplicates, and resolves conflicts when staging a medication change.
