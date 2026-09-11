@@ -1,4 +1,5 @@
 import '../../../../app/utils/isolate_helper.dart';
+import '../../../../data/models/drug_product.dart';
 import 'package:get/get.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/models/clinical_service.dart';
@@ -75,6 +76,11 @@ class PatientController extends GetxController {
   /// the built-in list until it has loaded.
   List<FluidProduct> get offeredFluidProducts => FluidFormulary.offered(fluidProducts);
 
+  /// The drug formulary: every product, archived ones included. Prescribing
+  /// searches its active ones; an order that names an archived product still
+  /// finds it here.
+  final RxList<DrugProduct> drugProducts = <DrugProduct>[].obs;
+
   // The per-encounter binding guards that used to live here moved into
   // PatientSessionController, one set per open chart. A single slot could
   // never track two charts, which is what made them unsafe.
@@ -137,6 +143,7 @@ class PatientController extends GetxController {
     wards.bindStream(_patientRepo.getWardsStream());
     outpatientClinics.bindStream(_patientRepo.getOutpatientClinicsStream());
     fluidProducts.bindStream(_patientRepo.getFluidProductsStream());
+    drugProducts.bindStream(_patientRepo.getDrugProductsStream());
   }
 
   /// Ensure an open chart exists for [patientId].
@@ -851,6 +858,61 @@ class PatientController extends GetxController {
       return true;
     } catch (e) {
       _showNotification('Error', 'Failed to update "${product.name}": ${e is StateError ? e.message : e}');
+      return false;
+    }
+  }
+
+  /// Adds [product] to the drug formulary. Returns whether it was saved.
+  Future<bool> addDrugProduct(DrugProduct product) async {
+    try {
+      await _patientRepo.addDrugProduct(product.copyWith(
+        history: [_fluidProductAudit('create', 'Added to the drug formulary')],
+      ));
+      _showNotification('Product Added', '${product.label} is now offered when prescribing.');
+      return true;
+    } catch (e) {
+      _showNotification('Error', 'Failed to add ${product.label}: ${e is StateError ? e.message : e}');
+      return false;
+    }
+  }
+
+  /// Saves an edit to a formulary product, recording what changed and why.
+  Future<bool> updateDrugProduct(DrugProduct product, {required String reason}) async {
+    final before = drugProducts.firstWhereOrNull((p) => p.id == product.id);
+    try {
+      await _patientRepo.updateDrugProduct(product.copyWith(history: [
+        ...product.history,
+        _fluidProductAudit('update', reason, before == null ? null : product.changesFrom(before)),
+      ]));
+      _showNotification('Product Updated', '${product.label} updated.');
+      return true;
+    } catch (e) {
+      _showNotification('Error', 'Failed to update ${product.label}: ${e is StateError ? e.message : e}');
+      return false;
+    }
+  }
+
+  /// Archives a formulary product - it stops being offered, but orders that
+  /// named it keep it - or reactivates it.
+  Future<bool> setDrugProductActive(
+    DrugProduct product, {
+    required bool active,
+    required String reason,
+  }) async {
+    try {
+      await _patientRepo.updateDrugProduct(product.copyWith(
+        isActive: active,
+        history: [...product.history, _fluidProductAudit(active ? 'reactivate' : 'archive', reason)],
+      ));
+      _showNotification(
+        active ? 'Product Reactivated' : 'Product Archived',
+        active
+            ? '${product.label} is offered when prescribing again.'
+            : '${product.label} is no longer offered when prescribing.',
+      );
+      return true;
+    } catch (e) {
+      _showNotification('Error', 'Failed to update ${product.label}: ${e is StateError ? e.message : e}');
       return false;
     }
   }

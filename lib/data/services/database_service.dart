@@ -23,6 +23,7 @@ import '../models/roster_board.dart';
 import '../models/master_data_audit_event.dart';
 import 'follow_up_reconciliation.dart';
 import 'medication_scheduler_service.dart';
+import '../models/drug_product.dart';
 import '../../app/utils/app_datetime_utils.dart';
 import '../models/fluid_calculators.dart';
 
@@ -136,6 +137,14 @@ abstract class DatabaseService {
   Stream<List<FluidProduct>> getFluidProductsStream();
   Future<String> addFluidProduct(FluidProduct product);
   Future<void> updateFluidProduct(FluidProduct product);
+
+  /// The drug formulary (docs/pharmacy-portal-design.md §3.1): every
+  /// product, archived ones included, in formulary order. A generic name,
+  /// form and strength may appear once (ignoring case); a second one throws
+  /// [StateError].
+  Stream<List<DrugProduct>> getDrugProductsStream();
+  Future<String> addDrugProduct(DrugProduct product);
+  Future<void> updateDrugProduct(DrugProduct product);
 
   Stream<List<AnthropometricMeasurement>> getAnthropometricsStream(
     String patientId,
@@ -475,6 +484,7 @@ class MockDatabaseService implements DatabaseService {
   final RxList<OperationTheater> _operationTheaters = <OperationTheater>[].obs;
   final RxList<OutpatientClinic> _outpatientClinics = <OutpatientClinic>[].obs;
   final RxList<FluidProduct> _fluidProducts = <FluidProduct>[].obs;
+  final RxList<DrugProduct> _drugProducts = <DrugProduct>[].obs;
   final RxList<LabActionOrder> _labRequests = <LabActionOrder>[].obs;
   final RxList<RadiologyActionOrder> _radiologyRequests =
       <RadiologyActionOrder>[].obs;
@@ -506,6 +516,26 @@ class MockDatabaseService implements DatabaseService {
     _fluidProducts.assignAll([
       for (var i = 0; i < FluidFormulary.builtIn.length; i++)
         FluidFormulary.builtIn[i].copyWith(id: 'fp_${i + 1}', createdAt: DateTime(2026, 1, 1)),
+    ]);
+
+    // A few rows of the drug formulary seeded by 20260911234000.
+    _drugProducts.assignAll([
+      DrugProduct(id: 'dp_1', genericName: 'Ceftriaxone', form: DrugForm.injection, strength: '1 g',
+          doseUnit: 'g', routes: const ['IV', 'IM'], dispensingUnit: 'vial', storage: DrugStorage.room,
+          sortOrder: 10, createdAt: DateTime(2026, 1, 1)),
+      DrugProduct(id: 'dp_2', genericName: 'Paracetamol', form: DrugForm.tablet, strength: '500 mg',
+          doseUnit: 'mg', routes: const ['PO'], dispensingUnit: 'tablet', storage: DrugStorage.room,
+          maxDailyDose: 4000, sortOrder: 200, createdAt: DateTime(2026, 1, 1)),
+      DrugProduct(id: 'dp_3', genericName: 'Paracetamol', form: DrugForm.infusion, strength: '1 g/100 mL',
+          doseUnit: 'g', routes: const ['IV'], dispensingUnit: 'bottle', storage: DrugStorage.room,
+          maxDailyDose: 4, sortOrder: 210, createdAt: DateTime(2026, 1, 1)),
+      DrugProduct(id: 'dp_4', genericName: 'Morphine', form: DrugForm.injection, strength: '10 mg/mL (1 mL)',
+          doseUnit: 'mg', routes: const ['IV', 'IM', 'SC'], dispensingUnit: 'ampoule',
+          isControlled: true, isHighAlert: true, storage: DrugStorage.locked,
+          sortOrder: 250, createdAt: DateTime(2026, 1, 1)),
+      DrugProduct(id: 'dp_5', genericName: 'Tranexamic acid', form: DrugForm.injection,
+          strength: '100 mg/mL (10 mL)', doseUnit: 'g', routes: const ['IV'], dispensingUnit: 'ampoule',
+          storage: DrugStorage.room, sortOrder: 500, createdAt: DateTime(2026, 1, 1)),
     ]);
 
     final now = DateTime.now();
@@ -2019,6 +2049,36 @@ class MockDatabaseService implements DatabaseService {
     final idx = _fluidProducts.indexWhere((p) => p.id == product.id);
     if (idx == -1) throw StateError('Fluid ${product.id} is not in the formulary.');
     _fluidProducts[idx] = product;
+  }
+
+  @override
+  Stream<List<DrugProduct>> getDrugProductsStream() => _createMockStream(
+        _drugProducts,
+        (list) => [...list]..sort(DrugProduct.compare),
+      );
+
+  void _checkDrugIdentityFree(DrugProduct product) {
+    if (_drugProducts.any((p) => p.id != product.id && p.identityKey == product.identityKey)) {
+      throw StateError('${product.label} is already in the formulary.');
+    }
+  }
+
+  @override
+  Future<String> addDrugProduct(DrugProduct product) async {
+    await Future.delayed(const Duration(milliseconds: 100));
+    _checkDrugIdentityFree(product);
+    final id = product.id.isEmpty ? 'dp_${DateTime.now().microsecondsSinceEpoch}' : product.id;
+    _drugProducts.add(product.copyWith(id: id, createdAt: product.createdAt ?? DateTime.now()));
+    return id;
+  }
+
+  @override
+  Future<void> updateDrugProduct(DrugProduct product) async {
+    await Future.delayed(const Duration(milliseconds: 100));
+    _checkDrugIdentityFree(product);
+    final idx = _drugProducts.indexWhere((p) => p.id == product.id);
+    if (idx == -1) throw StateError('Product ${product.id} is not in the formulary.');
+    _drugProducts[idx] = product;
   }
 
   @override

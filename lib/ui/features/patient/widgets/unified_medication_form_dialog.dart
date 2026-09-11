@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../../data/models/drug_product.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:intl/intl.dart';
@@ -49,6 +50,9 @@ class UnifiedMedicationFormDialog extends StatefulWidget {
   final bool isErEncounter;
   final UnifiedMedicationFormMode mode;
   final MedicationOrder? originalOrder;
+
+  /// The drug formulary to search; defaults to PatientController's.
+  final List<DrugProduct>? drugProducts;
   final Function(
     MedicationOrder order, {
     Map<String, Map<String, String>>? changes,
@@ -66,6 +70,7 @@ class UnifiedMedicationFormDialog extends StatefulWidget {
     this.isErEncounter = false,
     this.mode = UnifiedMedicationFormMode.start,
     this.originalOrder,
+    this.drugProducts,
     required this.onSubmit,
   });
 
@@ -80,6 +85,15 @@ class _UnifiedMedicationFormDialogState
 
   late TextEditingController _searchController;
   late TextEditingController _medNameController;
+  final FocusNode _medNameFocus = FocusNode();
+
+  // The formulary product the name was picked from
+  // (docs/pharmacy-portal-design.md §3.1). [_linkedName] is what the pick put
+  // in the name field; typing anything else unlinks it, so a drug typed by
+  // name never carries a product it isn't.
+  DrugProduct? _selectedDrug;
+  String? _drugProductId;
+  String? _linkedName;
   late TextEditingController _doseController;
   late TextEditingController _unitController;
   late TextEditingController _durationController;
@@ -293,32 +307,20 @@ class _UnifiedMedicationFormDialogState
     },
   ];
 
-  final List<String> _routes = [
-    'IV',
-    'PO',
-    'IM',
-    'SC',
-    'Sublingual',
-    'Inhalation',
-    'Topical',
-    'PR',
-  ];
-  final List<String> _units = [
-    'mg',
-    'g',
-    'mcg',
-    'mL',
-    'units',
-    'tablets',
-    'puffs',
-    'drops',
-  ];
+  // The formulary's routes and dose units, which drug_products is checked
+  // against, so a product always prefills a value these offer.
+  final List<String> _routes = [...DrugFormulary.routes];
+  final List<String> _units = [...DrugFormulary.doseUnits];
 
   @override
   void initState() {
     super.initState();
     final orig = widget.originalOrder;
     _prescribingMode = PrescribingMode.of(orig);
+    // An order being changed keeps its formulary link while its name does.
+    _drugProductId = orig?.drugProductId;
+    _selectedDrug = DrugFormulary.byId(_drugProductId, _allDrugProducts());
+    _linkedName = _drugProductId != null ? orig?.medicationName.trim() : null;
     _fluidDraft = orig != null && _prescribingMode != PrescribingMode.medication
         ? FluidOrderDraft.fromOrder(orig, products: _offeredFluidProducts())
         : null;
@@ -458,6 +460,7 @@ class _UnifiedMedicationFormDialogState
     _adjustmentsController.dispose();
     _monitoringController.dispose();
     _customIntervalController.dispose();
+    _medNameFocus.dispose();
     super.dispose();
   }
 
@@ -465,6 +468,10 @@ class _UnifiedMedicationFormDialogState
     setState(() {
       _medNameController.text = item['name']!;
       _searchController.text = item['name']!;
+      // A preset is prescribed by name, not as a formulary product.
+      _selectedDrug = null;
+      _drugProductId = null;
+      _linkedName = null;
       _doseController.text = item['dose']!;
       _unitController.text = item['unit']!;
       _selectedRoute = item['route']!;
@@ -615,6 +622,8 @@ class _UnifiedMedicationFormDialogState
       diagnosisId: widget.diagnosisId,
       medicationId: medName,
       medicationName: medName,
+      genericName: _selectedDrug?.genericName ?? (_drugProductId != null ? orig?.genericName : null),
+      drugProductId: _drugProductId,
       dose: dose,
       unit: unit,
       route: route,
@@ -649,6 +658,127 @@ class _UnifiedMedicationFormDialogState
       diluentVolumeMl: orig?.diluentVolumeMl,
       parentOrderId: parentId,
       version: version,
+    );
+  }
+
+  /// Every formulary product, archived ones included (an order being
+  /// changed may name one); searching offers only the active ones.
+  List<DrugProduct> _allDrugProducts() =>
+      widget.drugProducts ??
+      (Get.isRegistered<PatientController>()
+          ? Get.find<PatientController>().drugProducts.toList()
+          : const <DrugProduct>[]);
+
+  static String _fmtNum(double v) => v == v.roundToDouble() ? v.toInt().toString() : v.toString();
+
+  /// Prescribes [p]: its label as the name, its dose unit and default route,
+  /// and its daily ceiling as the PRN limit. A different drug, so the last
+  /// one's ceiling and infusion guardrails go, as in [_applyCatalogItem].
+  void _applyDrugProduct(DrugProduct p) {
+    setState(() {
+      _selectedDrug = p;
+      _drugProductId = p.id;
+      _linkedName = p.label;
+      _medNameController.text = p.label;
+      _searchController.text = p.label;
+      if (_units.contains(p.doseUnit)) _unitController.text = p.doseUnit;
+      final route = p.defaultRoute;
+      if (route != null) {
+        if (!_routes.contains(route)) _routes.add(route);
+        _selectedRoute = route;
+      }
+      _maxDoseAmountController.text = p.maxDailyDose == null ? '' : _fmtNum(p.maxDailyDose!);
+      _titrationTargetController.text = '';
+      _minRateController.text = '';
+      _maxRateController.text = '';
+    });
+  }
+
+  void _onMedNameEdited(String text) {
+    setState(() {
+      if (_drugProductId != null && text.trim() != _linkedName) {
+        _selectedDrug = null;
+        _drugProductId = null;
+        _linkedName = null;
+      }
+    });
+  }
+
+  /// The medication name, searching the formulary as it is typed. Anything
+  /// may still be typed: a drug not in the formulary is prescribed by name.
+  Widget _buildMedicationNameField(bool isAdjust) {
+    final products = _allDrugProducts();
+    final drug = _selectedDrug;
+    String? helper;
+    Color? helperColor;
+    if (isAdjust) {
+      helper = 'Locked — discontinue and start a new order to change the drug';
+    } else if (drug != null && (drug.isControlled || drug.isHighAlert)) {
+      helper = [
+        if (drug.isControlled) 'Controlled drug',
+        if (drug.isHighAlert) 'High-alert medicine: double-check dose and route',
+      ].join(' · ');
+      helperColor = const Color(0xFFB45309);
+    } else if (_drugProductId != null) {
+      helper = 'From the formulary';
+    } else if (products.isNotEmpty && _medNameController.text.trim().isNotEmpty) {
+      helper = 'Not in the formulary: the pharmacy will see the name as typed';
+    }
+    return RawAutocomplete<DrugProduct>(
+      textEditingController: _medNameController,
+      focusNode: _medNameFocus,
+      displayStringForOption: (p) => p.label,
+      optionsBuilder: (value) => isAdjust || value.text.trim() == _linkedName
+          ? const <DrugProduct>[]
+          : DrugFormulary.search(value.text, products),
+      onSelected: _applyDrugProduct,
+      fieldViewBuilder: (context, controller, focusNode, onFieldSubmitted) => TextFormField(
+        key: const Key('med-name'),
+        controller: controller,
+        focusNode: focusNode,
+        readOnly: isAdjust,
+        enabled: !isAdjust,
+        onChanged: _onMedNameEdited,
+        validator: (v) => (v == null || v.trim().isEmpty) ? 'Medication name required' : null,
+        decoration: InputDecoration(
+          labelText: 'Medication Name *',
+          hintText: products.isEmpty || isAdjust ? null : 'Search the formulary or type a name',
+          border: const OutlineInputBorder(),
+          isDense: true,
+          helperText: helper,
+          helperStyle: helperColor == null ? null : TextStyle(color: helperColor, fontWeight: FontWeight.w600),
+          helperMaxLines: 2,
+        ),
+      ),
+      optionsViewBuilder: (context, onSelected, options) => Align(
+        alignment: Alignment.topLeft,
+        child: Material(
+          elevation: 4,
+          borderRadius: BorderRadius.circular(8),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 320, maxWidth: 480),
+            child: ListView(
+              padding: EdgeInsets.zero,
+              shrinkWrap: true,
+              children: [
+                for (final p in options)
+                  ListTile(
+                    key: ValueKey('drug-option-${p.id}'),
+                    dense: true,
+                    title: Text(p.label),
+                    subtitle: Text([
+                      p.routes.join(', '),
+                      if (p.isControlled) 'Controlled',
+                      if (p.isHighAlert) 'High alert',
+                      if (p.brandName != null) p.brandName!,
+                    ].join(' · ')),
+                    onTap: () => onSelected(p),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -1157,23 +1287,7 @@ class _UnifiedMedicationFormDialogState
                         children: [
                           Expanded(
                             flex: 3,
-                            child: TextFormField(
-                              controller: _medNameController,
-                              readOnly: isAdjust,
-                              enabled: !isAdjust,
-                              validator: (v) => (v == null || v.trim().isEmpty)
-                                  ? 'Medication name required'
-                                  : null,
-                              decoration: InputDecoration(
-                                labelText: 'Medication Name *',
-                                border: const OutlineInputBorder(),
-                                isDense: true,
-                                helperText: isAdjust
-                                    ? 'Locked — discontinue and start a new order to change the drug'
-                                    : null,
-                                helperMaxLines: 2,
-                              ),
-                            ),
+                            child: _buildMedicationNameField(isAdjust),
                           ),
                           const SizedBox(width: 12),
                           Expanded(

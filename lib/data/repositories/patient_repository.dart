@@ -1,4 +1,5 @@
 import '../models/patient.dart';
+import '../models/drug_product.dart';
 import '../models/clinical_service.dart';
 import '../models/ward.dart';
 import '../models/anthropometric_measurement.dart';
@@ -130,6 +131,12 @@ class PatientRepository {
   Future<String> addFluidProduct(FluidProduct product) => _db.addFluidProduct(product);
 
   Future<void> updateFluidProduct(FluidProduct product) => _db.updateFluidProduct(product);
+
+  Stream<List<DrugProduct>> getDrugProductsStream() => _db.getDrugProductsStream();
+
+  Future<String> addDrugProduct(DrugProduct product) => _db.addDrugProduct(product);
+
+  Future<void> updateDrugProduct(DrugProduct product) => _db.updateDrugProduct(product);
 
   Stream<List<AnthropometricMeasurement>> getAnthropometricsStream(String patientId) {
     return _db.getAnthropometricsStream(patientId);

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../widgets/drug_formulary_panel.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../controllers/dashboard_controller.dart';
@@ -638,6 +639,8 @@ class _SettingsTab extends StatelessWidget {
           _buildOTConfigPanel(context, theme, isDark),
           const SizedBox(height: 24),
           const FluidFormularyPanel(),
+          const SizedBox(height: 24),
+          const DrugFormularyPanel(),
         ],
       ),
     );

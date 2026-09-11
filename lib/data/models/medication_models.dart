@@ -920,6 +920,11 @@ class MedicationOrder {
   final FluidProfile? fluidProfile;
   final double? diluentVolumeMl;
 
+  /// The drug_products row prescribed, when the drug was picked from the
+  /// formulary (docs/pharmacy-portal-design.md §3.1); null for a drug
+  /// prescribed by name.
+  final String? drugProductId;
+
   // --- Computed accessors ---
   String get frequency => schedule.formattedSchedule;
   String? get duration => course.formattedCourse;
@@ -988,6 +993,7 @@ class MedicationOrder {
     this.therapyCategory = TherapyCategory.medication,
     this.fluidProfile,
     this.diluentVolumeMl,
+    this.drugProductId,
     this.parentOrderId,
     this.version = 1,
     this.discontinuedAt,
@@ -1081,6 +1087,9 @@ class MedicationOrder {
       'therapyCategory': therapyCategory.name,
       'fluidProfile': fluidProfile?.toMap(),
       'diluentVolumeMl': diluentVolumeMl,
+      // Only when set, so an order prescribed by name writes nothing to a
+      // column the database may not have yet (20260911234000).
+      if (drugProductId != null) 'drugProductId': drugProductId,
       'parentOrderId': parentOrderId,
       'version': version,
       'discontinuedAt': AppDateTimeUtils.toUtcIso(discontinuedAt),
@@ -1146,6 +1155,7 @@ class MedicationOrder {
       therapyCategory: TherapyCategory.fromString(map['therapyCategory']?.toString()),
       fluidProfile: FluidProfile.tryFromMap(map['fluidProfile']),
       diluentVolumeMl: (map['diluentVolumeMl'] as num?)?.toDouble(),
+      drugProductId: map['drugProductId']?.toString(),
       parentOrderId: map['parentOrderId'],
       version: (map['version'] as num?)?.toInt() ?? 1,
       discontinuedAt: AppDateTimeUtils.parseToLocal(map['discontinuedAt']),
@@ -1183,6 +1193,7 @@ class MedicationOrder {
     TherapyCategory? therapyCategory,
     Object? fluidProfile = _unset,
     Object? diluentVolumeMl = _unset,
+    Object? drugProductId = _unset,
     String? parentOrderId,
     int? version,
     DateTime? discontinuedAt,
@@ -1222,6 +1233,7 @@ class MedicationOrder {
       diluentVolumeMl: identical(diluentVolumeMl, _unset)
           ? this.diluentVolumeMl
           : (diluentVolumeMl as num?)?.toDouble(),
+      drugProductId: identical(drugProductId, _unset) ? this.drugProductId : drugProductId as String?,
       parentOrderId: parentOrderId ?? this.parentOrderId,
       version: version ?? this.version,
       discontinuedAt: discontinuedAt ?? this.discontinuedAt,
