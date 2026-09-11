@@ -39,8 +39,6 @@ abstract class DatabaseService {
     required EncounterDisposition disposition,
     DateTime? dischargeDateTime,
     String? dischargeSummary,
-    List<String>? takeHomeMedications,
-    List<String>? verifiedChecklist,
     bool isDaycare = false,
     bool isImmediate = true,
     DateTime? scheduledAdmissionDate,
@@ -54,12 +52,14 @@ abstract class DatabaseService {
     DateTime? opdFollowUpDate,
     String? opdReason,
     String? receivingFacility,
-    String? transportMode,
-    String? escortPersonnel,
-    String? receivingPhysician,
-    String? receivingContact,
+    DispositionExecution? execution,
     required String executedById,
   });
+
+  /// Marks an external referral (a disposition order to referToHospital)
+  /// dispatched. The handover that follows goes through
+  /// [executeEncounterDischarge], which records the discharge.
+  Future<void> dispatchDispositionOrder(String dispositionOrderId);
 
   Stream<List<ClinicalEntry>> getClinicalEntriesStream(String encounterId);
   Future<String> addClinicalEntry(ClinicalEntry entry);
@@ -2650,8 +2650,6 @@ class MockDatabaseService implements DatabaseService {
     required EncounterDisposition disposition,
     DateTime? dischargeDateTime,
     String? dischargeSummary,
-    List<String>? takeHomeMedications,
-    List<String>? verifiedChecklist,
     bool isDaycare = false,
     bool isImmediate = true,
     DateTime? scheduledAdmissionDate,
@@ -2665,13 +2663,12 @@ class MockDatabaseService implements DatabaseService {
     DateTime? opdFollowUpDate,
     String? opdReason,
     String? receivingFacility,
-    String? transportMode,
-    String? escortPersonnel,
-    String? receivingPhysician,
-    String? receivingContact,
+    DispositionExecution? execution,
     required String executedById,
   }) async {
     final now = DateTime.now();
+    // The facility the order names, for a referral the dialog left blank.
+    String? orderedFacility;
 
     // 1. If linked to a disposition order, mark it executed - and, as the
     // Supabase service does, stop before anything else is written if it
@@ -2699,8 +2696,9 @@ class MockDatabaseService implements DatabaseService {
         status: 'executed',
         executedById: executedById,
         executedAt: now,
-        checklistItems: verifiedChecklist ?? act.checklistItems,
+        execution: execution,
       );
+      orderedFacility = act.receivingFacility;
       _clinicalActions.refresh();
     }
 
@@ -2883,13 +2881,39 @@ class MockDatabaseService implements DatabaseService {
         dischargeDateTime: dischargeDateTime ?? parent.dischargeDateTime ?? now,
         disposition: disposition,
         dischargedById: executedById,
-        referredHospitalName: disposition == EncounterDisposition.referToHospital ? receivingFacility : null,
+        referredHospitalName: disposition == EncounterDisposition.referToHospital
+            ? (receivingFacility ?? orderedFacility)
+            : null,
         clearReferredHospitalName: disposition != EncounterDisposition.referToHospital,
         followUpEncounterId: followUpEncId,
         clearFollowUpEncounterId: followUpEncId == null,
       );
       _encounters.refresh();
     }
+  }
+
+  @override
+  Future<void> dispatchDispositionOrder(String dispositionOrderId) async {
+    // The same checks dispatch_disposition_order makes.
+    final idx = _clinicalActions.indexWhere((a) => a.id == dispositionOrderId);
+    final act = idx >= 0 ? _clinicalActions[idx] : null;
+    if (act is! DispositionActionOrder) {
+      throw StateError('Referral order $dispositionOrderId was not found.');
+    }
+    if (act.disposition != EncounterDisposition.referToHospital) {
+      throw StateError('Only an external referral is dispatched.');
+    }
+    if (act.status != 'ordered') {
+      throw StateError('This referral is already ${act.status}.');
+    }
+    _clinicalActions[idx] = act.copyWith(
+      status: 'dispatched',
+      dispatchedAt: DateTime.now(),
+      dispatchedById: Get.isRegistered<AuthService>()
+          ? Get.find<AuthService>().currentUser?.uid
+          : null,
+    );
+    _clinicalActions.refresh();
   }
 
   @override

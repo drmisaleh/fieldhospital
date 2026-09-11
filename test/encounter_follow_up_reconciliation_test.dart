@@ -159,7 +159,13 @@ void main() {
     expect(enc.dischargedById, 'nurse_1');
   });
 
-  Future<void> placeOrder(String id, {String? onEncounter}) async {
+  Future<void> placeOrder(
+    String id, {
+    String? onEncounter,
+    EncounterDisposition disposition = EncounterDisposition.dischargeHome,
+    String? receivingFacility,
+    List<String>? checklistItems,
+  }) async {
     final encounterId = onEncounter ?? erId;
     await db.createClinicalPlanWithActions(
       plan: ClinicalPlan(
@@ -179,19 +185,32 @@ void main() {
           planId: 'plan_$id',
           createdAt: DateTime.now(),
           updatedAt: DateTime.now(),
-          disposition: EncounterDisposition.dischargeHome,
+          disposition: disposition,
+          receivingFacility: receivingFacility,
+          checklistItems: checklistItems,
         ),
       ],
     );
   }
 
-  Future<void> executeOrder(String id) => db.executeEncounterDischarge(
+  Future<void> executeOrder(
+    String id, {
+    EncounterDisposition disposition = EncounterDisposition.dischargeHome,
+    DispositionExecution? execution,
+  }) =>
+      db.executeEncounterDischarge(
         encounterId: erId,
         patientId: 'patient_1',
         dispositionOrderId: id,
-        disposition: EncounterDisposition.dischargeHome,
+        disposition: disposition,
+        execution: execution,
         executedById: 'nurse_1',
       );
+
+  Future<DispositionActionOrder> order(String id) async =>
+      (await db.getActionsForEncounterStream(erId).first)
+          .whereType<DispositionActionOrder>()
+          .firstWhere((a) => a.id == id);
 
   test('setting a disposition order executed is refused; it takes a discharge',
       () async {
@@ -224,6 +243,87 @@ void main() {
     await executeOrder('disp_4');
 
     await expectLater(executeOrder('disp_4'), throwsStateError);
+  });
+
+  test('the bedside record is kept beside the order, not over it', () async {
+    await placeOrder('disp_5', checklistItems: ['Vitals Stable (<2h)']);
+    await executeOrder(
+      'disp_5',
+      execution: const DispositionExecution(
+        conditionAtDischarge: 'Improved',
+        takeHomeMedications: ['Paracetamol 1 g PO'],
+        verifiedChecklist: ['Vital signs checked and clinically stable'],
+        checklistExceptions: 'Belongings collected by family earlier',
+      ),
+    );
+
+    final done = await order('disp_5');
+    expect(done.status, 'executed');
+    // What the clinician ordered is left as ordered.
+    expect(done.checklistItems, ['Vitals Stable (<2h)']);
+    expect(done.execution?.conditionAtDischarge, 'Improved');
+    expect(done.execution?.takeHomeMedications, ['Paracetamol 1 g PO']);
+    expect(done.execution?.checklistExceptions,
+        'Belongings collected by family earlier');
+  });
+
+  test('a referral is dispatched once, then handed over through a discharge',
+      () async {
+    await placeOrder(
+      'ref_1',
+      disposition: EncounterDisposition.referToHospital,
+      receivingFacility: 'Al-Shifa Hospital',
+    );
+
+    await db.dispatchDispositionOrder('ref_1');
+    expect((await order('ref_1')).status, 'dispatched');
+    await expectLater(db.dispatchDispositionOrder('ref_1'), throwsStateError);
+
+    await executeOrder('ref_1', disposition: EncounterDisposition.referToHospital);
+    final enc = await encounter(erId);
+    expect(enc.disposition, EncounterDisposition.referToHospital);
+    // The handover named no facility, so the order's is recorded.
+    expect(enc.referredHospitalName, 'Al-Shifa Hospital');
+    expect((await order('ref_1')).status, 'executed');
+  });
+
+  test('only a referral is dispatched', () async {
+    await placeOrder('disp_6');
+
+    await expectLater(db.dispatchDispositionOrder('disp_6'), throwsStateError);
+  });
+
+  test('a referral keeps its facility apart from its department', () {
+    final original = DispositionActionOrder(
+      id: 'ref_2',
+      patientId: 'patient_1',
+      encounterId: 'enc_1',
+      planId: 'plan_1',
+      createdAt: DateTime(2026, 9, 11),
+      updatedAt: DateTime(2026, 9, 11),
+      disposition: EncounterDisposition.referToHospital,
+      receivingFacility: 'Al-Shifa Hospital',
+      targetDepartment: 'Neurosurgery',
+      transportMode: 'ICRC Ambulance',
+      execution: const DispositionExecution(escortPersonnel: 'Nurse Only'),
+    );
+
+    final copy = DispositionActionOrder.fromMap(original.toMap());
+    expect(copy.receivingFacility, 'Al-Shifa Hospital');
+    expect(copy.targetDepartment, 'Neurosurgery');
+    expect(copy.transportMode, 'ICRC Ambulance');
+    expect(copy.execution?.escortPersonnel, 'Nurse Only');
+    expect(copy.title, 'Disposition: External Referral to Al-Shifa Hospital');
+
+    // Before receivingFacility, a referral's hospital was kept as destination,
+    // which was read as a ward.
+    final older = DispositionActionOrder.fromMap({
+      ...original.toMap(),
+      'receivingFacility': null,
+      'destination': 'Old Hospital',
+    });
+    expect(older.receivingFacility, 'Old Hospital');
+    expect(older.targetWardName, isNull);
   });
 }
 

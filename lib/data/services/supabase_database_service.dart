@@ -1605,8 +1605,6 @@ class SupabaseDatabaseService implements DatabaseService {
     required EncounterDisposition disposition,
     DateTime? dischargeDateTime,
     String? dischargeSummary,
-    List<String>? takeHomeMedications,
-    List<String>? verifiedChecklist,
     bool isDaycare = false,
     bool isImmediate = true,
     DateTime? scheduledAdmissionDate,
@@ -1620,10 +1618,7 @@ class SupabaseDatabaseService implements DatabaseService {
     DateTime? opdFollowUpDate,
     String? opdReason,
     String? receivingFacility,
-    String? transportMode,
-    String? escortPersonnel,
-    String? receivingPhysician,
-    String? receivingContact,
+    DispositionExecution? execution,
     required String executedById,
   }) async {
     // One transaction in the database: execute_encounter_discharge executes
@@ -1633,8 +1628,8 @@ class SupabaseDatabaseService implements DatabaseService {
     // takes the patient from the encounter and the author from auth.uid(), so
     // patientId and executedById are not sent.
     //
-    // Not stored anywhere yet: takeHomeMedications, transportMode,
-    // escortPersonnel, receivingPhysician and receivingContact.
+    // What was confirmed at the bedside travels as p_execution and is kept on
+    // the order beside what was ordered.
     try {
       await _db.rpc('execute_encounter_discharge', params: {
         'p_encounter_id': encounterId,
@@ -1643,7 +1638,7 @@ class SupabaseDatabaseService implements DatabaseService {
             (dispositionOrderId?.isNotEmpty ?? false) ? dispositionOrderId : null,
         'p_discharged_at': AppDateTimeUtils.toUtcIso(dischargeDateTime),
         'p_discharge_summary': dischargeSummary,
-        'p_checklist': verifiedChecklist,
+        'p_execution': execution?.toMap(),
         'p_is_daycare': isDaycare,
         'p_is_immediate': isImmediate,
         'p_scheduled_admission_at': AppDateTimeUtils.toUtcIso(scheduledAdmissionDate),
@@ -1658,6 +1653,19 @@ class SupabaseDatabaseService implements DatabaseService {
       });
     } on PostgrestException catch (e) {
       throw StateError('${e.message} The discharge was not carried out.');
+    }
+  }
+
+  @override
+  Future<void> dispatchDispositionOrder(String dispositionOrderId) async {
+    // Through dispatch_disposition_order: nurses dispatch referrals, and
+    // actions_update would silently ignore the status change from them.
+    try {
+      await _db.rpc('dispatch_disposition_order', params: {
+        'p_action_id': dispositionOrderId,
+      });
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
     }
   }
 

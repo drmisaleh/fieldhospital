@@ -7410,6 +7410,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
       case 'completed':
         statusColor = const Color(0xFF10B981);
         break;
+      case 'dispatched':
       case 'in_transit':
       case 'intransit':
       case 'in_progress':
@@ -7498,8 +7499,45 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
             _buildDetailRow(context, LucideIcons.activity, 'Condition at Disposition', order.conditionAtDisposition!),
             const SizedBox(height: 8),
           ],
+          if (order.receivingFacility != null && order.receivingFacility!.isNotEmpty) ...[
+            _buildDetailRow(context, LucideIcons.landmark, 'Receiving Facility', order.receivingFacility!),
+            const SizedBox(height: 8),
+          ],
           if (order.targetDepartment != null && order.targetDepartment!.isNotEmpty) ...[
-            _buildDetailRow(context, LucideIcons.landmark, 'Target Department / Facility', order.targetDepartment!),
+            _buildDetailRow(context, LucideIcons.building2, 'Target Department', order.targetDepartment!),
+            const SizedBox(height: 8),
+          ],
+          if (isReferral && order.transferReason != null && order.transferReason!.isNotEmpty) ...[
+            _buildDetailRow(context, LucideIcons.helpCircle, 'Referral Reason', order.transferReason!),
+            const SizedBox(height: 8),
+          ],
+          if (isReferral && (order.transportMode != null || order.escortPersonnel != null)) ...[
+            _buildDetailRow(
+              context,
+              LucideIcons.ambulance,
+              'Transport & Escort',
+              [
+                ?order.transportMode,
+                if (order.escortPersonnel != null) 'Escort: ${order.escortPersonnel}',
+              ].join(' • '),
+            ),
+            const SizedBox(height: 8),
+          ],
+          if (isReferral &&
+              (order.receivingPhysician?.isNotEmpty == true ||
+                  order.receivingContact?.isNotEmpty == true)) ...[
+            _buildDetailRow(
+              context,
+              LucideIcons.userCheck,
+              'Receiving Contact',
+              [order.receivingPhysician, order.receivingContact]
+                  .where((s) => s != null && s.isNotEmpty)
+                  .join(' • '),
+            ),
+            const SizedBox(height: 8),
+          ],
+          if (isReferral && order.enRouteSupport?.isNotEmpty == true) ...[
+            _buildDetailRow(context, LucideIcons.activity, 'En-route Support', order.enRouteSupport!),
             const SizedBox(height: 8),
           ],
           if (order.targetWardName != null && order.targetWardName!.isNotEmpty) ...[
@@ -7585,6 +7623,12 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
             const SizedBox(height: 8),
           ],
 
+          // What was confirmed at the bedside, beside what was ordered above.
+          if (order.execution != null) ...[
+            _buildDispositionExecutionBox(context, order),
+            const SizedBox(height: 8),
+          ],
+
           // Interactive Action & Status Buttons
           const SizedBox(height: 6),
           const Divider(height: 1),
@@ -7630,22 +7674,25 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                 if (isReferral && order.status == 'ordered')
                   ElevatedButton.icon(
                     icon: const Icon(LucideIcons.ambulance, size: 14),
-                    label: const Text('Mark In Transit'),
+                    label: const Text('Mark Dispatched'),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFF3B82F6),
                       foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                     ),
                     onPressed: () async {
-                      await patientCtrl.patientRepo.db.updateActionStatus(
-                        collectionName: order.actionCategory.collectionName,
-                        actionId: order.id,
-                        newStatus: 'in_transit',
-                      );
-                      Get.snackbar('Transfer Status', 'Referral marked In-Transit');
+                      try {
+                        await patientCtrl.patientRepo.db
+                            .dispatchDispositionOrder(order.id);
+                        Get.snackbar('Referral', 'Referral marked dispatched');
+                      } catch (e) {
+                        Get.snackbar('Dispatch Error', '$e');
+                      }
                     },
                   ),
-                if (isReferral && order.status == 'in_transit')
+                // 'in_transit' is what dispatch was called before.
+                if (isReferral &&
+                    (order.status == 'dispatched' || order.status == 'in_transit'))
                   ElevatedButton.icon(
                     icon: const Icon(LucideIcons.checkCheck, size: 14),
                     label: const Text('Confirm Handover Complete'),
@@ -7688,6 +7735,100 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
               ],
             ],
           ),
+        ],
+      ),
+    );
+  }
+
+  /// The bedside record kept when a disposition order was carried out.
+  Widget _buildDispositionExecutionBox(
+    BuildContext context,
+    DispositionActionOrder order,
+  ) {
+    final done = order.execution!;
+    final authCtrl = Get.find<AuthController>();
+    const green = Color(0xFF10B981);
+    final heading = StringBuffer('Carried out');
+    if (order.executedById != null) {
+      heading.write(' by ${authCtrl.getUserName(order.executedById!)}');
+    }
+    if (order.executedAt != null) {
+      heading.write(' • ${DateFormat("MMM dd, yyyy • HH:mm").format(order.executedAt!)}');
+    }
+    final verified = done.verifiedChecklist ?? const <String>[];
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: green.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: green.withValues(alpha: 0.3)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(LucideIcons.clipboardCheck, size: 14, color: green),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  heading.toString(),
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: green),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (done.conditionAtDischarge != null) ...[
+            _buildDetailRow(context, LucideIcons.activity, 'Condition at Discharge', done.conditionAtDischarge!),
+            const SizedBox(height: 6),
+          ],
+          if (done.receivingFacility != null) ...[
+            _buildDetailRow(context, LucideIcons.landmark, 'Handed Over To', done.receivingFacility!),
+            const SizedBox(height: 6),
+          ],
+          if (done.transportMode != null || done.escortPersonnel != null) ...[
+            _buildDetailRow(
+              context,
+              LucideIcons.ambulance,
+              'Transport & Escort',
+              [
+                ?done.transportMode,
+                if (done.escortPersonnel != null) 'Escort: ${done.escortPersonnel}',
+                if (done.enRouteSupport != null) done.enRouteSupport!,
+              ].join(' • '),
+            ),
+            const SizedBox(height: 6),
+          ],
+          if (done.receivingPhysician != null || done.receivingContact != null) ...[
+            _buildDetailRow(
+              context,
+              LucideIcons.userCheck,
+              'Received By',
+              [?done.receivingPhysician, ?done.receivingContact].join(' • '),
+            ),
+            const SizedBox(height: 6),
+          ],
+          if (done.takeHomeMedications?.isNotEmpty == true) ...[
+            _buildDetailRow(context, LucideIcons.pill, 'Take-Home Medications Given', done.takeHomeMedications!.join(', ')),
+            const SizedBox(height: 6),
+          ],
+          if (done.instructions != null) ...[
+            _buildDetailRow(context, LucideIcons.fileText, 'Instructions Given', done.instructions!),
+            const SizedBox(height: 6),
+          ],
+          _buildDetailRow(
+            context,
+            LucideIcons.listChecks,
+            'Bedside Checklist',
+            verified.isEmpty ? 'Not verified' : verified.join(', '),
+          ),
+          if (done.checklistExceptions != null) ...[
+            const SizedBox(height: 6),
+            _buildDetailRow(context, LucideIcons.alertTriangle, 'Checklist Exceptions', done.checklistExceptions!),
+          ],
         ],
       ),
     );

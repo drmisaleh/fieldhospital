@@ -231,17 +231,8 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
   final _followUpTitleController = TextEditingController();
   DateTime? _followUpTargetDate;
 
-  // Referral form controllers & state
-  final _referralHospitalCtrl = TextEditingController();
-  final _referralDeptCtrl = TextEditingController();
-  final _referralReasonCtrl = TextEditingController();
-  String _referralTransportMode = 'ICRC Ambulance';
-  String _referralEscort = 'Paramedic';
-  final _referralReceivingDoctorCtrl = TextEditingController();
-  final _referralReceivingPhoneCtrl = TextEditingController();
-  final _referralEnRouteSupportCtrl = TextEditingController();
-
-  // Rich Disposition form controllers & state
+  // Rich Disposition form controllers & state. External referral is a
+  // disposition to referToHospital, so its fields live here too.
   EncounterDisposition _selectedDisposition = EncounterDisposition.dischargeHome;
   bool _dispositionIsImmediate = true;
   String _dispositionCondition = 'Stable';
@@ -358,12 +349,6 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         'dispositionEnRouteSupport': _dispositionEnRouteSupportCtrl,
         'dispositionReceivingDoctor': _dispositionReceivingDoctorCtrl,
         'dispositionReceivingPhone': _dispositionReceivingPhoneCtrl,
-        'referralHospital': _referralHospitalCtrl,
-        'referralDept': _referralDeptCtrl,
-        'referralReason': _referralReasonCtrl,
-        'referralEnRouteSupport': _referralEnRouteSupportCtrl,
-        'referralReceivingDoctor': _referralReceivingDoctorCtrl,
-        'referralReceivingPhone': _referralReceivingPhoneCtrl,
       };
 
   /// Everything the clinician can change, except the section (the URL's).
@@ -466,8 +451,6 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
       ..addAll(read('takeHomeMeds', List.of(_takeHomeMeds)));
     _dispositionTransportMode = read('transportMode', _dispositionTransportMode);
     _dispositionEscort = read('escort', _dispositionEscort);
-    _referralTransportMode = read('referralTransportMode', _referralTransportMode);
-    _referralEscort = read('referralEscort', _referralEscort);
     _chkDischargeVitalsStable = read('chkVitalsStable', _chkDischargeVitalsStable);
     _chkDischargeLinesRemoved = read('chkLinesRemoved', _chkDischargeLinesRemoved);
     _chkDischargeMedsExplained = read('chkMedsExplained', _chkDischargeMedsExplained);
@@ -550,10 +533,17 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
   @override
   void initState() {
     super.initState();
-    _selectedCategory = widget.initialCategory;
+    // External referral is a disposition order to referToHospital; a link
+    // naming the referral section opens that form.
+    if (widget.initialCategory == ActionCategory.referral) {
+      _selectedCategory = ActionCategory.disposition;
+      _selectedDisposition = EncounterDisposition.referToHospital;
+    } else {
+      _selectedCategory = widget.initialCategory;
+    }
     _selectedPlanType =
         widget.initialPlanType ??
-        (widget.initialCategory == ActionCategory.disposition
+        (_selectedCategory == ActionCategory.disposition
             ? PlanType.dischargePlan
             : PlanType.initialManagement);
     _titleController.text = _selectedPlanType.displayName;
@@ -707,12 +697,6 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     _nursingInstructionController.dispose();
     _nursingNotesController.dispose();
     _followUpTitleController.dispose();
-    _referralHospitalCtrl.dispose();
-    _referralDeptCtrl.dispose();
-    _referralReasonCtrl.dispose();
-    _referralReceivingDoctorCtrl.dispose();
-    _referralReceivingPhoneCtrl.dispose();
-    _referralEnRouteSupportCtrl.dispose();
     _dispositionInstructionsCtrl.dispose();
     _dispositionSummaryCtrl.dispose();
     _dispositionHospitalCtrl.dispose();
@@ -2172,43 +2156,24 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         _followUpTitleController.clear();
         break;
 
+      // External referral is a disposition order to referToHospital. The
+      // referral chip opens the disposition form, so the section never
+      // arrives here on its own.
       case ActionCategory.referral:
-        newAction = ReferralActionOrder(
-          id: '',
-          patientId: widget.patientId,
-          encounterId: widget.encounterId,
-          planId: '',
-          requestedBy: clinicianName,
-          requestedById: clinicianId,
-          createdAt: now,
-          updatedAt: now,
-          targetFacility: _referralHospitalCtrl.text.trim().isNotEmpty
-              ? _referralHospitalCtrl.text.trim()
-              : 'External Referral Facility',
-          targetDepartment: _referralDeptCtrl.text.trim().isNotEmpty
-              ? _referralDeptCtrl.text.trim()
-              : 'Emergency / Surgery',
-          clinicalSummary: _referralReasonCtrl.text.trim().isNotEmpty
-              ? _referralReasonCtrl.text.trim()
-              : 'Referral for specialized tertiary management',
-          reason: _referralReasonCtrl.text.trim().isNotEmpty
-              ? _referralReasonCtrl.text.trim()
-              : 'Specialized Care',
-          transportMode: _referralTransportMode,
-          escortPersonnel: _referralEscort,
-          enRouteSupport: _referralEnRouteSupportCtrl.text.trim().isNotEmpty
-              ? _referralEnRouteSupportCtrl.text.trim()
-              : null,
-          receivingPhysician: _referralReceivingDoctorCtrl.text.trim().isNotEmpty
-              ? _referralReceivingDoctorCtrl.text.trim()
-              : null,
-          receivingContact: _referralReceivingPhoneCtrl.text.trim().isNotEmpty
-              ? _referralReceivingPhoneCtrl.text.trim()
-              : null,
-        );
-        break;
-
       case ActionCategory.disposition:
+        String? text(TextEditingController c) =>
+            c.text.trim().isNotEmpty ? c.text.trim() : null;
+        final isReferral =
+            _selectedDisposition == EncounterDisposition.referToHospital;
+        if (isReferral && text(_dispositionHospitalCtrl) == null) {
+          Get.snackbar(
+            'Validation Error',
+            'Name the receiving facility for the referral',
+          );
+          return;
+        }
+        String? receivingFacility;
+        String? transferReason;
         String? targetDepartment;
         String? wardNumber;
         String? bedNumber;
@@ -2256,15 +2221,11 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                 : null;
             break;
           case EncounterDisposition.referToHospital:
-            targetDepartment = _dispositionDeptCtrl.text.trim().isNotEmpty
-                ? _dispositionDeptCtrl.text.trim()
-                : (_dispositionHospitalCtrl.text.trim().isNotEmpty
-                    ? _dispositionHospitalCtrl.text.trim()
-                    : 'External Facility');
-            if (_dispositionReasonCtrl.text.trim().isNotEmpty) {
-              instructions =
-                  '${instructions != null ? "$instructions\n" : ""}Reason: ${_dispositionReasonCtrl.text.trim()}';
-            }
+            // Facility and department are separate fields now; the
+            // department used to stand in for a missing facility.
+            receivingFacility = text(_dispositionHospitalCtrl);
+            targetDepartment = text(_dispositionDeptCtrl);
+            transferReason = text(_dispositionReasonCtrl);
             break;
           case EncounterDisposition.scheduleOpd:
             clinicId = _dispositionClinic?.id;
@@ -2294,9 +2255,8 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
           targetWardId: _dispositionWard?.id ?? _dispositionWardId,
           targetWardName: wardNumber,
           bedNumber: bedNumber,
-          transferReason: _dispositionTransferReasonCtrl.text.trim().isNotEmpty
-              ? _dispositionTransferReasonCtrl.text.trim()
-              : null,
+          transferReason:
+              transferReason ?? text(_dispositionTransferReasonCtrl),
           targetClinicId: clinicId,
           targetClinicName: clinicName,
           followUpDate: followUpDate,
@@ -2312,6 +2272,15 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
             if (_chkDischargeMedsExplained) 'Take-Home Meds Explained',
             if (_chkDischargeFollowUpCommunicated) 'Follow-up Plan Communicated',
           ],
+          receivingFacility: receivingFacility,
+          transportMode: isReferral ? _dispositionTransportMode : null,
+          escortPersonnel: isReferral ? _dispositionEscort : null,
+          enRouteSupport:
+              isReferral ? text(_dispositionEnRouteSupportCtrl) : null,
+          receivingPhysician:
+              isReferral ? text(_dispositionReceivingDoctorCtrl) : null,
+          receivingContact:
+              isReferral ? text(_dispositionReceivingPhoneCtrl) : null,
         );
         break;
 
@@ -2483,9 +2452,6 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         _addCurrentAction();
       } else if (_selectedCategory == ActionCategory.surgery &&
           _surgeryProcedureController.text.trim().isNotEmpty) {
-        _addCurrentAction();
-      } else if (_selectedCategory == ActionCategory.referral &&
-          _referralHospitalCtrl.text.trim().isNotEmpty) {
         _addCurrentAction();
       } else if (_selectedCategory == ActionCategory.disposition) {
         _addCurrentAction();
@@ -2739,7 +2705,18 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                   child: ListView(
                     scrollDirection: Axis.horizontal,
                     children: ActionCategory.values.map((cat) {
-                      final isSelected = cat == _selectedCategory;
+                      // External Referral is the disposition form with
+                      // referToHospital chosen; the two chips share it.
+                      final isReferralForm =
+                          _selectedCategory == ActionCategory.disposition &&
+                          _selectedDisposition ==
+                              EncounterDisposition.referToHospital;
+                      final isSelected = switch (cat) {
+                        ActionCategory.referral => isReferralForm,
+                        ActionCategory.disposition =>
+                          _selectedCategory == cat && !isReferralForm,
+                        _ => cat == _selectedCategory,
+                      };
                       return Padding(
                         padding: const EdgeInsets.only(right: 8),
                         child: ChoiceChip(
@@ -2751,8 +2728,20 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                           label: Text(cat.displayName),
                           selected: isSelected,
                           selectedColor: cat.color,
-                          onSelected: (_) =>
-                              setState(() => _selectedCategory = cat),
+                          onSelected: (_) => setState(() {
+                            if (cat == ActionCategory.referral) {
+                              _selectedCategory = ActionCategory.disposition;
+                              _selectedDisposition =
+                                  EncounterDisposition.referToHospital;
+                            } else {
+                              if (cat == ActionCategory.disposition &&
+                                  isReferralForm) {
+                                _selectedDisposition =
+                                    EncounterDisposition.dischargeHome;
+                              }
+                              _selectedCategory = cat;
+                            }
+                          }),
                         ),
                       );
                     }).toList(),
@@ -4960,205 +4949,11 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
           ],
         );
 
+      // The referral chip opens the disposition form (referToHospital).
       case ActionCategory.referral:
-        return _buildReferralForm(isDark);
-
       case ActionCategory.disposition:
         return _buildDispositionForm(isDark);
     }
-  }
-
-  Widget _buildReferralForm(bool isDark) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              flex: 3,
-              child: TextField(
-                controller: _referralHospitalCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Receiving Referral Facility / Hospital *',
-                  hintText: 'e.g. Al-Shifa Hospital, ICRC Specialized Trauma Center',
-                  prefixIcon: Icon(LucideIcons.landmark, size: 18),
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              flex: 2,
-              child: TextField(
-                controller: _referralDeptCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Target Department / Specialty',
-                  hintText: 'e.g. Neurosurgery ICU, Burns Unit',
-                  prefixIcon: Icon(LucideIcons.building2, size: 18),
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        TextField(
-          controller: _referralReasonCtrl,
-          maxLines: 2,
-          decoration: const InputDecoration(
-            labelText: 'Referral Indication & Medical Handover *',
-            hintText:
-                'e.g. Patient requires advanced surgical intervention unavailable locally.',
-            prefixIcon: Icon(LucideIcons.fileText, size: 18),
-            border: OutlineInputBorder(),
-            isDense: true,
-          ),
-        ),
-        const SizedBox(height: 10),
-        // Logistics Box
-        Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF0F172A) : Colors.white,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: const Color(0xFFD97706).withValues(alpha: 0.3),
-            ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Row(
-                children: [
-                  Icon(LucideIcons.truck, size: 16, color: Color(0xFFD97706)),
-                  SizedBox(width: 8),
-                  Text(
-                    'Transport & Escort Logistics',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      color: Color(0xFFD97706),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: DropdownButtonFormField<String>(
-                      value: _referralTransportMode,
-                      decoration: const InputDecoration(
-                        labelText: 'Transport Mode',
-                        border: OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                      items: const [
-                        DropdownMenuItem(
-                          value: 'ICRC Ambulance',
-                          child: Text('ICRC Ambulance'),
-                        ),
-                        DropdownMenuItem(
-                          value: 'Civil Defense / Red Crescent',
-                          child: Text('Civil / Red Crescent'),
-                        ),
-                        DropdownMenuItem(
-                          value: 'Air Medical Evacuation',
-                          child: Text('Air Medical Evacuation'),
-                        ),
-                        DropdownMenuItem(
-                          value: 'Private Transport / Family',
-                          child: Text('Private / Family'),
-                        ),
-                      ],
-                      onChanged: (val) => setState(
-                        () => _referralTransportMode = val ?? 'ICRC Ambulance',
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: DropdownButtonFormField<String>(
-                      value: _referralEscort,
-                      decoration: const InputDecoration(
-                        labelText: 'Medical Escort',
-                        border: OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                      items: const [
-                        DropdownMenuItem(
-                          value: 'Doctor & Nurse',
-                          child: Text('Doctor & Nurse'),
-                        ),
-                        DropdownMenuItem(
-                          value: 'Nurse Only',
-                          child: Text('Nurse Only'),
-                        ),
-                        DropdownMenuItem(
-                          value: 'Paramedic',
-                          child: Text('Paramedic'),
-                        ),
-                        DropdownMenuItem(
-                          value: 'Family Only',
-                          child: Text('Family Only'),
-                        ),
-                        DropdownMenuItem(
-                          value: 'None',
-                          child: Text('None (Self)'),
-                        ),
-                      ],
-                      onChanged: (val) =>
-                          setState(() => _referralEscort = val ?? 'Paramedic'),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _referralReceivingDoctorCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Receiving Physician Name',
-                        prefixIcon: Icon(LucideIcons.userCheck, size: 16),
-                        border: OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: TextField(
-                      controller: _referralReceivingPhoneCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Receiving Contact / Radio Frequency',
-                        prefixIcon: Icon(LucideIcons.phone, size: 16),
-                        border: OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _referralEnRouteSupportCtrl,
-                decoration: const InputDecoration(
-                  labelText:
-                      'En Route Life Support & Equipment (O2, Monitor, Infusions)',
-                  prefixIcon: Icon(LucideIcons.activity, size: 16),
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
   }
 
   Widget _buildDispositionForm(bool isDark) {
@@ -5689,29 +5484,18 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                   children: [
                     Expanded(
                       child: DropdownButtonFormField<String>(
-                        value: _dispositionTransportMode,
+                        value: kReferralTransportModes
+                                .contains(_dispositionTransportMode)
+                            ? _dispositionTransportMode
+                            : kReferralTransportModes.first,
                         decoration: const InputDecoration(
                           labelText: 'Transport Mode',
                           border: OutlineInputBorder(),
                           isDense: true,
                         ),
-                        items: const [
-                          DropdownMenuItem(
-                            value: 'ICRC Ambulance',
-                            child: Text('ICRC Ambulance'),
-                          ),
-                          DropdownMenuItem(
-                            value: 'Civil Defense / Red Crescent',
-                            child: Text('Civil / Red Crescent'),
-                          ),
-                          DropdownMenuItem(
-                            value: 'Air Medical Evacuation',
-                            child: Text('Air Medical Evacuation'),
-                          ),
-                          DropdownMenuItem(
-                            value: 'Private Transport / Family',
-                            child: Text('Private / Family'),
-                          ),
+                        items: [
+                          for (final mode in kReferralTransportModes)
+                            DropdownMenuItem(value: mode, child: Text(mode)),
                         ],
                         onChanged: (val) => setState(
                           () =>
@@ -5723,33 +5507,17 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                     const SizedBox(width: 10),
                     Expanded(
                       child: DropdownButtonFormField<String>(
-                        value: _dispositionEscort,
+                        value: kReferralEscorts.contains(_dispositionEscort)
+                            ? _dispositionEscort
+                            : kReferralEscorts.first,
                         decoration: const InputDecoration(
                           labelText: 'Medical Escort',
                           border: OutlineInputBorder(),
                           isDense: true,
                         ),
-                        items: const [
-                          DropdownMenuItem(
-                            value: 'Doctor & Nurse',
-                            child: Text('Doctor & Nurse'),
-                          ),
-                          DropdownMenuItem(
-                            value: 'Nurse Only',
-                            child: Text('Nurse Only'),
-                          ),
-                          DropdownMenuItem(
-                            value: 'Paramedic',
-                            child: Text('Paramedic'),
-                          ),
-                          DropdownMenuItem(
-                            value: 'Family Only',
-                            child: Text('Family Only'),
-                          ),
-                          DropdownMenuItem(
-                            value: 'None',
-                            child: Text('None (Self)'),
-                          ),
+                        items: [
+                          for (final escort in kReferralEscorts)
+                            DropdownMenuItem(value: escort, child: Text(escort)),
                         ],
                         onChanged: (val) => setState(
                           () => _dispositionEscort = val ?? 'Paramedic',

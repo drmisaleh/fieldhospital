@@ -77,8 +77,6 @@ class ServiceProvider extends GetxController {
     required EncounterDisposition disposition,
     DateTime? dischargeDateTime,
     String? dischargeSummary,
-    List<String>? takeHomeMedications,
-    List<String>? verifiedChecklist,
     bool isDaycare = false,
     bool isImmediate = true,
     DateTime? scheduledAdmissionDate,
@@ -92,10 +90,7 @@ class ServiceProvider extends GetxController {
     DateTime? opdFollowUpDate,
     String? opdReason,
     String? receivingFacility,
-    String? transportMode,
-    String? escortPersonnel,
-    String? receivingPhysician,
-    String? receivingContact,
+    DispositionExecution? execution,
     required String executedById,
   }) => _db.executeEncounterDischarge(
     encounterId: encounterId,
@@ -104,8 +99,6 @@ class ServiceProvider extends GetxController {
     disposition: disposition,
     dischargeDateTime: dischargeDateTime,
     dischargeSummary: dischargeSummary,
-    takeHomeMedications: takeHomeMedications,
-    verifiedChecklist: verifiedChecklist,
     isDaycare: isDaycare,
     isImmediate: isImmediate,
     scheduledAdmissionDate: scheduledAdmissionDate,
@@ -119,10 +112,7 @@ class ServiceProvider extends GetxController {
     opdFollowUpDate: opdFollowUpDate,
     opdReason: opdReason,
     receivingFacility: receivingFacility,
-    transportMode: transportMode,
-    escortPersonnel: escortPersonnel,
-    receivingPhysician: receivingPhysician,
-    receivingContact: receivingContact,
+    execution: execution,
     executedById: executedById,
   );
 }
@@ -239,8 +229,6 @@ class DelegatingDatabaseService implements DatabaseService {
     required EncounterDisposition disposition,
     DateTime? dischargeDateTime,
     String? dischargeSummary,
-    List<String>? takeHomeMedications,
-    List<String>? verifiedChecklist,
     bool isDaycare = false,
     bool isImmediate = true,
     DateTime? scheduledAdmissionDate,
@@ -254,10 +242,7 @@ class DelegatingDatabaseService implements DatabaseService {
     DateTime? opdFollowUpDate,
     String? opdReason,
     String? receivingFacility,
-    String? transportMode,
-    String? escortPersonnel,
-    String? receivingPhysician,
-    String? receivingContact,
+    DispositionExecution? execution,
     required String executedById,
   }) =>
       _sp.db.executeEncounterDischarge(
@@ -267,8 +252,6 @@ class DelegatingDatabaseService implements DatabaseService {
         disposition: disposition,
         dischargeDateTime: dischargeDateTime,
         dischargeSummary: dischargeSummary,
-        takeHomeMedications: takeHomeMedications,
-        verifiedChecklist: verifiedChecklist,
         isDaycare: isDaycare,
         isImmediate: isImmediate,
         scheduledAdmissionDate: scheduledAdmissionDate,
@@ -282,12 +265,13 @@ class DelegatingDatabaseService implements DatabaseService {
         opdFollowUpDate: opdFollowUpDate,
         opdReason: opdReason,
         receivingFacility: receivingFacility,
-        transportMode: transportMode,
-        escortPersonnel: escortPersonnel,
-        receivingPhysician: receivingPhysician,
-        receivingContact: receivingContact,
+        execution: execution,
         executedById: executedById,
       );
+
+  @override
+  Future<void> dispatchDispositionOrder(String dispositionOrderId) =>
+      _sp.db.dispatchDispositionOrder(dispositionOrderId);
 
   @override
   Stream<List<ClinicalEntry>> getClinicalEntriesStream(String encounterId) =>

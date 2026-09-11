@@ -107,7 +107,7 @@ class ClinicalPlanTemplates {
       final parts = <String>[];
       for (final r in referrals) {
         final trans = r.transportMode != null ? ' via ${r.transportMode}' : '';
-        parts.add('Referral to ${r.targetFacility}${r.targetDepartment != null ? " (${r.targetDepartment})" : ""}$trans');
+        parts.add('Referral to ${r.targetFacility}${r.targetDepartment.isNotEmpty ? " (${r.targetDepartment})" : ""}$trans');
       }
       for (final d in dispositions) {
         final cond = d.conditionAtDisposition != null && d.conditionAtDisposition!.isNotEmpty
@@ -131,7 +131,9 @@ class ClinicalPlanTemplates {
             parts.add('Internal Transfer to ${d.targetWardName ?? d.targetDepartment ?? "Unit"}${d.bedNumber != null ? " (Bed ${d.bedNumber})" : ""}${d.transferReason != null && d.transferReason!.isNotEmpty ? " [Reason: ${d.transferReason}]" : ""}$cond');
             break;
           case EncounterDisposition.referToHospital:
-            parts.add('Referral to ${d.targetDepartment ?? "External Facility"}$cond');
+            final dept = d.targetDepartment != null ? ' (${d.targetDepartment})' : '';
+            final via = d.transportMode != null ? ' via ${d.transportMode}' : '';
+            parts.add('Referral to ${d.receivingFacility ?? "External Facility"}$dept$via$cond');
             break;
           case EncounterDisposition.scheduleOpd:
             parts.add('OPD Follow-up at ${d.targetClinicName ?? "Outpatient Clinic"}${d.scheduledDate != null ? " on ${d.scheduledDate!.toLocal().toString().split(" ")[0]}" : (d.followUpDate != null ? " on ${d.followUpDate!.toLocal().toString().split(" ")[0]}" : "")}$cond');

@@ -67,6 +67,8 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
   final _bedCtrl = TextEditingController();
   final _opdReasonCtrl = TextEditingController();
   final _medicationsCtrl = TextEditingController();
+  final _enRouteCtrl = TextEditingController();
+  final _checklistReasonCtrl = TextEditingController();
 
   // Inpatient Admission / Transfer fields
   bool _isImmediate = true;
@@ -76,7 +78,7 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
 
   // Referral fields
   String _transportMode = 'ICRC Ambulance';
-  String _escortPersonnel = 'Nurse';
+  String _escortPersonnel = 'Nurse Only';
 
   // OPD Follow-up fields
   OutpatientClinic? _selectedClinic;
@@ -85,14 +87,15 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
   // Condition at discharge
   String _conditionAtDischarge = 'Stable';
 
-  // Verification Checklist items
+  // Verification Checklist items. Unticked to start: ticking an item is the
+  // verification, and any left unticked needs a reason before finalizing.
   final Map<String, bool> _checklist = {
-    'Vital signs checked and clinically stable': true,
-    'IV lines, catheters, or drains removed or secured': true,
-    'Surgical wounds & dressings inspected and clean': true,
-    'Prescriptions and medications dispensed / explained': true,
-    'Personal belongings & ID returned to patient / family': true,
-    'Red flag symptoms and return precautions reviewed': true,
+    'Vital signs checked and clinically stable': false,
+    'IV lines, catheters, or drains removed or secured': false,
+    'Surgical wounds & dressings inspected and clean': false,
+    'Prescriptions and medications dispensed / explained': false,
+    'Personal belongings & ID returned to patient / family': false,
+    'Red flag symptoms and return precautions reviewed': false,
   };
 
   bool _isExecuting = false;
@@ -116,7 +119,17 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
       _targetDeptCtrl.text = order.targetDepartment ?? '';
       _transferReasonCtrl.text = order.transferReason ?? '';
       _bedCtrl.text = order.bedNumber ?? '';
-      _hospitalCtrl.text = order.targetDepartment ?? '';
+      _hospitalCtrl.text = order.receivingFacility ?? '';
+      _receivingDocCtrl.text = order.receivingPhysician ?? '';
+      _receivingContactCtrl.text = order.receivingContact ?? '';
+      _enRouteCtrl.text = order.enRouteSupport ?? '';
+      // An older value outside the shared lists would crash the dropdown.
+      if (kReferralTransportModes.contains(order.transportMode)) {
+        _transportMode = order.transportMode!;
+      }
+      if (kReferralEscorts.contains(order.escortPersonnel)) {
+        _escortPersonnel = order.escortPersonnel!;
+      }
       _instructionsCtrl.text = order.instructions ?? '';
       _summaryCtrl.text = order.dischargeSummary ?? '';
       if (order.takeHomeMedications != null && order.takeHomeMedications!.isNotEmpty) {
@@ -152,6 +165,8 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
     _bedCtrl.dispose();
     _opdReasonCtrl.dispose();
     _medicationsCtrl.dispose();
+    _enRouteCtrl.dispose();
+    _checklistReasonCtrl.dispose();
     super.dispose();
   }
 
@@ -617,13 +632,13 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
                     border: OutlineInputBorder(),
                     isDense: true,
                   ),
-                  items: const [
-                    DropdownMenuItem(value: 'ICRC Ambulance', child: Text('ICRC Ambulance')),
-                    DropdownMenuItem(value: 'Civil Ambulance', child: Text('Civil Ambulance')),
-                    DropdownMenuItem(value: 'Air Medical Evacuation', child: Text('Air Medical Evacuation')),
-                    DropdownMenuItem(value: 'Private Vehicle / Family', child: Text('Private Vehicle / Family')),
+                  items: [
+                    for (final mode in kReferralTransportModes)
+                      DropdownMenuItem(value: mode, child: Text(mode)),
                   ],
-                  onChanged: (val) => setState(() => _transportMode = val ?? 'ICRC Ambulance'),
+                  onChanged: (val) => setState(
+                    () => _transportMode = val ?? kReferralTransportModes.first,
+                  ),
                 ),
               ),
               const SizedBox(width: 12),
@@ -635,14 +650,12 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
                     border: OutlineInputBorder(),
                     isDense: true,
                   ),
-                  items: const [
-                    DropdownMenuItem(value: 'Doctor & Nurse', child: Text('Doctor & Nurse')),
-                    DropdownMenuItem(value: 'Nurse', child: Text('Nurse')),
-                    DropdownMenuItem(value: 'Paramedic', child: Text('Paramedic')),
-                    DropdownMenuItem(value: 'Family Only', child: Text('Family Only')),
-                    DropdownMenuItem(value: 'None', child: Text('None')),
+                  items: [
+                    for (final escort in kReferralEscorts)
+                      DropdownMenuItem(value: escort, child: Text(escort)),
                   ],
-                  onChanged: (val) => setState(() => _escortPersonnel = val ?? 'Nurse'),
+                  onChanged: (val) =>
+                      setState(() => _escortPersonnel = val ?? 'Nurse Only'),
                 ),
               ),
             ],
@@ -672,6 +685,15 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: 12),
+          TextFormField(
+            controller: _enRouteCtrl,
+            decoration: const InputDecoration(
+              labelText: 'En-route Support (O2, monitor, infusions)',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
           ),
         ],
       ),
@@ -833,6 +855,21 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
               onChanged: (val) => setState(() => _checklist[item] = val ?? false),
             );
           }),
+          if (completedCount < _checklist.length) ...[
+            const SizedBox(height: 8),
+            TextFormField(
+              controller: _checklistReasonCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Reason for the unchecked items *',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+              maxLines: 2,
+              validator: (v) => (v == null || v.trim().isEmpty)
+                  ? 'Say why these items were not verified'
+                  : null,
+            ),
+          ],
         ],
       ),
     );
@@ -935,6 +972,27 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
         .map((e) => e.key)
         .toList();
 
+    // What was confirmed here, kept on the order beside what was ordered.
+    String? text(TextEditingController c) =>
+        c.text.trim().isNotEmpty ? c.text.trim() : null;
+    final isReferral =
+        _selectedDisposition == EncounterDisposition.referToHospital;
+    final execution = DispositionExecution(
+      conditionAtDischarge: _conditionAtDischarge,
+      instructions: text(_instructionsCtrl),
+      takeHomeMedications: medsList.isNotEmpty ? medsList : null,
+      verifiedChecklist: verifiedItems,
+      checklistExceptions: verifiedItems.length < _checklist.length
+          ? text(_checklistReasonCtrl)
+          : null,
+      receivingFacility: isReferral ? text(_hospitalCtrl) : null,
+      transportMode: isReferral ? _transportMode : null,
+      escortPersonnel: isReferral ? _escortPersonnel : null,
+      enRouteSupport: isReferral ? text(_enRouteCtrl) : null,
+      receivingPhysician: isReferral ? text(_receivingDocCtrl) : null,
+      receivingContact: isReferral ? text(_receivingContactCtrl) : null,
+    );
+
     setState(() => _isExecuting = true);
 
     try {
@@ -947,8 +1005,6 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
         disposition: _selectedDisposition,
         dischargeDateTime: DateTime.now(),
         dischargeSummary: _summaryCtrl.text.trim().isNotEmpty ? _summaryCtrl.text.trim() : null,
-        takeHomeMedications: medsList.isNotEmpty ? medsList : null,
-        verifiedChecklist: verifiedItems,
         isDaycare: _isDaycare,
         isImmediate: _isImmediate,
         scheduledAdmissionDate: _scheduledAdmissionDate,
@@ -962,10 +1018,7 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
         opdFollowUpDate: _opdFollowUpDate,
         opdReason: _opdReasonCtrl.text.trim().isNotEmpty ? _opdReasonCtrl.text.trim() : null,
         receivingFacility: _hospitalCtrl.text.trim().isNotEmpty ? _hospitalCtrl.text.trim() : null,
-        transportMode: _transportMode,
-        escortPersonnel: _escortPersonnel,
-        receivingPhysician: _receivingDocCtrl.text.trim().isNotEmpty ? _receivingDocCtrl.text.trim() : null,
-        receivingContact: _receivingContactCtrl.text.trim().isNotEmpty ? _receivingContactCtrl.text.trim() : null,
+        execution: execution,
         executedById: currentUserId,
       );
 

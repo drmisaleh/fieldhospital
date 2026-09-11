@@ -43,6 +43,16 @@ class PrintableDischargeSummaryDialog extends StatelessWidget {
     );
   }
 
+  // What was confirmed at the bedside, falling back to what was ordered.
+  String? get _condition =>
+      dispositionOrder?.execution?.conditionAtDischarge ??
+      dispositionOrder?.conditionAtDisposition;
+  List<String>? get _takeHomeMeds =>
+      dispositionOrder?.execution?.takeHomeMedications ??
+      dispositionOrder?.takeHomeMedications;
+  String? get _instructions =>
+      dispositionOrder?.execution?.instructions ?? dispositionOrder?.instructions;
+
   String _generatePlainText() {
     final df = DateFormat('yyyy-MM-dd HH:mm');
     final dischargeDateStr = encounter.dischargeDateTime != null
@@ -62,7 +72,7 @@ class PrintableDischargeSummaryDialog extends StatelessWidget {
     buffer.writeln('Admission Date: ${df.format(encounter.admissionDateTime ?? encounter.timestamp)}');
     buffer.writeln('Discharge Date: $dischargeDateStr');
     buffer.writeln('Encounter Type: ${encounter.type.displayName}');
-    buffer.writeln('Condition at Discharge: ${dispositionOrder?.conditionAtDisposition ?? "Stable / Improved"}');
+    buffer.writeln('Condition at Discharge: ${_condition ?? "Stable / Improved"}');
     buffer.writeln('--------------------------------------------------------');
     buffer.writeln('DIAGNOSES:');
     if (activeDiagnoses.isNotEmpty) {
@@ -73,16 +83,16 @@ class PrintableDischargeSummaryDialog extends StatelessWidget {
       buffer.writeln('  • Clinical Evaluation Completed');
     }
     buffer.writeln('--------------------------------------------------------');
-    if (dispositionOrder?.takeHomeMedications != null &&
-        dispositionOrder!.takeHomeMedications!.isNotEmpty) {
+    final meds = _takeHomeMeds;
+    if (meds != null && meds.isNotEmpty) {
       buffer.writeln('TAKE-HOME MEDICATIONS:');
-      for (final med in dispositionOrder!.takeHomeMedications!) {
+      for (final med in meds) {
         buffer.writeln('  • $med');
       }
       buffer.writeln('--------------------------------------------------------');
     }
     buffer.writeln('DISCHARGE INSTRUCTIONS & WARNING SIGNS:');
-    buffer.writeln(dispositionOrder?.instructions ??
+    buffer.writeln(_instructions ??
         'Continue prescribed medications. Keep surgical wounds clean and dry. Return immediately if you experience fever, severe pain, or bleeding.');
     buffer.writeln('--------------------------------------------------------');
     if (dispositionOrder?.followUpDate != null || dispositionOrder?.targetClinicName != null) {
@@ -251,7 +261,7 @@ class PrintableDischargeSummaryDialog extends StatelessWidget {
                             _buildInfoItem('Blood Group', patient.bloodGroup ?? 'Unknown'),
                             _buildInfoItem('Admission Date', df.format(encounter.admissionDateTime ?? encounter.timestamp)),
                             _buildInfoItem('Discharge Date', dischargeDateStr),
-                            _buildInfoItem('Condition at Discharge', dispositionOrder?.conditionAtDisposition ?? 'Stable / Good'),
+                            _buildInfoItem('Condition at Discharge', _condition ?? 'Stable / Good'),
                           ],
                         ),
                       ),
@@ -290,8 +300,7 @@ class PrintableDischargeSummaryDialog extends StatelessWidget {
                       const SizedBox(height: 16),
 
                       // Take-Home Medications Table
-                      if (dispositionOrder?.takeHomeMedications != null &&
-                          dispositionOrder!.takeHomeMedications!.isNotEmpty) ...[
+                      if (_takeHomeMeds?.isNotEmpty ?? false) ...[
                         const Text(
                           '2. Take-Home Medications & Prescriptions',
                           style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
@@ -307,7 +316,7 @@ class PrintableDischargeSummaryDialog extends StatelessWidget {
                           ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
-                            children: dispositionOrder!.takeHomeMedications!.map((med) => Padding(
+                            children: _takeHomeMeds!.map((med) => Padding(
                               padding: const EdgeInsets.only(bottom: 6),
                               child: Row(
                                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -338,7 +347,7 @@ class PrintableDischargeSummaryDialog extends StatelessWidget {
                           border: Border.all(color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0)),
                         ),
                         child: Text(
-                          dispositionOrder?.instructions ??
+                          _instructions ??
                               'Take all medications as prescribed. Keep surgical dressings clean and dry. Report to emergency immediately if you experience high fever, severe acute pain, wound redness/discharge, or persistent shortness of breath.',
                           style: const TextStyle(fontSize: 13, height: 1.4),
                         ),
@@ -471,55 +480,72 @@ class PrintableReferralLetterDialog extends StatelessWidget {
     );
   }
 
+  // Each detail comes from the older referral order if that is what this is,
+  // else from what was confirmed at handover, else from the disposition order.
+  static String? _given(String? value) =>
+      (value != null && value.trim().isNotEmpty) ? value : null;
+
+  DispositionExecution? get _done => dispositionOrder?.execution;
+
   String get targetFacility =>
-      referralOrder?.targetFacility.isNotEmpty == true
-          ? referralOrder!.targetFacility
-          : (dispositionOrder?.targetDepartment ?? "Specialized Referral Facility");
+      _given(referralOrder?.targetFacility) ??
+      _given(_done?.receivingFacility) ??
+      _given(dispositionOrder?.receivingFacility) ??
+      'Specialized Referral Facility';
 
   String get targetDepartment =>
-      referralOrder?.targetDepartment.isNotEmpty == true
-          ? referralOrder!.targetDepartment
-          : (dispositionOrder?.targetDepartment ?? "Emergency / Surgery");
+      _given(referralOrder?.targetDepartment) ??
+      _given(dispositionOrder?.targetDepartment) ??
+      'Emergency / Surgery';
 
   String get receivingPhysician =>
-      referralOrder?.receivingPhysician?.isNotEmpty == true
-          ? referralOrder!.receivingPhysician!
-          : "On-Duty Medical Officer";
+      _given(referralOrder?.receivingPhysician) ??
+      _given(_done?.receivingPhysician) ??
+      _given(dispositionOrder?.receivingPhysician) ??
+      'On-Duty Medical Officer';
 
   String get receivingContact =>
-      referralOrder?.receivingContact?.isNotEmpty == true
-          ? referralOrder!.receivingContact!
-          : "N/A";
+      _given(referralOrder?.receivingContact) ??
+      _given(_done?.receivingContact) ??
+      _given(dispositionOrder?.receivingContact) ??
+      'N/A';
 
   String get transportMode =>
-      referralOrder?.transportMode?.isNotEmpty == true
-          ? referralOrder!.transportMode!
-          : "ICRC Ambulance";
+      _given(referralOrder?.transportMode) ??
+      _given(_done?.transportMode) ??
+      _given(dispositionOrder?.transportMode) ??
+      'ICRC Ambulance';
 
   String get escortPersonnel =>
-      referralOrder?.escortPersonnel?.isNotEmpty == true
-          ? referralOrder!.escortPersonnel!
-          : "Paramedic";
+      _given(referralOrder?.escortPersonnel) ??
+      _given(_done?.escortPersonnel) ??
+      _given(dispositionOrder?.escortPersonnel) ??
+      'Paramedic';
 
   String? get enRouteSupport =>
-      referralOrder?.enRouteSupport?.isNotEmpty == true
-          ? referralOrder!.enRouteSupport
-          : null;
+      _given(referralOrder?.enRouteSupport) ??
+      _given(_done?.enRouteSupport) ??
+      _given(dispositionOrder?.enRouteSupport);
 
   String get conditionAtTransfer =>
-      dispositionOrder?.conditionAtDisposition ?? "Stable for Transport";
+      _done?.conditionAtDischarge ??
+      dispositionOrder?.conditionAtDisposition ??
+      'Stable for Transport';
 
   DateTime get transferDateTime =>
-      referralOrder?.createdAt ?? dispositionOrder?.createdAt ?? DateTime.now();
+      referralOrder?.createdAt ??
+      dispositionOrder?.executedAt ??
+      dispositionOrder?.dispatchedAt ??
+      dispositionOrder?.createdAt ??
+      DateTime.now();
 
   String get handoverSummary =>
-      referralOrder?.clinicalSummary.isNotEmpty == true
-          ? referralOrder!.clinicalSummary
-          : (referralOrder?.reason.isNotEmpty == true
-              ? referralOrder!.reason
-              : (dispositionOrder?.instructions ??
-                  dispositionOrder?.dischargeSummary ??
-                  'Patient requires tertiary-level surgical/intensive management.'));
+      _given(referralOrder?.clinicalSummary) ??
+      _given(referralOrder?.reason) ??
+      _given(dispositionOrder?.transferReason) ??
+      _given(dispositionOrder?.dischargeSummary) ??
+      _given(dispositionOrder?.instructions) ??
+      'Patient requires tertiary-level surgical/intensive management.';
 
   String _generatePlainText() {
     final df = DateFormat('yyyy-MM-dd HH:mm');

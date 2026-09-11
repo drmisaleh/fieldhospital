@@ -2207,6 +2207,88 @@ class ReferralActionOrder extends ClinicalAction {
 }
 
 // 12. Disposition Action
+/// Transport and escort choices for a referral, shared by the plan form and
+/// the discharge dialog so a value saved by one is always one the other can
+/// show.
+const kReferralTransportModes = <String>[
+  'ICRC Ambulance',
+  'Civil Defense / Red Crescent',
+  'Air Medical Evacuation',
+  'Private Transport / Family',
+];
+
+const kReferralEscorts = <String>[
+  'Doctor & Nurse',
+  'Nurse Only',
+  'Paramedic',
+  'Family Only',
+  'None',
+];
+
+/// What was confirmed at the bedside when a disposition order was carried
+/// out. Kept on the order beside what was ordered, not over it.
+class DispositionExecution {
+  final String? conditionAtDischarge;
+  final String? instructions;
+  final List<String>? takeHomeMedications;
+  final List<String>? verifiedChecklist;
+
+  /// Why checklist items were left unticked; required when any were.
+  final String? checklistExceptions;
+  final String? receivingFacility;
+  final String? transportMode;
+  final String? escortPersonnel;
+  final String? enRouteSupport;
+  final String? receivingPhysician;
+  final String? receivingContact;
+
+  const DispositionExecution({
+    this.conditionAtDischarge,
+    this.instructions,
+    this.takeHomeMedications,
+    this.verifiedChecklist,
+    this.checklistExceptions,
+    this.receivingFacility,
+    this.transportMode,
+    this.escortPersonnel,
+    this.enRouteSupport,
+    this.receivingPhysician,
+    this.receivingContact,
+  });
+
+  Map<String, dynamic> toMap() => {
+    'conditionAtDischarge': ?conditionAtDischarge,
+    'instructions': ?instructions,
+    'takeHomeMedications': ?takeHomeMedications,
+    'verifiedChecklist': ?verifiedChecklist,
+    'checklistExceptions': ?checklistExceptions,
+    'receivingFacility': ?receivingFacility,
+    'transportMode': ?transportMode,
+    'escortPersonnel': ?escortPersonnel,
+    'enRouteSupport': ?enRouteSupport,
+    'receivingPhysician': ?receivingPhysician,
+    'receivingContact': ?receivingContact,
+  };
+
+  factory DispositionExecution.fromMap(Map<String, dynamic> map) {
+    List<String>? strings(Object? value) =>
+        value is List ? List<String>.from(value) : null;
+    return DispositionExecution(
+      conditionAtDischarge: map['conditionAtDischarge'] as String?,
+      instructions: map['instructions'] as String?,
+      takeHomeMedications: strings(map['takeHomeMedications']),
+      verifiedChecklist: strings(map['verifiedChecklist']),
+      checklistExceptions: map['checklistExceptions'] as String?,
+      receivingFacility: map['receivingFacility'] as String?,
+      transportMode: map['transportMode'] as String?,
+      escortPersonnel: map['escortPersonnel'] as String?,
+      enRouteSupport: map['enRouteSupport'] as String?,
+      receivingPhysician: map['receivingPhysician'] as String?,
+      receivingContact: map['receivingContact'] as String?,
+    );
+  }
+}
+
 class DispositionActionOrder extends ClinicalAction {
   final EncounterDisposition disposition;
   final String? conditionAtDisposition;
@@ -2228,6 +2310,19 @@ class DispositionActionOrder extends ClinicalAction {
   final List<String>? checklistItems;
   final String? executedById;
   final DateTime? executedAt;
+
+  // External referral (referToHospital): where to, how, and who receives.
+  final String? receivingFacility;
+  final String? transportMode;
+  final String? escortPersonnel;
+  final String? enRouteSupport;
+  final String? receivingPhysician;
+  final String? receivingContact;
+  final String? dispatchedById;
+  final DateTime? dispatchedAt;
+
+  /// What was confirmed at the bedside when the order was carried out.
+  final DispositionExecution? execution;
 
   DispositionActionOrder({
     required super.id,
@@ -2261,10 +2356,20 @@ class DispositionActionOrder extends ClinicalAction {
     this.checklistItems,
     this.executedById,
     this.executedAt,
+    this.receivingFacility,
+    this.transportMode,
+    this.escortPersonnel,
+    this.enRouteSupport,
+    this.receivingPhysician,
+    this.receivingContact,
+    this.dispatchedById,
+    this.dispatchedAt,
+    this.execution,
   }) : super(
          actionCategory: ActionCategory.disposition,
          title: _buildTitle(
            disposition,
+           receivingFacility: receivingFacility,
            targetWardName: targetWardName,
            targetDepartment: targetDepartment,
            targetClinicName: targetClinicName,
@@ -2276,6 +2381,7 @@ class DispositionActionOrder extends ClinicalAction {
 
   static String _buildTitle(
     EncounterDisposition disposition, {
+    String? receivingFacility,
     String? targetWardName,
     String? targetDepartment,
     String? targetClinicName,
@@ -2294,7 +2400,9 @@ class DispositionActionOrder extends ClinicalAction {
         final dest = targetDepartment ?? targetWardName ?? 'Unit';
         return 'Disposition: Internal Transfer to $dest';
       case EncounterDisposition.referToHospital:
-        return 'Disposition: External Referral';
+        return receivingFacility != null && receivingFacility.isNotEmpty
+            ? 'Disposition: External Referral to $receivingFacility'
+            : 'Disposition: External Referral';
       case EncounterDisposition.scheduleOpd:
         return 'Disposition: OPD Follow-up (${targetClinicName ?? "Clinic"})';
       case EncounterDisposition.leftAgainstMedicalAdvice:
@@ -2336,6 +2444,15 @@ class DispositionActionOrder extends ClinicalAction {
     List<String>? checklistItems,
     String? executedById,
     DateTime? executedAt,
+    String? receivingFacility,
+    String? transportMode,
+    String? escortPersonnel,
+    String? enRouteSupport,
+    String? receivingPhysician,
+    String? receivingContact,
+    String? dispatchedById,
+    DateTime? dispatchedAt,
+    DispositionExecution? execution,
   }) {
     return DispositionActionOrder(
       id: id ?? this.id,
@@ -2369,6 +2486,15 @@ class DispositionActionOrder extends ClinicalAction {
       checklistItems: checklistItems ?? this.checklistItems,
       executedById: executedById ?? this.executedById,
       executedAt: executedAt ?? this.executedAt,
+      receivingFacility: receivingFacility ?? this.receivingFacility,
+      transportMode: transportMode ?? this.transportMode,
+      escortPersonnel: escortPersonnel ?? this.escortPersonnel,
+      enRouteSupport: enRouteSupport ?? this.enRouteSupport,
+      receivingPhysician: receivingPhysician ?? this.receivingPhysician,
+      receivingContact: receivingContact ?? this.receivingContact,
+      dispatchedById: dispatchedById ?? this.dispatchedById,
+      dispatchedAt: dispatchedAt ?? this.dispatchedAt,
+      execution: execution ?? this.execution,
     );
   }
 
@@ -2407,6 +2533,15 @@ class DispositionActionOrder extends ClinicalAction {
       'checklistItems': checklistItems,
       'executedById': executedById,
       'executedAt': AppDateTimeUtils.toUtcIso(executedAt),
+      'receivingFacility': receivingFacility,
+      'transportMode': transportMode,
+      'escortPersonnel': escortPersonnel,
+      'enRouteSupport': enRouteSupport,
+      'receivingPhysician': receivingPhysician,
+      'receivingContact': receivingContact,
+      'dispatchedById': dispatchedById,
+      'dispatchedAt': AppDateTimeUtils.toUtcIso(dispatchedAt),
+      'execution': execution?.toMap(),
     };
   }
 
@@ -2436,7 +2571,9 @@ class DispositionActionOrder extends ClinicalAction {
       scheduledDate: AppDateTimeUtils.parseToLocal(map['scheduledDate']),
       targetDepartment: map['targetDepartment'],
       targetWardId: map['targetWardId'] ?? map['wardNumber'],
-      targetWardName: map['targetWardName'] ?? map['destination'],
+      // A referral's hospital used to be kept as destination; it is no ward.
+      targetWardName: map['targetWardName'] ??
+          (disp == EncounterDisposition.referToHospital ? null : map['destination']),
       bedNumber: map['bedNumber'],
       targetClinicId: map['targetClinicId'] ?? map['clinicId'],
       targetClinicName: map['targetClinicName'] ?? map['clinicName'],
@@ -2453,6 +2590,20 @@ class DispositionActionOrder extends ClinicalAction {
           : null,
       executedById: map['executedById'],
       executedAt: AppDateTimeUtils.parseToLocal(map['executedAt']),
+      receivingFacility: map['receivingFacility'] ??
+          (disp == EncounterDisposition.referToHospital ? map['destination'] : null),
+      transportMode: map['transportMode'],
+      escortPersonnel: map['escortPersonnel'],
+      enRouteSupport: map['enRouteSupport'],
+      receivingPhysician: map['receivingPhysician'],
+      receivingContact: map['receivingContact'],
+      dispatchedById: map['dispatchedById'],
+      dispatchedAt: AppDateTimeUtils.parseToLocal(map['dispatchedAt']),
+      execution: map['execution'] is Map
+          ? DispositionExecution.fromMap(
+              Map<String, dynamic>.from(map['execution'] as Map),
+            )
+          : null,
     );
   }
 }
