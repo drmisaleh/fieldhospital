@@ -48,6 +48,9 @@ class FluidRecord {
   final DateTime? coversFrom;
   final DateTime? coversTo;
 
+  /// The surgical case a theatre entry came from.
+  final String? surgeryId;
+
   FluidRecord({
     required this.id,
     required this.patientId,
@@ -67,6 +70,7 @@ class FluidRecord {
     this.fluidClass,
     this.coversFrom,
     this.coversTo,
+    this.surgeryId,
   });
 
   /// Posted from the MAR rather than entered by hand.
@@ -91,6 +95,7 @@ class FluidRecord {
     String? fluidClass,
     DateTime? coversFrom,
     DateTime? coversTo,
+    String? surgeryId,
   }) {
     return FluidRecord(
       id: id ?? this.id,
@@ -112,6 +117,7 @@ class FluidRecord {
       fluidClass: fluidClass ?? this.fluidClass,
       coversFrom: coversFrom ?? this.coversFrom,
       coversTo: coversTo ?? this.coversTo,
+      surgeryId: surgeryId ?? this.surgeryId,
     );
   }
 
@@ -138,6 +144,7 @@ class FluidRecord {
     if (fluidClass != null) map['fluidClass'] = fluidClass;
     if (coversFrom != null) map['coversFrom'] = AppDateTimeUtils.toUtcIso(coversFrom);
     if (coversTo != null) map['coversTo'] = AppDateTimeUtils.toUtcIso(coversTo);
+    if (surgeryId != null) map['surgeryId'] = surgeryId;
     return map;
   }
 
@@ -173,6 +180,7 @@ class FluidRecord {
       fluidClass: map['fluidClass']?.toString(),
       coversFrom: AppDateTimeUtils.parseToLocal(map['coversFrom']),
       coversTo: AppDateTimeUtils.parseToLocal(map['coversTo']),
+      surgeryId: map['surgeryId']?.toString(),
     );
   }
 }

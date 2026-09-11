@@ -731,6 +731,42 @@ transfusion order set.
     the same. The plan form doesn't see orders staged in other plans.
   - The migration has not been run against a database.
 
+### Phase 5a status: implemented 2026-09-11 (not yet committed or deployed)
+
+Phase 5 is split: **5a** is theatre import and cumulative alerts, done here.
+**5b** is the fluid balance report.
+
+- **Theatre import** (migration `20260911230000`, `TheatreFluids` in
+  `fluid_integration.dart`):
+  - When a surgical case is closed (its status becomes `completed`), the
+    anaesthesia record's totals are posted to the ward's fluid balance as
+    `[Theatre]` entries, timed at the end of anaesthesia: crystalloids and
+    colloids as IV fluid (crystalloids as isotonic crystalloid), blood
+    products as blood, and estimated blood loss (category "other") and
+    urine as output. Totals of 0 post nothing.
+  - `fluid_records.surgery_id` links each entry to its case. Posting first
+    cancels the case's earlier theatre entries, so it never counts twice;
+    a case taken out of `completed` has its entries cancelled.
+  - A database trigger on `actions.status` does this, in the same
+    transaction as the status change; the mock does the same.
+- **Cumulative alerts** (`FluidBalanceAlerts`), shown as a banner on the
+  fluid balance:
+  - fluid overload - the stay's balance in litres over the weight in kg,
+    x 100 - at 5% (warning) and 10% (severe);
+  - with no weight, a balance over +3 L, asking for a weight;
+  - urine under 0.5 mL/kg/h over the last 6 hours, once the balance has
+    been charted for that long.
+- **Prescribing** warns when the patient is already 5% or more fluid
+  overloaded this stay.
+- **Known gaps:**
+  - Theatre colloids aren't told apart (gelatin, albumin); they post with
+    no fluid class.
+  - Theatre fluids reach the balance at case closure, not while the case
+    is running.
+  - The alerts are on the fluid balance and in prescribing, not yet in
+    notifications.
+  - The migration has not been run against a database.
+
 ## 10. Verification
 
 **Unit tests**

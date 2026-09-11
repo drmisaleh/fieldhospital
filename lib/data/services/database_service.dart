@@ -14,6 +14,7 @@ import '../models/clinical_action_models.dart';
 import '../models/surgical_dossier_models.dart';
 import '../models/fluid_record.dart';
 import '../models/fluid_posting.dart';
+import '../models/fluid_integration.dart';
 import '../models/fluid_mar.dart';
 import '../models/transfusion.dart';
 import '../models/roster_models.dart';
@@ -1491,7 +1492,32 @@ class MockDatabaseService implements DatabaseService {
     await Future.delayed(const Duration(milliseconds: 300));
     final idx = _surgicalRecords.indexWhere((s) => s.id == record.id);
     if (idx != -1) {
+      final before = _surgicalRecords[idx].status;
       _surgicalRecords[idx] = record;
+      _syncTheatreFluids(before, record);
+    }
+  }
+
+  /// What actions_sync_theatre_fluid_balance does: closing a case posts its
+  /// anaesthesia totals to the fluid balance; reopening it takes them back.
+  void _syncTheatreFluids(String before, SurgeryActionOrder surgery) {
+    const closed = 'completed';
+    final isClosed = surgery.status == closed;
+    if ((before == closed) == isClosed) return;
+    for (var i = 0; i < _fluidRecords.length; i++) {
+      final r = _fluidRecords[i];
+      if (r.surgeryId == surgery.id &&
+          r.source == FluidRecordSource.theatre &&
+          r.status == FluidRecordStatus.active) {
+        _fluidRecords[i] = r.copyWith(status: FluidRecordStatus.cancelled);
+      }
+    }
+    if (!isClosed) return;
+    final anaesthesia = _anesthesiaRecords.where((a) => a.surgeryId == surgery.id).lastOrNull;
+    if (anaesthesia == null) return;
+    final stamp = DateTime.now().microsecondsSinceEpoch;
+    for (final (i, e) in TheatreFluids.entries(anaesthesia).indexed) {
+      _fluidRecords.add(e.copyWith(id: 'fluid_theatre_${surgery.id}_${stamp}_$i'));
     }
   }
 

@@ -5,6 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../../data/models/clinical_service.dart';
 import '../../../../../data/models/patient.dart';
 import '../../../../../data/models/fluid_record.dart';
+import '../../../../../data/models/fluid_integration.dart';
 import '../../../../../data/models/medication_models.dart';
 import '../../controllers/medication_controller.dart';
 import '../../controllers/patient_controller.dart';
@@ -97,6 +98,7 @@ class _FluidBalanceWidgetState extends State<FluidBalanceWidget> {
       final urineRate = latestWeight != null && latestWeight > 0 && hours > 0
           ? urineOut / latestWeight / hours
           : null;
+      final alerts = FluidBalanceAlerts.of(allRecords, weightKg: latestWeight, now: now);
 
       return SingleChildScrollView(
         padding: const EdgeInsets.all(16),
@@ -118,6 +120,12 @@ class _FluidBalanceWidgetState extends State<FluidBalanceWidget> {
                 _buildSummaryCards(context, isDark, totalIn, totalOut, net,
                     cumulativeNet, urineRate),
                 const SizedBox(height: 20),
+
+                // Cumulative overload and low urine output
+                if (alerts.isNotEmpty) ...[
+                  _buildAlerts(alerts),
+                  const SizedBox(height: 16),
+                ],
 
                 // Running infusions, not yet counted
                 if (running.isNotEmpty) ...[
@@ -285,6 +293,46 @@ class _FluidBalanceWidgetState extends State<FluidBalanceWidget> {
             ),
         ],
       ),
+    );
+  }
+
+  Widget _buildAlerts(List<FluidAlert> alerts) {
+    return Column(
+      key: const ValueKey('fluid-balance-alerts'),
+      children: [
+        for (final a in alerts)
+          Container(
+            margin: const EdgeInsets.only(bottom: 8),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: a.level == FluidAlertLevel.severe ? const Color(0xFFFEF2F2) : const Color(0xFFFFFBEB),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: a.level == FluidAlertLevel.severe ? const Color(0xFFFCA5A5) : const Color(0xFFFCD34D),
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  LucideIcons.triangleAlert,
+                  size: 16,
+                  color: a.level == FluidAlertLevel.severe ? const Color(0xFFDC2626) : const Color(0xFFD97706),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    a.message,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: a.level == FluidAlertLevel.severe ? const Color(0xFFB91C1C) : const Color(0xFF92400E),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
     );
   }
 

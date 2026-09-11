@@ -1,6 +1,7 @@
 import '../../app/utils/app_datetime_utils.dart';
 import 'clinical_action_models.dart';
 import 'fluid_record.dart';
+import 'fluid_integration.dart';
 import 'master_data_audit_event.dart';
 
 // Fluid prescribing (docs/fluid-therapy-design.md §4): which form a
@@ -889,6 +890,13 @@ class FluidSafety {
       if (inSoFar - outSoFar > 2000) {
         info('The balance is already +${(inSoFar - outSoFar).round()} mL over the last 24 h.');
       }
+    }
+
+    // Already overloaded this stay.
+    final overload = FluidBalanceAlerts.overloadPercent(recentRecords, d.weightKg);
+    if (overload != null && overload >= FluidBalanceAlerts.overloadWarnPercent) {
+      warn('The patient is already ${overload.toStringAsFixed(1)}% fluid overloaded this stay. '
+          'Check they need more fluid.');
     }
 
     // A second maintenance fluid.
