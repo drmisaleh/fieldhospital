@@ -48,6 +48,7 @@ class AppPermissions {
   static const modifyMedicationOrder = 'modify_medication_order';
   static const administerMedication = 'administer_medication';
   static const dispenseMedication = 'dispense_medication';
+  static const verifyMedicationOrder = 'verify_medication_order';
 
   // --- Surgery & Perioperative ---
   static const accessOtPortal = 'access_ot_portal';
@@ -279,7 +280,13 @@ class AppPermissions {
       code: accessPharmacyPortal,
       label: 'Access Pharmacy Portal',
       category: 'Portals & Diagnostics',
-      description: 'View the hospital-wide queue of active prescriptions, and be notified of new ones',
+      description: 'View the hospital-wide queue of active prescriptions',
+    ),
+    AppPermissionItem(
+      code: verifyMedicationOrder,
+      label: 'Verify Medication Orders',
+      category: 'Medication & Pharmacy',
+      description: 'Check prescriptions, query the prescriber, and be notified of new orders',
     ),
 
     // Staffing & Duty Roster

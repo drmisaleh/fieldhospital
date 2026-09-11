@@ -10,6 +10,8 @@ import 'drug_product.dart';
 /// The queue's filter chips.
 enum PharmacyQueueFilter {
   all('All'),
+  needsVerification('Needs verification'),
+  queried('Queried'),
   urgent('Urgent'),
   notInFormulary('Not in formulary'),
   controlled('Controlled & high alert');
@@ -62,6 +64,13 @@ class PharmacyQueueItem {
   bool get isHighAlert => product?.isHighAlert ?? false;
   bool get isOnHold => order.status == MedicationOrderStatus.onHold;
 
+  bool get needsVerification => order.verificationStatus == VerificationStatus.pending;
+  bool get isQueried => order.verificationStatus == VerificationStatus.queried;
+  bool get isVerified => order.verificationStatus == VerificationStatus.verified;
+
+  /// Waiting on the pharmacy: not yet checked, or queried and not resolved.
+  bool get awaitsPharmacy => needsVerification || isQueried;
+
   /// A regimen change: a new order row that replaced an earlier one.
   bool get isChange => order.parentOrderId != null;
 
@@ -94,9 +103,10 @@ class PharmacyQueue {
       order.therapyCategory.name != 'bloodProduct';
 
   /// The queue: queued [orders] resolved against the patients, encounters
-  /// and formulary, most urgent first and newest first within a priority;
-  /// orders written at the same moment (a committed plan) go by drug name,
-  /// so the queue never reshuffles between rebuilds.
+  /// and formulary. Most urgent first; within a priority, orders waiting on
+  /// the pharmacy before those it has dealt with, then newest first. Orders
+  /// written at the same moment (a committed plan) go by drug name, so the
+  /// queue never reshuffles between rebuilds.
   static List<PharmacyQueueItem> build({
     required Iterable<MedicationOrder> orders,
     Map<String, String> patientNames = const {},
@@ -117,6 +127,7 @@ class PharmacyQueue {
     ];
     items.sort((a, b) {
       if (a.priorityRank != b.priorityRank) return a.priorityRank.compareTo(b.priorityRank);
+      if (a.awaitsPharmacy != b.awaitsPharmacy) return a.awaitsPharmacy ? -1 : 1;
       final byTime = b.order.createdAt.compareTo(a.order.createdAt);
       if (byTime != 0) return byTime;
       final byName = a.order.medicationName.toLowerCase().compareTo(b.order.medicationName.toLowerCase());
@@ -129,6 +140,10 @@ class PharmacyQueue {
     switch (filter) {
       case PharmacyQueueFilter.all:
         return true;
+      case PharmacyQueueFilter.needsVerification:
+        return item.needsVerification;
+      case PharmacyQueueFilter.queried:
+        return item.isQueried;
       case PharmacyQueueFilter.urgent:
         return item.isUrgent;
       case PharmacyQueueFilter.notInFormulary:

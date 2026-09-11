@@ -464,6 +464,22 @@ class DelegatingDatabaseService implements DatabaseService {
       _sp.db.getActiveMedicationOrdersStream();
 
   @override
+  Future<void> verifyMedicationOrder({
+    required String orderId,
+    required VerificationStatus status,
+    String? note,
+    String? performedBy,
+    String? performedById,
+  }) =>
+      _sp.db.verifyMedicationOrder(
+        orderId: orderId,
+        status: status,
+        note: note,
+        performedBy: performedBy,
+        performedById: performedById,
+      );
+
+  @override
   Stream<List<OutpatientClinic>> getOutpatientClinicsStream() =>
       _sp.db.getOutpatientClinicsStream();
 

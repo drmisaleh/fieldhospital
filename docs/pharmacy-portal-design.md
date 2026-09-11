@@ -395,6 +395,42 @@ Each phase ships on its own and is useful on its own.
   are streamed today; a server-side view is the fix if it grows too large.
 - Tests: `test/pharmacy_portal_test.dart` (9 tests).
 
+### Phase 2 status: implemented 2026-09-12 (not yet committed or deployed)
+
+- Migration `20260912100000_medication_verification.sql`:
+  - `verify_medication_order` permission for `pharmacist` and `admin`; the
+    new-prescription notification now goes to its holders.
+  - `medication_orders` gains `verification_status`, `verified_by`,
+    `verified_by_id`, `verified_at`, `verification_note` and
+    `prescribed_by_id`. Existing rows are `notRequired`. The prescriber is
+    backfilled from each order's earliest action, because the prescriber
+    columns were dropped in 20260823230000 and a query needs a recipient.
+  - `medication_orders_before_insert` stamps the prescriber (`auth.uid()`)
+    and the starting status: `notRequired` for stat, emergency and
+    one-time orders, blood products, and orders written by someone whose
+    role verifies orders; `pending` otherwise. A regimen change is a new
+    row, so it is checked again.
+  - `medication_orders_guard_verification` keeps these columns unchanged on
+    any update not made by the RPC, so a stale client's save cannot undo a
+    check. The app never writes them either (`_orderServerKeys`).
+  - `verify_medication_order(order, 'verified' | 'queried', note)`: needs
+    the permission and a live order; a query needs a note. Logs a VERIFY or
+    QUERY action on the order and sends a `pharmacy_query` notification to
+    the prescriber, linking to the medication tab.
+- App: `VerificationStatus` and the verification fields on
+  `MedicationOrder`; `verifyMedicationOrder` on every database service.
+- Portal: "Needs verification" and "Queried" filters; within a priority,
+  orders waiting on the pharmacy come first. Cards show the check and who
+  made it, with Verify and Query buttons for users who can verify.
+- Ward: `MedicationVerificationBadge` beside the order name in the
+  scheduled, STAT, PRN and continuous sections of the medication chart
+  (Unverified, Pharmacy query with the question, Verified with who and
+  when). The plan history shows VERIFIED and PHARMACY QUERY actions.
+- Not done: §5's stamp of the verification status on each administration.
+  `medication_administration` has no metadata column, so it needs its own
+  migration.
+- Tests: `test/medication_verification_test.dart` (12 tests).
+
 Tests per phase, in the existing style (`test/*_test.dart`): model
 round-trips, queue projection (sorting and filters are pure functions over
 `List<MedicationOrder>`), supply run-out arithmetic, stock ledger arithmetic

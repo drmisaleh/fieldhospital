@@ -5,16 +5,22 @@ import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../app/routes/app_links.dart';
+import '../../../../data/models/app_permissions.dart';
+import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/pharmacy_queue.dart';
+import '../../auth/controllers/auth_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../controllers/pharmacy_controller.dart';
 
-/// The pharmacy portal (docs/pharmacy-portal-design.md §4, phase 1): every
-/// live prescription in the hospital, most urgent first, with a way into the
-/// patient's medication chart. Read-only until verification (phase 2) and
-/// dispensing (phase 3) arrive.
+/// The pharmacy portal (docs/pharmacy-portal-design.md §4): every live
+/// prescription in the hospital, most urgent first, with the pharmacist's
+/// check (phase 2) and a way into the patient's medication chart.
 class PharmacyPortalTab extends StatefulWidget {
-  const PharmacyPortalTab({super.key});
+  /// Whether this user may verify and query orders; defaults to their
+  /// verify_medication_order permission.
+  final bool? canVerify;
+
+  const PharmacyPortalTab({super.key, this.canVerify});
 
   @override
   State<PharmacyPortalTab> createState() => _PharmacyPortalTabState();
@@ -24,7 +30,13 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> {
   late final PharmacyController _ctrl;
   late final PatientController _patients;
   final _search = TextEditingController();
+  final Set<String> _busy = {};
   PharmacyQueueFilter _filter = PharmacyQueueFilter.all;
+
+  bool get _canVerify =>
+      widget.canVerify ??
+      (Get.isRegistered<AuthController>() &&
+          Get.find<AuthController>().can(AppPermissions.verifyMedicationOrder));
 
   @override
   void initState() {
@@ -39,6 +51,28 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> {
   void dispose() {
     _search.dispose();
     super.dispose();
+  }
+
+  Future<void> _query(BuildContext context, MedicationOrder order) async {
+    final note = await showDialog<String>(
+      context: context,
+      builder: (_) => PharmacyQueryDialog(medicationName: order.medicationName),
+    );
+    if (note == null || !mounted) return;
+    await _record(order, VerificationStatus.queried, note: note);
+  }
+
+  Future<void> _record(MedicationOrder order, VerificationStatus status, {String? note}) async {
+    setState(() => _busy.add(order.id));
+    final error = await _ctrl.verify(order, status, note: note);
+    if (!mounted) return;
+    setState(() => _busy.remove(order.id));
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+      content: Text(error ??
+          (status == VerificationStatus.verified
+              ? '${order.medicationName} verified.'
+              : 'Query sent to the prescriber.')),
+    ));
   }
 
   @override
@@ -66,7 +100,7 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> {
             const SizedBox(height: 8),
             const Text(
               'Every active prescription in the hospital, most urgent first. '
-              'New and changed orders arrive here as they are written.',
+              'Check each one, or query the prescriber; nothing here stops a dose being given.',
               style: TextStyle(color: Colors.grey),
             ),
             const SizedBox(height: 16),
@@ -162,9 +196,39 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> {
         child: Text(text, style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: color)),
       );
 
+  Widget? _verificationBadge(MedicationOrder o) {
+    switch (o.verificationStatus) {
+      case VerificationStatus.pending:
+        return _badge('NEEDS VERIFICATION', const Color(0xFFD97706));
+      case VerificationStatus.queried:
+        return _badge('QUERIED', const Color(0xFFDC2626));
+      case VerificationStatus.verified:
+        return _badge('VERIFIED', const Color(0xFF16A34A));
+      case VerificationStatus.notRequired:
+        return null;
+    }
+  }
+
+  /// "Verified by Nadia, 12 Sep 09:40", or for a query the same followed by
+  /// the pharmacist's question.
+  String? _checkLine(MedicationOrder o) {
+    if (o.verificationStatus != VerificationStatus.verified &&
+        o.verificationStatus != VerificationStatus.queried) {
+      return null;
+    }
+    final what = o.verificationStatus == VerificationStatus.verified ? 'Verified' : 'Queried';
+    final at = o.verifiedAt == null ? '' : ', ${DateFormat('d MMM HH:mm').format(o.verifiedAt!)}';
+    final note = o.verificationNote == null ? '' : ': ${o.verificationNote}';
+    return '$what by ${o.verifiedBy ?? 'the pharmacy'}$at$note';
+  }
+
   Widget _card(BuildContext context, PharmacyQueueItem item, bool isDark, Color border) {
     final o = item.order;
     final priority = item.priorityLabel;
+    final verification = _verificationBadge(o);
+    final checkLine = _checkLine(o);
+    final busy = _busy.contains(o.id);
+    final muted = TextStyle(fontSize: 12, color: isDark ? Colors.white54 : Colors.grey.shade600);
     final details = [
       item.patientName,
       if (item.location.isNotEmpty) item.location,
@@ -197,6 +261,7 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> {
                     Text(o.medicationName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
                     if (priority != null)
                       _badge(priority, item.priorityRank <= 1 ? const Color(0xFFDC2626) : const Color(0xFFD97706)),
+                    ?verification,
                     if (item.isOnHold) _badge('ON HOLD', const Color(0xFF64748B)),
                     if (item.isChange) _badge('CHANGED', const Color(0xFF2563EB)),
                     if (item.isControlled) _badge('CONTROLLED', const Color(0xFFDC2626)),
@@ -207,27 +272,116 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> {
                 const SizedBox(height: 4),
                 Text(item.regimen, style: const TextStyle(fontSize: 13)),
                 const SizedBox(height: 4),
-                Text(
-                  details,
-                  style: TextStyle(fontSize: 12, color: isDark ? Colors.white54 : Colors.grey.shade600),
-                ),
+                Text(details, style: muted),
                 if (o.indication != null && o.indication!.trim().isNotEmpty)
-                  Text(
-                    'Indication: ${o.indication}',
-                    style: TextStyle(fontSize: 12, color: isDark ? Colors.white54 : Colors.grey.shade600),
+                  Text('Indication: ${o.indication}', style: muted),
+                if (checkLine != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      checkLine,
+                      key: ValueKey('pharmacy-check-${o.id}'),
+                      style: muted.copyWith(
+                        color: item.isQueried ? const Color(0xFFBE123C) : null,
+                        fontStyle: FontStyle.italic,
+                      ),
+                    ),
                   ),
               ],
             ),
           ),
           const SizedBox(width: 12),
-          TextButton.icon(
-            key: ValueKey('pharmacy-open-${o.id}'),
-            icon: const Icon(LucideIcons.externalLink, size: 16),
-            label: const Text('Open chart'),
-            onPressed: () => context.go(AppLinks.encounter(o.encounterId, tab: EncounterTab.medications)),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              if (_canVerify && item.awaitsPharmacy) ...[
+                FilledButton.icon(
+                  key: ValueKey('pharmacy-verify-${o.id}'),
+                  onPressed: busy ? null : () => _record(o, VerificationStatus.verified),
+                  icon: const Icon(LucideIcons.check, size: 16),
+                  label: const Text('Verify'),
+                ),
+                const SizedBox(height: 6),
+                OutlinedButton.icon(
+                  key: ValueKey('pharmacy-query-${o.id}'),
+                  onPressed: busy ? null : () => _query(context, o),
+                  icon: const Icon(LucideIcons.messageSquare, size: 16),
+                  label: Text(item.isQueried ? 'Query again' : 'Query'),
+                ),
+                const SizedBox(height: 6),
+              ],
+              TextButton.icon(
+                key: ValueKey('pharmacy-open-${o.id}'),
+                icon: const Icon(LucideIcons.externalLink, size: 16),
+                label: const Text('Open chart'),
+                onPressed: () => context.go(AppLinks.encounter(o.encounterId, tab: EncounterTab.medications)),
+              ),
+            ],
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Asks for the question a query puts to the prescriber. Returns it, or null
+/// when cancelled.
+class PharmacyQueryDialog extends StatefulWidget {
+  final String medicationName;
+
+  const PharmacyQueryDialog({super.key, required this.medicationName});
+
+  @override
+  State<PharmacyQueryDialog> createState() => _PharmacyQueryDialogState();
+}
+
+class _PharmacyQueryDialogState extends State<PharmacyQueryDialog> {
+  final _note = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  void _send() {
+    final note = _note.text.trim();
+    if (note.isEmpty) {
+      setState(() => _error = 'Write the question for the prescriber.');
+      return;
+    }
+    Navigator.of(context).pop(note);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text('Query ${widget.medicationName}'),
+      content: SizedBox(
+        width: 440,
+        child: TextField(
+          key: const Key('pharmacy-query-note'),
+          controller: _note,
+          autofocus: true,
+          maxLines: 3,
+          decoration: InputDecoration(
+            labelText: 'Question for the prescriber *',
+            helperText: 'They are notified, and the chart shows the query until the order is checked again.',
+            helperMaxLines: 2,
+            errorText: _error,
+            border: const OutlineInputBorder(),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
+        FilledButton(
+          key: const Key('pharmacy-query-send'),
+          onPressed: _send,
+          child: const Text('Send query'),
+        ),
+      ],
     );
   }
 }

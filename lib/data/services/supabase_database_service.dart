@@ -119,6 +119,19 @@ class SupabaseDatabaseService implements DatabaseService {
     'max_dose_amount_per_24h': 'maxDoseAmountPer24h',
   };
 
+  // What an order row never takes from the app: its id, and the pharmacy's
+  // check, which triggers and verify_medication_order own (20260912100000).
+  // Leaving them out means an ordinary save can't undo a pharmacist's check,
+  // and the app works against a database that doesn't have them yet.
+  static const Set<String> _orderServerKeys = {
+    'id',
+    'verificationStatus',
+    'verifiedBy',
+    'verifiedById',
+    'verifiedAt',
+    'verificationNote',
+  };
+
   // ===========================================================================
   // `actions` table adapter — the collapsed target for 11 of the 12
   // ActionCategory kinds (medication stays in medication_orders; see
@@ -1065,6 +1078,28 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
+  Future<void> verifyMedicationOrder({
+    required String orderId,
+    required VerificationStatus status,
+    String? note,
+    String? performedBy,
+    String? performedById,
+  }) async {
+    if (status != VerificationStatus.verified && status != VerificationStatus.queried) {
+      throw ArgumentError.value(status, 'status', 'A check is either verified or queried');
+    }
+    try {
+      await _db.rpc('verify_medication_order', params: {
+        'p_order_id': orderId,
+        'p_status': status.name,
+        'p_note': note,
+      });
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
+    }
+  }
+
+  @override
   Stream<List<OutpatientClinic>> getOutpatientClinicsStream() {
     return _db
         .from('outpatient_clinics')
@@ -1699,7 +1734,7 @@ class SupabaseDatabaseService implements DatabaseService {
     // A new order's row and its doses. The doses are calculated against a
     // placeholder id; the function stamps the real one on.
     Map<String, dynamic> newOrder(MedicationOrder o) => {
-      'order': _toRow(o.toMap(), overrides: _medOrderToRow, drop: {'id'}),
+      'order': _toRow(o.toMap(), overrides: _medOrderToRow, drop: _orderServerKeys),
       'occurrences': MedicationSchedulerService.calculateDoseOccurrences(
         o.copyWith(id: 'preview'),
       ).map((d) => _toRow(d.toMap(), drop: {'id', 'medicationOrderId'})).toList(),
@@ -2154,14 +2189,14 @@ class SupabaseDatabaseService implements DatabaseService {
       planId = plan.id;
     }
     final row = _toRow(order.copyWith(planId: planId).toMap(),
-        overrides: _medOrderToRow, drop: {'id'});
+        overrides: _medOrderToRow, drop: _orderServerKeys);
     final inserted = await _db.from('medication_orders').insert(row).select('id').single();
     return inserted['id'] as String;
   }
 
   @override
   Future<void> updateMedicationOrder(MedicationOrder order) async {
-    final row = _toRow(order.toMap(), overrides: _medOrderToRow, drop: {'id'});
+    final row = _toRow(order.toMap(), overrides: _medOrderToRow, drop: _orderServerKeys);
     await _db.from('medication_orders').update(row).eq('id', order.id);
   }
 
@@ -2315,7 +2350,7 @@ class SupabaseDatabaseService implements DatabaseService {
     required MedicationOrder newOrder,
     required DateTime effectiveDate,
   }) async {
-    final row = _toRow(newOrder.toMap(), overrides: _medOrderToRow, drop: {'id'});
+    final row = _toRow(newOrder.toMap(), overrides: _medOrderToRow, drop: _orderServerKeys);
     final result = await _db.rpc('modify_medication_order', params: {
       'p_original_order_id': originalOrderId,
       'p_new_order': row,
@@ -2333,7 +2368,7 @@ class SupabaseDatabaseService implements DatabaseService {
     Map<String, Map<String, String>>? changes,
     String? planTitle,
   }) async {
-    final newOrderRow = _toRow(newOrder.toMap(), overrides: _medOrderToRow, drop: {'id'});
+    final newOrderRow = _toRow(newOrder.toMap(), overrides: _medOrderToRow, drop: _orderServerKeys);
 
     // Dose occurrences are computed the same way the Firebase implementation
     // did, against a preview of the final order — the RPC assigns the real

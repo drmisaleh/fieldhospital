@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'medication_verification_badge.dart';
 import 'package:get/get.dart';
 import '../../auth/controllers/auth_controller.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -1242,6 +1243,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                                 ),
                               ),
                               MedicationVersionBadge(order: order),
+                              MedicationVerificationBadge(order: order),
                               MedicationPlanHistoryBadge(orderId: order.id),
                             ],
                           ),
@@ -1809,6 +1811,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                       ),
                     ),
                     MedicationVersionBadge(order: order),
+                    MedicationVerificationBadge(order: order),
                     MedicationPlanHistoryBadge(orderId: order.id),
                   ],
                 ),
@@ -1965,6 +1968,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                                       ),
                                     ),
                                   MedicationVersionBadge(order: order),
+                                  MedicationVerificationBadge(order: order),
                                   MedicationPlanHistoryBadge(orderId: order.id),
                                 ],
                               ),
@@ -2770,6 +2774,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                                     ),
                                   ),
                                   MedicationVersionBadge(order: order),
+                                  MedicationVerificationBadge(order: order),
                                   MedicationPlanHistoryBadge(orderId: order.id),
                                 ],
                               ),

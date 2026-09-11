@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:get/get.dart';
 
 import '../../../../data/models/clinical_action_models.dart';
+import '../../../../data/services/auth_service.dart';
 import '../../../../data/services/database_service.dart';
 
 /// Feeds the pharmacy portal (docs/pharmacy-portal-design.md §4): every live
@@ -38,6 +39,27 @@ class PharmacyController extends GetxController {
         loaded.value = true;
       },
     );
+  }
+
+  /// Records the pharmacist's check of [order]: [VerificationStatus.verified],
+  /// or [VerificationStatus.queried] with a [note] for the prescriber.
+  /// Returns null when it was saved, else why it wasn't.
+  Future<String?> verify(MedicationOrder order, VerificationStatus status, {String? note}) async {
+    final user = Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
+    try {
+      await _db.verifyMedicationOrder(
+        orderId: order.id,
+        status: status,
+        note: note,
+        performedBy: user?.name,
+        performedById: user?.uid,
+      );
+      return null;
+    } on StateError catch (e) {
+      return e.message;
+    } catch (e) {
+      return '$e';
+    }
   }
 
   @override

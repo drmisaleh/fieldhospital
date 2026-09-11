@@ -150,6 +150,21 @@ abstract class DatabaseService {
   /// the pharmacy portal's queue (docs/pharmacy-portal-design.md §4).
   Stream<List<MedicationOrder>> getActiveMedicationOrdersStream();
 
+  /// The pharmacist's check of a live order (docs/pharmacy-portal-design.md
+  /// §3.2): [status] is [VerificationStatus.verified] or
+  /// [VerificationStatus.queried], and a query needs a [note], which goes to
+  /// the prescriber. Logs a VERIFY or QUERY action on the order. Throws
+  /// [StateError] when the order is not active or on hold, or the user may
+  /// not verify. [performedBy] and [performedById] are for the mock; the
+  /// database takes them from the session.
+  Future<void> verifyMedicationOrder({
+    required String orderId,
+    required VerificationStatus status,
+    String? note,
+    String? performedBy,
+    String? performedById,
+  });
+
   Stream<List<AnthropometricMeasurement>> getAnthropometricsStream(
     String patientId,
   );
@@ -2094,6 +2109,61 @@ class MockDatabaseService implements DatabaseService {
           ..sort((a, b) => b.createdAt.compareTo(a.createdAt)),
       );
 
+  /// A new order's check, as medication_orders_before_insert stamps it.
+  MedicationOrder _withInitialVerification(MedicationOrder order) => order.copyWith(
+        verificationStatus: VerificationStatus.initialFor(order),
+        verifiedBy: null,
+        verifiedById: null,
+        verifiedAt: null,
+        verificationNote: null,
+      );
+
+  @override
+  Future<void> verifyMedicationOrder({
+    required String orderId,
+    required VerificationStatus status,
+    String? note,
+    String? performedBy,
+    String? performedById,
+  }) async {
+    await Future.delayed(const Duration(milliseconds: 50));
+    if (status != VerificationStatus.verified && status != VerificationStatus.queried) {
+      throw ArgumentError.value(status, 'status', 'A check is either verified or queried');
+    }
+    final trimmed = note?.trim();
+    final cleanNote = trimmed == null || trimmed.isEmpty ? null : trimmed;
+    if (status == VerificationStatus.queried && cleanNote == null) {
+      throw StateError('A query needs a question for the prescriber.');
+    }
+    final idx = _medicationOrders.indexWhere((o) => o.id == orderId);
+    if (idx == -1) throw StateError('Medication order $orderId was not found.');
+    final order = _medicationOrders[idx];
+    if (order.status != MedicationOrderStatus.active && order.status != MedicationOrderStatus.onHold) {
+      throw StateError(
+          'Only an active or held order can be checked; this one is ${order.status.displayName.toLowerCase()}.');
+    }
+    final now = DateTime.now();
+    _medicationOrders[idx] = order.copyWith(
+      verificationStatus: status,
+      verifiedBy: performedBy,
+      verifiedById: performedById,
+      verifiedAt: now,
+      verificationNote: cleanNote,
+    );
+    _medicationOrderActions.add(MedicationOrderActionLog(
+      id: 'moa_${now.microsecondsSinceEpoch}',
+      medicationOrderId: orderId,
+      medicationName: order.medicationName,
+      actionType: status == VerificationStatus.verified
+          ? MedicationOrderActionType.verify
+          : MedicationOrderActionType.query,
+      performedById: performedById,
+      performedAt: now,
+      notes: cleanNote,
+      planId: order.planId,
+    ));
+  }
+
   @override
   Stream<List<OutpatientClinic>> getOutpatientClinicsStream() async* {
     yield _outpatientClinics;
@@ -2680,7 +2750,7 @@ class MockDatabaseService implements DatabaseService {
             ? MedicationOrderStatus.onHold
             : MedicationOrderStatus.active,
       );
-      _medicationOrders.add(savedOrder);
+      _medicationOrders.add(_withInitialVerification(savedOrder));
 
       final occs = MedicationSchedulerService.calculateDoseOccurrences(
         savedOrder,
@@ -2731,7 +2801,7 @@ class MockDatabaseService implements DatabaseService {
         id: newId,
         status: MedicationOrderStatus.active,
       );
-      _medicationOrders.add(savedOrder);
+      _medicationOrders.add(_withInitialVerification(savedOrder));
 
       final occs = MedicationSchedulerService.calculateDoseOccurrences(
         savedOrder,
@@ -3501,7 +3571,7 @@ class MockDatabaseService implements DatabaseService {
     final id = order.id.isEmpty
         ? 'med_${DateTime.now().millisecondsSinceEpoch}'
         : order.id;
-    final created = order.copyWith(id: id, planId: planId);
+    final created = _withInitialVerification(order.copyWith(id: id, planId: planId));
     _medicationOrders.add(created);
 
     // Also bridge to _clinicalActions so Clinical Plan & Action Center displays it automatically

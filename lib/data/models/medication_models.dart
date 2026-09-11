@@ -615,6 +615,40 @@ enum MedicationOrderStatus {
   }
 }
 
+/// The pharmacy's check of an order (docs/pharmacy-portal-design.md §3.2).
+/// Owned by the database: a new order starts [pending] unless it is urgent,
+/// blood, or written by someone who verifies orders ([notRequired]), and
+/// verify_medication_order moves it to [verified] or [queried]. A soft gate:
+/// an order in any state can be given.
+enum VerificationStatus {
+  pending('Unverified'),
+  verified('Verified'),
+  queried('Queried'),
+  notRequired('No check needed');
+
+  final String displayName;
+
+  const VerificationStatus(this.displayName);
+
+  /// A missing value (an order written before verification existed) reads
+  /// as [notRequired], so old orders carry no badge.
+  static VerificationStatus fromString(String? value) => VerificationStatus.values
+      .firstWhere((s) => s.name == value, orElse: () => VerificationStatus.notRequired);
+
+  /// The status a new order starts with, as medication_orders_before_insert
+  /// (20260912100000) sets it, less its exemption for prescribers who verify
+  /// orders themselves, which only the database can see.
+  static VerificationStatus initialFor(MedicationOrder order) {
+    if (order.therapyCategory.name == 'bloodProduct') return VerificationStatus.notRequired;
+    if (order.priority == ActionPriority.stat ||
+        order.priority == ActionPriority.emergency ||
+        order.isStat) {
+      return VerificationStatus.notRequired;
+    }
+    return VerificationStatus.pending;
+  }
+}
+
 enum AdministrationStatus {
   scheduled,
   given,
@@ -925,6 +959,14 @@ class MedicationOrder {
   /// prescribed by name.
   final String? drugProductId;
 
+  // The pharmacy's check (§3.2). Owned by the database: read here, and never
+  // written by an ordinary save (SupabaseDatabaseService drops them).
+  final VerificationStatus verificationStatus;
+  final String? verifiedBy;
+  final String? verifiedById;
+  final DateTime? verifiedAt;
+  final String? verificationNote;
+
   // --- Computed accessors ---
   String get frequency => schedule.formattedSchedule;
   String? get duration => course.formattedCourse;
@@ -994,6 +1036,11 @@ class MedicationOrder {
     this.fluidProfile,
     this.diluentVolumeMl,
     this.drugProductId,
+    this.verificationStatus = VerificationStatus.notRequired,
+    this.verifiedBy,
+    this.verifiedById,
+    this.verifiedAt,
+    this.verificationNote,
     this.parentOrderId,
     this.version = 1,
     this.discontinuedAt,
@@ -1090,6 +1137,11 @@ class MedicationOrder {
       // Only when set, so an order prescribed by name writes nothing to a
       // column the database may not have yet (20260911234000).
       if (drugProductId != null) 'drugProductId': drugProductId,
+      'verificationStatus': verificationStatus.name,
+      'verifiedBy': verifiedBy,
+      'verifiedById': verifiedById,
+      'verifiedAt': AppDateTimeUtils.toUtcIso(verifiedAt),
+      'verificationNote': verificationNote,
       'parentOrderId': parentOrderId,
       'version': version,
       'discontinuedAt': AppDateTimeUtils.toUtcIso(discontinuedAt),
@@ -1156,6 +1208,11 @@ class MedicationOrder {
       fluidProfile: FluidProfile.tryFromMap(map['fluidProfile']),
       diluentVolumeMl: (map['diluentVolumeMl'] as num?)?.toDouble(),
       drugProductId: map['drugProductId']?.toString(),
+      verificationStatus: VerificationStatus.fromString(map['verificationStatus']?.toString()),
+      verifiedBy: map['verifiedBy']?.toString(),
+      verifiedById: map['verifiedById']?.toString(),
+      verifiedAt: AppDateTimeUtils.parseToLocal(map['verifiedAt']),
+      verificationNote: map['verificationNote']?.toString(),
       parentOrderId: map['parentOrderId'],
       version: (map['version'] as num?)?.toInt() ?? 1,
       discontinuedAt: AppDateTimeUtils.parseToLocal(map['discontinuedAt']),
@@ -1194,6 +1251,11 @@ class MedicationOrder {
     Object? fluidProfile = _unset,
     Object? diluentVolumeMl = _unset,
     Object? drugProductId = _unset,
+    VerificationStatus? verificationStatus,
+    Object? verifiedBy = _unset,
+    Object? verifiedById = _unset,
+    Object? verifiedAt = _unset,
+    Object? verificationNote = _unset,
     String? parentOrderId,
     int? version,
     DateTime? discontinuedAt,
@@ -1234,6 +1296,12 @@ class MedicationOrder {
           ? this.diluentVolumeMl
           : (diluentVolumeMl as num?)?.toDouble(),
       drugProductId: identical(drugProductId, _unset) ? this.drugProductId : drugProductId as String?,
+      verificationStatus: verificationStatus ?? this.verificationStatus,
+      verifiedBy: identical(verifiedBy, _unset) ? this.verifiedBy : verifiedBy as String?,
+      verifiedById: identical(verifiedById, _unset) ? this.verifiedById : verifiedById as String?,
+      verifiedAt: identical(verifiedAt, _unset) ? this.verifiedAt : verifiedAt as DateTime?,
+      verificationNote:
+          identical(verificationNote, _unset) ? this.verificationNote : verificationNote as String?,
       parentOrderId: parentOrderId ?? this.parentOrderId,
       version: version ?? this.version,
       discontinuedAt: discontinuedAt ?? this.discontinuedAt,
@@ -1493,7 +1561,9 @@ enum MedicationOrderActionType {
   stop,
   autoComplete,
   prnOverride,
-  holdOverride;
+  holdOverride,
+  verify,
+  query;
 
   String get displayName {
     switch (this) {
@@ -1515,6 +1585,10 @@ enum MedicationOrderActionType {
         return 'PRN LIMIT OVERRIDE';
       case MedicationOrderActionType.holdOverride:
         return 'HOLD OVERRIDE';
+      case MedicationOrderActionType.verify:
+        return 'VERIFIED';
+      case MedicationOrderActionType.query:
+        return 'PHARMACY QUERY';
     }
   }
 
