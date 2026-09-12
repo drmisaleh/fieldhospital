@@ -311,9 +311,15 @@ class AppRouter {
         ),
         GoRoute(
           path: Routes.PHARMACY_PORTAL,
+          redirect: (context, state) => '${Routes.PHARMACY_PORTAL}/queue',
+        ),
+        GoRoute(
+          path: '${Routes.PHARMACY_PORTAL}/:tab',
           pageBuilder: (context, state) => NoTransitionPage<void>(
-            key: state.pageKey,
-            child: DashboardView.pharmacyPortal(),
+            key: const ValueKey<String>('/pharmacy-portal'),
+            child: DashboardView.pharmacyPortal(
+              initialTab: state.pathParameters['tab'],
+            ),
           ),
         ),
         GoRoute(

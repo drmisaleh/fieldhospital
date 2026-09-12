@@ -7,6 +7,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 
 import '../../../../app/routes/app_links.dart';
+import '../../../../app/routes/app_routes.dart';
 import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/clinical_service.dart';
@@ -24,7 +25,33 @@ import '../../dashboard/widgets/fluid_formulary_panel.dart';
 
 String _qty(double v) => v == v.roundToDouble() ? v.toInt().toString() : v.toString();
 
-enum _PortalView { queue, discharges, stock, reports, log, formulary }
+enum _PortalView {
+  queue,
+  discharges,
+  stock,
+  reports,
+  log,
+  formulary;
+
+  String get slug => switch (this) {
+        _PortalView.queue => 'queue',
+        _PortalView.discharges => 'discharges',
+        _PortalView.stock => 'stock',
+        _PortalView.reports => 'reports',
+        _PortalView.log => 'log',
+        _PortalView.formulary => 'formulary',
+      };
+
+  static _PortalView? fromSlug(String? value) => switch (value) {
+        'queue' => _PortalView.queue,
+        'discharges' => _PortalView.discharges,
+        'stock' => _PortalView.stock,
+        'reports' => _PortalView.reports,
+        'log' => _PortalView.log,
+        'formulary' => _PortalView.formulary,
+        _ => null,
+      };
+}
 
 /// The pharmacy portal (docs/pharmacy-portal-design.md §4): every live
 /// prescription in the hospital, most urgent first, with the pharmacist's
@@ -47,7 +74,18 @@ class PharmacyPortalTab extends StatefulWidget {
   /// The staff who can witness a controlled drug; loaded when null.
   final List<StaffRef>? witnesses;
 
-  const PharmacyPortalTab({super.key, this.canVerify, this.canDispense, this.canManageStock, this.witnesses});
+  /// Raw slug from the /pharmacy-portal/:tab route segment; parsed to a
+  /// _PortalView at init time so deep links land on the right view.
+  final String? initialTabSlug;
+
+  const PharmacyPortalTab({
+    super.key,
+    this.canVerify,
+    this.canDispense,
+    this.canManageStock,
+    this.witnesses,
+    this.initialTabSlug,
+  });
 
   @override
   State<PharmacyPortalTab> createState() => _PharmacyPortalTabState();
@@ -55,11 +93,11 @@ class PharmacyPortalTab extends StatefulWidget {
 
 class _PharmacyPortalTabState extends State<PharmacyPortalTab> {
   late final PharmacyController _ctrl;
+  late _PortalView _view = _PortalView.fromSlug(widget.initialTabSlug) ?? _PortalView.queue;
   late final PatientController _patients;
   final _search = TextEditingController();
   final Set<String> _busy = {};
   PharmacyQueueFilter _filter = PharmacyQueueFilter.all;
-  _PortalView _view = _PortalView.queue;
   List<StaffRef>? _witnessCache;
 
   bool _can(String permission) =>
@@ -198,7 +236,11 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> {
                   ButtonSegment(value: _PortalView.formulary, label: Text('Formulary')),
                 ],
                 selected: {_view},
-                onSelectionChanged: (s) => setState(() => _view = s.first),
+                onSelectionChanged: (s) {
+                  final next = s.first;
+                  setState(() => _view = next);
+                  context.go('${Routes.PHARMACY_PORTAL}/${next.slug}');
+                },
               ),
             ),
             const SizedBox(height: 16),

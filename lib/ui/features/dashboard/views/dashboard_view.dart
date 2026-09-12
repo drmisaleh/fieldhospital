@@ -61,8 +61,10 @@ class DashboardView extends StatelessWidget {
   factory DashboardView.radiologyPortal() =>
       const DashboardView(body: RadiologyPortalTab());
 
-  factory DashboardView.pharmacyPortal() =>
-      const DashboardView(body: PharmacyPortalTab());
+  factory DashboardView.pharmacyPortal({String? initialTab}) =>
+      DashboardView(
+        body: PharmacyPortalTab(initialTabSlug: initialTab),
+      );
 
   factory DashboardView.userManagement() =>
       const DashboardView(body: UserManagementView());
