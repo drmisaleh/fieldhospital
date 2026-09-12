@@ -314,6 +314,7 @@ class _NotificationTile extends StatelessWidget {
       case 'pharmacy_return':
       case 'pharmacy_low_stock':
       case 'pharmacy_expiry':
+      case 'pharmacy_discharge':
         return LucideIcons.package;
       case 'critical_vital':
       case 'critical_escalation':

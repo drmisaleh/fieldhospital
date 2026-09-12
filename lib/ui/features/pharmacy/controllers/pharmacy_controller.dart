@@ -84,9 +84,10 @@ class TransferStockRequest {
 }
 
 /// Feeds the pharmacy portal (docs/pharmacy-portal-design.md §4): the
-/// orders in its queue, one day's dispensing log, and the stock. Patients,
-/// encounters and the formulary come from PatientController, which already
-/// streams them. Every action returns null when it was saved, else why not.
+/// orders in its queue, the patients going home, the stock, the
+/// consumption report and one day's dispensing log. Patients, encounters
+/// and the formulary come from PatientController, which already streams
+/// them. Every action returns null when it was saved, else why not.
 class PharmacyController extends GetxController {
   final DatabaseService _db;
 
@@ -108,9 +109,29 @@ class PharmacyController extends GetxController {
   /// Every batch, in every location.
   final RxList<StockItem> stockItems = <StockItem>[].obs;
 
+  /// Every disposition order: who is going home.
+  final RxList<DispositionActionOrder> dispositions = <DispositionActionOrder>[].obs;
+
+  /// Dispense events of the last [recentWindow]: the take-home supplies
+  /// already given to the patients going home.
+  final RxList<DispenseEvent> recentEvents = <DispenseEvent>[].obs;
+  static const recentWindow = Duration(days: 14);
+
+  /// The consumption report's period (the last [reportDays] days, ending
+  /// today) and what happened in it.
+  final RxInt reportDays = 30.obs;
+  final Rx<DateTime> reportFrom = _dayOf(DateTime.now()).obs;
+  final Rx<DateTime> reportTo = _dayOf(DateTime.now()).obs;
+  final RxList<DispenseEvent> reportEvents = <DispenseEvent>[].obs;
+  final RxList<StockMovement> reportMovements = <StockMovement>[].obs;
+
   StreamSubscription<List<MedicationOrder>>? _sub;
   StreamSubscription<List<DispenseEvent>>? _eventsSub;
   StreamSubscription<List<StockItem>>? _stockSub;
+  StreamSubscription<List<DispositionActionOrder>>? _dispositionSub;
+  StreamSubscription<List<DispenseEvent>>? _recentSub;
+  StreamSubscription<List<DispenseEvent>>? _reportEventsSub;
+  StreamSubscription<List<StockMovement>>? _reportMovementsSub;
 
   static DateTime _dayOf(DateTime t) => DateTime(t.year, t.month, t.day);
 
@@ -134,6 +155,10 @@ class PharmacyController extends GetxController {
       },
     );
     _stockSub = _db.getStockItemsStream().listen(stockItems.assignAll, onError: (Object _) {});
+    _dispositionSub = _db.getDispositionOrdersStream().listen(dispositions.assignAll, onError: (Object _) {});
+    _recentSub = _db
+        .getDispenseEventsSinceStream(DateTime.now().subtract(recentWindow))
+        .listen(recentEvents.assignAll, onError: (Object _) {});
     showLogFor(logDay.value);
   }
 
@@ -147,6 +172,27 @@ class PharmacyController extends GetxController {
     _eventsSub = _db.getDispenseEventsSinceStream(start).listen(
           (events) => dayEvents.assignAll(events.where((e) => e.dispensedAt.isBefore(end))),
           onError: (Object _) => dayEvents.clear(),
+        );
+  }
+
+  /// Points the consumption report at the last [days] days, ending today.
+  void setReportPeriod(int days) {
+    final to = _dayOf(DateTime.now()).add(const Duration(days: 1));
+    final from = to.subtract(Duration(days: days));
+    reportDays.value = days;
+    reportFrom.value = from;
+    reportTo.value = to;
+    reportEvents.clear();
+    reportMovements.clear();
+    _reportEventsSub?.cancel();
+    _reportMovementsSub?.cancel();
+    _reportEventsSub = _db.getDispenseEventsSinceStream(from).listen(
+          (events) => reportEvents.assignAll(events.where((e) => e.dispensedAt.isBefore(to))),
+          onError: (Object _) {},
+        );
+    _reportMovementsSub = _db.getStockMovementsSinceStream(from).listen(
+          (moves) => reportMovements.assignAll(moves.where((m) => m.performedAt.isBefore(to))),
+          onError: (Object _) {},
         );
   }
 
@@ -253,6 +299,10 @@ class PharmacyController extends GetxController {
     _sub?.cancel();
     _eventsSub?.cancel();
     _stockSub?.cancel();
+    _dispositionSub?.cancel();
+    _recentSub?.cancel();
+    _reportEventsSub?.cancel();
+    _reportMovementsSub?.cancel();
     super.onClose();
   }
 }

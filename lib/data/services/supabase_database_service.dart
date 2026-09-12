@@ -1263,6 +1263,27 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
+  Stream<List<DispositionActionOrder>> getDispositionOrdersStream() {
+    // An action's category never changes, so filtering on it cannot go stale.
+    return _db
+        .from('actions')
+        .stream(primaryKey: ['id'])
+        .eq('category', 'disposition')
+        .map((rows) => rows.map(_actionFromRow).whereType<DispositionActionOrder>().toList());
+  }
+
+  @override
+  Stream<List<StockMovement>> getStockMovementsSinceStream(DateTime since) {
+    return _db
+        .from('stock_movements')
+        .stream(primaryKey: ['id'])
+        .gte('performed_at', since.toUtc().toIso8601String())
+        .map((rows) => [
+              for (final r in rows) StockMovement.fromMap(_toModelMap(r), docId: r['id'] as String),
+            ]..sort((a, b) => a.performedAt.compareTo(b.performedAt)));
+  }
+
+  @override
   Stream<List<OutpatientClinic>> getOutpatientClinicsStream() {
     return _db
         .from('outpatient_clinics')

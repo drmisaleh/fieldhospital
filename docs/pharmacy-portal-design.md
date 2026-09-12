@@ -521,6 +521,46 @@ Each phase ships on its own and is useful on its own.
 - Notifications: the bell now has icons for every pharmacy category.
 - Tests: `test/pharmacy_stock_test.dart` (15 tests).
 
+### Phase 5 status: implemented 2026-09-12 (not yet committed or deployed)
+
+- Take-home medicines, as a pharmacy view rather than a new step in the
+  discharge dialog. The prescriber's take-home list is already on the
+  disposition order (`takeHomeMedications`, free text), and a discharge
+  leaves medication orders untouched, so the pharmacy can supply from the
+  live orders before or just after the patient leaves.
+  - Migration `20260912400000_pharmacy_discharge.sql`: the trigger
+    `actions_notify_pharmacy_discharge` sends `pharmacy_discharge` to
+    `dispense_medication` holders when an open disposition order sends the
+    patient out of hospital (discharge home, left against medical advice,
+    referral, OPD follow-up). There is one notification per order, saying
+    how many take-home medicines it lists. It also adds an index on
+    `dispense_events (encounter_id, dispensed_at)`.
+  - `pharmacy_discharges.dart`: `PharmacyDischarge.build` lists open
+    go-home orders and those carried out in the last 72 hours. Each lists
+    the visit's live prescriptions, plus any stopped one already given to
+    take home, and each line's take-home supplies. `takeHomeText` is the
+    patient's list: what was supplied and how to take it, what the
+    prescriber listed, and what the pharmacy did not supply.
+  - Portal, Discharges view: one card per patient, showing the
+    prescriber's list, each prescription with Supply or Supply more (the
+    dispense dialog in take-home mode: batch, days, "Given to (patient or
+    carer)", and a witness for controlled drugs), and Copy take-home list.
+    A take-home supply comes off pharmacy stock but not the ward's supply.
+- Consumption report.
+  - `pharmacy_reports.dart`: `ConsumptionReport.build`, per product over
+    the period. Receipts, write-offs and counts come from the stock
+    ledger. Issues, returns and take-home supplies come from dispense
+    events, including drugs prescribed by name. It also gives in-date
+    pharmacy stock now, average daily use and days of stock left, per-ward
+    counts, and `toCsv`.
+  - Portal, Reports view: the last 7, 30 or 90 days, as a table with days
+    left under 7 in red, per-ward totals, and Copy CSV.
+- Services: `getDispositionOrdersStream` and `getStockMovementsSinceStream`
+  on every database service. `MockDatabaseService.addClinicalActionForTest`
+  seeds a disposition order for tests.
+- Tests: `test/pharmacy_discharge_test.dart` (10 tests).
+- With this, every phase in §7 is implemented.
+
 Tests per phase, in the existing style (`test/*_test.dart`): model
 round-trips, queue projection (sorting and filters are pure functions over
 `List<MedicationOrder>`), supply run-out arithmetic, stock ledger arithmetic

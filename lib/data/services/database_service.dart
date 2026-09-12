@@ -254,6 +254,16 @@ abstract class DatabaseService {
   /// The staff who can witness, less the current user.
   Future<List<StaffRef>> getWitnessCandidates();
 
+  // --- Discharges and reports (docs/pharmacy-portal-design.md §5, phase 5)
+
+  /// Every disposition order, in every encounter: the pharmacy's list of
+  /// patients going home.
+  Stream<List<DispositionActionOrder>> getDispositionOrdersStream();
+
+  /// Stock movements at or after [since], oldest first: the consumption
+  /// report's receipts, write-offs and counts.
+  Stream<List<StockMovement>> getStockMovementsSinceStream(DateTime since);
+
   Stream<List<AnthropometricMeasurement>> getAnthropometricsStream(
     String patientId,
   );
@@ -2633,6 +2643,22 @@ class MockDatabaseService implements DatabaseService {
         for (final u in MockAuthService.mockStaff)
           if (u.isActive) StaffRef(id: u.uid, name: u.name, role: u.roleDisplayName ?? u.role),
       ];
+
+  @override
+  Stream<List<DispositionActionOrder>> getDispositionOrdersStream() =>
+      _createMockStream(_clinicalActions, (list) => <ClinicalAction>[...list.whereType<DispositionActionOrder>()])
+          .map((list) => list.whereType<DispositionActionOrder>().toList());
+
+  @override
+  Stream<List<StockMovement>> getStockMovementsSinceStream(DateTime since) => _createMockStream(
+        _stockMovements,
+        (list) => list.where((m) => !m.performedAt.isBefore(since)).toList()
+          ..sort((a, b) => a.performedAt.compareTo(b.performedAt)),
+      );
+
+  /// Puts [action] straight into the mock's store, as if a plan had placed
+  /// it. For tests; the app places actions through clinical plans.
+  void addClinicalActionForTest(ClinicalAction action) => _clinicalActions.add(action);
 
   @override
   Stream<List<OutpatientClinic>> getOutpatientClinicsStream() async* {

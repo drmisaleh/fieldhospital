@@ -15,11 +15,13 @@ import '../../../../data/models/pharmacy_stock.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../controllers/pharmacy_controller.dart';
+import 'pharmacy_discharges_view.dart';
+import 'pharmacy_reports_view.dart';
 import 'pharmacy_stock_view.dart';
 
 String _qty(double v) => v == v.roundToDouble() ? v.toInt().toString() : v.toString();
 
-enum _PortalView { queue, stock, log }
+enum _PortalView { queue, discharges, stock, reports, log }
 
 /// The pharmacy portal (docs/pharmacy-portal-design.md §4): every live
 /// prescription in the hospital, most urgent first, with the pharmacist's
@@ -104,8 +106,21 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> {
             : 'Query sent to the prescriber.'));
   }
 
-  Future<void> _dispense(BuildContext context, PharmacyQueueItem item, {required bool returning}) async {
-    final order = item.order;
+  Future<void> _dispense(BuildContext context, PharmacyQueueItem item, {required bool returning}) =>
+      _dispenseOrder(context, item.order, item.product, returning: returning);
+
+  Future<void> _takeHome(BuildContext context, MedicationOrder order, DrugProduct? product) =>
+      _dispenseOrder(context, order, product, takeHome: true);
+
+  /// Issues, refills, takes back or sends home a supply of [order], through
+  /// the dispense dialog.
+  Future<void> _dispenseOrder(
+    BuildContext context,
+    MedicationOrder order,
+    DrugProduct? product, {
+    bool returning = false,
+    bool takeHome = false,
+  }) async {
     final today = DateTime.now();
     final batches = returning
         ? (_ctrl.stockItems
@@ -117,15 +132,16 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> {
             .toList()
           ..sort(StockItem.compare))
         : ProductStock.dispensable(_ctrl.stockItems, order.drugProductId, today);
-    final controlled = item.product?.isControlled ?? false;
+    final controlled = product?.isControlled ?? false;
     final witnesses = controlled ? await _witnesses() : const <StaffRef>[];
     if (!context.mounted) return;
     final request = await showDialog<DispenseRequest>(
       context: context,
       builder: (_) => DispenseDialog(
         order: order,
-        product: item.product,
+        product: product,
         returning: returning,
+        takeHome: takeHome,
         batches: batches,
         controlled: controlled,
         witnesses: witnesses,
@@ -139,7 +155,9 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> {
     _toast(error ??
         (returning
             ? 'Return recorded for ${order.medicationName}.'
-            : '${_qty(request.quantity)} ${request.unit} of ${order.medicationName} dispensed.'));
+            : takeHome
+                ? '${_qty(request.quantity)} ${request.unit} of ${order.medicationName} given to take home.'
+                : '${_qty(request.quantity)} ${request.unit} of ${order.medicationName} dispensed.'));
   }
 
   @override
@@ -170,7 +188,9 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> {
               child: SegmentedButton<_PortalView>(
                 segments: const [
                   ButtonSegment(value: _PortalView.queue, label: Text('Queue')),
+                  ButtonSegment(value: _PortalView.discharges, label: Text('Discharges')),
                   ButtonSegment(value: _PortalView.stock, label: Text('Stock')),
+                  ButtonSegment(value: _PortalView.reports, label: Text('Reports')),
                   ButtonSegment(value: _PortalView.log, label: Text('Dispensing log')),
                 ],
                 selected: {_view},
@@ -183,7 +203,12 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: _queue(context, names, encounters, isDark, border),
                 ),
+              _PortalView.discharges => PharmacyDischargesView(
+                  canDispense: _canDispense,
+                  onTakeHome: (order, product) => _takeHome(context, order, product),
+                ),
               _PortalView.stock => PharmacyStockView(canManage: _canManageStock, loadWitnesses: _witnesses),
+              _PortalView.reports => const PharmacyReportsView(),
               _PortalView.log => _log(names, encounters, isDark, border),
             },
           ],
@@ -668,6 +693,10 @@ class DispenseDialog extends StatefulWidget {
   final DrugProduct? product;
   final bool returning;
 
+  /// A supply for the patient to take home: it leaves with them and does
+  /// not count as stock on the ward.
+  final bool takeHome;
+
   /// The pharmacy batches of the product: to take from (in stock and in
   /// date, first to expire first) or, for a return, to put back into.
   final List<StockItem> batches;
@@ -681,6 +710,7 @@ class DispenseDialog extends StatefulWidget {
     required this.order,
     this.product,
     this.returning = false,
+    this.takeHome = false,
     this.batches = const [],
     this.controlled = false,
     this.witnesses = const [],
@@ -707,7 +737,9 @@ class _DispenseDialogState extends State<DispenseDialog> {
   double get _onWard => _order.supply?.quantityOnWard ?? 0;
   DispenseKind get _kind => widget.returning
       ? DispenseKind.returned
-      : (_order.supply?.lastDispensedAt == null ? DispenseKind.initial : DispenseKind.refill);
+      : widget.takeHome
+          ? DispenseKind.takeHome
+          : (_order.supply?.lastDispensedAt == null ? DispenseKind.initial : DispenseKind.refill);
 
   @override
   void initState() {
@@ -914,7 +946,9 @@ class _DispenseDialogState extends State<DispenseDialog> {
                   'Days covered',
                   key: const Key('dispense-days'),
                   number: true,
-                  helper: 'Sets when the ward runs out and is reminded to reorder.',
+                  helper: widget.takeHome
+                      ? "How long the patient's supply lasts."
+                      : 'Sets when the ward runs out and is reminded to reorder.',
                 ),
                 if (!fromStock) ...[
                   const SizedBox(height: 12),
@@ -951,7 +985,9 @@ class _DispenseDialogState extends State<DispenseDialog> {
               const SizedBox(height: 12),
               _field(
                 _received,
-                returning ? 'Returned by' : 'Received on the ward by',
+                returning
+                    ? 'Returned by'
+                    : (widget.takeHome ? 'Given to (patient or carer)' : 'Received on the ward by'),
                 key: const Key('dispense-received-by'),
               ),
               const SizedBox(height: 12),

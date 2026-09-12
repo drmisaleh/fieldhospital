@@ -599,6 +599,13 @@ class DelegatingDatabaseService implements DatabaseService {
   Future<List<StaffRef>> getWitnessCandidates() => _sp.db.getWitnessCandidates();
 
   @override
+  Stream<List<DispositionActionOrder>> getDispositionOrdersStream() => _sp.db.getDispositionOrdersStream();
+
+  @override
+  Stream<List<StockMovement>> getStockMovementsSinceStream(DateTime since) =>
+      _sp.db.getStockMovementsSinceStream(since);
+
+  @override
   Stream<List<OutpatientClinic>> getOutpatientClinicsStream() =>
       _sp.db.getOutpatientClinicsStream();
 
