@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
@@ -148,3 +149,29 @@ class _LockLayer extends StatelessWidget {
     );
   }
 }
+
+/// The system back button, made to do nothing while the device is locked.
+///
+/// The lock sits above the router, so without this Android's back button
+/// still reached the router and could pop the page underneath: still hidden,
+/// but not the page that was open when the lock came down.
+class LockAwareBackButtonDispatcher extends RootBackButtonDispatcher {
+  final bool Function() isLocked;
+
+  LockAwareBackButtonDispatcher({required this.isLocked});
+
+  @override
+  Future<bool> didPopRoute() {
+    if (isLocked()) return SynchronousFuture<bool>(true); // handled: ignored
+    return super.didPopRoute();
+  }
+}
+
+/// The app's back-button dispatcher, handed to GetMaterialApp.router.
+final LockAwareBackButtonDispatcher appBackButtonDispatcher =
+    LockAwareBackButtonDispatcher(
+  isLocked: () =>
+      Get.isRegistered<SwitchUserController>() &&
+      SwitchUserController.to.isLocked.value,
+);
+

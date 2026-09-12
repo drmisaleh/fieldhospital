@@ -71,7 +71,8 @@ class ICRCFieldHospitalApp extends StatelessWidget {
       routeInformationParser: AppRouter.router.routeInformationParser,
       routerDelegate: AppRouter.router.routerDelegate,
       routeInformationProvider: AppRouter.router.routeInformationProvider,
-      backButtonDispatcher: AppRouter.router.backButtonDispatcher,
+      // The router's own dispatcher, except that back does nothing while locked.
+      backButtonDispatcher: appBackButtonDispatcher,
       // Above every route and dialog: tracks activity for the idle lock and
       // draws the lock itself. See docs/shared-device-auth-design.md §6.5.
       builder: (context, child) =>

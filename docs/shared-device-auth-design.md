@@ -568,6 +568,11 @@ following the pharmacy portal's cadence.
 
 ### 10.4 Deploying
 
+Production has the migration applied and `badge-auth` deployed with
+`verify_jwt = false` as of 2026-09-12. Probes against it confirm that the
+anonymous role is refused on the new functions and that the edge function
+answers. To redeploy after a change:
+
 ```bash
 supabase db push
 supabase functions deploy badge-auth --no-verify-jwt
@@ -594,9 +599,7 @@ Android, iOS and macOS. On the tablet itself, open Settings and switch on
 
 ### 10.6 Known limitations
 
-- On Android, the system back button while locked still reaches the router
-  and can pop the page underneath the lock. The lock stays up and nothing
-  underneath can be read or used, but the page may have changed on unlock.
 - Switching needs the server. Offline, the current person stays signed in and
   the panel says so.
-
+- The Android back button is ignored while the device is locked
+  (`LockAwareBackButtonDispatcher`), so the page under the lock cannot change.

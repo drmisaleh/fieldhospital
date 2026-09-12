@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -276,6 +277,28 @@ void main() {
       await tester.tap(find.text('Chart for patient P-1'));
       expect(chartTaps, 1);
       await tester.pump(const Duration(seconds: 4)); // let the snackbar go
+    });
+  });
+
+  group('back button', () {
+    testWidgets('does nothing while locked, and navigates again once unlocked', (tester) async {
+      var locked = true;
+      var pops = 0;
+      final dispatcher = LockAwareBackButtonDispatcher(isLocked: () => locked);
+      Future<bool> pop() {
+        pops++;
+        return SynchronousFuture<bool>(true);
+      }
+
+      dispatcher.addCallback(pop);
+      addTearDown(() => dispatcher.removeCallback(pop));
+
+      expect(await dispatcher.didPopRoute(), isTrue, reason: 'consumed');
+      expect(pops, 0, reason: 'the router never saw it');
+
+      locked = false;
+      expect(await dispatcher.didPopRoute(), isTrue);
+      expect(pops, 1);
     });
   });
 
