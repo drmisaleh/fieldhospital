@@ -91,9 +91,9 @@ class PharmacyPortalTab extends StatefulWidget {
   State<PharmacyPortalTab> createState() => _PharmacyPortalTabState();
 }
 
-class _PharmacyPortalTabState extends State<PharmacyPortalTab> {
+class _PharmacyPortalTabState extends State<PharmacyPortalTab> with TickerProviderStateMixin {
   late final PharmacyController _ctrl;
-  late _PortalView _view = _PortalView.fromSlug(widget.initialTabSlug) ?? _PortalView.queue;
+  late final TabController _tabCtrl;
   late final PatientController _patients;
   final _search = TextEditingController();
   final Set<String> _busy = {};
@@ -112,6 +112,16 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> {
   @override
   void initState() {
     super.initState();
+    final initialIndex =
+        (_PortalView.fromSlug(widget.initialTabSlug) ?? _PortalView.queue).index;
+    _tabCtrl = TabController(length: _PortalView.values.length, vsync: this, initialIndex: initialIndex);
+    _tabCtrl.addListener(() {
+      if (!_tabCtrl.indexIsChanging) {
+        final next = _PortalView.values[_tabCtrl.index];
+        setState(() {});
+        context.go('${Routes.PHARMACY_PORTAL}/${next.slug}');
+      }
+    });
     _ctrl = Get.isRegistered<PharmacyController>()
         ? Get.find<PharmacyController>()
         : Get.put(PharmacyController());
@@ -120,6 +130,7 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> {
 
   @override
   void dispose() {
+    _tabCtrl.dispose();
     _search.dispose();
     super.dispose();
   }
@@ -211,7 +222,7 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> {
       final names = {for (final p in _patients.patients) p.id: p.name};
       final encounters = _patients.allEncounters.toList();
 
-      return SingleChildScrollView(
+      return Padding(
         padding: const EdgeInsets.all(24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -224,48 +235,55 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> {
               style: TextStyle(color: Colors.grey),
             ),
             const SizedBox(height: 16),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: SegmentedButton<_PortalView>(
-                segments: const [
-                  ButtonSegment(value: _PortalView.queue, label: Text('Queue')),
-                  ButtonSegment(value: _PortalView.discharges, label: Text('Discharges')),
-                  ButtonSegment(value: _PortalView.stock, label: Text('Stock')),
-                  ButtonSegment(value: _PortalView.reports, label: Text('Reports')),
-                  ButtonSegment(value: _PortalView.log, label: Text('Dispensing log')),
-                  ButtonSegment(value: _PortalView.formulary, label: Text('Formulary')),
-                ],
-                selected: {_view},
-                onSelectionChanged: (s) {
-                  final next = s.first;
-                  setState(() => _view = next);
-                  context.go('${Routes.PHARMACY_PORTAL}/${next.slug}');
-                },
-              ),
+            TabBar(
+              controller: _tabCtrl,
+              isScrollable: true,
+              tabs: const [
+                Tab(text: 'Queue'),
+                Tab(text: 'Discharges'),
+                Tab(text: 'Stock'),
+                Tab(text: 'Reports'),
+                Tab(text: 'Dispensing log'),
+                Tab(text: 'Formulary'),
+              ],
             ),
             const SizedBox(height: 16),
-            switch (_view) {
-              _PortalView.queue => Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: _queue(context, names, encounters, isDark, border),
-                ),
-              _PortalView.discharges => PharmacyDischargesView(
-                  canDispense: _canDispense,
-                  onTakeHome: (order, product) => _takeHome(context, order, product),
-                ),
-              _PortalView.stock => PharmacyStockView(canManage: _canManageStock, loadWitnesses: _witnesses),
-              _PortalView.reports => const PharmacyReportsView(),
-              _PortalView.log => _log(names, encounters, isDark, border),
-              _PortalView.formulary => SingleChildScrollView(
-                  child: Column(
-                    children: const [
-                      DrugFormularyPanel(),
-                      SizedBox(height: 24),
-                      FluidFormularyPanel(),
-                    ],
+            Expanded(
+              child: TabBarView(
+                controller: _tabCtrl,
+                children: [
+                  SingleChildScrollView(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: _queue(context, names, encounters, isDark, border),
+                    ),
                   ),
-                ),
-            },
+                  PharmacyDischargesView(
+                    canDispense: _canDispense,
+                    onTakeHome: (order, product) => _takeHome(context, order, product),
+                  ),
+                  PharmacyStockView(canManage: _canManageStock, loadWitnesses: _witnesses),
+                  const PharmacyReportsView(),
+                  _log(names, encounters, isDark, border),
+                  DefaultTabController(
+                    length: 2,
+                    child: Column(
+                      children: [
+                        const TabBar(tabs: [Tab(text: 'Drugs'), Tab(text: 'Fluids')]),
+                        Expanded(
+                          child: TabBarView(
+                            children: [
+                              SingleChildScrollView(child: const DrugFormularyPanel()),
+                              SingleChildScrollView(child: const FluidFormularyPanel()),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ],
         ),
       );
