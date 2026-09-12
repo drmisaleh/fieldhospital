@@ -107,7 +107,7 @@ class WorkspaceShell extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (showHeader) _buildHeader(context, authCtrl, sp),
-        TabStrip(showMenuButton: !isTablet && !showHeader),
+        TabStrip(showMenuButton: !isTablet && !showHeader, showCommandPalette: !showHeader),
         Expanded(child: _scoped(tabsCtrl, child)),
       ],
     );

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../common/command_palette/widgets/command_palette_trigger_button.dart';
 import '../../notifications/widgets/notification_bell.dart';
 import '../controllers/tabs_controller.dart';
 import '../models/workspace_tab.dart';
@@ -19,8 +20,9 @@ import '../models/workspace_tab.dart';
 /// With nothing open the bar is empty apart from the bell.
 class TabStrip extends StatelessWidget {
   final bool showMenuButton;
+  final bool showCommandPalette;
 
-  const TabStrip({super.key, this.showMenuButton = false});
+  const TabStrip({super.key, this.showMenuButton = false, this.showCommandPalette = false});
 
   static const double height = 40;
 
@@ -127,6 +129,10 @@ class TabStrip extends StatelessWidget {
                       icon: const Icon(LucideIcons.xCircle),
                       onPressed: () => _confirmCloseAll(context, tabsCtrl),
                     ),
+                  if (showCommandPalette) ...[
+                    const SizedBox(width: 8),
+                    const CommandPaletteTriggerButton(width: 180),
+                  ],
                   const NotificationBell(),
                 ],
               ),
