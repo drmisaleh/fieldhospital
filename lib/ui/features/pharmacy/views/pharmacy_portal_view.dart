@@ -19,10 +19,12 @@ import '../controllers/pharmacy_controller.dart';
 import 'pharmacy_discharges_view.dart';
 import 'pharmacy_reports_view.dart';
 import 'pharmacy_stock_view.dart';
+import '../../dashboard/widgets/drug_formulary_panel.dart';
+import '../../dashboard/widgets/fluid_formulary_panel.dart';
 
 String _qty(double v) => v == v.roundToDouble() ? v.toInt().toString() : v.toString();
 
-enum _PortalView { queue, discharges, stock, reports, log }
+enum _PortalView { queue, discharges, stock, reports, log, formulary }
 
 /// The pharmacy portal (docs/pharmacy-portal-design.md §4): every live
 /// prescription in the hospital, most urgent first, with the pharmacist's
@@ -193,6 +195,7 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> {
                   ButtonSegment(value: _PortalView.stock, label: Text('Stock')),
                   ButtonSegment(value: _PortalView.reports, label: Text('Reports')),
                   ButtonSegment(value: _PortalView.log, label: Text('Dispensing log')),
+                  ButtonSegment(value: _PortalView.formulary, label: Text('Formulary')),
                 ],
                 selected: {_view},
                 onSelectionChanged: (s) => setState(() => _view = s.first),
@@ -211,6 +214,15 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> {
               _PortalView.stock => PharmacyStockView(canManage: _canManageStock, loadWitnesses: _witnesses),
               _PortalView.reports => const PharmacyReportsView(),
               _PortalView.log => _log(names, encounters, isDark, border),
+              _PortalView.formulary => SingleChildScrollView(
+                  child: Column(
+                    children: const [
+                      DrugFormularyPanel(),
+                      SizedBox(height: 24),
+                      FluidFormularyPanel(),
+                    ],
+                  ),
+                ),
             },
           ],
         ),
