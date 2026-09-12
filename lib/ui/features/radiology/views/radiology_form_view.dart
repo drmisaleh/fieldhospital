@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -137,7 +138,7 @@ class _RadiologyFormViewState extends State<RadiologyFormView> {
         finalRequests.add(customText);
       }
       if (finalRequests.isEmpty && attachments.isEmpty) {
-        Get.snackbar('Input Required', 'Please select at least one imaging request or attach a document.');
+        AppToast.snackbar('Input Required', 'Please select at least one imaging request or attach a document.');
         return;
       }
 
@@ -190,7 +191,7 @@ class _RadiologyFormViewState extends State<RadiologyFormView> {
       final notes = techNotesCtrl.text.trim();
 
       if (findings.isEmpty && attachments.isEmpty) {
-        Get.snackbar('Input Required', 'Please enter imaging findings or attach scan images/reports.');
+        AppToast.snackbar('Input Required', 'Please enter imaging findings or attach scan images/reports.');
         return;
       }
 

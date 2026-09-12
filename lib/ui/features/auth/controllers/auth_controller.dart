@@ -3,10 +3,10 @@ import 'package:get/get.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/role_definition.dart';
-import '../../../../data/models/role_display.dart';
 import '../../../../data/models/staff_credentials.dart';
 import '../../../../data/models/user_profile.dart';
 import '../../../../data/repositories/auth_repository.dart';
+import '../../common/widgets/app_toast.dart';
 
 class AuthController extends GetxController {
   final AuthRepository _authRepo;
@@ -200,19 +200,32 @@ class AuthController extends GetxController {
     SnackPosition snackPosition = SnackPosition.BOTTOM,
     Color? backgroundColor,
     Color? colorText,
+    ToastType? type,
   }) {
-    final ctx = Get.overlayContext ?? Get.key.currentContext;
-    if (ctx != null) {
-      Get.snackbar(
-        title,
-        message,
-        snackPosition: snackPosition,
-        backgroundColor: backgroundColor,
-        colorText: colorText,
-      );
-    } else {
-      debugPrint('[$title] $message');
+    final lowerTitle = title.toLowerCase();
+    ToastType resolvedType = type ?? ToastType.info;
+    if (type == null) {
+      if (lowerTitle.contains('fail') ||
+          lowerTitle.contains('error') ||
+          lowerTitle.contains('denied')) {
+        resolvedType = ToastType.error;
+      } else if (lowerTitle.contains('success') ||
+          lowerTitle.contains('updated') ||
+          lowerTitle.contains('logged in') ||
+          lowerTitle.contains('signed in')) {
+        resolvedType = ToastType.success;
+      } else if (lowerTitle.contains('unavailable') ||
+          lowerTitle.contains('warn') ||
+          lowerTitle.contains('caution')) {
+        resolvedType = ToastType.warning;
+      }
     }
+
+    AppToast.show(
+      title: title,
+      message: message,
+      type: resolvedType,
+    );
   }
 
   Future<void> login(String email, String password) async {

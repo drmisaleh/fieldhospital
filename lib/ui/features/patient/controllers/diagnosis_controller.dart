@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:get/get.dart';
 import '../../../../data/models/diagnosis_model.dart';
 import '../../../../data/models/user_profile.dart';
@@ -128,13 +129,13 @@ class DiagnosisController extends GetxController {
   Future<void> addDiagnosis(DiagnosisModel diagnosis) async {
     try {
       await _db.addDiagnosis(diagnosis);
-      Get.snackbar(
+      AppToast.snackbar(
         'Diagnosis Logged',
         'Diagnosis "${diagnosis.diagnosisName}" has been successfully saved.',
         snackPosition: SnackPosition.BOTTOM,
       );
     } catch (e) {
-      Get.snackbar(
+      AppToast.snackbar(
         'Error',
         'Failed to save diagnosis: $e',
         snackPosition: SnackPosition.BOTTOM,
@@ -163,13 +164,13 @@ class DiagnosisController extends GetxController {
         userRole: userRole,
         note: note,
       );
-      Get.snackbar(
+      AppToast.snackbar(
         'Status Updated',
         'Diagnosis lifecycle updated.',
         snackPosition: SnackPosition.BOTTOM,
       );
     } catch (e) {
-      Get.snackbar(
+      AppToast.snackbar(
         'Error',
         'Failed to update diagnosis: $e',
         snackPosition: SnackPosition.BOTTOM,
@@ -209,13 +210,13 @@ class DiagnosisController extends GetxController {
       final userId = user?.uid ?? 'staff_1';
       final userName = user?.name ?? 'Clinician';
       await _db.convertEncounterToChronicProblem(id, userId, userName);
-      Get.snackbar(
+      AppToast.snackbar(
         'Problem List Updated',
         'Converted encounter diagnosis to patient problem list (chronic).',
         snackPosition: SnackPosition.BOTTOM,
       );
     } catch (e) {
-      Get.snackbar(
+      AppToast.snackbar(
         'Error',
         'Failed to convert to chronic problem: $e',
         snackPosition: SnackPosition.BOTTOM,
@@ -230,13 +231,13 @@ class DiagnosisController extends GetxController {
       final userId = user?.uid ?? 'staff_1';
       final userName = user?.name ?? 'Clinician';
       await _db.attachChronicProblemToEncounter(diagnosisId, currentEncounterId!, userId, userName);
-      Get.snackbar(
+      AppToast.snackbar(
         'Attached to Encounter',
         'Chronic problem attached to current encounter.',
         snackPosition: SnackPosition.BOTTOM,
       );
     } catch (e) {
-      Get.snackbar(
+      AppToast.snackbar(
         'Error',
         'Failed to attach chronic problem: $e',
         snackPosition: SnackPosition.BOTTOM,
@@ -247,13 +248,13 @@ class DiagnosisController extends GetxController {
   Future<void> linkActivityToDiagnosis(String diagnosisId, String activityType, String activityId) async {
     try {
       await _db.linkActivityToDiagnosis(diagnosisId, activityType, activityId);
-      Get.snackbar(
+      AppToast.snackbar(
         'Activity Linked',
         'Linked $activityType order to diagnosis.',
         snackPosition: SnackPosition.BOTTOM,
       );
     } catch (e) {
-      Get.snackbar(
+      AppToast.snackbar(
         'Error',
         'Failed to link activity: $e',
         snackPosition: SnackPosition.BOTTOM,
@@ -264,13 +265,13 @@ class DiagnosisController extends GetxController {
   Future<void> deleteDiagnosis(String id) async {
     try {
       await _db.deleteDiagnosis(id);
-      Get.snackbar(
+      AppToast.snackbar(
         'Diagnosis Deleted',
         'Diagnosis record removed.',
         snackPosition: SnackPosition.BOTTOM,
       );
     } catch (e) {
-      Get.snackbar(
+      AppToast.snackbar(
         'Error',
         'Failed to delete diagnosis: $e',
         snackPosition: SnackPosition.BOTTOM,

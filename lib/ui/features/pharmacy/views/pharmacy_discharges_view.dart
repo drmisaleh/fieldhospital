@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/drug_product.dart';
@@ -155,8 +156,7 @@ class PharmacyDischargesView extends StatelessWidget {
               label: const Text('Copy take-home list'),
               onPressed: () {
                 Clipboard.setData(ClipboardData(text: d.takeHomeText(printedAt: at)));
-                ScaffoldMessenger.maybeOf(context)
-                    ?.showSnackBar(const SnackBar(content: Text('Take-home list copied.')));
+                AppToast.success('Copied', 'Take-home list copied to clipboard');
               },
             ),
           ),

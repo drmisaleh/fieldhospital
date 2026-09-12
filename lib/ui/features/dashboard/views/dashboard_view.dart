@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import '../../auth/widgets/shared_device_settings_card.dart';
 import '../widgets/drug_formulary_panel.dart';
 import 'package:get/get.dart';
@@ -2100,7 +2101,7 @@ class _SettingsTab extends StatelessWidget {
                       : () async {
                           if (formKey.currentState!.validate()) {
                             if (selectedDays.isEmpty) {
-                              Get.snackbar(
+                              AppToast.snackbar(
                                 'Select Day',
                                 'Please select at least one operating day for the clinic.',
                                 snackPosition: SnackPosition.BOTTOM,

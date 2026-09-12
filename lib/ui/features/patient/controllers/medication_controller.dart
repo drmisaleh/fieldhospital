@@ -7,6 +7,7 @@ import '../../../../data/models/medication_models.dart';
 import '../../../../data/models/staged_medication_change.dart';
 import '../../../../data/services/auth_service.dart';
 import '../../auth/controllers/auth_controller.dart';
+import '../../common/widgets/app_toast.dart';
 import '../../../../data/services/database_service.dart';
 import '../../../../data/services/medication_scheduler_service.dart';
 import '../../../../data/services/clinical_plan_templates.dart';
@@ -1972,14 +1973,13 @@ class MedicationController extends GetxController {
     Color? colorText,
     Duration? duration,
   }) {
-    if (Get.context != null && !Get.testMode) {
-      Get.snackbar(
+    if (!Get.testMode) {
+      AppToast.snackbar(
         title,
         message,
-        snackPosition: SnackPosition.BOTTOM,
         backgroundColor: backgroundColor,
-        colorText: colorText ?? Colors.white,
-        duration: duration ?? const Duration(seconds: 3),
+        colorText: colorText,
+        duration: duration,
       );
     }
   }

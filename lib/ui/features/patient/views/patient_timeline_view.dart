@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:go_router/go_router.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -608,7 +609,7 @@ class PatientTimelineView extends StatelessWidget {
                             // Completing a disposition order is the discharge
                             // itself, which this chip cannot record.
                             if (action.actionCategory == ActionCategory.disposition) {
-                              Get.snackbar(
+                              AppToast.snackbar(
                                 'Disposition order',
                                 "Carry it out from the encounter's Disposition tab, where the discharge is recorded with it.",
                                 snackPosition: SnackPosition.BOTTOM,
@@ -622,7 +623,7 @@ class PatientTimelineView extends StatelessWidget {
                               actionId: action.id,
                               newStatus: newStatus,
                             );
-                            Get.snackbar(
+                            AppToast.snackbar(
                               'Status Updated',
                               '${action.actionCategory.displayName} marked as $newStatus',
                               snackPosition: SnackPosition.BOTTOM,

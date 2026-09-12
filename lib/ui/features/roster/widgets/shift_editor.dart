@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -88,7 +89,7 @@ class _Header extends StatelessWidget {
   Future<void> _addDepartment(BuildContext context) async {
     final available = controller.availableDepartmentsFor(board.shift.id);
     if (available.isEmpty) {
-      Get.snackbar('All departments added',
+      AppToast.snackbar('All departments added',
           'Every configured department is already on this shift.',
           snackPosition: SnackPosition.BOTTOM);
       return;
@@ -122,7 +123,7 @@ class _Header extends StatelessWidget {
     );
     if (go == true) {
       await controller.publish();
-      Get.snackbar('Roster published',
+      AppToast.snackbar('Roster published',
           'Staff can now see this shift on their duty list.',
           snackPosition: SnackPosition.BOTTOM);
     }
@@ -353,7 +354,7 @@ class _DepartmentBlock extends StatelessWidget {
         .where((r) => r.isActive && !present.contains(r.id))
         .toList();
     if (available.isEmpty) {
-      Get.snackbar('No further roles',
+      AppToast.snackbar('No further roles',
           'Every configured duty role is already on this department.',
           snackPosition: SnackPosition.BOTTOM);
       return;

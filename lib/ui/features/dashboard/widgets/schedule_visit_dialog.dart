@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -271,7 +272,7 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
   Future<void> _handleRegisterNewPatient() async {
     if (!_newPatientFormKey.currentState!.validate()) return;
     if (_dob == null) {
-      Get.snackbar(
+      AppToast.snackbar(
         'Required Field',
         'Please select Date of Birth',
         snackPosition: SnackPosition.BOTTOM,
@@ -328,7 +329,7 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
         await _handleRegisterNewPatient();
         if (_selectedPatient == null) return;
       } else {
-        Get.snackbar(
+        AppToast.snackbar(
           'Patient Required',
           'Please select or register a patient first.',
           snackPosition: SnackPosition.BOTTOM,
@@ -1728,7 +1729,7 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
       DateTime finalDate = picked;
       if (_selectedClinic != null && !_selectedClinic!.operatesOn(picked)) {
         finalDate = _selectedClinic!.getNextAvailableDate(picked);
-        Get.snackbar(
+        AppToast.snackbar(
           'Date Oriented to Clinic Schedule',
           '${_selectedClinic!.name} operates on ${_selectedClinic!.formattedDays}. Adjusted date to ${DateFormat('yyyy-MM-dd (EEEE)').format(finalDate)}.',
           snackPosition: SnackPosition.BOTTOM,
@@ -1763,7 +1764,7 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
   Future<void> _handleRegisterNewPatient() async {
     if (!_newPatientFormKey.currentState!.validate()) return;
     if (_dob == null) {
-      Get.snackbar(
+      AppToast.snackbar(
         'Required Field',
         'Please select Date of Birth',
         snackPosition: SnackPosition.BOTTOM,
@@ -1806,7 +1807,7 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
         await _handleRegisterNewPatient();
         if (_selectedPatient == null) return;
       } else {
-        Get.snackbar(
+        AppToast.snackbar(
           'Patient Required',
           'Please select or register a patient first.',
           snackPosition: SnackPosition.BOTTOM,

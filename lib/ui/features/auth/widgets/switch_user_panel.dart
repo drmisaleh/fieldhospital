@@ -12,6 +12,7 @@ import '../../../../data/models/staff_credentials.dart';
 import '../../../../data/services/device_settings.dart';
 import '../../../widgets/attachment_section.dart';
 import '../../patient/controllers/patient_session_registry.dart';
+import '../../common/widgets/app_toast.dart';
 import '../controllers/auth_controller.dart';
 import '../controllers/switch_user_controller.dart';
 
@@ -135,12 +136,7 @@ class _SwitchUserPanelState extends State<SwitchUserPanel> {
     if (!mounted) return;
     final name = _ctrl.lastSwitchedTo.value?.name;
     if (name != null) {
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        SnackBar(
-          content: Text('Now signed in as $name'),
-          duration: const Duration(seconds: 3),
-        ),
-      );
+      AppToast.success('Shift Signed In', 'Now signed in as $name');
     }
     widget.onFinished?.call(true);
   }

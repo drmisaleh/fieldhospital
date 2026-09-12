@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../data/models/clinical_service.dart';
@@ -17,7 +18,7 @@ void showEditTriageDialog(
       ? Get.find<AuthController>()
       : null;
   if (authCtrl == null || !authCtrl.can(AppPermissions.triagePatient)) {
-    Get.snackbar(
+    AppToast.snackbar(
       'Not Authorized',
       'Assigning a triage level requires the '
           '${AppPermissions.getLabel(AppPermissions.triagePatient)} permission.',

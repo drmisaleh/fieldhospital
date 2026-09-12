@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -332,7 +333,7 @@ class _LabFormViewState extends State<LabFormView> {
         finalRequests.add(customText);
       }
       if (finalRequests.isEmpty && attachments.isEmpty) {
-        Get.snackbar('Input Required', 'Please select at least one test or attach a report.');
+        AppToast.snackbar('Input Required', 'Please select at least one test or attach a report.');
         return;
       }
 
@@ -397,7 +398,7 @@ class _LabFormViewState extends State<LabFormView> {
       });
 
       if (generalResults.isEmpty && resultsMap.isEmpty && attachments.isEmpty) {
-        Get.snackbar('Input Required', 'Please enter at least one test result value, general findings, or attach a file.');
+        AppToast.snackbar('Input Required', 'Please enter at least one test result value, general findings, or attach a file.');
         return;
       }
 

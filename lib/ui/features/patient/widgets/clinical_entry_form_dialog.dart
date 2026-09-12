@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../data/models/clinical_entry.dart';
@@ -622,7 +623,7 @@ class _ClinicalEntryFormDialogState extends State<ClinicalEntryFormDialog> {
         await _patientCtrl.updateClinicalEntry(entry);
       }
     } catch (e) {
-      Get.snackbar('Error', 'Failed to save entry: $e');
+      AppToast.snackbar('Error', 'Failed to save entry: $e');
     }
   }
 

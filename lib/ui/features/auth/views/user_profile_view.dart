@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:get/get.dart';
@@ -81,7 +82,7 @@ class _UserProfileViewState extends State<UserProfileView> {
       setState(() {
         _isUploadingPhoto = false;
       });
-      Get.snackbar(
+      AppToast.snackbar(
         'Upload Failed',
         'Could not update profile photo: ${e.toString()}',
         backgroundColor: Colors.red.withValues(alpha: 0.8),

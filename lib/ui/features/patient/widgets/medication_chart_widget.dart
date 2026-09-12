@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'medication_supply_badge.dart';
 import 'medication_verification_badge.dart';
 import 'package:get/get.dart';
@@ -381,7 +382,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
         overrideHold: overrideHold,
         overrideReason: overrideReason,
       );
-      Get.snackbar(
+      AppToast.snackbar(
         'Administration Recorded',
         '${order.medicationName} marked as ${status.displayName}.',
         backgroundColor: const Color(0xFF065F46),
@@ -392,7 +393,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
       if (!mounted) return;
       final reason = await _promptPrnOverrideReason(e.reason);
       if (reason == null || reason.trim().isEmpty) {
-        Get.snackbar(
+        AppToast.snackbar(
           'Not Recorded',
           'PRN dose was NOT recorded: ${e.reason}',
           backgroundColor: const Color(0xFFDC2626),
@@ -418,7 +419,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
       );
     } on MedicationOnHoldException catch (e) {
       if (!mounted) return;
-      Get.snackbar(
+      AppToast.snackbar(
         'Medication On Hold',
         e.message,
         backgroundColor: const Color(0xFFD97706),
@@ -2366,7 +2367,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
     try {
       await _medController.startBolus(order: order);
     } catch (e) {
-      Get.snackbar('Bolus Not Started', e is StateError ? e.message : '$e',
+      AppToast.snackbar('Bolus Not Started', e is StateError ? e.message : '$e',
           backgroundColor: const Color(0xFFDC2626), colorText: Colors.white);
     }
   }
@@ -2384,7 +2385,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
         reassessment: result.reassessment,
       );
     } catch (e) {
-      Get.snackbar('Bolus Not Recorded', e is StateError ? e.message : '$e',
+      AppToast.snackbar('Bolus Not Recorded', e is StateError ? e.message : '$e',
           backgroundColor: const Color(0xFFDC2626), colorText: Colors.white);
     }
   }
@@ -2402,7 +2403,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
         notes: reading.notes,
       );
     } catch (e) {
-      Get.snackbar('Pump Reading Not Recorded', e is StateError ? e.message : '$e',
+      AppToast.snackbar('Pump Reading Not Recorded', e is StateError ? e.message : '$e',
           backgroundColor: const Color(0xFFDC2626), colorText: Colors.white);
     }
   }
@@ -2421,7 +2422,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
         notes: given.notes,
       );
     } catch (e) {
-      Get.snackbar('Replacement Not Recorded', e is StateError ? e.message : '$e',
+      AppToast.snackbar('Replacement Not Recorded', e is StateError ? e.message : '$e',
           backgroundColor: const Color(0xFFDC2626), colorText: Colors.white);
     }
   }
@@ -2438,7 +2439,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
     try {
       await step();
     } catch (e) {
-      Get.snackbar(failure, e is StateError ? e.message : '$e',
+      AppToast.snackbar(failure, e is StateError ? e.message : '$e',
           backgroundColor: const Color(0xFFDC2626), colorText: Colors.white);
     }
   }
@@ -2571,7 +2572,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                 // The infusion dialog has already closed by the time this
                 // async callback resolves — surface the rejection clearly
                 // rather than letting it fail silently.
-                Get.snackbar(
+                AppToast.snackbar(
                   'Infusion Action Not Recorded',
                   e.message,
                   backgroundColor: const Color(0xFFDC2626),

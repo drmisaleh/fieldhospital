@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:collection/collection.dart' show DeepCollectionEquality;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -281,7 +282,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                 );
             _updateGeneratedNarrative();
           });
-          Get.snackbar(
+          AppToast.snackbar(
             'Medication Updated',
             'Updated: ${order.formattedRegimen}',
             backgroundColor: const Color(0xFF065F46),
@@ -1007,7 +1008,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
             );
             _updateGeneratedNarrative();
           });
-          Get.snackbar(
+          AppToast.snackbar(
             'Medication Action Staged',
             'ADD: ${order.formattedRegimen} staged in clinical plan.',
             backgroundColor: const Color(0xFF065F46),
@@ -1067,7 +1068,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                   _stagedActions.add(action);
                   _updateGeneratedNarrative();
                 });
-                Get.snackbar(
+                AppToast.snackbar(
                   'Medication Action Staged',
                   'ADJUST: ${newOrder.medicationName} (v${newOrder.version}) staged in clinical plan.',
                   backgroundColor: Colors.amber.shade800,
@@ -1122,7 +1123,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
             _stagedActions.add(action);
             _updateGeneratedNarrative();
           });
-          Get.snackbar(
+          AppToast.snackbar(
             'Medication Action Staged',
             'HOLD: ${order.medicationName} staged for HOLD in clinical plan.',
             backgroundColor: const Color(0xFFD97706),
@@ -1172,7 +1173,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
             _stagedActions.add(action);
             _updateGeneratedNarrative();
           });
-          Get.snackbar(
+          AppToast.snackbar(
             'Medication Action Staged',
             'RESUME: ${order.medicationName} staged for RESUME in clinical plan.',
             backgroundColor: const Color(0xFF059669),
@@ -1227,7 +1228,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
             _stagedActions.add(action);
             _updateGeneratedNarrative();
           });
-          Get.snackbar(
+          AppToast.snackbar(
             'Medication Action Staged',
             'STOP: ${order.medicationName} staged for STOP in clinical plan.',
             backgroundColor: const Color(0xFFDC2626),
@@ -2208,7 +2209,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
       _updateGeneratedNarrative();
     });
 
-    Get.snackbar(
+    AppToast.snackbar(
       'Order Set Applied',
       'Loaded ${actions.length} actions from ${template.title}',
       snackPosition: SnackPosition.BOTTOM,
@@ -2228,7 +2229,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     switch (_selectedCategory) {
       case ActionCategory.laboratory:
         if (_selectedLabTests.isEmpty) {
-          Get.snackbar(
+          AppToast.snackbar(
             'Validation Error',
             'Select at least one laboratory test',
           );
@@ -2255,7 +2256,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
 
       case ActionCategory.radiology:
         if (_imagingBodySiteController.text.trim().isEmpty) {
-          Get.snackbar('Validation Error', 'Body site is required for imaging');
+          AppToast.snackbar('Validation Error', 'Body site is required for imaging');
           return;
         }
         newAction = RadiologyActionOrder(
@@ -2279,7 +2280,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         break;
 
       case ActionCategory.medication:
-        Get.snackbar(
+        AppToast.snackbar(
           'Select Order Action',
           'Please click one of the Order Action buttons (ADD, ADJUST, HOLD, RESUME, STOP) above to add a medication action.',
           snackPosition: SnackPosition.BOTTOM,
@@ -2290,7 +2291,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
 
       case ActionCategory.procedure:
         if (_procNameController.text.trim().isEmpty) {
-          Get.snackbar('Validation Error', 'Procedure name is required');
+          AppToast.snackbar('Validation Error', 'Procedure name is required');
           return;
         }
         newAction = ProcedureActionOrder(
@@ -2315,7 +2316,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
 
       case ActionCategory.bedsideIntervention:
         if (_bedsideNameController.text.trim().isEmpty) {
-          Get.snackbar('Validation Error', 'Intervention name is required');
+          AppToast.snackbar('Validation Error', 'Intervention name is required');
           return;
         }
         newAction = BedsideActionOrder(
@@ -2339,7 +2340,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
 
       case ActionCategory.consultation:
         if (_consultReasonController.text.trim().isEmpty) {
-          Get.snackbar(
+          AppToast.snackbar(
             'Validation Error',
             'Reason for consultation is required',
           );
@@ -2366,7 +2367,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
 
       case ActionCategory.monitoring:
         if (_monParamController.text.trim().isEmpty) {
-          Get.snackbar('Validation Error', 'Monitoring parameter is required');
+          AppToast.snackbar('Validation Error', 'Monitoring parameter is required');
           return;
         }
         newAction = MonitoringActionOrder(
@@ -2385,7 +2386,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
 
       case ActionCategory.nursingInstruction:
         if (_nursingInstructionController.text.trim().isEmpty) {
-          Get.snackbar('Validation Error', 'Instruction is required');
+          AppToast.snackbar('Validation Error', 'Instruction is required');
           return;
         }
         newAction = NursingInstructionActionOrder(
@@ -2407,7 +2408,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
 
       case ActionCategory.followUp:
         if (_followUpTitleController.text.trim().isEmpty) {
-          Get.snackbar('Validation Error', 'Follow-up title is required');
+          AppToast.snackbar('Validation Error', 'Follow-up title is required');
           return;
         }
         newAction = FollowUpActionOrder(
@@ -2435,7 +2436,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         final isReferral =
             _selectedDisposition == EncounterDisposition.referToHospital;
         if (isReferral && text(_dispositionHospitalCtrl) == null) {
-          Get.snackbar(
+          AppToast.snackbar(
             'Validation Error',
             'Name the receiving facility for the referral',
           );
@@ -2556,7 +2557,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
       case ActionCategory.surgery:
         final procName = _surgeryProcedureController.text.trim();
         if (procName.isEmpty) {
-          Get.snackbar(
+          AppToast.snackbar(
             'Required Field',
             'Please enter a surgical procedure name',
           );
@@ -2652,7 +2653,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     if (newAction is DispositionActionOrder &&
         _editingActionIndex == null &&
         _stagedActions.any((a) => a is DispositionActionOrder)) {
-      Get.snackbar(
+      AppToast.snackbar(
         'Validation Error',
         'This plan already has a disposition. Remove it to choose another.',
       );
@@ -2666,7 +2667,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         _stagedActions[_editingActionIndex!] = newAction;
         _editingActionIndex = null;
         _editingSurgeryId = null;
-        Get.snackbar(
+        AppToast.snackbar(
           'Action Updated',
           '${newAction.title} updated in clinical plan',
           snackPosition: SnackPosition.BOTTOM,
@@ -2691,12 +2692,12 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     final authCtrl = Get.find<AuthController>();
     if (!authCtrl.can(AppPermissions.createClinicalPlan)) {
       if (!authCtrl.permissionsReady) {
-        Get.snackbar(
+        AppToast.snackbar(
           'Please wait',
           'Your permissions are still loading. Try saving again in a moment.',
         );
       } else {
-        Get.snackbar(
+        AppToast.snackbar(
           'Not permitted',
           'Your role cannot create clinical plans, so this plan was not '
               'saved. What you entered is kept.',
@@ -2731,7 +2732,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     }
 
     if (_stagedActions.isEmpty) {
-      Get.snackbar(
+      AppToast.snackbar(
         'Validation Error',
         'Please select or add at least one clinical action to the plan',
       );
@@ -2748,7 +2749,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
           .whereType<DispositionActionOrder>()
           .where((o) => o.isOpen);
       if (open.isNotEmpty) {
-        Get.snackbar(
+        AppToast.snackbar(
           'Disposition already ordered',
           '${open.first.title} is still open. Carry it out or cancel it from '
               'the Disposition tab first. What you entered is kept.',
@@ -2790,7 +2791,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
       _draft.discard();
       if (mounted) widget.onExit?.call(PlanFormExit.saved);
     } catch (e) {
-      Get.snackbar(
+      AppToast.snackbar(
         'Error',
         'Failed to save clinical plan: $e',
         backgroundColor: Colors.red,

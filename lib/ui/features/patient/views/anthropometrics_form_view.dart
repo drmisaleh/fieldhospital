@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:go_router/go_router.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
@@ -154,7 +155,7 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
       existingAnthropometric = null;
       _loadAnthropometricToForm(null);
     });
-    Get.snackbar(
+    AppToast.snackbar(
       'New Record Ready',
       'Form reset to enter new physical measurement parameters.',
       snackPosition: SnackPosition.BOTTOM,
@@ -206,7 +207,7 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
 
   Future<void> _saveAnthropometrics() async {
     if (patient == null) {
-      Get.snackbar('Error', 'No patient context resolved to attach measurement.');
+      AppToast.snackbar('Error', 'No patient context resolved to attach measurement.');
       return;
     }
 
@@ -218,7 +219,7 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
     final double? hip = double.tryParse(hipCtrl.text.trim());
 
     if (weight == null && height == null && muac == null && head == null) {
-      Get.snackbar(
+      AppToast.snackbar(
         'Validation Error',
         'Please enter at least Weight, Height, or MUAC measurement.',
         backgroundColor: const Color(0xFFEF4444),
@@ -265,7 +266,7 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
 
       _navigateBack();
     } catch (e) {
-      Get.snackbar('Error', 'Failed to save measurement: $e');
+      AppToast.snackbar('Error', 'Failed to save measurement: $e');
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }

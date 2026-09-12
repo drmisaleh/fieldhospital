@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -683,7 +684,7 @@ void showEditAnthropometricsDialog(
                         final notes = notesCtrl.text.trim();
 
                         if (weight == null && height == null && muac == null && head == null && waist == null) {
-                          Get.snackbar(
+                          AppToast.snackbar(
                             'Input Required',
                             'Please enter at least one measurement (Weight, Height, MUAC, etc.).',
                           );

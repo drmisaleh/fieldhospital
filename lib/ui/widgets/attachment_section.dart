@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:flutter/foundation.dart';
 import '../../app/utils/isolate_helper.dart';
 import 'package:flutter/material.dart';
@@ -238,7 +239,7 @@ class _AttachmentSectionState extends State<AttachmentSection> {
         await _uploadXFiles([photo]);
       }
     } catch (e) {
-      Get.snackbar(
+      AppToast.snackbar(
         'Camera Error',
         'Could not capture image: ${e.toString()}',
         backgroundColor: Colors.red.withValues(alpha: 0.8),
@@ -255,7 +256,7 @@ class _AttachmentSectionState extends State<AttachmentSection> {
         await _uploadXFiles(images);
       }
     } catch (e) {
-      Get.snackbar(
+      AppToast.snackbar(
         'Gallery Error',
         'Could not select images: ${e.toString()}',
         backgroundColor: Colors.red.withValues(alpha: 0.8),
@@ -310,7 +311,7 @@ class _AttachmentSectionState extends State<AttachmentSection> {
       setState(() {
         _isUploading = false;
       });
-      Get.snackbar(
+      AppToast.snackbar(
         'File Selection Error',
         'Could not select PDF file: ${e.toString()}',
         backgroundColor: Colors.red.withValues(alpha: 0.8),
@@ -351,7 +352,7 @@ class _AttachmentSectionState extends State<AttachmentSection> {
       setState(() {
         _isUploading = false;
       });
-      Get.snackbar(
+      AppToast.snackbar(
         'Upload Failed',
         'Could not upload photo: ${e.toString()}',
         backgroundColor: Colors.red.withValues(alpha: 0.8),

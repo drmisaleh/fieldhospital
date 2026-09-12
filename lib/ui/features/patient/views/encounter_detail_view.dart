@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:go_router/go_router.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
@@ -2081,7 +2082,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                             // itself, which this chip cannot record.
                             if (action.actionCategory ==
                                 ActionCategory.disposition) {
-                              Get.snackbar(
+                              AppToast.snackbar(
                                 'Disposition order',
                                 'Carry it out from the Disposition tab, where the discharge is recorded with it.',
                                 snackPosition: SnackPosition.BOTTOM,
@@ -2098,7 +2099,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                               actionId: action.id,
                               newStatus: newStatus,
                             );
-                            Get.snackbar(
+                            AppToast.snackbar(
                               'Status Updated',
                               '${action.actionCategory.displayName} marked as $newStatus',
                               snackPosition: SnackPosition.BOTTOM,
@@ -2343,7 +2344,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
   }
 
   void _showPermissionDeniedSnackbar() {
-    Get.snackbar(
+    AppToast.snackbar(
       'Permission Denied',
       'Only physicians and authorized medical providers can create or modify physician documentation.',
       snackPosition: SnackPosition.BOTTOM,
@@ -6880,12 +6881,12 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
 
     try {
       await patientCtrl.patientRepo.db.revertEncounterDischarge(encounter.id);
-      Get.snackbar(
+      AppToast.snackbar(
         'Visit End Cancelled',
         'The visit is in progress again.',
       );
     } catch (e) {
-      Get.snackbar('Revert Error', '$e');
+      AppToast.snackbar('Revert Error', '$e');
     }
   }
 
@@ -8004,9 +8005,9 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                       try {
                         await patientCtrl.patientRepo.db
                             .dispatchDispositionOrder(order.id);
-                        Get.snackbar('Referral', 'Referral marked dispatched');
+                        AppToast.snackbar('Referral', 'Referral marked dispatched');
                       } catch (e) {
-                        Get.snackbar('Dispatch Error', '$e');
+                        AppToast.snackbar('Dispatch Error', '$e');
                       }
                     },
                   ),
@@ -8228,9 +8229,9 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
         actionId: order.id,
         newStatus: 'cancelled',
       );
-      Get.snackbar('Disposition', 'Order cancelled');
+      AppToast.snackbar('Disposition', 'Order cancelled');
     } catch (e) {
-      Get.snackbar('Cancel Error', '$e');
+      AppToast.snackbar('Cancel Error', '$e');
     }
   }
 
@@ -9081,7 +9082,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                 ElevatedButton(
                   onPressed: () async {
                     if (reasonCtrl.text.trim().isEmpty) {
-                      Get.snackbar(
+                      AppToast.snackbar(
                         'Required',
                         'Please enter a postponement reason',
                         snackPosition: SnackPosition.BOTTOM,
@@ -9143,7 +9144,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
             ElevatedButton(
               onPressed: () async {
                 if (reasonCtrl.text.trim().isEmpty) {
-                  Get.snackbar(
+                  AppToast.snackbar(
                     'Required',
                     'Please enter a cancellation reason',
                     snackPosition: SnackPosition.BOTTOM,
@@ -10897,7 +10898,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                   onPressed: () async {
                     final name = nameCtrl.text.trim();
                     if (name.isEmpty) {
-                      Get.snackbar(
+                      AppToast.snackbar(
                         'Error',
                         'Diagnosis Name is required',
                         snackPosition: SnackPosition.BOTTOM,
@@ -11657,7 +11658,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                     if (dialogCtx.mounted) {
                       Navigator.pop(dialogCtx);
                     }
-                    Get.snackbar(
+                    AppToast.snackbar(
                       'Arrival Info Saved',
                       'Encounter arrival information updated successfully.',
                       snackPosition: SnackPosition.BOTTOM,

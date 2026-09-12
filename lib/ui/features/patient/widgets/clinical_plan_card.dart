@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -57,7 +58,7 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
               .firstWhereOrNull((e) => e.id == action.encounterId)
           : null;
       if (encounter == null) {
-        Get.snackbar(
+        AppToast.snackbar(
           'Disposition order',
           "Open the patient's chart to carry this order out.",
         );
@@ -80,7 +81,7 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
         newStatus: nextStatus,
       );
       if (widget.onRefresh != null) widget.onRefresh!();
-      Get.snackbar(
+      AppToast.snackbar(
         'Action Updated',
         '${action.title} marked as ${nextStatus.toUpperCase()}',
         snackPosition: SnackPosition.BOTTOM,
@@ -89,7 +90,7 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
         duration: const Duration(seconds: 2),
       );
     } catch (e) {
-      Get.snackbar('Error', 'Failed to update action status: $e');
+      AppToast.snackbar('Error', 'Failed to update action status: $e');
     }
   }
 

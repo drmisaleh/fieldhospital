@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:get/get.dart';
 import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/audit_event.dart';
@@ -77,7 +78,7 @@ class UserManagementController extends GetxController {
   }
 
   void _credentialError(String title, Object e) {
-    Get.snackbar(
+    AppToast.snackbar(
       title,
       e.toString().replaceAll('Exception: ', ''),
       snackPosition: SnackPosition.BOTTOM,
@@ -156,7 +157,7 @@ class UserManagementController extends GetxController {
       isAuditLoading.value = true;
       auditEvents.assignAll(await _authRepo.getAuditEvents());
     } catch (e) {
-      Get.snackbar(
+      AppToast.snackbar(
         'Error Loading Audit Log',
         e.toString().replaceAll('Exception: ', ''),
         snackPosition: SnackPosition.BOTTOM,
@@ -196,7 +197,7 @@ class UserManagementController extends GetxController {
       final result = await _authRepo.getAllUsers();
       users.assignAll(result);
     } catch (e) {
-      Get.snackbar(
+      AppToast.snackbar(
         'Error Loading Users',
         e.toString().replaceAll('Exception: ', ''),
         snackPosition: SnackPosition.BOTTOM,
@@ -215,7 +216,7 @@ class UserManagementController extends GetxController {
         Get.find<AuthController>().loadRolesCache();
       }
     } catch (e) {
-      Get.snackbar(
+      AppToast.snackbar(
         'Error Loading Roles',
         e.toString().replaceAll('Exception: ', ''),
         snackPosition: SnackPosition.BOTTOM,
@@ -283,7 +284,7 @@ class UserManagementController extends GetxController {
       );
       final created = await _authRepo.createUser(newUser, password);
       users.add(created);
-      Get.snackbar(
+      AppToast.snackbar(
         'User Created',
         'Staff user ${created.name} (${getRoleDisplayName(created.role)}) created successfully.',
         backgroundColor: const Color(0xFF0D9488),
@@ -291,7 +292,7 @@ class UserManagementController extends GetxController {
         snackPosition: SnackPosition.TOP,
       );
     } catch (e) {
-      Get.snackbar(
+      AppToast.snackbar(
         'Creation Failed',
         e.toString().replaceAll('Exception: ', ''),
         snackPosition: SnackPosition.BOTTOM,
@@ -354,7 +355,7 @@ class UserManagementController extends GetxController {
       if (idx != -1) {
         users[idx] = updated;
       }
-      Get.snackbar(
+      AppToast.snackbar(
         'User Updated',
         'Staff account ${updated.name} has been updated.',
         backgroundColor: const Color(0xFF0D9488),
@@ -362,7 +363,7 @@ class UserManagementController extends GetxController {
         snackPosition: SnackPosition.TOP,
       );
     } catch (e) {
-      Get.snackbar(
+      AppToast.snackbar(
         'Update Failed',
         e.toString().replaceAll('Exception: ', ''),
         snackPosition: SnackPosition.BOTTOM,
@@ -408,7 +409,7 @@ class UserManagementController extends GetxController {
         final saved = await _authRepo.updateUser(updatedUser);
         users[idx] = saved;
 
-        Get.snackbar(
+        AppToast.snackbar(
           newStatus ? 'Account Activated' : 'Account Disabled',
           'User account has been ${newStatus ? 'activated' : 'disabled'}.',
           backgroundColor: newStatus ? const Color(0xFF0D9488) : Colors.orange.shade800,
@@ -419,7 +420,7 @@ class UserManagementController extends GetxController {
         await _authRepo.toggleUserActiveStatus(uid, newStatus);
       }
     } catch (e) {
-      Get.snackbar(
+      AppToast.snackbar(
         'Action Failed',
         e.toString().replaceAll('Exception: ', ''),
         snackPosition: SnackPosition.BOTTOM,
@@ -431,7 +432,7 @@ class UserManagementController extends GetxController {
     try {
       await _authRepo.deleteUser(uid);
       users.removeWhere((u) => u.uid == uid);
-      Get.snackbar(
+      AppToast.snackbar(
         'User Deleted',
         'Staff profile deleted successfully.',
         backgroundColor: Colors.red.shade700,
@@ -439,7 +440,7 @@ class UserManagementController extends GetxController {
         snackPosition: SnackPosition.TOP,
       );
     } catch (e) {
-      Get.snackbar(
+      AppToast.snackbar(
         'Delete Failed',
         e.toString().replaceAll('Exception: ', ''),
         snackPosition: SnackPosition.BOTTOM,
@@ -457,7 +458,7 @@ class UserManagementController extends GetxController {
       if (Get.isRegistered<AuthController>()) {
         await Get.find<AuthController>().loadRolesCache();
       }
-      Get.snackbar(
+      AppToast.snackbar(
         'Role Created',
         'Role "${created.name}" created with ${created.permissions.length} permissions.',
         backgroundColor: const Color(0xFF0D9488),
@@ -465,7 +466,7 @@ class UserManagementController extends GetxController {
         snackPosition: SnackPosition.TOP,
       );
     } catch (e) {
-      Get.snackbar(
+      AppToast.snackbar(
         'Failed to Create Role',
         e.toString().replaceAll('Exception: ', ''),
         snackPosition: SnackPosition.BOTTOM,
@@ -486,7 +487,7 @@ class UserManagementController extends GetxController {
       if (Get.isRegistered<AuthController>()) {
         await Get.find<AuthController>().loadRolesCache();
       }
-      Get.snackbar(
+      AppToast.snackbar(
         'Role Updated',
         'Role "${updated.name}" updated successfully.',
         backgroundColor: const Color(0xFF0D9488),
@@ -494,7 +495,7 @@ class UserManagementController extends GetxController {
         snackPosition: SnackPosition.TOP,
       );
     } catch (e) {
-      Get.snackbar(
+      AppToast.snackbar(
         'Failed to Update Role',
         e.toString().replaceAll('Exception: ', ''),
         snackPosition: SnackPosition.BOTTOM,
@@ -508,7 +509,7 @@ class UserManagementController extends GetxController {
     try {
       final target = roles.firstWhereOrNull((r) => r.id == roleId);
       if (target?.isSystem == true) {
-        Get.snackbar(
+        AppToast.snackbar(
           'Protected System Role',
           'System roles cannot be deleted.',
           snackPosition: SnackPosition.BOTTOM,
@@ -519,7 +520,7 @@ class UserManagementController extends GetxController {
       // Check if any user is currently assigned to this role
       final assignedCount = users.where((u) => u.role == roleId).length;
       if (assignedCount > 0) {
-        Get.snackbar(
+        AppToast.snackbar(
           'Role In Use',
           'Cannot delete role: $assignedCount staff member(s) are currently assigned to it.',
           snackPosition: SnackPosition.BOTTOM,
@@ -532,7 +533,7 @@ class UserManagementController extends GetxController {
       if (Get.isRegistered<AuthController>()) {
         await Get.find<AuthController>().loadRolesCache();
       }
-      Get.snackbar(
+      AppToast.snackbar(
         'Role Deleted',
         'Custom role deleted.',
         backgroundColor: Colors.red.shade700,
@@ -540,7 +541,7 @@ class UserManagementController extends GetxController {
         snackPosition: SnackPosition.TOP,
       );
     } catch (e) {
-      Get.snackbar(
+      AppToast.snackbar(
         'Delete Failed',
         e.toString().replaceAll('Exception: ', ''),
         snackPosition: SnackPosition.BOTTOM,

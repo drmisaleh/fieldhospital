@@ -18,7 +18,9 @@ import '../models/workspace_tab.dart';
 ///
 /// With nothing open the bar is empty apart from the bell.
 class TabStrip extends StatelessWidget {
-  const TabStrip({super.key});
+  final bool showMenuButton;
+
+  const TabStrip({super.key, this.showMenuButton = false});
 
   static const double height = 40;
 
@@ -49,6 +51,25 @@ class TabStrip extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (showMenuButton) ...[
+              Builder(
+                builder: (scaffoldContext) => IconButton(
+                  key: const Key('mobile-tab-strip-menu-button'),
+                  iconSize: 18,
+                  visualDensity: VisualDensity.compact,
+                  tooltip: 'Open navigation menu',
+                  icon: const Icon(LucideIcons.menu),
+                  onPressed: () {
+                    Scaffold.maybeOf(scaffoldContext)?.openDrawer();
+                  },
+                ),
+              ),
+              Container(
+                width: 1,
+                height: height,
+                color: borderColor,
+              ),
+            ],
             Expanded(
               child: SingleChildScrollView(
                 scrollDirection: Axis.horizontal,

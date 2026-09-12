@@ -1,4 +1,5 @@
 import 'package:get/get.dart';
+import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 
 import '../../../../app/routes/app_router.dart';
 import '../../../../app/routes/app_links.dart';
@@ -50,7 +51,7 @@ class TabsController extends GetxController {
   })  // Lazy on purpose: a direct `AppRouter.router.go` tear-off would build
       // the router while InitialBinding is still registering dependencies.
       : _navigate = navigate ?? ((location) => AppRouter.router.go(location)),
-        _notify = notify ?? Get.snackbar,
+        _notify = notify ?? AppToast.snackbar,
         _focusSession = focusSession ??
             ((patientId) =>
                 Get.find<PatientSessionRegistry>().focus(patientId)),

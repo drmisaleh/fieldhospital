@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:intl/intl.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -110,7 +111,7 @@ class _AddProcedureModalDialogState extends State<AddProcedureModalDialog> {
 
       if (mounted) {
         Navigator.of(context).pop(true);
-        Get.snackbar(
+        AppToast.snackbar(
           'Procedure Added',
           'Surgical procedure record added successfully.',
           backgroundColor: const Color(0xFF10B981).withValues(alpha: 0.9),
@@ -120,7 +121,7 @@ class _AddProcedureModalDialogState extends State<AddProcedureModalDialog> {
       }
     } catch (e) {
       if (mounted) {
-        Get.snackbar(
+        AppToast.snackbar(
           'Error',
           'Failed to add procedure: $e',
           backgroundColor: Colors.red.withValues(alpha: 0.9),
@@ -738,7 +739,7 @@ class _QuickAldreteModalDialogState extends State<QuickAldreteModalDialog> {
 
       if (mounted) {
         Navigator.of(context).pop(true);
-        Get.snackbar(
+        AppToast.snackbar(
           'PACU Score Updated',
           _isAmendment
               ? 'Amendment saved. The original entry is kept in the record.'
@@ -750,7 +751,7 @@ class _QuickAldreteModalDialogState extends State<QuickAldreteModalDialog> {
       }
     } catch (e) {
       if (mounted) {
-        Get.snackbar(
+        AppToast.snackbar(
           'Error',
           'Could not update PACU score: $e',
           backgroundColor: Colors.red.withValues(alpha: 0.9),
@@ -1204,7 +1205,7 @@ class _WhoChecklistFormDialogState extends State<WhoChecklistFormDialog>
     if (missing != null) {
       setState(() => _validationAttempted = true);
       _phaseTabController.animateTo(missing.phaseIndex);
-      Get.snackbar(
+      AppToast.snackbar(
         'Supporting Detail Required',
         missing.message,
         backgroundColor: const Color(0xFFF59E0B).withValues(alpha: 0.9),
@@ -1295,7 +1296,7 @@ class _WhoChecklistFormDialogState extends State<WhoChecklistFormDialog>
 
       if (mounted) {
         Navigator.of(context).pop(true);
-        Get.snackbar(
+        AppToast.snackbar(
           'WHO Checklist Saved',
           'Safe Surgery checklist verified and saved.',
           backgroundColor: const Color(0xFF10B981).withValues(alpha: 0.9),
@@ -1305,7 +1306,7 @@ class _WhoChecklistFormDialogState extends State<WhoChecklistFormDialog>
       }
     } catch (e) {
       if (mounted) {
-        Get.snackbar(
+        AppToast.snackbar(
           'Error',
           'Could not save WHO checklist: $e',
           backgroundColor: Colors.red.withValues(alpha: 0.9),
@@ -1965,7 +1966,7 @@ class _AnesthesiaRecordFormDialogState extends State<AnesthesiaRecordFormDialog>
 
       if (mounted) {
         Navigator.of(context).pop(true);
-        Get.snackbar(
+        AppToast.snackbar(
           'Anesthesia Record Saved',
           'Intraoperative anesthesia record updated successfully.',
           backgroundColor: const Color(0xFF8B5CF6).withValues(alpha: 0.9),
@@ -1975,7 +1976,7 @@ class _AnesthesiaRecordFormDialogState extends State<AnesthesiaRecordFormDialog>
       }
     } catch (e) {
       if (mounted) {
-        Get.snackbar(
+        AppToast.snackbar(
           'Error',
           'Could not save anesthesia record: $e',
           backgroundColor: Colors.red.withValues(alpha: 0.9),
@@ -2463,7 +2464,7 @@ class _OperativeReportFormDialogState extends State<OperativeReportFormDialog> {
 
       if (mounted) {
         Navigator.of(context).pop(true);
-        Get.snackbar(
+        AppToast.snackbar(
           'Operative Report Saved',
           'Surgeon operative report updated successfully.',
           backgroundColor: const Color(0xFF3B82F6).withValues(alpha: 0.9),
@@ -2473,7 +2474,7 @@ class _OperativeReportFormDialogState extends State<OperativeReportFormDialog> {
       }
     } catch (e) {
       if (mounted) {
-        Get.snackbar(
+        AppToast.snackbar(
           'Error',
           'Could not save operative report: $e',
           backgroundColor: Colors.red.withValues(alpha: 0.9),
@@ -2821,7 +2822,7 @@ class _NursingRecordFormDialogState extends State<NursingRecordFormDialog> {
 
       if (mounted) {
         Navigator.of(context).pop(true);
-        Get.snackbar(
+        AppToast.snackbar(
           'Nursing Record Saved',
           'Perioperative nursing setup and notes saved successfully.',
           backgroundColor: const Color(0xFF10B981).withValues(alpha: 0.9),
@@ -2831,7 +2832,7 @@ class _NursingRecordFormDialogState extends State<NursingRecordFormDialog> {
       }
     } catch (e) {
       if (mounted) {
-        Get.snackbar(
+        AppToast.snackbar(
           'Error',
           'Could not save nursing record: $e',
           backgroundColor: Colors.red.withValues(alpha: 0.9),

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -498,14 +499,14 @@ class SurgeryController extends GetxController {
       );
 
       final newId = await _surgeryRepo.scheduleSurgery(newSurgery);
-      Get.snackbar(
+      AppToast.snackbar(
         'Surgery Scheduled',
         'Procedure: $operationName\nStatus: ${status.displayName}\nDate: ${scheduledDateTime.toLocal()}',
         snackPosition: SnackPosition.BOTTOM,
       );
       return newId;
     } catch (e) {
-      Get.snackbar(
+      AppToast.snackbar(
         'Scheduling Failed',
         e.toString(),
         snackPosition: SnackPosition.BOTTOM,
@@ -523,13 +524,13 @@ class SurgeryController extends GetxController {
     try {
       isLoading.value = true;
       await _surgeryRepo.updateAnesthesiaRecord(surgery.id, anesthesia);
-      Get.snackbar(
+      AppToast.snackbar(
         'Anesthesia Record Updated',
         'Provider: ${anesthesia.providerName ?? "Unassigned"} • ${anesthesia.anesthesiaType ?? ""}',
         snackPosition: SnackPosition.BOTTOM,
       );
     } catch (e) {
-      Get.snackbar(
+      AppToast.snackbar(
         'Error',
         'Failed to update anesthesia: $e',
         snackPosition: SnackPosition.BOTTOM,
@@ -546,13 +547,13 @@ class SurgeryController extends GetxController {
     try {
       isLoading.value = true;
       await _surgeryRepo.updateNursingRecord(surgery.id, nursing);
-      Get.snackbar(
+      AppToast.snackbar(
         'Nursing Record Updated',
         'Scrub: ${nursing.scrubNurse ?? "N/A"} • Circulating: ${nursing.circulatingNurse ?? "N/A"}',
         snackPosition: SnackPosition.BOTTOM,
       );
     } catch (e) {
-      Get.snackbar(
+      AppToast.snackbar(
         'Error',
         'Failed to update nursing record: $e',
         snackPosition: SnackPosition.BOTTOM,
@@ -573,14 +574,14 @@ class SurgeryController extends GetxController {
       if (markCompleted) {
         await updateSurgeryStatus(surgery, SurgeryStatus.completed);
       } else {
-        Get.snackbar(
+        AppToast.snackbar(
           'Operative Report Updated',
           'Primary Surgeon: ${opReport.primarySurgeon ?? "N/A"}',
           snackPosition: SnackPosition.BOTTOM,
         );
       }
     } catch (e) {
-      Get.snackbar(
+      AppToast.snackbar(
         'Error',
         'Failed to update operative report: $e',
         snackPosition: SnackPosition.BOTTOM,
@@ -926,14 +927,14 @@ class SurgeryController extends GetxController {
       );
 
       final id = await _surgeryRepo.addProcedure(procedure);
-      Get.snackbar(
+      AppToast.snackbar(
         'Procedure Added',
         '$procedureName recorded successfully.',
         snackPosition: SnackPosition.BOTTOM,
       );
       return id;
     } catch (e) {
-      Get.snackbar(
+      AppToast.snackbar(
         'Error',
         'Failed to add procedure: $e',
         snackPosition: SnackPosition.BOTTOM,
@@ -949,13 +950,13 @@ class SurgeryController extends GetxController {
       isLoading.value = true;
       final updated = procedure.copyWith(updatedAt: DateTime.now());
       await _surgeryRepo.updateProcedure(updated);
-      Get.snackbar(
+      AppToast.snackbar(
         'Procedure Updated',
         '${procedure.procedureName} saved.',
         snackPosition: SnackPosition.BOTTOM,
       );
     } catch (e) {
-      Get.snackbar(
+      AppToast.snackbar(
         'Error',
         'Failed to update procedure: $e',
         snackPosition: SnackPosition.BOTTOM,
@@ -969,13 +970,13 @@ class SurgeryController extends GetxController {
     try {
       isLoading.value = true;
       await _surgeryRepo.deleteProcedure(procedureId);
-      Get.snackbar(
+      AppToast.snackbar(
         'Procedure Deleted',
         'Procedure removed from operation.',
         snackPosition: SnackPosition.BOTTOM,
       );
     } catch (e) {
-      Get.snackbar(
+      AppToast.snackbar(
         'Error',
         'Failed to delete procedure: $e',
         snackPosition: SnackPosition.BOTTOM,
@@ -996,13 +997,13 @@ class SurgeryController extends GetxController {
         updatedAt: DateTime.now(),
       );
       await _surgeryRepo.updateSurgery(updated);
-      Get.snackbar(
+      AppToast.snackbar(
         'Status Updated',
         'Surgery set to: ${newStatus.displayName}',
         snackPosition: SnackPosition.BOTTOM,
       );
     } catch (e) {
-      Get.snackbar(
+      AppToast.snackbar(
         'Error',
         'Failed to update status: $e',
         snackPosition: SnackPosition.BOTTOM,
@@ -1021,13 +1022,13 @@ class SurgeryController extends GetxController {
         updatedAt: DateTime.now(),
       );
       await _surgeryRepo.updateSurgery(updated);
-      Get.snackbar(
+      AppToast.snackbar(
         'Patient Called',
         '${surgery.procedureName} - Patient requested from ward to Recovery.',
         snackPosition: SnackPosition.BOTTOM,
       );
     } catch (e) {
-      Get.snackbar(
+      AppToast.snackbar(
         'Error',
         'Failed to call patient: $e',
         snackPosition: SnackPosition.BOTTOM,
@@ -1050,13 +1051,13 @@ class SurgeryController extends GetxController {
         updatedAt: DateTime.now(),
       );
       await _surgeryRepo.updateSurgery(updated);
-      Get.snackbar(
+      AppToast.snackbar(
         'Pre-Op Check-In',
         'Patient arrived at Recovery Pre-Op Holding area.',
         snackPosition: SnackPosition.BOTTOM,
       );
     } catch (e) {
-      Get.snackbar(
+      AppToast.snackbar(
         'Error',
         'Failed to check-in patient: $e',
         snackPosition: SnackPosition.BOTTOM,
@@ -1078,7 +1079,7 @@ class SurgeryController extends GetxController {
           effectiveRoom.toLowerCase() == 'tbd' ||
           effectiveRoom.toLowerCase() == 'unassigned') {
         if (Get.context != null) {
-          Get.snackbar(
+          AppToast.snackbar(
             'Operating Theater Required',
             'Please assign an Operating Theater before transferring the patient.',
             snackPosition: SnackPosition.BOTTOM,
@@ -1100,7 +1101,7 @@ class SurgeryController extends GetxController {
           final procName = occupying.procedureName.isNotEmpty
               ? occupying.procedureName
               : 'Active Procedure';
-          Get.snackbar(
+          AppToast.snackbar(
             'Operating Theater Occupied',
             '$roomName is currently holding another patient with surgery in progress ($procName). Cannot transfer.',
             snackPosition: SnackPosition.BOTTOM,
@@ -1121,7 +1122,7 @@ class SurgeryController extends GetxController {
       await _surgeryRepo.updateSurgery(updated);
       if (Get.context != null) {
         final roomName = getRoomDisplayName(effectiveRoom);
-        Get.snackbar(
+        AppToast.snackbar(
           'Wheels In (OT)',
           'Patient transferred to $roomName. Surgery in progress.',
           snackPosition: SnackPosition.BOTTOM,
@@ -1130,7 +1131,7 @@ class SurgeryController extends GetxController {
       return true;
     } catch (e) {
       if (Get.context != null) {
-        Get.snackbar(
+        AppToast.snackbar(
           'Error',
           'Failed to transfer to OT: $e',
           snackPosition: SnackPosition.BOTTOM,
@@ -1155,13 +1156,13 @@ class SurgeryController extends GetxController {
         updatedAt: DateTime.now(),
       );
       await _surgeryRepo.updateSurgery(updated);
-      Get.snackbar(
+      AppToast.snackbar(
         'Transferred to Recovery (PACU)',
         'Surgery finished. Patient returned to Recovery Room for post-op monitoring.',
         snackPosition: SnackPosition.BOTTOM,
       );
     } catch (e) {
-      Get.snackbar(
+      AppToast.snackbar(
         'Error',
         'Failed to transfer to PACU: $e',
         snackPosition: SnackPosition.BOTTOM,
@@ -1184,13 +1185,13 @@ class SurgeryController extends GetxController {
         updatedAt: DateTime.now(),
       );
       await _surgeryRepo.updateSurgery(updated);
-      Get.snackbar(
+      AppToast.snackbar(
         'Surgical Cycle Completed',
         'Patient discharged from PACU & transferred back to Inpatient Ward.',
         snackPosition: SnackPosition.BOTTOM,
       );
     } catch (e) {
-      Get.snackbar(
+      AppToast.snackbar(
         'Error',
         'Failed to discharge from PACU: $e',
         snackPosition: SnackPosition.BOTTOM,
@@ -1202,7 +1203,7 @@ class SurgeryController extends GetxController {
 
   void _notify(String title, String message, {SnackPosition snackPosition = SnackPosition.BOTTOM}) {
     if (Get.context != null) {
-      Get.snackbar(title, message, snackPosition: snackPosition);
+      AppToast.snackbar(title, message, snackPosition: snackPosition);
     }
   }
 
@@ -1425,13 +1426,13 @@ class SurgeryController extends GetxController {
       );
 
       await _surgeryRepo.updateSurgery(updated);
-      Get.snackbar(
+      AppToast.snackbar(
         'Surgery Updated',
         'Surgical record saved successfully.',
         snackPosition: SnackPosition.BOTTOM,
       );
     } catch (e) {
-      Get.snackbar(
+      AppToast.snackbar(
         'Error',
         'Failed to update surgery: $e',
         snackPosition: SnackPosition.BOTTOM,
@@ -1510,13 +1511,13 @@ class SurgeryController extends GetxController {
           : ot.history;
       final otToSave = ot.copyWith(history: history);
       await _surgeryRepo.addOT(otToSave);
-      Get.snackbar(
+      AppToast.snackbar(
         'Success',
         'Operation Theater "${ot.name}" added successfully',
         snackPosition: SnackPosition.BOTTOM,
       );
     } catch (e) {
-      Get.snackbar(
+      AppToast.snackbar(
         'Error',
         'Failed to add operation theater: $e',
         snackPosition: SnackPosition.BOTTOM,
@@ -1542,13 +1543,13 @@ class SurgeryController extends GetxController {
       );
       final updatedOT = ot.copyWith(history: [...ot.history, audit]);
       await _surgeryRepo.updateOT(updatedOT);
-      Get.snackbar(
+      AppToast.snackbar(
         'Success',
         'Operation Theater updated successfully',
         snackPosition: SnackPosition.BOTTOM,
       );
     } catch (e) {
-      Get.snackbar(
+      AppToast.snackbar(
         'Error',
         'Failed to update operation theater: $e',
         snackPosition: SnackPosition.BOTTOM,
@@ -1577,13 +1578,13 @@ class SurgeryController extends GetxController {
         history: [...ot.history, audit],
       );
       await _surgeryRepo.updateOT(updatedOT);
-      Get.snackbar(
+      AppToast.snackbar(
         'OT Archived',
         'Operation Theater "${ot.name}" has been archived',
         snackPosition: SnackPosition.BOTTOM,
       );
     } catch (e) {
-      Get.snackbar(
+      AppToast.snackbar(
         'Error',
         'Failed to archive operation theater: $e',
         snackPosition: SnackPosition.BOTTOM,
@@ -1612,13 +1613,13 @@ class SurgeryController extends GetxController {
         history: [...ot.history, audit],
       );
       await _surgeryRepo.updateOT(updatedOT);
-      Get.snackbar(
+      AppToast.snackbar(
         'OT Reactivated',
         'Operation Theater "${ot.name}" is now active',
         snackPosition: SnackPosition.BOTTOM,
       );
     } catch (e) {
-      Get.snackbar(
+      AppToast.snackbar(
         'Error',
         'Failed to reactivate operation theater: $e',
         snackPosition: SnackPosition.BOTTOM,
@@ -1632,13 +1633,13 @@ class SurgeryController extends GetxController {
     try {
       isLoading.value = true;
       await _surgeryRepo.deleteOT(otId);
-      Get.snackbar(
+      AppToast.snackbar(
         'Success',
         'Operation Theater archived successfully',
         snackPosition: SnackPosition.BOTTOM,
       );
     } catch (e) {
-      Get.snackbar(
+      AppToast.snackbar(
         'Error',
         'Failed to delete operation theater: $e',
         snackPosition: SnackPosition.BOTTOM,
@@ -1676,13 +1677,13 @@ class SurgeryController extends GetxController {
               .firstWhereOrNull((ot) => ot.id == operatingRoom)
               ?.name ??
           (operatingRoom.isEmpty ? 'Unassigned' : operatingRoom);
-      Get.snackbar(
+      AppToast.snackbar(
         'OT & Queue Order Updated',
         'Assigned to $roomName with Order #$sequence',
         snackPosition: SnackPosition.BOTTOM,
       );
     } catch (e) {
-      Get.snackbar(
+      AppToast.snackbar(
         'Error',
         'Failed to update OT/Order: $e',
         snackPosition: SnackPosition.BOTTOM,
@@ -1724,14 +1725,14 @@ class SurgeryController extends GetxController {
         }
       }
       _applyFilters();
-      Get.snackbar(
+      AppToast.snackbar(
         'Queue Order Updated',
         'OT queue sequence has been updated.',
         snackPosition: SnackPosition.BOTTOM,
         duration: const Duration(seconds: 2),
       );
     } catch (e) {
-      Get.snackbar(
+      AppToast.snackbar(
         'Error',
         'Failed to reorder OT queue: $e',
         snackPosition: SnackPosition.BOTTOM,

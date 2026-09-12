@@ -1,4 +1,5 @@
 import '../../../../app/utils/isolate_helper.dart';
+import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import '../../../../data/models/drug_product.dart';
 import 'package:get/get.dart';
 import '../../../../data/models/patient.dart';
@@ -92,7 +93,7 @@ class PatientController extends GetxController {
 
   void _showNotification(String title, String message) {
     if (Get.context != null) {
-      Get.snackbar(title, message, snackPosition: SnackPosition.BOTTOM);
+      AppToast.snackbar(title, message, snackPosition: SnackPosition.BOTTOM);
     }
   }
 

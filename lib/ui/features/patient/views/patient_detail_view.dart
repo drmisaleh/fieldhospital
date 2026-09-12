@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:go_router/go_router.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -2937,12 +2938,12 @@ class PatientDetailView extends StatelessWidget {
     try {
       await patientCtrl.patientRepo.db.revertEncounterDischarge(enc.id);
     } catch (e) {
-      Get.snackbar('Revert Error', '$e');
+      AppToast.snackbar('Revert Error', '$e');
       return;
     }
 
     if (!context.mounted) return;
-    Get.snackbar(
+    AppToast.snackbar(
       'Visit End Cancelled',
       'The ER visit has been reverted to in-progress!',
       snackPosition: SnackPosition.BOTTOM,

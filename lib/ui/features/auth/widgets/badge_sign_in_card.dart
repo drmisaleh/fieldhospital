@@ -5,6 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../data/models/staff_credentials.dart';
 import '../../../../data/repositories/auth_repository.dart';
+import '../../common/widgets/app_toast.dart';
 import 'change_pin_dialog.dart';
 
 /// Profile-screen section showing the person's badge and letting them set
@@ -45,11 +46,7 @@ class _BadgeSignInCardState extends State<BadgeSignInCard> {
     );
     if (saved) {
       await _load();
-      if (mounted) {
-        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          const SnackBar(content: Text('PIN saved')),
-        );
-      }
+      AppToast.success('PIN Saved', 'Your staff badge PIN was updated successfully');
     }
   }
 

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 
 import '../../../../data/models/pharmacy_reports.dart';
 import '../../patient/controllers/patient_controller.dart';
@@ -83,8 +84,7 @@ class _PharmacyReportsViewState extends State<PharmacyReportsView> {
                 label: const Text('Copy CSV'),
                 onPressed: () {
                   Clipboard.setData(ClipboardData(text: report.toCsv()));
-                  ScaffoldMessenger.maybeOf(context)
-                      ?.showSnackBar(const SnackBar(content: Text('Consumption report copied as CSV.')));
+                  AppToast.success('Copied', 'Consumption report copied as CSV');
                 },
               ),
             ],

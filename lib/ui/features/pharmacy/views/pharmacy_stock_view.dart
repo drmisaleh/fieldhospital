@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 
 import '../../../../data/models/drug_product.dart';
 import '../../../../data/models/pharmacy_stock.dart';
@@ -61,8 +62,13 @@ class _PharmacyStockViewState extends State<PharmacyStockView> {
     super.dispose();
   }
 
-  void _toast(String message) =>
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(message)));
+  void _toast(String message) {
+    if (message.toLowerCase().contains('error') || message.toLowerCase().contains('fail')) {
+      AppToast.error('Pharmacy Error', message);
+    } else {
+      AppToast.info('Pharmacy Stock', message);
+    }
+  }
 
   Future<void> _report(Future<String?> action, String done) async {
     final error = await action;

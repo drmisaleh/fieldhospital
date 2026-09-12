@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:go_router/go_router.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
@@ -594,11 +595,11 @@ class ErVisitCard extends StatelessWidget {
                                                 visit.id,
                                               );
                                             } catch (e) {
-                                              Get.snackbar('Revert Error', '$e');
+                                              AppToast.snackbar('Revert Error', '$e');
                                               return;
                                             }
                                             if (!context.mounted) return;
-                                            Get.snackbar(
+                                            AppToast.snackbar(
                                               'Visit End Cancelled',
                                               'ER visit reverted to in-progress.',
                                               snackPosition:

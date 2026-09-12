@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -152,7 +153,7 @@ class _ClinicalPlanFormViewState extends State<ClinicalPlanFormView> {
 
   void _exit(BuildContext context, PlanFormExit exit, String encounterId) {
     if (exit == PlanFormExit.saved) {
-      Get.snackbar(
+      AppToast.snackbar(
         'Plan Created',
         'Clinical Management Plan and actions successfully saved',
         snackPosition: SnackPosition.BOTTOM,

@@ -107,7 +107,7 @@ class WorkspaceShell extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (showHeader) _buildHeader(context, authCtrl, sp),
-        const TabStrip(),
+        TabStrip(showMenuButton: !isTablet && !showHeader),
         Expanded(child: _scoped(tabsCtrl, child)),
       ],
     );
@@ -166,13 +166,13 @@ class WorkspaceShell extends StatelessWidget {
     final dashCtrl = Get.find<DashboardController>();
 
     return Container(
-      width: isCollapsed ? 80 : (isDrawer ? 280 : 260),
+      width: isCollapsed ? 80 : (isDrawer ? 285 : 265),
       height: double.infinity,
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF0F172A) : const Color(0xFF1E293B),
         border: Border(
           right: BorderSide(
-            color: isDark ? const Color(0xFF1E293B) : Colors.transparent,
+            color: isDark ? const Color(0xFF1E293B) : Colors.white10,
           ),
         ),
       ),
@@ -181,11 +181,11 @@ class WorkspaceShell extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Sidebar Header
+            // Sidebar Brand Header
             Padding(
               padding: EdgeInsets.symmetric(
-                horizontal: isCollapsed ? 12.0 : 20.0,
-                vertical: 20.0,
+                horizontal: isCollapsed ? 12.0 : 16.0,
+                vertical: 16.0,
               ),
               child: Row(
                 mainAxisAlignment: isCollapsed
@@ -193,58 +193,114 @@ class WorkspaceShell extends StatelessWidget {
                     : MainAxisAlignment.spaceBetween,
                 children: [
                   if (!isCollapsed)
-                    const Row(
+                    Row(
                       children: [
-                        Icon(
-                          LucideIcons.heartPulse,
-                          color: Color(0xFF14B8A6),
-                          size: 28,
-                        ),
-                        SizedBox(width: 12),
-                        Text(
-                          'ICRC Hospital',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
+                        Container(
+                          padding: const EdgeInsets.all(7),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF14B8A6).withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: const Color(0xFF14B8A6).withValues(alpha: 0.3),
+                              width: 1,
+                            ),
                           ),
+                          child: const Icon(
+                            LucideIcons.heartPulse,
+                            color: Color(0xFF14B8A6),
+                            size: 20,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Text(
+                              'ICRC Hospital',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 15,
+                                fontWeight: FontWeight.bold,
+                                letterSpacing: 0.2,
+                              ),
+                            ),
+                            Row(
+                              children: [
+                                Container(
+                                  width: 6,
+                                  height: 6,
+                                  decoration: const BoxDecoration(
+                                    color: Color(0xFF10B981),
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                                const SizedBox(width: 5),
+                                const Text(
+                                  'FIELD UNIT • ACTIVE',
+                                  style: TextStyle(
+                                    color: Colors.white38,
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.w600,
+                                    letterSpacing: 0.8,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
                         ),
                       ],
                     ),
                   if (!isDrawer)
-                    IconButton(
-                      constraints: const BoxConstraints(),
-                      padding: EdgeInsets.zero,
-                      icon: Icon(
-                        isCollapsed
-                            ? LucideIcons.chevronRight
-                            : LucideIcons.chevronLeft,
-                        color: Colors.white70,
-                        size: 20,
+                    Container(
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.06),
+                        borderRadius: BorderRadius.circular(8),
                       ),
-                      onPressed: dashCtrl.toggleSidebar,
+                      child: IconButton(
+                        constraints: const BoxConstraints(),
+                        padding: const EdgeInsets.all(6),
+                        tooltip: isCollapsed ? 'Expand sidebar' : 'Collapse sidebar',
+                        icon: Icon(
+                          isCollapsed
+                              ? LucideIcons.chevronRight
+                              : LucideIcons.chevronLeft,
+                          color: Colors.white70,
+                          size: 16,
+                        ),
+                        onPressed: dashCtrl.toggleSidebar,
+                      ),
                     )
                   else
-                    IconButton(
-                      constraints: const BoxConstraints(),
-                      padding: EdgeInsets.zero,
-                      icon: const Icon(
-                        LucideIcons.chevronLeft,
-                        color: Colors.white70,
-                        size: 20,
+                    Container(
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.06),
+                        borderRadius: BorderRadius.circular(8),
                       ),
-                      onPressed: () => Navigator.of(context).pop(),
+                      child: IconButton(
+                        constraints: const BoxConstraints(),
+                        padding: const EdgeInsets.all(6),
+                        tooltip: 'Close menu',
+                        icon: const Icon(
+                          LucideIcons.x,
+                          color: Colors.white70,
+                          size: 16,
+                        ),
+                        onPressed: () => Navigator.of(context).pop(),
+                      ),
                     ),
                 ],
               ),
             ),
-            const Divider(color: Colors.white12, height: 1),
+            const Divider(color: Colors.white10, height: 1),
 
-            // Sidebar Items
+            // Sidebar Categorized Items
             Expanded(
               child: ListView(
-                padding: const EdgeInsets.only(bottom: 16, top: 0),
+                padding: const EdgeInsets.symmetric(vertical: 8),
                 children: [
+                  // --- SECTION 1: CLINICAL CARE ---
+                  _buildCategoryHeader('Clinical Care', isCollapsed),
                   _sidebarItem(
                     context,
                     0,
@@ -296,35 +352,43 @@ class WorkspaceShell extends StatelessWidget {
                       isCollapsed,
                       isDrawer: isDrawer,
                     ),
-                  if (authCtrl.can(AppPermissions.accessLabPortal))
-                    _sidebarItem(
-                      context,
-                      7,
-                      LucideIcons.beaker,
-                      'Laboratory Portal',
-                      isCollapsed,
-                      isDrawer: isDrawer,
-                    ),
-                  if (authCtrl.can(AppPermissions.accessRadiologyPortal))
-                    _sidebarItem(
-                      context,
-                      8,
-                      LucideIcons.eye,
-                      'Radiology Portal',
-                      isCollapsed,
-                      isDrawer: isDrawer,
-                    ),
-                  if (authCtrl.can(AppPermissions.accessPharmacyPortal))
-                    _sidebarItem(
-                      context,
-                      12,
-                      LucideIcons.pill,
-                      'Pharmacy Portal',
-                      isCollapsed,
-                      isDrawer: isDrawer,
-                    ),
-                  // No permission gate: every signed-in user needs to see who
-                  // is on duty, and their own assignments.
+
+                  // --- SECTION 2: DIAGNOSTICS & PHARMACY ---
+                  if (authCtrl.can(AppPermissions.accessLabPortal) ||
+                      authCtrl.can(AppPermissions.accessRadiologyPortal) ||
+                      authCtrl.can(AppPermissions.accessPharmacyPortal)) ...[
+                    _buildCategoryHeader('Diagnostics & Meds', isCollapsed),
+                    if (authCtrl.can(AppPermissions.accessLabPortal))
+                      _sidebarItem(
+                        context,
+                        7,
+                        LucideIcons.beaker,
+                        'Laboratory Portal',
+                        isCollapsed,
+                        isDrawer: isDrawer,
+                      ),
+                    if (authCtrl.can(AppPermissions.accessRadiologyPortal))
+                      _sidebarItem(
+                        context,
+                        8,
+                        LucideIcons.eye,
+                        'Radiology Portal',
+                        isCollapsed,
+                        isDrawer: isDrawer,
+                      ),
+                    if (authCtrl.can(AppPermissions.accessPharmacyPortal))
+                      _sidebarItem(
+                        context,
+                        12,
+                        LucideIcons.pill,
+                        'Pharmacy Portal',
+                        isCollapsed,
+                        isDrawer: isDrawer,
+                      ),
+                  ],
+
+                  // --- SECTION 3: OPERATIONS & ADMIN ---
+                  _buildCategoryHeader('Operations & Admin', isCollapsed),
                   _sidebarItem(
                     context,
                     10,
@@ -365,12 +429,33 @@ class WorkspaceShell extends StatelessWidget {
             ),
 
             // User Profile summary at bottom of sidebar
-            const Divider(color: Colors.white12, height: 1),
+            const Divider(color: Colors.white10, height: 1),
             Padding(
-              padding: const EdgeInsets.all(16.0),
+              padding: const EdgeInsets.all(12.0),
               child: _buildSidebarProfile(context, authCtrl, isCollapsed),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCategoryHeader(String title, bool isCollapsed) {
+    if (isCollapsed) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        child: Divider(color: Colors.white10, height: 1),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.only(left: 22, right: 16, top: 16, bottom: 6),
+      child: Text(
+        title.toUpperCase(),
+        style: const TextStyle(
+          color: Colors.white38,
+          fontSize: 10,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 1.2,
         ),
       ),
     );
@@ -386,54 +471,109 @@ class WorkspaceShell extends StatelessWidget {
   }) {
     final dashCtrl = Get.find<DashboardController>();
     final isSelected = _sectionIndex == index;
-    final activeColor = const Color(0xFF14B8A6);
+    const activeColor = Color(0xFF14B8A6);
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-      child: InkWell(
-        onTap: () {
-          dashCtrl.changeTab(index, context);
-          if (isDrawer) {
-            Navigator.of(context).pop();
-          }
-        },
-        borderRadius: BorderRadius.circular(12),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          decoration: BoxDecoration(
-            color: isSelected
-                ? Colors.white.withValues(alpha: 0.08)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Row(
-            mainAxisAlignment: isCollapsed
-                ? MainAxisAlignment.center
-                : MainAxisAlignment.start,
-            children: [
-              Icon(
-                icon,
-                color: isSelected ? activeColor : Colors.white60,
-                size: 22,
-              ),
-              if (!isCollapsed) ...[
-                const SizedBox(width: 16),
-                Text(
-                  label,
-                  style: TextStyle(
-                    color: isSelected ? Colors.white : Colors.white70,
-                    fontWeight: isSelected
-                        ? FontWeight.bold
-                        : FontWeight.normal,
-                    fontSize: 15,
+    final itemWidget = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: () {
+            dashCtrl.changeTab(index, context);
+            if (isDrawer) {
+              Navigator.of(context).pop();
+            }
+          },
+          borderRadius: BorderRadius.circular(10),
+          hoverColor: Colors.white.withValues(alpha: 0.05),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            padding: EdgeInsets.symmetric(
+              horizontal: isCollapsed ? 0 : 10,
+              vertical: 9,
+            ),
+            decoration: BoxDecoration(
+              gradient: isSelected
+                  ? LinearGradient(
+                      colors: [
+                        activeColor.withValues(alpha: 0.20),
+                        activeColor.withValues(alpha: 0.04),
+                      ],
+                      begin: Alignment.centerLeft,
+                      end: Alignment.centerRight,
+                    )
+                  : null,
+              borderRadius: BorderRadius.circular(10),
+              border: isSelected
+                  ? Border.all(
+                      color: activeColor.withValues(alpha: 0.35),
+                      width: 1,
+                    )
+                  : null,
+            ),
+            child: Row(
+              mainAxisAlignment: isCollapsed
+                  ? MainAxisAlignment.center
+                  : MainAxisAlignment.start,
+              children: [
+                if (isSelected && !isCollapsed) ...[
+                  Container(
+                    width: 3.5,
+                    height: 18,
+                    decoration: BoxDecoration(
+                      color: activeColor,
+                      borderRadius: BorderRadius.circular(2),
+                      boxShadow: [
+                        BoxShadow(
+                          color: activeColor.withValues(alpha: 0.6),
+                          blurRadius: 6,
+                        ),
+                      ],
+                    ),
                   ),
+                  const SizedBox(width: 8),
+                ] else if (!isCollapsed) ...[
+                  const SizedBox(width: 11.5),
+                ],
+                Icon(
+                  icon,
+                  color: isSelected ? activeColor : Colors.white60,
+                  size: 20,
                 ),
+                if (!isCollapsed) ...[
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      label,
+                      style: TextStyle(
+                        color: isSelected ? Colors.white : Colors.white70,
+                        fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
+                        fontSize: 14,
+                        letterSpacing: 0.1,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),
     );
+
+    if (isCollapsed) {
+      return Tooltip(
+        message: label,
+        waitDuration: const Duration(milliseconds: 150),
+        preferBelow: false,
+        verticalOffset: 0,
+        margin: const EdgeInsets.only(left: 70),
+        child: itemWidget,
+      );
+    }
+
+    return itemWidget;
   }
 
   Widget _buildSidebarProfile(
@@ -445,121 +585,192 @@ class WorkspaceShell extends StatelessWidget {
       final user = authCtrl.user.value;
       if (user == null) return const SizedBox.shrink();
 
-      return Tooltip(
-        message: 'Click to view & edit profile',
-        child: InkWell(
-          onTap: () => context.push('/profile'),
+      final roleName = authCtrl.getRoleDisplayName(user.role);
+
+      return Container(
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.04),
           borderRadius: BorderRadius.circular(12),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
-            child: isCollapsed
-                ? Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                  Center(
-                    child: CircleAvatar(
-                      backgroundColor: const Color(
-                        0xFF14B8A6,
-                      ).withValues(alpha: 0.2),
-                      radius: 18,
-                      child:
-                          (user.photoUrl != null && user.photoUrl!.isNotEmpty)
-                          ? ClipOval(
-                              child: AppAttachmentImage(
-                                url: user.photoUrl!,
-                                width: 36,
-                                height: 36,
-                                fit: BoxFit.cover,
+          border: Border.all(
+            color: Colors.white.withValues(alpha: 0.08),
+            width: 1,
+          ),
+        ),
+        padding: EdgeInsets.all(isCollapsed ? 8 : 10),
+        child: isCollapsed
+            ? Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Tooltip(
+                    message: '${user.name} ($roleName)\nClick to view profile',
+                    child: InkWell(
+                      onTap: () => context.push('/profile'),
+                      borderRadius: BorderRadius.circular(18),
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          CircleAvatar(
+                            backgroundColor: const Color(0xFF14B8A6).withValues(alpha: 0.2),
+                            radius: 18,
+                            child: (user.photoUrl != null && user.photoUrl!.isNotEmpty)
+                                ? ClipOval(
+                                    child: AppAttachmentImage(
+                                      url: user.photoUrl!,
+                                      width: 36,
+                                      height: 36,
+                                      fit: BoxFit.cover,
+                                    ),
+                                  )
+                                : const Icon(
+                                    LucideIcons.user,
+                                    color: Color(0xFF14B8A6),
+                                    size: 18,
+                                  ),
+                          ),
+                          Positioned(
+                            bottom: 0,
+                            right: 0,
+                            child: Container(
+                              width: 8,
+                              height: 8,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF10B981),
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: const Color(0xFF0F172A),
+                                  width: 1.5,
+                                ),
                               ),
-                            )
-                          : const Icon(
-                              LucideIcons.user,
-                              color: Color(0xFF14B8A6),
-                              size: 18,
                             ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  IconButton(
+                    icon: const Icon(
+                      LucideIcons.repeat2,
+                      color: Colors.white70,
+                      size: 16,
+                    ),
+                    padding: const EdgeInsets.all(4),
+                    constraints: const BoxConstraints(),
+                    tooltip: 'Switch user (scan badge)',
+                    onPressed: () => showSwitchUserSheet(context),
+                  ),
+                ],
+              )
+            : Row(
+                children: [
+                  InkWell(
+                    onTap: () => context.push('/profile'),
+                    borderRadius: BorderRadius.circular(18),
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        CircleAvatar(
+                          backgroundColor: const Color(0xFF14B8A6).withValues(alpha: 0.2),
+                          radius: 18,
+                          child: (user.photoUrl != null && user.photoUrl!.isNotEmpty)
+                              ? ClipOval(
+                                  child: AppAttachmentImage(
+                                    url: user.photoUrl!,
+                                    width: 36,
+                                    height: 36,
+                                    fit: BoxFit.cover,
+                                  ),
+                                )
+                              : const Icon(
+                                  LucideIcons.user,
+                                  color: Color(0xFF14B8A6),
+                                  size: 18,
+                                ),
+                        ),
+                        Positioned(
+                          bottom: 0,
+                          right: 0,
+                          child: Container(
+                            width: 8,
+                            height: 8,
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF10B981),
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: const Color(0xFF0F172A),
+                                width: 1.5,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: InkWell(
+                      onTap: () => context.push('/profile'),
+                      borderRadius: BorderRadius.circular(6),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            user.name,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 13,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 2),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF14B8A6).withValues(alpha: 0.15),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              roleName.toUpperCase(),
+                              style: const TextStyle(
+                                color: Color(0xFF2DD4BF),
+                                fontSize: 9,
+                                fontWeight: FontWeight.bold,
+                                letterSpacing: 0.5,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                   IconButton(
                     icon: const Icon(
                       LucideIcons.repeat2,
                       color: Colors.white70,
-                      size: 18,
+                      size: 16,
                     ),
-                    tooltip: 'Switch user (scan a badge)',
+                    padding: const EdgeInsets.all(4),
+                    constraints: const BoxConstraints(),
+                    tooltip: 'Switch user (scan badge)',
                     onPressed: () => showSwitchUserSheet(context),
                   ),
-                    ],
-                  )
-                : Row(
-                    children: [
-                      CircleAvatar(
-                        backgroundColor: const Color(
-                          0xFF14B8A6,
-                        ).withValues(alpha: 0.2),
-                        radius: 20,
-                        child:
-                            (user.photoUrl != null && user.photoUrl!.isNotEmpty)
-                            ? ClipOval(
-                                child: AppAttachmentImage(
-                                  url: user.photoUrl!,
-                                  width: 40,
-                                  height: 40,
-                                  fit: BoxFit.cover,
-                                ),
-                              )
-                            : const Icon(
-                                LucideIcons.user,
-                                color: Color(0xFF14B8A6),
-                                size: 20,
-                              ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              user.name,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 14,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            Text(
-                              authCtrl.getRoleDisplayName(user.role),
-                              style: const TextStyle(
-                                color: Colors.white54,
-                                fontSize: 11,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ],
-                        ),
-                      ),
-                      IconButton(
-                        icon: const Icon(
-                          LucideIcons.repeat2,
-                          color: Colors.white70,
-                          size: 18,
-                        ),
-                        tooltip: 'Switch user (scan a badge)',
-                        onPressed: () => showSwitchUserSheet(context),
-                      ),
-                      IconButton(
-                        icon: const Icon(
-                          LucideIcons.logOut,
-                          color: Colors.white54,
-                          size: 18,
-                        ),
-                        tooltip: 'Logout',
-                        onPressed: authCtrl.logout,
-                      ),
-                    ],
+                  const SizedBox(width: 4),
+                  IconButton(
+                    icon: const Icon(
+                      LucideIcons.logOut,
+                      color: Colors.white54,
+                      size: 16,
+                    ),
+                    padding: const EdgeInsets.all(4),
+                    constraints: const BoxConstraints(),
+                    tooltip: 'Logout',
+                    onPressed: authCtrl.logout,
                   ),
-          ),
-        ),
+                ],
+              ),
       );
     });
   }

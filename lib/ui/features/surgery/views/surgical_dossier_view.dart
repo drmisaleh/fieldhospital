@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -2191,7 +2192,7 @@ class _SurgicalDossierViewState extends State<SurgicalDossierView>
     // The controller has already said why if this failed; do not follow a
     // refusal with a success message.
     if (!saved) return;
-    Get.snackbar(
+    AppToast.snackbar(
       'Counts Initialized',
       'Standard surgical trays added for reconciliation.',
       backgroundColor: countsAccent.withValues(alpha: 0.9),

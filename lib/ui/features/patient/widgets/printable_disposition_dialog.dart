@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/models/clinical_service.dart';
@@ -154,12 +155,7 @@ class PrintableDischargeSummaryDialog extends StatelessWidget {
                     OutlinedButton.icon(
                       onPressed: () {
                         Clipboard.setData(ClipboardData(text: _generatePlainText()));
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Discharge Summary copied to clipboard'),
-                            duration: Duration(seconds: 2),
-                          ),
-                        );
+                        AppToast.success('Copied', 'Discharge Summary copied to clipboard');
                       },
                       icon: const Icon(LucideIcons.copy, size: 15),
                       label: const Text('Copy Text'),
@@ -629,12 +625,7 @@ class PrintableReferralLetterDialog extends StatelessWidget {
                     OutlinedButton.icon(
                       onPressed: () {
                         Clipboard.setData(ClipboardData(text: _generatePlainText()));
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Referral Letter copied to clipboard'),
-                            duration: Duration(seconds: 2),
-                          ),
-                        );
+                        AppToast.success('Copied', 'Referral Letter copied to clipboard');
                       },
                       icon: const Icon(LucideIcons.copy, size: 15),
                       label: const Text('Copy Text'),

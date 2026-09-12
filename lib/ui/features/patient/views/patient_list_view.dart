@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:go_router/go_router.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -476,7 +477,7 @@ class _RegisterPatientFormState extends State<_RegisterPatientForm> {
   void _submit() async {
     if (_formKey.currentState!.validate()) {
       if (_dob == null) {
-        Get.snackbar(
+        AppToast.snackbar(
           'Input Required',
           'Please select a Date of Birth',
           snackPosition: SnackPosition.BOTTOM,
@@ -490,7 +491,7 @@ class _RegisterPatientFormState extends State<_RegisterPatientForm> {
           .toList();
 
       if (phoneNumbers.isEmpty) {
-        Get.snackbar(
+        AppToast.snackbar(
           'Input Required',
           'Please provide at least one phone number',
           snackPosition: SnackPosition.BOTTOM,

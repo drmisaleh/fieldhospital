@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -633,7 +634,7 @@ class _TemplatesTabState extends State<_TemplatesTab> {
         .where((r) => r.isActive && !present.contains(r.id))
         .toList();
     if (available.isEmpty) {
-      Get.snackbar('Nothing to add',
+      AppToast.snackbar('Nothing to add',
           'Every duty role is already in this department\'s template.',
           snackPosition: SnackPosition.BOTTOM);
       return;

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import '../../../../data/models/drug_product.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -828,11 +829,12 @@ class _UnifiedMedicationFormDialogState
     if (_prescribingMode != PrescribingMode.medication) {
       final blocking = _fluidWarnings.where((w) => w.blocks).toList();
       if (_fluidDraft == null || blocking.isNotEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(blocking.isNotEmpty
+        AppToast.warning(
+          'Incomplete Order',
+          blocking.isNotEmpty
               ? blocking.first.message
-              : 'Complete the fluid order first.'),
-        ));
+              : 'Complete the fluid order first.',
+        );
         return;
       }
     }

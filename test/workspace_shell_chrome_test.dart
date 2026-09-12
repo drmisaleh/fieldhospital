@@ -1,6 +1,10 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart';
 import 'package:icrc_fieldhospital/app/routes/app_routes.dart';
+import 'package:icrc_fieldhospital/ui/features/workspace/controllers/tabs_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/workspace/views/workspace_shell.dart';
+import 'package:icrc_fieldhospital/ui/features/workspace/widgets/tab_strip.dart';
 
 /// As of Stage 2 the sidebar and tab strip render on every authenticated
 /// route. The *header* — greeting, palette trigger, Schedule Visit — stays
@@ -93,4 +97,54 @@ void main() {
       expect(WorkspaceShell.sectionIndexForLocation('/dossier/s1'), isNull);
     });
   });
+
+  group('TabStrip mobile drawer trigger button', () {
+    setUp(() {
+      Get.put(TabsController());
+    });
+    tearDown(Get.reset);
+
+    testWidgets('renders mobile menu button when showMenuButton is true', (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: TabStrip(showMenuButton: true),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.byKey(const Key('mobile-tab-strip-menu-button')), findsOneWidget);
+    });
+
+    testWidgets('does not render mobile menu button when showMenuButton is false', (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: TabStrip(showMenuButton: false),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.byKey(const Key('mobile-tab-strip-menu-button')), findsNothing);
+    });
+
+    testWidgets('tapping mobile menu button opens the Scaffold drawer', (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            drawer: Drawer(child: Text('Sidebar Drawer Content')),
+            body: TabStrip(showMenuButton: true),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('Sidebar Drawer Content'), findsNothing);
+
+      await tester.tap(find.byKey(const Key('mobile-tab-strip-menu-button')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Sidebar Drawer Content'), findsOneWidget);
+    });
+  });
 }
+

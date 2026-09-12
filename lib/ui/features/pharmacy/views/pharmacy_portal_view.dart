@@ -4,6 +4,7 @@ import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 
 import '../../../../app/routes/app_links.dart';
 import '../../../../data/models/app_permissions.dart';
@@ -84,7 +85,7 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> {
   }
 
   void _toast(String message) =>
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(message)));
+      AppToast.info('Pharmacy Notice', message);
 
   Future<void> _query(BuildContext context, MedicationOrder order) async {
     final note = await showDialog<String>(

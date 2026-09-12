@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import '../../../../../data/models/fluid_integration.dart';
 import '../../../../../data/models/fluid_record.dart';
 import '../../../../../data/models/patient.dart';
@@ -241,9 +242,7 @@ class _FluidBalanceReportDialogState extends State<FluidBalanceReportDialog> {
               key: const Key('report-copy'),
               onPressed: () {
                 Clipboard.setData(ClipboardData(text: _plainText(r)));
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Fluid balance chart copied'), duration: Duration(seconds: 2)),
-                );
+                AppToast.success('Copied', 'Fluid balance chart copied to clipboard');
               },
               icon: const Icon(LucideIcons.copy, size: 15),
               label: const Text('Copy Text'),

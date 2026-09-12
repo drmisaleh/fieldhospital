@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:go_router/go_router.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
@@ -155,7 +156,7 @@ class _VitalsFormViewState extends State<VitalsFormView> {
       existingVital = null;
       _loadVitalToForm(null);
     });
-    Get.snackbar(
+    AppToast.snackbar(
       'New Entry Ready',
       'Form reset to record a new set of vital signs.',
       snackPosition: SnackPosition.BOTTOM,
@@ -2064,7 +2065,7 @@ class _VitalsFormViewState extends State<VitalsFormView> {
         urine == null &&
         (avpu == null || avpu.isEmpty) &&
         (capRefill == null || capRefill.isEmpty)) {
-      Get.snackbar(
+      AppToast.snackbar(
         'Input Required',
         'Please enter at least one vital parameter.',
       );

@@ -1,4 +1,5 @@
 import 'package:collection/collection.dart';
+import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
@@ -524,7 +525,7 @@ class _GenerateDocumentDialogState extends State<GenerateDocumentDialog> {
                   TextButton.icon(
                     onPressed: () {
                       Clipboard.setData(ClipboardData(text: docText));
-                      Get.snackbar('Copied', 'Document text copied to clipboard', snackPosition: SnackPosition.BOTTOM);
+                      AppToast.snackbar('Copied', 'Document text copied to clipboard', snackPosition: SnackPosition.BOTTOM);
                     },
                     icon: const Icon(LucideIcons.copy, size: 16),
                     label: const Text('Copy to Clipboard'),

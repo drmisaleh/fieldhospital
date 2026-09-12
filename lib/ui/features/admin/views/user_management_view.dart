@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -750,7 +751,7 @@ class UserManagementView extends StatelessWidget {
   ) async {
     final missing = controller.staffWithoutBadge;
     if (missing.isEmpty) {
-      Get.snackbar(
+      AppToast.snackbar(
         'Nothing to Issue',
         'Every active staff member already has a badge.',
         snackPosition: SnackPosition.BOTTOM,

@@ -1,4 +1,5 @@
 import 'package:board_datetime_picker/board_datetime_picker.dart';
+import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
@@ -90,7 +91,7 @@ class DischargeEncounterDialog extends StatefulWidget {
       );
       return;
     }
-    Get.snackbar(
+    AppToast.snackbar(
       'No disposition ordered',
       "A clinician orders the disposition from a plan's Disposition / "
           'Referral section; it can then be carried out here.',
@@ -1070,7 +1071,7 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
 
       if (mounted) {
         Navigator.of(context).pop();
-        Get.snackbar(
+        AppToast.snackbar(
           'Success',
           'Patient disposition finalized: ${_selectedDisposition.displayName}',
           backgroundColor: Colors.green.withValues(alpha: 0.15),
@@ -1082,7 +1083,7 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
     } catch (e) {
       if (mounted) {
         setState(() => _isExecuting = false);
-        Get.snackbar(
+        AppToast.snackbar(
           'Discharge Error',
           'Failed to execute discharge: $e',
           backgroundColor: Colors.red.withValues(alpha: 0.15),
