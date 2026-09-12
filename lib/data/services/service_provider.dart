@@ -12,6 +12,7 @@ import '../models/app_notification.dart';
 import '../models/user_profile.dart';
 import '../models/audit_event.dart';
 import '../models/role_definition.dart';
+import '../models/staff_credentials.dart';
 import '../models/patient.dart';
 import '../models/clinical_service.dart';
 import '../models/ward.dart';
@@ -192,6 +193,39 @@ class DelegatingAuthService implements AuthService {
 
   @override
   Future<void> deleteRole(String roleId) => _sp.auth.deleteRole(roleId);
+
+  @override
+  String? get currentAccessToken => _sp.auth.currentAccessToken;
+
+  @override
+  Future<UserProfile> adoptSession(BadgeSession session) =>
+      _sp.auth.adoptSession(session);
+
+  @override
+  Future<StaffCredentialStatus> getMyCredentialStatus() =>
+      _sp.auth.getMyCredentialStatus();
+
+  @override
+  Future<void> setMyPin({String? currentPin, required String newPin}) =>
+      _sp.auth.setMyPin(currentPin: currentPin, newPin: newPin);
+
+  @override
+  Future<List<StaffCredentialSummary>> getStaffCredentialOverview() =>
+      _sp.auth.getStaffCredentialOverview();
+
+  @override
+  Future<IssuedBadge> issueBadge(String userId, {String? label}) =>
+      _sp.auth.issueBadge(userId, label: label);
+
+  @override
+  Future<void> revokeBadge(String badgeId, String reason) =>
+      _sp.auth.revokeBadge(badgeId, reason);
+
+  @override
+  Future<String> resetStaffPin(String userId) => _sp.auth.resetStaffPin(userId);
+
+  @override
+  Future<void> unlockStaffPin(String userId) => _sp.auth.unlockStaffPin(userId);
 }
 
 class DelegatingDatabaseService implements DatabaseService {

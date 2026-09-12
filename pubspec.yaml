@@ -47,6 +47,11 @@ dependencies:
   supabase_flutter: ^2.17.2
   syncfusion_flutter_datepicker: ^34.2.5
   syncfusion_flutter_core: ^34.2.5
+  mobile_scanner: ^7.4.1
+  qr_flutter: ^4.1.0
+  shared_preferences: ^2.5.5
+  pdf: ^3.13.0
+  printing: ^5.15.0
 
 dev_dependencies:
   flutter_test:

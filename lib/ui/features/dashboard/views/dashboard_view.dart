@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../auth/widgets/shared_device_settings_card.dart';
 import '../widgets/drug_formulary_panel.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -565,6 +566,8 @@ class _SettingsTab extends StatelessWidget {
           const Divider(height: 48),
 
           _buildThemeSettingsCard(context, theme, isDark),
+          const SizedBox(height: 24),
+          const SharedDeviceSettingsCard(),
           const SizedBox(height: 24),
 
           // Firebase Status Card

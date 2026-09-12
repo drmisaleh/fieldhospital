@@ -44,6 +44,8 @@ class AuditEvent {
         return 'Operation Theater';
       case 'outpatient_clinics':
         return 'Outpatient Clinic';
+      case 'staff_credentials':
+        return 'Badge & PIN';
       default:
         return entityType;
     }

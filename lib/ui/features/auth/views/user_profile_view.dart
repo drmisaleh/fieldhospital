@@ -8,6 +8,7 @@ import '../../../../data/services/service_provider.dart';
 import '../../../../data/services/storage_service.dart';
 import '../../../widgets/attachment_section.dart';
 import '../controllers/auth_controller.dart';
+import '../widgets/badge_sign_in_card.dart';
 
 class UserProfileView extends StatefulWidget {
   const UserProfileView({super.key});
@@ -490,6 +491,9 @@ class _UserProfileViewState extends State<UserProfileView> {
                         const SizedBox(height: 24),
 
                         // Card 3: Interface & Theme Preference
+                        const BadgeSignInCard(),
+                        const SizedBox(height: 28),
+
                         _buildSectionHeader(
                           context,
                           title: 'Appearance Preferences',

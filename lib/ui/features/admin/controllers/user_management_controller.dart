@@ -4,6 +4,7 @@ import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/audit_event.dart';
 import '../../../../data/models/master_data_audit_event.dart';
 import '../../../../data/models/role_definition.dart';
+import '../../../../data/models/staff_credentials.dart';
 import '../../../../data/models/user_profile.dart';
 import '../../../../data/repositories/auth_repository.dart';
 import '../../../../data/services/auth_service.dart';
@@ -28,6 +29,11 @@ class UserManagementController extends GetxController {
   final RxnString auditActionFilter = RxnString();
   final RxString auditSearch = ''.obs;
 
+  // --- Badges & PINs (docs/shared-device-auth-design.md §6.6) ---
+  final RxMap<String, StaffCredentialSummary> credentials =
+      <String, StaffCredentialSummary>{}.obs;
+  final RxBool isCredentialsLoading = false.obs;
+
   UserManagementController(this._authRepo);
 
   @override
@@ -38,6 +44,107 @@ class UserManagementController extends GetxController {
     // RLS returns an empty set without view_audit_logs, so skipping the call
     // for unauthorized users is a courtesy to the network, not the guard.
     if (_canViewAudit) fetchAuditEvents();
+    if (_canManageUsers) fetchCredentials();
+  }
+
+  bool get _canManageUsers =>
+      Get.isRegistered<AuthController>() &&
+      Get.find<AuthController>().can(AppPermissions.manageUsers);
+
+  Future<void> fetchCredentials() async {
+    try {
+      isCredentialsLoading.value = true;
+      final list = await _authRepo.getStaffCredentialOverview();
+      credentials.assignAll({for (final c in list) c.userId: c});
+    } catch (e) {
+      // The directory is still usable without the badge column; say why it
+      // is empty in the log rather than interrupting with a snackbar.
+      debugPrint('Badge overview unavailable: $e');
+    } finally {
+      isCredentialsLoading.value = false;
+    }
+  }
+
+  /// Active staff who have no badge yet.
+  List<UserProfile> get staffWithoutBadge => users
+      .where((u) => u.isActive && !(credentials[u.uid]?.hasBadge ?? false))
+      .toList()
+    ..sort((a, b) => a.name.compareTo(b.name));
+
+  Future<void> _afterCredentialChange() async {
+    await fetchCredentials();
+    if (_canViewAudit) await fetchAuditEvents();
+  }
+
+  void _credentialError(String title, Object e) {
+    Get.snackbar(
+      title,
+      e.toString().replaceAll('Exception: ', ''),
+      snackPosition: SnackPosition.BOTTOM,
+    );
+  }
+
+  /// Issues (or reissues) a badge. The result carries secrets that exist
+  /// only until printed.
+  Future<IssuedBadge?> issueBadge(UserProfile user) async {
+    try {
+      final badge = await _authRepo.issueBadge(user.uid);
+      await _afterCredentialChange();
+      return badge;
+    } catch (e) {
+      _credentialError('Could Not Issue Badge', e);
+      return null;
+    }
+  }
+
+  /// Issues badges to every active staff member without one.
+  Future<List<(UserProfile, IssuedBadge)>> issueMissingBadges() async {
+    final issued = <(UserProfile, IssuedBadge)>[];
+    try {
+      for (final user in staffWithoutBadge) {
+        issued.add((user, await _authRepo.issueBadge(user.uid)));
+      }
+    } catch (e) {
+      _credentialError('Some Badges Were Not Issued', e);
+    }
+    await _afterCredentialChange();
+    return issued;
+  }
+
+  Future<bool> revokeBadge(UserProfile user, String reason) async {
+    final badgeId = credentials[user.uid]?.badgeId;
+    if (badgeId == null) return false;
+    try {
+      await _authRepo.revokeBadge(badgeId, reason);
+      await _afterCredentialChange();
+      return true;
+    } catch (e) {
+      _credentialError('Could Not Revoke Badge', e);
+      return false;
+    }
+  }
+
+  /// A temporary PIN to hand over in person, or null on failure.
+  Future<String?> resetPin(UserProfile user) async {
+    try {
+      final pin = await _authRepo.resetStaffPin(user.uid);
+      await _afterCredentialChange();
+      return pin;
+    } catch (e) {
+      _credentialError('Could Not Reset PIN', e);
+      return null;
+    }
+  }
+
+  Future<bool> unlockPin(UserProfile user) async {
+    try {
+      await _authRepo.unlockStaffPin(user.uid);
+      await _afterCredentialChange();
+      return true;
+    } catch (e) {
+      _credentialError('Could Not Unlock PIN', e);
+      return false;
+    }
   }
 
   bool get _canViewAudit =>

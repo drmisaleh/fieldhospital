@@ -7,6 +7,7 @@ import '../../../../app/routes/app_routes.dart';
 import '../../../../data/models/app_permissions.dart';
 import '../../../../data/services/service_provider.dart';
 import '../../auth/controllers/auth_controller.dart';
+import '../../auth/widgets/switch_user_panel.dart';
 import '../../common/command_palette/command_palette.dart';
 import '../../dashboard/controllers/dashboard_controller.dart';
 import '../../dashboard/widgets/schedule_visit_dialog.dart';
@@ -452,7 +453,10 @@ class WorkspaceShell extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
             child: isCollapsed
-                ? Center(
+                ? Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                  Center(
                     child: CircleAvatar(
                       backgroundColor: const Color(
                         0xFF14B8A6,
@@ -474,6 +478,17 @@ class WorkspaceShell extends StatelessWidget {
                               size: 18,
                             ),
                     ),
+                  ),
+                  IconButton(
+                    icon: const Icon(
+                      LucideIcons.repeat2,
+                      color: Colors.white70,
+                      size: 18,
+                    ),
+                    tooltip: 'Switch user (scan a badge)',
+                    onPressed: () => showSwitchUserSheet(context),
+                  ),
+                    ],
                   )
                 : Row(
                     children: [
@@ -522,6 +537,15 @@ class WorkspaceShell extends StatelessWidget {
                             ),
                           ],
                         ),
+                      ),
+                      IconButton(
+                        icon: const Icon(
+                          LucideIcons.repeat2,
+                          color: Colors.white70,
+                          size: 18,
+                        ),
+                        tooltip: 'Switch user (scan a badge)',
+                        onPressed: () => showSwitchUserSheet(context),
                       ),
                       IconButton(
                         icon: const Icon(

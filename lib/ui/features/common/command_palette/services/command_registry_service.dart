@@ -3,6 +3,8 @@ import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:icrc_fieldhospital/app/routes/app_routes.dart';
 import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
+import 'package:icrc_fieldhospital/ui/features/auth/controllers/switch_user_controller.dart';
+import 'package:icrc_fieldhospital/ui/features/auth/widgets/switch_user_panel.dart';
 import '../models/command_item.dart';
 
 typedef ContextualCommandsProvider = List<CommandItem> Function(BuildContext context);
@@ -174,6 +176,29 @@ class CommandRegistryService extends GetxService {
           );
         },
       ),
+      if (Get.isRegistered<SwitchUserController>()) ...[
+        CommandItem(
+          id: 'sys_switch_user',
+          title: 'Switch User',
+          subtitle: 'Hand this device to a colleague: they scan their badge, everything stays open',
+          icon: LucideIcons.repeat2,
+          category: CommandCategory.system,
+          keywords: const [
+            'switch', 'user', 'badge', 'handover', 'hand over', 'change user', 'pin', 'scan',
+          ],
+          shortcut: '⇧⌘U',
+          onExecute: () => showSwitchUserSheet(context),
+        ),
+        CommandItem(
+          id: 'sys_lock_device',
+          title: 'Lock This Device',
+          subtitle: 'Cover the screen until a staff badge and PIN are presented',
+          icon: LucideIcons.lockKeyhole,
+          category: CommandCategory.system,
+          keywords: const ['lock', 'away', 'secure', 'screen', 'badge'],
+          onExecute: () => SwitchUserController.to.lockNow(),
+        ),
+      ],
       if (Get.isRegistered<AuthController>())
         CommandItem(
           id: 'sys_logout',

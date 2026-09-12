@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../controllers/auth_controller.dart';
+import '../controllers/switch_user_controller.dart';
+import '../widgets/switch_user_panel.dart';
 
 class LoginView extends StatefulWidget {
   const LoginView({super.key});
@@ -215,6 +217,17 @@ class _LoginViewState extends State<LoginView> {
                                                 )
                                               : const Text('Access Clinician Workspace'),
                                         )),
+                                    const SizedBox(height: 16),
+                                    // Shared ward tablets: badge + PIN, no
+                                    // email or password to type.
+                                    OutlinedButton.icon(
+                                      onPressed: () => showSwitchUserSheet(
+                                        context,
+                                        mode: SwitchMode.signIn,
+                                      ),
+                                      icon: const Icon(LucideIcons.idCard, size: 18),
+                                      label: const Text('Sign in with staff badge'),
+                                    ),
                                   ],
                                 ),
                               ),

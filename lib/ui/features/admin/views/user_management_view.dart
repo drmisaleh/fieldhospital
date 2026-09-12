@@ -10,7 +10,9 @@ import '../../../../data/models/user_profile.dart';
 import '../../../../data/repositories/auth_repository.dart';
 import '../../../widgets/authorized.dart';
 import '../../auth/controllers/auth_controller.dart';
+import '../../../../data/models/staff_credentials.dart';
 import '../controllers/user_management_controller.dart';
+import '../widgets/badge_print_dialog.dart';
 
 class UserManagementView extends StatelessWidget {
   const UserManagementView({super.key});
@@ -74,6 +76,17 @@ class UserManagementView extends StatelessWidget {
                   ),
                   Row(
                     children: [
+                      if (controller.selectedAdminTab.value == 0) ...[
+                        OutlinedButton.icon(
+                          onPressed: () => _showBulkBadgeDialog(context, controller),
+                          icon: const Icon(LucideIcons.printer, size: 16),
+                          label: const Text('Issue Missing Badges'),
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                      ],
                       if (controller.selectedAdminTab.value == 0)
                         FilledButton.icon(
                           onPressed: () => _showAddEditUserDialog(context, controller),
@@ -489,6 +502,7 @@ class UserManagementView extends StatelessWidget {
               DataColumn(label: Text('Staff Member')),
               DataColumn(label: Text('Role')),
               DataColumn(label: Text('Status')),
+              DataColumn(label: Text('Badge & PIN')),
               DataColumn(label: Text('Created At')),
               DataColumn(label: Text('Actions')),
             ],
@@ -543,6 +557,7 @@ class UserManagementView extends StatelessWidget {
                       ),
                     ),
                   ),
+                  DataCell(_buildCredentialCell(controller, user)),
                   DataCell(
                     Text(
                       user.createdAt != null
@@ -555,6 +570,7 @@ class UserManagementView extends StatelessWidget {
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
+                        _buildBadgeMenu(context, controller, user),
                         IconButton(
                           icon: const Icon(LucideIcons.pencil, size: 16),
                           tooltip: 'Edit User',
@@ -588,6 +604,282 @@ class UserManagementView extends StatelessWidget {
         ),
       );
     });
+  }
+
+  // --- Badges & PINs ---
+
+  Widget _credentialChip(String label, Color color, IconData icon) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 12, color: color),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: color),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCredentialCell(UserManagementController controller, UserProfile user) {
+    return Obx(() {
+      final c = controller.credentials[user.uid];
+      if (c == null) {
+        return Text(
+          controller.isCredentialsLoading.value ? '…' : '—',
+          style: TextStyle(color: Colors.grey.shade500),
+        );
+      }
+      final grey = Colors.grey.shade600;
+      return Wrap(
+        spacing: 6,
+        runSpacing: 4,
+        children: [
+          _credentialChip(
+            c.hasBadge ? c.badgeNo! : 'No badge',
+            c.hasBadge ? const Color(0xFF0D9488) : grey,
+            LucideIcons.idCard,
+          ),
+          if (c.isLocked)
+            _credentialChip('PIN locked', Colors.red.shade700, LucideIcons.lockKeyhole)
+          else if (c.mustChangePin)
+            _credentialChip('Temporary PIN', Colors.orange.shade800, LucideIcons.keyRound)
+          else
+            _credentialChip(
+              c.hasPin ? 'PIN set' : 'No PIN',
+              c.hasPin ? Colors.green.shade700 : grey,
+              LucideIcons.keyRound,
+            ),
+        ],
+      );
+    });
+  }
+
+  Widget _buildBadgeMenu(
+    BuildContext context,
+    UserManagementController controller,
+    UserProfile user,
+  ) {
+    return Obx(() {
+      final c = controller.credentials[user.uid];
+      final hasBadge = c?.hasBadge ?? false;
+      PopupMenuItem<String> item(String value, IconData icon, String label, {bool enabled = true}) =>
+          PopupMenuItem<String>(
+            value: value,
+            enabled: enabled,
+            child: Row(
+              children: [
+                Icon(icon, size: 16),
+                const SizedBox(width: 10),
+                Text(label),
+              ],
+            ),
+          );
+      return PopupMenuButton<String>(
+        tooltip: 'Badge & PIN',
+        icon: const Icon(LucideIcons.idCard, size: 16),
+        onSelected: (value) {
+          switch (value) {
+            case 'issue':
+              _issueBadge(context, controller, user, replacing: c?.badgeNo);
+            case 'revoke':
+              _showRevokeBadgeDialog(context, controller, user, c?.badgeNo ?? '');
+            case 'reset':
+              _showResetPinDialog(context, controller, user);
+            case 'unlock':
+              controller.unlockPin(user);
+          }
+        },
+        itemBuilder: (_) => [
+          item(
+            'issue',
+            LucideIcons.printer,
+            hasBadge ? 'Reissue and print badge' : 'Issue and print badge',
+            enabled: user.isActive,
+          ),
+          if (hasBadge) item('revoke', LucideIcons.shieldAlert, 'Revoke badge'),
+          item('reset', LucideIcons.keyRound, 'Issue temporary PIN'),
+          if (c?.isLocked ?? false) item('unlock', LucideIcons.lockOpen, 'Unlock PIN'),
+        ],
+      );
+    });
+  }
+
+  PrintableBadge _printable(UserManagementController controller, UserProfile user, IssuedBadge badge) =>
+      PrintableBadge(badge: badge, name: user.name, role: controller.getRoleDisplayName(user.role));
+
+  Future<void> _issueBadge(
+    BuildContext context,
+    UserManagementController controller,
+    UserProfile user, {
+    String? replacing,
+  }) async {
+    if (replacing != null) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Reissue badge?'),
+          content: Text(
+            'This replaces $replacing for ${user.name}. The old card stops '
+            'working immediately.',
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Reissue')),
+          ],
+        ),
+      );
+      if (ok != true) return;
+    }
+    final badge = await controller.issueBadge(user);
+    if (badge == null || !context.mounted) return;
+    await BadgePrintDialog.show(context, [_printable(controller, user, badge)]);
+  }
+
+  Future<void> _showBulkBadgeDialog(
+    BuildContext context,
+    UserManagementController controller,
+  ) async {
+    final missing = controller.staffWithoutBadge;
+    if (missing.isEmpty) {
+      Get.snackbar(
+        'Nothing to Issue',
+        'Every active staff member already has a badge.',
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return;
+    }
+    final names = missing.take(8).map((u) => u.name).join(', ');
+    final more = missing.length > 8 ? ' and ${missing.length - 8} more' : '';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Issue ${missing.length} badge${missing.length == 1 ? '' : 's'}?'),
+        content: Text(
+          'For active staff without a badge: $names$more.\n\nPrint them straight '
+          'away. Their codes cannot be shown again.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Issue and print')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final issued = await controller.issueMissingBadges();
+    if (issued.isEmpty || !context.mounted) return;
+    await BadgePrintDialog.show(context, [
+      for (final (user, badge) in issued) _printable(controller, user, badge),
+    ]);
+  }
+
+  Future<void> _showRevokeBadgeDialog(
+    BuildContext context,
+    UserManagementController controller,
+    UserProfile user,
+    String badgeNo,
+  ) async {
+    final reasonCtrl = TextEditingController();
+    final reason = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) => AlertDialog(
+          title: Text('Revoke $badgeNo?'),
+          content: SizedBox(
+            width: 380,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${user.name} will not be able to sign in with this card. '
+                  'Their PIN stays; issue a new badge when they need one.',
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: reasonCtrl,
+                  autofocus: true,
+                  onChanged: (_) => setState(() {}),
+                  decoration: const InputDecoration(
+                    labelText: 'Reason',
+                    hintText: 'Lost, left the mission, damaged…',
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancel')),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: Colors.red.shade700),
+              onPressed: reasonCtrl.text.trim().isEmpty
+                  ? null
+                  : () => Navigator.of(ctx).pop(reasonCtrl.text.trim()),
+              child: const Text('Revoke'),
+            ),
+          ],
+        ),
+      ),
+    );
+    reasonCtrl.dispose();
+    if (reason == null) return;
+    await controller.revokeBadge(user, reason);
+  }
+
+  Future<void> _showResetPinDialog(
+    BuildContext context,
+    UserManagementController controller,
+    UserProfile user,
+  ) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Issue a temporary PIN?'),
+        content: Text(
+          '${user.name}\'s current PIN stops working. They sign in with the '
+          'temporary one and then choose their own.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Issue PIN')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final pin = await controller.resetPin(user);
+    if (pin == null || !context.mounted) return;
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        title: Text('Temporary PIN for ${user.name}'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SelectableText(
+              pin.split('').join(' '),
+              style: const TextStyle(fontSize: 34, fontWeight: FontWeight.bold, letterSpacing: 4),
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'Give it to them in person. It is shown only once.',
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+        actions: [
+          FilledButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Done')),
+        ],
+      ),
+    );
   }
 
   Widget _buildRoleBadge(String displayName) {
@@ -900,6 +1192,8 @@ class UserManagementView extends StatelessWidget {
         return 'Operation Theaters';
       case 'outpatient_clinics':
         return 'Outpatient Clinics';
+      case 'staff_credentials':
+        return 'Badges & PINs';
       default:
         return entityType;
     }

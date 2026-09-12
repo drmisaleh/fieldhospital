@@ -4,6 +4,7 @@ import 'package:get/get.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/audit_event.dart';
 import '../models/role_definition.dart';
+import '../models/staff_credentials.dart';
 import '../models/user_profile.dart';
 import 'auth_service.dart';
 
@@ -319,6 +320,101 @@ class SupabaseAuthService implements AuthService {
   @override
   Future<void> deleteRole(String roleId) async {
     await _db.from('roles').delete().eq('id', roleId);
+  }
+
+  // --- Shared-device badge sign-in (docs/shared-device-auth-design.md) ---
+
+  @override
+  String? get currentAccessToken => _db.auth.currentSession?.accessToken;
+
+  /// Swaps the session in place. Deliberately not signOut() + sign-in:
+  /// signOut is what tears down realtime channels and sends the router to
+  /// /login. setSession fires `signedIn`, on which the Supabase client calls
+  /// realtime.setAuth() with the new token, so every open patient stream keeps
+  /// running and is simply re-authorised as the new person.
+  @override
+  Future<UserProfile> adoptSession(BadgeSession session) async {
+    final response = await _db.auth.setSession(
+      session.refreshToken,
+      accessToken: session.accessToken,
+    );
+    final user = response.user ?? response.session?.user;
+    if (user == null) {
+      throw Exception('Badge sign-in did not produce a session.');
+    }
+    if (user.id != session.userId) {
+      throw Exception('Badge sign-in returned a different account.');
+    }
+    final profile = await _loadOrCreateFallbackProfile(user);
+    if (!profile.isActive) {
+      await _db.auth.signOut();
+      _currentUser.value = null;
+      throw Exception(
+        'This account has been disabled. Contact a system administrator.',
+      );
+    }
+    _currentUser.value = profile;
+    return profile;
+  }
+
+  Future<dynamic> _credentialRpc(String fn, [Map<String, dynamic>? params]) async {
+    try {
+      return await _db.rpc(fn, params: params);
+    } on PostgrestException catch (e) {
+      throw Exception(e.message);
+    }
+  }
+
+  @override
+  Future<StaffCredentialStatus> getMyCredentialStatus() async {
+    final result = await _credentialRpc('my_credential_status');
+    return StaffCredentialStatus.fromMap(
+      result is Map ? Map<String, dynamic>.from(result) : null,
+    );
+  }
+
+  @override
+  Future<void> setMyPin({String? currentPin, required String newPin}) async {
+    await _credentialRpc('set_my_pin', {
+      'p_current_pin': currentPin,
+      'p_new_pin': newPin,
+    });
+  }
+
+  @override
+  Future<List<StaffCredentialSummary>> getStaffCredentialOverview() async {
+    final result = await _credentialRpc('staff_credential_overview');
+    return (result as List? ?? const [])
+        .map((r) => StaffCredentialSummary.fromMap(Map<String, dynamic>.from(r as Map)))
+        .toList();
+  }
+
+  @override
+  Future<IssuedBadge> issueBadge(String userId, {String? label}) async {
+    final result = await _credentialRpc('issue_badge', {
+      'p_user_id': userId,
+      'p_label': label,
+    });
+    return IssuedBadge.fromMap(Map<String, dynamic>.from(result as Map));
+  }
+
+  @override
+  Future<void> revokeBadge(String badgeId, String reason) async {
+    await _credentialRpc('revoke_badge', {
+      'p_badge_id': badgeId,
+      'p_reason': reason,
+    });
+  }
+
+  @override
+  Future<String> resetStaffPin(String userId) async {
+    final result = await _credentialRpc('admin_reset_pin', {'p_user_id': userId});
+    return result as String;
+  }
+
+  @override
+  Future<void> unlockStaffPin(String userId) async {
+    await _credentialRpc('unlock_staff_pin', {'p_user_id': userId});
   }
 
   void dispose() {

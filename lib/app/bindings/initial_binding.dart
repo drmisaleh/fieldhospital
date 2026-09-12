@@ -1,5 +1,8 @@
+import 'dart:async';
 import 'package:get/get.dart';
 import '../../data/services/auth_service.dart';
+import '../../data/services/badge_auth_client.dart';
+import '../../data/services/device_settings.dart';
 import '../../data/services/database_service.dart';
 import '../../data/services/notification_service.dart';
 import '../../data/services/storage_service.dart';
@@ -9,6 +12,7 @@ import '../../data/repositories/patient_repository.dart';
 import '../../data/repositories/surgery_repository.dart';
 import '../../data/repositories/roster_repository.dart';
 import '../../ui/features/auth/controllers/auth_controller.dart';
+import '../../ui/features/auth/controllers/switch_user_controller.dart';
 import '../../ui/features/patient/controllers/patient_controller.dart';
 import '../../ui/features/patient/controllers/patient_session_registry.dart';
 import '../../ui/features/surgery/controllers/surgery_controller.dart';
@@ -43,6 +47,11 @@ class InitialBinding extends Bindings {
     // shims and TabsController read focus from here.
     Get.put<PatientSessionRegistry>(PatientSessionRegistry(), permanent: true);
     Get.put<AuthController>(AuthController(Get.find<AuthRepository>()), permanent: true);
+    // Shared-device badge sign-in (docs/shared-device-auth-design.md). After
+    // AuthController, because switching adopts sessions through it.
+    unawaited(Get.put<DeviceSettings>(DeviceSettings(), permanent: true).load());
+    Get.put<BadgeAuthClient>(SupabaseBadgeAuthClient(), permanent: true);
+    Get.put<SwitchUserController>(SwitchUserController(), permanent: true);
     Get.put<PatientController>(PatientController(Get.find<PatientRepository>()), permanent: true);
     Get.put<SurgeryController>(SurgeryController(Get.find<SurgeryRepository>()), permanent: true);
     Get.put<DashboardController>(DashboardController(), permanent: true);

@@ -8,6 +8,7 @@ import 'app/bindings/initial_binding.dart';
 import 'app/routes/app_router.dart';
 import 'app/theme/app_theme.dart';
 import 'supabase_options.dart';
+import 'ui/features/auth/widgets/shared_device_host.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -71,6 +72,10 @@ class ICRCFieldHospitalApp extends StatelessWidget {
       routerDelegate: AppRouter.router.routerDelegate,
       routeInformationProvider: AppRouter.router.routeInformationProvider,
       backButtonDispatcher: AppRouter.router.backButtonDispatcher,
+      // Above every route and dialog: tracks activity for the idle lock and
+      // draws the lock itself. See docs/shared-device-auth-design.md §6.5.
+      builder: (context, child) =>
+          SharedDeviceHost(child: child ?? const SizedBox.shrink()),
     );
   }
 }

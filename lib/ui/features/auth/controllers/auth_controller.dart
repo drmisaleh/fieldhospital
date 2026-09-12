@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/role_definition.dart';
 import '../../../../data/models/role_display.dart';
+import '../../../../data/models/staff_credentials.dart';
 import '../../../../data/models/user_profile.dart';
 import '../../../../data/repositories/auth_repository.dart';
 
@@ -27,6 +28,16 @@ class AuthController extends GetxController {
   /// Set when the roles fetch failed, so the UI can say permissions are
   /// unavailable rather than silently behaving as if everything is forbidden.
   final RxnString rolesError = RxnString();
+
+  /// True while a badge session is being swapped in. The swap never passes
+  /// through a signed-out state; this only drives progress in the UI.
+  final RxBool isSwitching = false.obs;
+
+  /// Set once someone signs in with a badge, until the next logout. On a
+  /// shared device the theme stays put instead of flipping to each person's
+  /// preference as the tablet changes hands.
+  bool _sharedDeviceSession = false;
+  bool get isSharedDeviceSession => _sharedDeviceSession;
 
   /// True once we know both who the user is and what their role may do.
   bool get permissionsReady => user.value != null && rolesLoaded.value;
@@ -59,7 +70,7 @@ class AuthController extends GetxController {
         return;
       }
       userCache[updatedUser.uid] = updatedUser;
-      if (updatedUser.themeMode != null) {
+      if (updatedUser.themeMode != null && !_sharedDeviceSession) {
         _applyTheme(updatedUser.themeMode);
       }
       // A restored session (deep link, page refresh) reaches this listener
@@ -258,11 +269,36 @@ class AuthController extends GetxController {
     }
   }
 
+  /// The current session's access token, which badge-auth uses to end the
+  /// outgoing person's session on the server.
+  String? get currentAccessToken => _authRepo.currentAccessToken;
+
+  /// Makes a badge's owner the signed-in user **in place**.
+  ///
+  /// No logout, no navigation, nothing torn down: open charts, tabs, drafts
+  /// and live streams stay exactly where they are, and everything written
+  /// from now on is attributed to the new person because RLS reads the new
+  /// token. See docs/shared-device-auth-design.md §5.
+  Future<UserProfile> adoptBadgeSession(BadgeSession session) async {
+    isSwitching.value = true;
+    _sharedDeviceSession = true;
+    try {
+      final profile = await _authRepo.adoptSession(session);
+      user.value = profile;
+      userCache[profile.uid] = profile;
+      if (!rolesLoaded.value) await loadRolesCache();
+      return profile;
+    } finally {
+      isSwitching.value = false;
+    }
+  }
+
   Future<void> logout() async {
     try {
       isLoading.value = true;
       await _authRepo.logout();
       user.value = null;
+      _sharedDeviceSession = false;
       Get.changeThemeMode(ThemeMode.system);
     } catch (e) {
       _showSnackbar(

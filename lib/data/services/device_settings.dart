@@ -1,0 +1,97 @@
+import 'dart:math';
+
+import 'package:flutter/foundation.dart';
+import 'package:get/get.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// Settings that belong to this device rather than to whoever is using it.
+///
+/// Whether a tablet is shared, and how quickly it locks, depends on where it
+/// lives (the ER round tablet, the pharmacy counter), not on who is holding
+/// it, so these are stored on the device and not in the database. See
+/// `docs/shared-device-auth-design.md` §6.5.
+class DeviceSettings extends GetxService {
+  static const _kDeviceId = 'shared_device.device_id';
+  static const _kShared = 'shared_device.enabled';
+  static const _kSoftLock = 'shared_device.soft_lock_minutes';
+  static const _kHardSignOut = 'shared_device.hard_sign_out_minutes';
+  static const _kFrontCamera = 'shared_device.front_camera';
+
+  static const int defaultSoftLockMinutes = 3;
+  static const int defaultHardSignOutMinutes = 30;
+
+  /// 0 means never lock. Every soft-lock choice is below every hard sign-out
+  /// choice, so the lock always comes first.
+  static const List<int> softLockChoices = [0, 1, 2, 3, 5, 10];
+  static const List<int> hardSignOutChoices = [15, 30, 60, 120, 240];
+
+  /// Names this device in the audit trail, e.g. `device-7f3a2c`.
+  final RxString deviceId = ''.obs;
+
+  /// Idle lock and hard sign-out run only on a device marked as shared. On a
+  /// personal workstation, locking someone out after three minutes would be
+  /// an obstacle, not a safeguard.
+  final RxBool sharedDeviceMode = false.obs;
+
+  final RxInt softLockMinutes = defaultSoftLockMinutes.obs;
+  final RxInt hardSignOutMinutes = defaultHardSignOutMinutes.obs;
+
+  /// Handheld tablets read a badge more easily with the screen-side camera.
+  final RxBool useFrontCamera = false.obs;
+
+  final RxBool loaded = false.obs;
+
+  SharedPreferences? _prefs;
+
+  static String generateDeviceId([Random? random]) {
+    final r = random ?? Random.secure();
+    final hex = List.generate(6, (_) => r.nextInt(16).toRadixString(16)).join();
+    return 'device-$hex';
+  }
+
+  Future<DeviceSettings> load() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      _prefs = prefs;
+      var id = prefs.getString(_kDeviceId);
+      if (id == null || id.isEmpty) {
+        id = generateDeviceId();
+        await prefs.setString(_kDeviceId, id);
+      }
+      deviceId.value = id;
+      sharedDeviceMode.value = prefs.getBool(_kShared) ?? false;
+      softLockMinutes.value = prefs.getInt(_kSoftLock) ?? defaultSoftLockMinutes;
+      hardSignOutMinutes.value =
+          prefs.getInt(_kHardSignOut) ?? defaultHardSignOutMinutes;
+      useFrontCamera.value = prefs.getBool(_kFrontCamera) ?? false;
+    } catch (e) {
+      // Storage unavailable (private browsing, a test without mock prefs):
+      // run with defaults rather than fail to start.
+      debugPrint('Device settings unavailable, using defaults: $e');
+    } finally {
+      if (deviceId.value.isEmpty) deviceId.value = generateDeviceId();
+      loaded.value = true;
+    }
+    return this;
+  }
+
+  Future<void> setSharedDeviceMode(bool value) async {
+    sharedDeviceMode.value = value;
+    await _prefs?.setBool(_kShared, value);
+  }
+
+  Future<void> setSoftLockMinutes(int minutes) async {
+    softLockMinutes.value = minutes;
+    await _prefs?.setInt(_kSoftLock, minutes);
+  }
+
+  Future<void> setHardSignOutMinutes(int minutes) async {
+    hardSignOutMinutes.value = minutes;
+    await _prefs?.setInt(_kHardSignOut, minutes);
+  }
+
+  Future<void> setUseFrontCamera(bool value) async {
+    useFrontCamera.value = value;
+    await _prefs?.setBool(_kFrontCamera, value);
+  }
+}

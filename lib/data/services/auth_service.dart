@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:math';
 import 'package:get/get.dart';
 import '../models/app_permissions.dart';
 import '../models/audit_event.dart';
 import '../models/master_data_audit_event.dart';
 import '../models/role_definition.dart';
+import '../models/staff_credentials.dart';
 import '../models/user_profile.dart';
 
 abstract class AuthService {
@@ -37,6 +39,38 @@ abstract class AuthService {
   Future<RoleDefinition> createRole(RoleDefinition role);
   Future<RoleDefinition> updateRole(RoleDefinition role);
   Future<void> deleteRole(String roleId);
+
+  // --- Shared-device badge sign-in (docs/shared-device-auth-design.md) ---
+
+  /// Access token of the current session, handed to badge-auth so it can end
+  /// the outgoing person's session on the server. Null when signed out.
+  String? get currentAccessToken;
+
+  /// Replaces the current session with [session] **without signing out**, so
+  /// every open chart, tab and live stream stays where it is and only the
+  /// person they are attributed to changes.
+  Future<UserProfile> adoptSession(BadgeSession session);
+
+  /// The signed-in user's own badge and PIN state.
+  Future<StaffCredentialStatus> getMyCredentialStatus();
+
+  /// Sets or changes the signed-in user's PIN. [currentPin] is required to
+  /// change an existing PIN unless an administrator has issued a temporary one.
+  Future<void> setMyPin({String? currentPin, required String newPin});
+
+  /// Badge and PIN state for every staff member. Needs manage_users.
+  Future<List<StaffCredentialSummary>> getStaffCredentialOverview();
+
+  /// Issues a badge, revoking the person's current one. The returned secrets
+  /// exist only in memory: print them or reissue. Needs manage_users.
+  Future<IssuedBadge> issueBadge(String userId, {String? label});
+
+  Future<void> revokeBadge(String badgeId, String reason);
+
+  /// Issues a temporary PIN and returns it once. Needs manage_users.
+  Future<String> resetStaffPin(String userId);
+
+  Future<void> unlockStaffPin(String userId);
 }
 
 class MockAuthService implements AuthService {
@@ -498,6 +532,250 @@ class MockAuthService implements AuthService {
     mockRoles.removeWhere((r) => r.id == roleId);
   }
 
+  // --- Badge + PIN: offline stand-in for staff_credentials / staff_badges ---
+
+  final Map<String, MockStaffCredential> mockCredentials = {};
+  final List<MockStaffBadge> mockBadges = [];
+  int _badgeSeq = 0;
+  final Random _random = Random();
+
+  /// Matches `c_max_failures` in badge_verify_pin.
+  static const int maxPinFailures = 5;
+
+  @override
+  String? get currentAccessToken =>
+      _currentUser.value == null ? null : 'mock-access-${_currentUser.value!.uid}';
+
+  @override
+  Future<UserProfile> adoptSession(BadgeSession session) async {
+    final found = mockStaff.firstWhereOrNull((u) => u.uid == session.userId);
+    if (found == null) throw Exception('Unknown staff member.');
+    if (!found.isActive) {
+      throw Exception('This account has been disabled. Contact a system administrator.');
+    }
+    _currentUser.value = found;
+    _authController.add(found);
+    return found;
+  }
+
+  MockStaffBadge? _activeBadgeFor(String userId) =>
+      mockBadges.firstWhereOrNull((b) => b.userId == userId && b.revokedAt == null);
+
+  @override
+  Future<StaffCredentialStatus> getMyCredentialStatus() async {
+    final me = _currentUser.value;
+    if (me == null) throw Exception('Not signed in.');
+    final cred = mockCredentials[me.uid];
+    final badge = _activeBadgeFor(me.uid);
+    return StaffCredentialStatus(
+      hasPin: cred != null,
+      pinLength: cred?.pin.length,
+      mustChangePin: cred?.mustChangePin ?? false,
+      lockedUntil: cred != null && cred.isLocked ? cred.lockedUntil : null,
+      badgeId: badge?.id,
+      badgeNo: badge?.badgeNo,
+      badgeIssuedAt: badge?.issuedAt,
+    );
+  }
+
+  @override
+  Future<void> setMyPin({String? currentPin, required String newPin}) async {
+    final me = _currentUser.value;
+    if (me == null) throw Exception('You must be signed in to set a PIN.');
+    final problem = PinPolicy.validate(newPin);
+    if (problem != null) throw Exception(problem);
+    final existing = mockCredentials[me.uid];
+    if (existing != null && !existing.mustChangePin) {
+      if (currentPin != existing.pin) throw Exception('Your current PIN is incorrect.');
+      if (newPin == existing.pin) {
+        throw Exception('The new PIN must differ from the current one.');
+      }
+    }
+    mockCredentials[me.uid] = MockStaffCredential(pin: newPin);
+  }
+
+  void _requireManageUsers() {
+    final me = _currentUser.value;
+    final role = mockRoles.firstWhereOrNull((r) => r.id == me?.role);
+    final allowed = me != null &&
+        (me.isAdmin || (role?.permissions.contains(AppPermissions.manageUsers) ?? false));
+    if (!allowed) {
+      throw Exception('You do not have permission to manage staff credentials.');
+    }
+  }
+
+  @override
+  Future<List<StaffCredentialSummary>> getStaffCredentialOverview() async {
+    _requireManageUsers();
+    return mockStaff.map((u) {
+      final c = mockCredentials[u.uid];
+      final b = _activeBadgeFor(u.uid);
+      return StaffCredentialSummary(
+        userId: u.uid,
+        hasPin: c != null,
+        mustChangePin: c?.mustChangePin ?? false,
+        lockedUntil: c != null && c.isLocked ? c.lockedUntil : null,
+        failedAttempts: c?.failedAttempts ?? 0,
+        lastSuccessAt: c?.lastSuccessAt,
+        badgeId: b?.id,
+        badgeNo: b?.badgeNo,
+        badgeIssuedAt: b?.issuedAt,
+      );
+    }).toList();
+  }
+
+  @override
+  Future<IssuedBadge> issueBadge(String userId, {String? label}) async {
+    _requireManageUsers();
+    final user = mockStaff.firstWhereOrNull((u) => u.uid == userId);
+    if (user == null) throw Exception('Staff member not found.');
+    if (!user.isActive) throw Exception('Cannot issue a badge to a disabled account.');
+    final now = DateTime.now();
+    _activeBadgeFor(userId)?.revokedAt = now;
+    _badgeSeq++;
+    const tokenChars =
+        'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+    const codeChars = ManualBadgeCredential.alphabet;
+    final token = List.generate(
+      43,
+      (_) => tokenChars[_random.nextInt(tokenChars.length)],
+    ).join();
+    final code = List.generate(
+      ManualBadgeCredential.codeLength,
+      (_) => codeChars[_random.nextInt(codeChars.length)],
+    ).join();
+    final badge = MockStaffBadge(
+      id: 'badge_$_badgeSeq',
+      userId: userId,
+      badgeNo: 'B-${_badgeSeq.toString().padLeft(4, '0')}',
+      token: token,
+      manualCode: code,
+      issuedAt: now,
+    );
+    mockBadges.add(badge);
+    return IssuedBadge(
+      badgeId: badge.id,
+      badgeNo: badge.badgeNo,
+      token: token,
+      manualCode: code,
+      issuedAt: now,
+      userId: userId,
+    );
+  }
+
+  @override
+  Future<void> revokeBadge(String badgeId, String reason) async {
+    _requireManageUsers();
+    if (reason.trim().isEmpty) throw Exception('Give a reason for revoking the badge.');
+    final badge =
+        mockBadges.firstWhereOrNull((b) => b.id == badgeId && b.revokedAt == null);
+    if (badge == null) throw Exception('Badge not found, or already revoked.');
+    badge.revokedAt = DateTime.now();
+  }
+
+  @override
+  Future<String> resetStaffPin(String userId) async {
+    _requireManageUsers();
+    if (mockStaff.every((u) => u.uid != userId)) {
+      throw Exception('Staff member not found.');
+    }
+    String pin;
+    do {
+      pin = _random.nextInt(1000000).toString().padLeft(6, '0');
+    } while (PinPolicy.validate(pin) != null);
+    mockCredentials[userId] = MockStaffCredential(pin: pin, mustChangePin: true);
+    return pin;
+  }
+
+  @override
+  Future<void> unlockStaffPin(String userId) async {
+    _requireManageUsers();
+    final cred = mockCredentials[userId];
+    if (cred == null) throw Exception('This staff member has no PIN.');
+    cred
+      ..failedAttempts = 0
+      ..lockouts = 0
+      ..lockedUntil = null;
+  }
+
+  MockStaffBadge _findBadge(BadgeCredential credential) {
+    final badge = switch (credential) {
+      QrBadgeCredential(:final token) =>
+        mockBadges.firstWhereOrNull((b) => b.token == token),
+      ManualBadgeCredential(:final badgeNo, :final code) => mockBadges
+          .firstWhereOrNull((b) => b.badgeNo == badgeNo && b.manualCode == code),
+    };
+    if (badge == null) {
+      throw const BadgeAuthException(BadgeAuthFailure.badgeUnknown);
+    }
+    if (badge.revokedAt != null) {
+      throw const BadgeAuthException(BadgeAuthFailure.badgeRevoked);
+    }
+    final user = mockStaff.firstWhereOrNull((u) => u.uid == badge.userId);
+    if (user == null || !user.isActive) {
+      throw const BadgeAuthException(BadgeAuthFailure.accountDisabled);
+    }
+    return badge;
+  }
+
+  /// Offline equivalent of `badge_resolve`.
+  BadgeIdentity resolveBadge(BadgeCredential credential) {
+    final badge = _findBadge(credential);
+    final user = mockStaff.firstWhere((u) => u.uid == badge.userId);
+    final cred = mockCredentials[user.uid];
+    return BadgeIdentity(
+      userId: user.uid,
+      badgeNo: badge.badgeNo,
+      name: user.name,
+      role: user.role,
+      roleName: mockRoles.firstWhereOrNull((r) => r.id == user.role)?.name ??
+          user.roleDisplayName,
+      photoUrl: user.photoUrl,
+      hasPin: cred != null,
+      pinLength: cred?.pin.length,
+      mustChangePin: cred?.mustChangePin ?? false,
+      lockedUntil: cred != null && cred.isLocked ? cred.lockedUntil : null,
+    );
+  }
+
+  /// Offline equivalent of `badge_verify_pin` plus the edge function's
+  /// session minting: same lockout rule, same failures.
+  BadgeSession verifyBadgePin(BadgeCredential credential, String pin) {
+    final badge = _findBadge(credential);
+    final cred = mockCredentials[badge.userId];
+    if (cred == null) throw const BadgeAuthException(BadgeAuthFailure.pinNotSet);
+    if (cred.isLocked) {
+      throw BadgeAuthException(BadgeAuthFailure.locked, lockedUntil: cred.lockedUntil);
+    }
+    if (pin == cred.pin) {
+      cred
+        ..failedAttempts = 0
+        ..lockouts = 0
+        ..lockedUntil = null
+        ..lastSuccessAt = DateTime.now();
+      return BadgeSession(
+        accessToken: 'mock-access-${badge.userId}',
+        refreshToken: 'mock-refresh-${badge.userId}',
+        userId: badge.userId,
+        badgeNo: badge.badgeNo,
+        mustChangePin: cred.mustChangePin,
+      );
+    }
+    cred.failedAttempts++;
+    if (cred.failedAttempts >= maxPinFailures) {
+      cred.lockouts++;
+      final minutes = min(15 * (1 << (cred.lockouts - 1)), 24 * 60);
+      cred
+        ..failedAttempts = 0
+        ..lockedUntil = DateTime.now().add(Duration(minutes: minutes));
+      throw BadgeAuthException(BadgeAuthFailure.locked, lockedUntil: cred.lockedUntil);
+    }
+    throw BadgeAuthException(
+      BadgeAuthFailure.pinIncorrect,
+      attemptsLeft: maxPinFailures - cred.failedAttempts,
+    );
+  }
+
   void switchRole(String roleId) {
     final staffWithRole = mockStaff.firstWhere(
       (element) => element.role == roleId,
@@ -506,4 +784,40 @@ class MockAuthService implements AuthService {
     _currentUser.value = staffWithRole;
     _authController.add(staffWithRole);
   }
+}
+
+/// Offline `staff_credentials` row. The mock keeps the PIN in clear; the
+/// database keeps only a bcrypt hash.
+class MockStaffCredential {
+  String pin;
+  bool mustChangePin;
+  int failedAttempts = 0;
+  int lockouts = 0;
+  DateTime? lockedUntil;
+  DateTime? lastSuccessAt;
+
+  MockStaffCredential({required this.pin, this.mustChangePin = false});
+
+  bool get isLocked => lockedUntil != null && lockedUntil!.isAfter(DateTime.now());
+}
+
+/// Offline `staff_badges` row. The mock keeps the secrets in clear; the
+/// database keeps only their hashes.
+class MockStaffBadge {
+  final String id;
+  final String userId;
+  final String badgeNo;
+  final String token;
+  final String manualCode;
+  final DateTime issuedAt;
+  DateTime? revokedAt;
+
+  MockStaffBadge({
+    required this.id,
+    required this.userId,
+    required this.badgeNo,
+    required this.token,
+    required this.manualCode,
+    required this.issuedAt,
+  });
 }

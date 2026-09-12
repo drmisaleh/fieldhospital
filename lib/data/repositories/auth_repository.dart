@@ -1,5 +1,6 @@
 import '../models/audit_event.dart';
 import '../models/role_definition.dart';
+import '../models/staff_credentials.dart';
 import '../models/user_profile.dart';
 import '../services/auth_service.dart';
 
@@ -76,4 +77,30 @@ class AuthRepository {
   Future<void> deleteRole(String roleId) {
     return _authService.deleteRole(roleId);
   }
+
+  // --- Shared-device badge sign-in ---
+
+  String? get currentAccessToken => _authService.currentAccessToken;
+
+  Future<UserProfile> adoptSession(BadgeSession session) =>
+      _authService.adoptSession(session);
+
+  Future<StaffCredentialStatus> getMyCredentialStatus() =>
+      _authService.getMyCredentialStatus();
+
+  Future<void> setMyPin({String? currentPin, required String newPin}) =>
+      _authService.setMyPin(currentPin: currentPin, newPin: newPin);
+
+  Future<List<StaffCredentialSummary>> getStaffCredentialOverview() =>
+      _authService.getStaffCredentialOverview();
+
+  Future<IssuedBadge> issueBadge(String userId, {String? label}) =>
+      _authService.issueBadge(userId, label: label);
+
+  Future<void> revokeBadge(String badgeId, String reason) =>
+      _authService.revokeBadge(badgeId, reason);
+
+  Future<String> resetStaffPin(String userId) => _authService.resetStaffPin(userId);
+
+  Future<void> unlockStaffPin(String userId) => _authService.unlockStaffPin(userId);
 }
