@@ -130,6 +130,7 @@ class SupabaseDatabaseService implements DatabaseService {
     'verifiedById',
     'verifiedAt',
     'verificationNote',
+    'supply',
   };
 
   // ===========================================================================
@@ -1067,11 +1068,11 @@ class SupabaseDatabaseService implements DatabaseService {
     // queue as active. Streaming the table, as the app already does for
     // encounters and vitals, sees the change.
     return _db.from('medication_orders').stream(primaryKey: ['id']).map((rows) {
+      // Live orders, and stopped ones still holding stock on the ward.
       final list = [
         for (final r in rows)
-          if (r['status'] == 'active' || r['status'] == 'onHold')
-            MedicationOrder.fromMap(_toModelMap(r, overrides: _medOrderToModel), docId: r['id'] as String),
-      ];
+          MedicationOrder.fromMap(_toModelMap(r, overrides: _medOrderToModel), docId: r['id'] as String),
+      ].where((o) => o.isLive || (o.supply?.hasStock ?? false)).toList();
       list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
       return list;
     });
@@ -1097,6 +1098,53 @@ class SupabaseDatabaseService implements DatabaseService {
     } on PostgrestException catch (e) {
       throw StateError(e.message);
     }
+  }
+
+  @override
+  Future<String> dispenseMedication({
+    required String orderId,
+    required DispenseKind kind,
+    required double quantity,
+    required String unit,
+    int? daysSupply,
+    String? batchNumber,
+    DateTime? expiryDate,
+    String? receivedBy,
+    String? notes,
+    bool settle = false,
+    String? dispensedBy,
+    String? dispensedById,
+  }) async {
+    try {
+      final id = await _db.rpc('dispense_medication_order', params: {
+        'p_order_id': orderId,
+        'p_kind': kind.dbValue,
+        'p_quantity': quantity,
+        'p_unit': unit,
+        'p_days_supply': daysSupply,
+        'p_batch_number': batchNumber,
+        'p_expiry_date': expiryDate == null
+            ? null
+            : DateTime(expiryDate.year, expiryDate.month, expiryDate.day).toIso8601String().substring(0, 10),
+        'p_received_by': receivedBy,
+        'p_notes': notes,
+        'p_settle': settle,
+      });
+      return id as String;
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
+    }
+  }
+
+  @override
+  Stream<List<DispenseEvent>> getDispenseEventsSinceStream(DateTime since) {
+    return _db
+        .from('dispense_events')
+        .stream(primaryKey: ['id'])
+        .gte('dispensed_at', since.toUtc().toIso8601String())
+        .map((rows) => [
+              for (final r in rows) DispenseEvent.fromMap(_toModelMap(r), docId: r['id'] as String),
+            ]..sort((a, b) => b.dispensedAt.compareTo(a.dispensedAt)));
   }
 
   @override

@@ -279,6 +279,14 @@ class _MedicationPlanHistoryBadgeState extends State<MedicationPlanHistoryBadge>
         bg = const Color(0xFFFFE4E6);
         fg = const Color(0xFF9F1239);
         break;
+      case MedicationOrderActionType.dispense:
+        bg = const Color(0xFFEDE9FE);
+        fg = const Color(0xFF5B21B6);
+        break;
+      case MedicationOrderActionType.dispenseReturn:
+        bg = const Color(0xFFE0E7FF);
+        fg = const Color(0xFF3730A3);
+        break;
     }
 
     return Container(

@@ -649,6 +649,224 @@ enum VerificationStatus {
   }
 }
 
+String _fmtQty(double v) => v == v.roundToDouble() ? v.toInt().toString() : v.toString();
+
+/// A pharmacy dispensing event's kind (docs/pharmacy-portal-design.md §3.3).
+/// [dbValue] is what dispense_events.kind stores.
+enum DispenseKind {
+  initial('initial', 'Issue'),
+  refill('refill', 'Refill'),
+  returned('return', 'Return'),
+  takeHome('takeHome', 'Take-home');
+
+  final String dbValue;
+  final String label;
+
+  const DispenseKind(this.dbValue, this.label);
+
+  static DispenseKind fromString(String? value) => DispenseKind.values
+      .firstWhere((k) => k.dbValue == value || k.name == value, orElse: () => DispenseKind.initial);
+}
+
+/// Where an order's ward supply stands.
+enum SupplyState { none, ok, endingSoon, ranOut }
+
+/// What the pharmacy has issued to the ward for an order, less returns
+/// (medication_orders.supply). Counted in dispensing units; [suppliedUntil]
+/// is when the pharmacist said it runs out. Owned by the database.
+class MedicationSupply {
+  final double quantityOnWard;
+  final String unit;
+  final DateTime? lastDispensedAt;
+  final DateTime? suppliedUntil;
+
+  /// How close to [suppliedUntil] a supply counts as ending soon.
+  static const soonWindow = Duration(hours: 24);
+
+  const MedicationSupply({
+    this.quantityOnWard = 0,
+    this.unit = '',
+    this.lastDispensedAt,
+    this.suppliedUntil,
+  });
+
+  bool get hasStock => quantityOnWard > 0;
+
+  /// "14 tablet".
+  String get quantityLabel => '${_fmtQty(quantityOnWard)} $unit'.trim();
+
+  SupplyState stateAt(DateTime now) {
+    if (!hasStock) return SupplyState.none;
+    final until = suppliedUntil;
+    if (until == null) return SupplyState.ok;
+    if (!until.isAfter(now)) return SupplyState.ranOut;
+    if (until.difference(now) <= soonWindow) return SupplyState.endingSoon;
+    return SupplyState.ok;
+  }
+
+  /// Nothing left on the ward; the unit and last issue are kept.
+  MedicationSupply emptied() =>
+      MedicationSupply(quantityOnWard: 0, unit: unit, lastDispensedAt: lastDispensedAt);
+
+  /// The supply after a [kind] of [quantity] [unit] at [at], as
+  /// dispense_medication_order (20260912200000) computes it: an issue or
+  /// refill adds to what is on the ward, and [daysSupply] extends
+  /// [suppliedUntil] from whichever is later, [at] or the current date; a
+  /// return takes away, and [settle] (or returning everything) empties it;
+  /// a take-home supply leaves with the patient and changes nothing.
+  static MedicationSupply? after(
+    MedicationSupply? current, {
+    required DispenseKind kind,
+    required double quantity,
+    required String unit,
+    int? daysSupply,
+    required DateTime at,
+    bool settle = false,
+  }) {
+    switch (kind) {
+      case DispenseKind.takeHome:
+        return current;
+      case DispenseKind.returned:
+        if (current == null) return null;
+        final left = current.quantityOnWard - quantity;
+        if (settle || left <= 0) return current.emptied();
+        return MedicationSupply(
+          quantityOnWard: left,
+          unit: current.unit,
+          lastDispensedAt: current.lastDispensedAt,
+          suppliedUntil: current.suppliedUntil,
+        );
+      case DispenseKind.initial:
+      case DispenseKind.refill:
+        final until = current?.suppliedUntil;
+        final base = until != null && until.isAfter(at) ? until : at;
+        return MedicationSupply(
+          quantityOnWard: (current?.quantityOnWard ?? 0) + quantity,
+          unit: unit.trim(),
+          lastDispensedAt: at,
+          suppliedUntil: daysSupply == null ? until : base.add(Duration(days: daysSupply)),
+        );
+    }
+  }
+
+  Map<String, dynamic> toMap() => {
+        'quantityOnWard': quantityOnWard,
+        'unit': unit,
+        'lastDispensedAt': AppDateTimeUtils.toUtcIso(lastDispensedAt),
+        'suppliedUntil': AppDateTimeUtils.toUtcIso(suppliedUntil),
+      };
+
+  static MedicationSupply? tryFromMap(Object? raw) {
+    if (raw is! Map) return null;
+    return MedicationSupply(
+      quantityOnWard: (raw['quantityOnWard'] as num?)?.toDouble() ?? 0,
+      unit: raw['unit']?.toString() ?? '',
+      lastDispensedAt: AppDateTimeUtils.parseToLocal(raw['lastDispensedAt']),
+      suppliedUntil: AppDateTimeUtils.parseToLocal(raw['suppliedUntil']),
+    );
+  }
+}
+
+/// One row of dispense_events: an issue, refill, return or take-home supply.
+class DispenseEvent {
+  final String id;
+  final String medicationOrderId;
+  final String patientId;
+  final String encounterId;
+  final String? drugProductId;
+  final String medicationName;
+  final DispenseKind kind;
+  final double quantity;
+  final String unit;
+  final int? daysSupply;
+  final String? batchNumber;
+  final DateTime? expiryDate;
+  final String dispensedBy;
+  final String? dispensedById;
+  final DateTime dispensedAt;
+  final String? receivedBy;
+  final String? notes;
+
+  const DispenseEvent({
+    required this.id,
+    required this.medicationOrderId,
+    required this.patientId,
+    required this.encounterId,
+    this.drugProductId,
+    required this.medicationName,
+    required this.kind,
+    required this.quantity,
+    required this.unit,
+    this.daysSupply,
+    this.batchNumber,
+    this.expiryDate,
+    required this.dispensedBy,
+    this.dispensedById,
+    required this.dispensedAt,
+    this.receivedBy,
+    this.notes,
+  });
+
+  /// "Issued 14 tablet for 7 days", "Returned 6 tablet", or for a settled
+  /// return of nothing, "Nothing more to return".
+  String get description {
+    if (kind == DispenseKind.returned && quantity == 0) return 'Nothing more to return';
+    final verb = switch (kind) {
+      DispenseKind.initial => 'Issued',
+      DispenseKind.refill => 'Refilled',
+      DispenseKind.returned => 'Returned',
+      DispenseKind.takeHome => 'Take-home',
+    };
+    final days = daysSupply == null ? '' : ' for $daysSupply day${daysSupply == 1 ? '' : 's'}';
+    return '$verb ${_fmtQty(quantity)} $unit$days';
+  }
+
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'medicationOrderId': medicationOrderId,
+        'patientId': patientId,
+        'encounterId': encounterId,
+        'drugProductId': drugProductId,
+        'medicationName': medicationName,
+        'kind': kind.dbValue,
+        'quantity': quantity,
+        'unit': unit,
+        'daysSupply': daysSupply,
+        'batchNumber': batchNumber,
+        'expiryDate': expiryDate == null
+            ? null
+            : '${expiryDate!.year.toString().padLeft(4, '0')}-${expiryDate!.month.toString().padLeft(2, '0')}-${expiryDate!.day.toString().padLeft(2, '0')}',
+        'dispensedBy': dispensedBy,
+        'dispensedById': dispensedById,
+        'dispensedAt': AppDateTimeUtils.toUtcIsoRequired(dispensedAt),
+        'receivedBy': receivedBy,
+        'notes': notes,
+      };
+
+  factory DispenseEvent.fromMap(Map<String, dynamic> map, {String? docId}) {
+    final expiry = map['expiryDate']?.toString();
+    return DispenseEvent(
+      id: docId ?? map['id']?.toString() ?? '',
+      medicationOrderId: map['medicationOrderId']?.toString() ?? '',
+      patientId: map['patientId']?.toString() ?? '',
+      encounterId: map['encounterId']?.toString() ?? '',
+      drugProductId: map['drugProductId']?.toString(),
+      medicationName: map['medicationName']?.toString() ?? '',
+      kind: DispenseKind.fromString(map['kind']?.toString()),
+      quantity: (map['quantity'] as num?)?.toDouble() ?? 0,
+      unit: map['unit']?.toString() ?? '',
+      daysSupply: (map['daysSupply'] as num?)?.toInt(),
+      batchNumber: map['batchNumber']?.toString(),
+      expiryDate: expiry == null ? null : DateTime.tryParse(expiry.length >= 10 ? expiry.substring(0, 10) : expiry),
+      dispensedBy: map['dispensedBy']?.toString() ?? '',
+      dispensedById: map['dispensedById']?.toString(),
+      dispensedAt: AppDateTimeUtils.parseToLocal(map['dispensedAt']) ?? DateTime.now(),
+      receivedBy: map['receivedBy']?.toString(),
+      notes: map['notes']?.toString(),
+    );
+  }
+}
+
 enum AdministrationStatus {
   scheduled,
   given,
@@ -967,7 +1185,14 @@ class MedicationOrder {
   final DateTime? verifiedAt;
   final String? verificationNote;
 
+  /// What the pharmacy has issued to the ward for this order (§3.3). Owned
+  /// by the database, like the check.
+  final MedicationSupply? supply;
+
   // --- Computed accessors ---
+
+  /// Active or on hold: an order the ward is still giving.
+  bool get isLive => status == MedicationOrderStatus.active || status == MedicationOrderStatus.onHold;
   String get frequency => schedule.formattedSchedule;
   String? get duration => course.formattedCourse;
   MedicationScheduleType get scheduleType => schedule.toScheduleType();
@@ -1041,6 +1266,7 @@ class MedicationOrder {
     this.verifiedById,
     this.verifiedAt,
     this.verificationNote,
+    this.supply,
     this.parentOrderId,
     this.version = 1,
     this.discontinuedAt,
@@ -1142,6 +1368,7 @@ class MedicationOrder {
       'verifiedById': verifiedById,
       'verifiedAt': AppDateTimeUtils.toUtcIso(verifiedAt),
       'verificationNote': verificationNote,
+      'supply': supply?.toMap(),
       'parentOrderId': parentOrderId,
       'version': version,
       'discontinuedAt': AppDateTimeUtils.toUtcIso(discontinuedAt),
@@ -1213,6 +1440,7 @@ class MedicationOrder {
       verifiedById: map['verifiedById']?.toString(),
       verifiedAt: AppDateTimeUtils.parseToLocal(map['verifiedAt']),
       verificationNote: map['verificationNote']?.toString(),
+      supply: MedicationSupply.tryFromMap(map['supply']),
       parentOrderId: map['parentOrderId'],
       version: (map['version'] as num?)?.toInt() ?? 1,
       discontinuedAt: AppDateTimeUtils.parseToLocal(map['discontinuedAt']),
@@ -1256,6 +1484,7 @@ class MedicationOrder {
     Object? verifiedById = _unset,
     Object? verifiedAt = _unset,
     Object? verificationNote = _unset,
+    Object? supply = _unset,
     String? parentOrderId,
     int? version,
     DateTime? discontinuedAt,
@@ -1302,6 +1531,7 @@ class MedicationOrder {
       verifiedAt: identical(verifiedAt, _unset) ? this.verifiedAt : verifiedAt as DateTime?,
       verificationNote:
           identical(verificationNote, _unset) ? this.verificationNote : verificationNote as String?,
+      supply: identical(supply, _unset) ? this.supply : supply as MedicationSupply?,
       parentOrderId: parentOrderId ?? this.parentOrderId,
       version: version ?? this.version,
       discontinuedAt: discontinuedAt ?? this.discontinuedAt,
@@ -1563,7 +1793,9 @@ enum MedicationOrderActionType {
   prnOverride,
   holdOverride,
   verify,
-  query;
+  query,
+  dispense,
+  dispenseReturn;
 
   String get displayName {
     switch (this) {
@@ -1589,6 +1821,10 @@ enum MedicationOrderActionType {
         return 'VERIFIED';
       case MedicationOrderActionType.query:
         return 'PHARMACY QUERY';
+      case MedicationOrderActionType.dispense:
+        return 'DISPENSED';
+      case MedicationOrderActionType.dispenseReturn:
+        return 'RETURNED TO PHARMACY';
     }
   }
 

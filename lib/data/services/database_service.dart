@@ -146,8 +146,9 @@ abstract class DatabaseService {
   Future<String> addDrugProduct(DrugProduct product);
   Future<void> updateDrugProduct(DrugProduct product);
 
-  /// Every active or on-hold medication order in the hospital, newest first:
-  /// the pharmacy portal's queue (docs/pharmacy-portal-design.md §4).
+  /// The pharmacy portal's queue (docs/pharmacy-portal-design.md §4), newest
+  /// first: every active or on-hold medication order in the hospital, and
+  /// stopped orders that still have stock on the ward to return.
   Stream<List<MedicationOrder>> getActiveMedicationOrdersStream();
 
   /// The pharmacist's check of a live order (docs/pharmacy-portal-design.md
@@ -164,6 +165,32 @@ abstract class DatabaseService {
     String? performedBy,
     String? performedById,
   });
+
+  /// Records a [kind] of [quantity] [unit] against an order and updates its
+  /// ward supply (docs/pharmacy-portal-design.md §3.3). Issue, refill and
+  /// take-home need a live order and an unexpired batch; a return cannot
+  /// exceed what is on the ward, and [settle] records that nothing more
+  /// will come back. [daysSupply] sets when the supply runs out. Returns the
+  /// event's id; throws [StateError] with the reason it was refused.
+  /// [dispensedBy] and [dispensedById] are for the mock; the database takes
+  /// them from the session.
+  Future<String> dispenseMedication({
+    required String orderId,
+    required DispenseKind kind,
+    required double quantity,
+    required String unit,
+    int? daysSupply,
+    String? batchNumber,
+    DateTime? expiryDate,
+    String? receivedBy,
+    String? notes,
+    bool settle = false,
+    String? dispensedBy,
+    String? dispensedById,
+  });
+
+  /// Dispense events at or after [since], newest first.
+  Stream<List<DispenseEvent>> getDispenseEventsSinceStream(DateTime since);
 
   Stream<List<AnthropometricMeasurement>> getAnthropometricsStream(
     String patientId,
@@ -504,6 +531,7 @@ class MockDatabaseService implements DatabaseService {
   final RxList<OutpatientClinic> _outpatientClinics = <OutpatientClinic>[].obs;
   final RxList<FluidProduct> _fluidProducts = <FluidProduct>[].obs;
   final RxList<DrugProduct> _drugProducts = <DrugProduct>[].obs;
+  final RxList<DispenseEvent> _dispenseEvents = <DispenseEvent>[].obs;
   final RxList<LabActionOrder> _labRequests = <LabActionOrder>[].obs;
   final RxList<RadiologyActionOrder> _radiologyRequests =
       <RadiologyActionOrder>[].obs;
@@ -2104,19 +2132,35 @@ class MockDatabaseService implements DatabaseService {
   Stream<List<MedicationOrder>> getActiveMedicationOrdersStream() => _createMockStream(
         _medicationOrders,
         (list) => list
-            .where((o) => o.status == MedicationOrderStatus.active || o.status == MedicationOrderStatus.onHold)
+            .where((o) => o.isLive || (o.supply?.hasStock ?? false))
             .toList()
           ..sort((a, b) => b.createdAt.compareTo(a.createdAt)),
       );
 
-  /// A new order's check, as medication_orders_before_insert stamps it.
-  MedicationOrder _withInitialVerification(MedicationOrder order) => order.copyWith(
-        verificationStatus: VerificationStatus.initialFor(order),
-        verifiedBy: null,
-        verifiedById: null,
-        verifiedAt: null,
-        verificationNote: null,
-      );
+  /// A new order as medication_orders_before_insert stores it: the
+  /// pharmacy's starting check, and, for a regimen change, the supply on
+  /// the ward, moved from the order it replaces.
+  MedicationOrder _asNewOrder(MedicationOrder order) {
+    MedicationSupply? supply;
+    final parentIdx = order.parentOrderId == null
+        ? -1
+        : _medicationOrders.indexWhere((o) => o.id == order.parentOrderId);
+    if (parentIdx != -1) {
+      final parentSupply = _medicationOrders[parentIdx].supply;
+      if (parentSupply != null && parentSupply.hasStock) {
+        supply = parentSupply;
+        _medicationOrders[parentIdx] = _medicationOrders[parentIdx].copyWith(supply: parentSupply.emptied());
+      }
+    }
+    return order.copyWith(
+      verificationStatus: VerificationStatus.initialFor(order),
+      verifiedBy: null,
+      verifiedById: null,
+      verifiedAt: null,
+      verificationNote: null,
+      supply: supply,
+    );
+  }
 
   @override
   Future<void> verifyMedicationOrder({
@@ -2163,6 +2207,104 @@ class MockDatabaseService implements DatabaseService {
       planId: order.planId,
     ));
   }
+
+  @override
+  Future<String> dispenseMedication({
+    required String orderId,
+    required DispenseKind kind,
+    required double quantity,
+    required String unit,
+    int? daysSupply,
+    String? batchNumber,
+    DateTime? expiryDate,
+    String? receivedBy,
+    String? notes,
+    bool settle = false,
+    String? dispensedBy,
+    String? dispensedById,
+  }) async {
+    await Future.delayed(const Duration(milliseconds: 50));
+    final cleanUnit = unit.trim();
+    final isReturn = kind == DispenseKind.returned;
+    if (quantity < 0 || (quantity == 0 && !(isReturn && settle))) {
+      throw StateError('Enter a quantity above zero.');
+    }
+    if (cleanUnit.isEmpty) throw StateError('Enter the unit dispensed.');
+    if (daysSupply != null && daysSupply <= 0) throw StateError('Days covered must be above zero.');
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    if (!isReturn && expiryDate != null && expiryDate.isBefore(today)) {
+      throw StateError('That batch expired on ${expiryDate.toIso8601String().substring(0, 10)}.');
+    }
+    final idx = _medicationOrders.indexWhere((o) => o.id == orderId);
+    if (idx == -1) throw StateError('Medication order $orderId was not found.');
+    final order = _medicationOrders[idx];
+    final onWard = order.supply?.quantityOnWard ?? 0;
+    if (!isReturn && !order.isLive) {
+      throw StateError(
+          'Only an active or held order can be dispensed; this one is ${order.status.displayName.toLowerCase()}.');
+    }
+    if (isReturn && quantity > onWard) {
+      throw StateError('Only ${order.supply?.quantityLabel ?? '0 $cleanUnit'} is on the ward to return.');
+    }
+
+    String? clean(String? s) => s == null || s.trim().isEmpty ? null : s.trim();
+    final event = DispenseEvent(
+      id: 'disp_${now.microsecondsSinceEpoch}',
+      medicationOrderId: orderId,
+      patientId: order.patientId,
+      encounterId: order.encounterId,
+      drugProductId: order.drugProductId,
+      medicationName: order.medicationName,
+      kind: kind,
+      quantity: quantity,
+      unit: cleanUnit,
+      daysSupply: daysSupply,
+      batchNumber: clean(batchNumber),
+      expiryDate: expiryDate,
+      dispensedBy: dispensedBy ?? 'Pharmacy',
+      dispensedById: dispensedById,
+      dispensedAt: now,
+      receivedBy: clean(receivedBy),
+      notes: clean(notes),
+    );
+    _dispenseEvents.add(event);
+
+    if (kind != DispenseKind.takeHome) {
+      _medicationOrders[idx] = order.copyWith(
+        supply: MedicationSupply.after(
+          order.supply,
+          kind: kind,
+          quantity: quantity,
+          unit: cleanUnit,
+          daysSupply: daysSupply,
+          at: now,
+          settle: settle,
+        ),
+      );
+    }
+    _medicationOrderActions.add(MedicationOrderActionLog(
+      id: 'moa_${now.microsecondsSinceEpoch}',
+      medicationOrderId: orderId,
+      medicationName: order.medicationName,
+      actionType: isReturn ? MedicationOrderActionType.dispenseReturn : MedicationOrderActionType.dispense,
+      performedById: dispensedById,
+      performedAt: now,
+      notes: [
+        event.description,
+        if (isReturn && settle && quantity > 0) 'nothing more to come back',
+      ].join('; '),
+      planId: order.planId,
+    ));
+    return event.id;
+  }
+
+  @override
+  Stream<List<DispenseEvent>> getDispenseEventsSinceStream(DateTime since) => _createMockStream(
+        _dispenseEvents,
+        (list) => list.where((e) => !e.dispensedAt.isBefore(since)).toList()
+          ..sort((a, b) => b.dispensedAt.compareTo(a.dispensedAt)),
+      );
 
   @override
   Stream<List<OutpatientClinic>> getOutpatientClinicsStream() async* {
@@ -2750,7 +2892,7 @@ class MockDatabaseService implements DatabaseService {
             ? MedicationOrderStatus.onHold
             : MedicationOrderStatus.active,
       );
-      _medicationOrders.add(_withInitialVerification(savedOrder));
+      _medicationOrders.add(_asNewOrder(savedOrder));
 
       final occs = MedicationSchedulerService.calculateDoseOccurrences(
         savedOrder,
@@ -2801,7 +2943,7 @@ class MockDatabaseService implements DatabaseService {
         id: newId,
         status: MedicationOrderStatus.active,
       );
-      _medicationOrders.add(_withInitialVerification(savedOrder));
+      _medicationOrders.add(_asNewOrder(savedOrder));
 
       final occs = MedicationSchedulerService.calculateDoseOccurrences(
         savedOrder,
@@ -3571,7 +3713,7 @@ class MockDatabaseService implements DatabaseService {
     final id = order.id.isEmpty
         ? 'med_${DateTime.now().millisecondsSinceEpoch}'
         : order.id;
-    final created = _withInitialVerification(order.copyWith(id: id, planId: planId));
+    final created = _asNewOrder(order.copyWith(id: id, planId: planId));
     _medicationOrders.add(created);
 
     // Also bridge to _clinicalActions so Clinical Plan & Action Center displays it automatically

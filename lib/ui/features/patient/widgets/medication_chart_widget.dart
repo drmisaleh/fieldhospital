@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'medication_supply_badge.dart';
 import 'medication_verification_badge.dart';
 import 'package:get/get.dart';
 import '../../auth/controllers/auth_controller.dart';
@@ -1244,6 +1245,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                               ),
                               MedicationVersionBadge(order: order),
                               MedicationVerificationBadge(order: order),
+                              MedicationSupplyBadge(order: order),
                               MedicationPlanHistoryBadge(orderId: order.id),
                             ],
                           ),
@@ -1812,6 +1814,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                     ),
                     MedicationVersionBadge(order: order),
                     MedicationVerificationBadge(order: order),
+                    MedicationSupplyBadge(order: order),
                     MedicationPlanHistoryBadge(orderId: order.id),
                   ],
                 ),
@@ -1969,6 +1972,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                                     ),
                                   MedicationVersionBadge(order: order),
                                   MedicationVerificationBadge(order: order),
+                                  MedicationSupplyBadge(order: order),
                                   MedicationPlanHistoryBadge(orderId: order.id),
                                 ],
                               ),
@@ -2775,6 +2779,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                                   ),
                                   MedicationVersionBadge(order: order),
                                   MedicationVerificationBadge(order: order),
+                                  MedicationSupplyBadge(order: order),
                                   MedicationPlanHistoryBadge(orderId: order.id),
                                 ],
                               ),

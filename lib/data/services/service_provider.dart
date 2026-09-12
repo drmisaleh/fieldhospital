@@ -480,6 +480,40 @@ class DelegatingDatabaseService implements DatabaseService {
       );
 
   @override
+  Future<String> dispenseMedication({
+    required String orderId,
+    required DispenseKind kind,
+    required double quantity,
+    required String unit,
+    int? daysSupply,
+    String? batchNumber,
+    DateTime? expiryDate,
+    String? receivedBy,
+    String? notes,
+    bool settle = false,
+    String? dispensedBy,
+    String? dispensedById,
+  }) =>
+      _sp.db.dispenseMedication(
+        orderId: orderId,
+        kind: kind,
+        quantity: quantity,
+        unit: unit,
+        daysSupply: daysSupply,
+        batchNumber: batchNumber,
+        expiryDate: expiryDate,
+        receivedBy: receivedBy,
+        notes: notes,
+        settle: settle,
+        dispensedBy: dispensedBy,
+        dispensedById: dispensedById,
+      );
+
+  @override
+  Stream<List<DispenseEvent>> getDispenseEventsSinceStream(DateTime since) =>
+      _sp.db.getDispenseEventsSinceStream(since);
+
+  @override
   Stream<List<OutpatientClinic>> getOutpatientClinicsStream() =>
       _sp.db.getOutpatientClinicsStream();
 

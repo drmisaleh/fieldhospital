@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -7,20 +8,31 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../app/routes/app_links.dart';
 import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/clinical_action_models.dart';
+import '../../../../data/models/clinical_service.dart';
+import '../../../../data/models/drug_product.dart';
 import '../../../../data/models/pharmacy_queue.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../controllers/pharmacy_controller.dart';
 
+String _qty(double v) => v == v.roundToDouble() ? v.toInt().toString() : v.toString();
+
+enum _PortalView { queue, log }
+
 /// The pharmacy portal (docs/pharmacy-portal-design.md §4): every live
 /// prescription in the hospital, most urgent first, with the pharmacist's
-/// check (phase 2) and a way into the patient's medication chart.
+/// check (phase 2), dispensing and returns (phase 3), and a way into the
+/// patient's medication chart; and the day's dispensing log.
 class PharmacyPortalTab extends StatefulWidget {
   /// Whether this user may verify and query orders; defaults to their
   /// verify_medication_order permission.
   final bool? canVerify;
 
-  const PharmacyPortalTab({super.key, this.canVerify});
+  /// Whether this user may dispense and take back stock; defaults to their
+  /// dispense_medication permission.
+  final bool? canDispense;
+
+  const PharmacyPortalTab({super.key, this.canVerify, this.canDispense});
 
   @override
   State<PharmacyPortalTab> createState() => _PharmacyPortalTabState();
@@ -32,11 +44,12 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> {
   final _search = TextEditingController();
   final Set<String> _busy = {};
   PharmacyQueueFilter _filter = PharmacyQueueFilter.all;
+  _PortalView _view = _PortalView.queue;
 
-  bool get _canVerify =>
-      widget.canVerify ??
-      (Get.isRegistered<AuthController>() &&
-          Get.find<AuthController>().can(AppPermissions.verifyMedicationOrder));
+  bool _can(String permission) =>
+      Get.isRegistered<AuthController>() && Get.find<AuthController>().can(permission);
+  bool get _canVerify => widget.canVerify ?? _can(AppPermissions.verifyMedicationOrder);
+  bool get _canDispense => widget.canDispense ?? _can(AppPermissions.dispenseMedication);
 
   @override
   void initState() {
@@ -53,6 +66,9 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> {
     super.dispose();
   }
 
+  void _toast(String message) =>
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(message)));
+
   Future<void> _query(BuildContext context, MedicationOrder order) async {
     final note = await showDialog<String>(
       context: context,
@@ -67,12 +83,27 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> {
     final error = await _ctrl.verify(order, status, note: note);
     if (!mounted) return;
     setState(() => _busy.remove(order.id));
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
-      content: Text(error ??
-          (status == VerificationStatus.verified
-              ? '${order.medicationName} verified.'
-              : 'Query sent to the prescriber.')),
-    ));
+    _toast(error ??
+        (status == VerificationStatus.verified
+            ? '${order.medicationName} verified.'
+            : 'Query sent to the prescriber.'));
+  }
+
+  Future<void> _dispense(BuildContext context, PharmacyQueueItem item, {required bool returning}) async {
+    final order = item.order;
+    final request = await showDialog<DispenseRequest>(
+      context: context,
+      builder: (_) => DispenseDialog(order: order, product: item.product, returning: returning),
+    );
+    if (request == null || !mounted) return;
+    setState(() => _busy.add(order.id));
+    final error = await _ctrl.dispense(order, request);
+    if (!mounted) return;
+    setState(() => _busy.remove(order.id));
+    _toast(error ??
+        (returning
+            ? 'Return recorded for ${order.medicationName}.'
+            : '${_qty(request.quantity)} ${request.unit} of ${order.medicationName} dispensed.'));
   }
 
   @override
@@ -82,14 +113,8 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> {
     final border = isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
 
     return Obx(() {
-      final items = PharmacyQueue.build(
-        orders: _ctrl.activeOrders,
-        patientNames: {for (final p in _patients.patients) p.id: p.name},
-        encounters: _patients.allEncounters,
-        products: _patients.drugProducts,
-      );
-      final counts = PharmacyQueue.counts(items);
-      final shown = PharmacyQueue.apply(items, filter: _filter, query: _search.text);
+      final names = {for (final p in _patients.patients) p.id: p.name};
+      final encounters = _patients.allEncounters.toList();
 
       return SingleChildScrollView(
         padding: const EdgeInsets.all(24),
@@ -99,71 +124,106 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> {
             Text('Pharmacy Portal', style: theme.textTheme.headlineMedium),
             const SizedBox(height: 8),
             const Text(
-              'Every active prescription in the hospital, most urgent first. '
-              'Check each one, or query the prescriber; nothing here stops a dose being given.',
+              'Every active prescription in the hospital, most urgent first: check it, supply the ward, '
+              'and take back what is no longer needed. Nothing here stops a dose being given.',
               style: TextStyle(color: Colors.grey),
             ),
             const SizedBox(height: 16),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final f in PharmacyQueueFilter.values)
-                  ChoiceChip(
-                    key: Key('pharmacy-filter-${f.name}'),
-                    label: Text('${f.label} (${counts[f]})', style: const TextStyle(fontSize: 12)),
-                    selected: _filter == f,
-                    selectedColor: const Color(0xFFEDE9FE),
-                    onSelected: (_) => setState(() => _filter = f),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              key: const Key('pharmacy-search'),
-              controller: _search,
-              onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(
-                hintText: 'Search by drug, patient, ward or ICRC ID...',
-                prefixIcon: const Icon(LucideIcons.search, size: 18, color: Colors.grey),
-                suffixIcon: _search.text.isEmpty
-                    ? null
-                    : IconButton(
-                        icon: const Icon(LucideIcons.x, size: 16, color: Colors.grey),
-                        onPressed: () => setState(_search.clear),
-                      ),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                filled: true,
-                fillColor: isDark ? const Color(0xFF1E293B) : Colors.white,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  borderSide: BorderSide(color: border),
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  borderSide: BorderSide(color: border),
-                ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: SegmentedButton<_PortalView>(
+                segments: const [
+                  ButtonSegment(value: _PortalView.queue, label: Text('Queue')),
+                  ButtonSegment(value: _PortalView.log, label: Text('Dispensing log')),
+                ],
+                selected: {_view},
+                onSelectionChanged: (s) => setState(() => _view = s.first),
               ),
             ),
-            const Divider(height: 36),
-            if (!_ctrl.loaded.value)
-              const Padding(
-                padding: EdgeInsets.all(32),
-                child: Center(child: CircularProgressIndicator()),
-              )
-            else if (_ctrl.error.value != null)
-              Text(
-                'Prescriptions could not be loaded: ${_ctrl.error.value}',
-                style: const TextStyle(color: Color(0xFFDC2626)),
-              )
-            else if (shown.isEmpty)
-              _empty(items.isEmpty)
+            const SizedBox(height: 16),
+            if (_view == _PortalView.queue)
+              ..._queue(context, names, encounters, isDark, border)
             else
-              for (final item in shown) _card(context, item, isDark, border),
+              _log(names, encounters, isDark, border),
           ],
         ),
       );
     });
+  }
+
+  List<Widget> _queue(
+    BuildContext context,
+    Map<String, String> names,
+    List<ClinicalService> encounters,
+    bool isDark,
+    Color border,
+  ) {
+    final items = PharmacyQueue.build(
+      orders: _ctrl.activeOrders,
+      patientNames: names,
+      encounters: encounters,
+      products: _patients.drugProducts,
+    );
+    final counts = PharmacyQueue.counts(items);
+    final shown = PharmacyQueue.apply(items, filter: _filter, query: _search.text);
+    return [
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (final f in PharmacyQueueFilter.values)
+            ChoiceChip(
+              key: Key('pharmacy-filter-${f.name}'),
+              label: Text('${f.label} (${counts[f]})', style: const TextStyle(fontSize: 12)),
+              selected: _filter == f,
+              selectedColor: const Color(0xFFEDE9FE),
+              onSelected: (_) => setState(() => _filter = f),
+            ),
+        ],
+      ),
+      const SizedBox(height: 12),
+      TextField(
+        key: const Key('pharmacy-search'),
+        controller: _search,
+        onChanged: (_) => setState(() {}),
+        decoration: InputDecoration(
+          hintText: 'Search by drug, patient, ward or ICRC ID...',
+          prefixIcon: const Icon(LucideIcons.search, size: 18, color: Colors.grey),
+          suffixIcon: _search.text.isEmpty
+              ? null
+              : IconButton(
+                  icon: const Icon(LucideIcons.x, size: 16, color: Colors.grey),
+                  onPressed: () => setState(_search.clear),
+                ),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          filled: true,
+          fillColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: BorderSide(color: border),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: BorderSide(color: border),
+          ),
+        ),
+      ),
+      const Divider(height: 36),
+      if (!_ctrl.loaded.value)
+        const Padding(
+          padding: EdgeInsets.all(32),
+          child: Center(child: CircularProgressIndicator()),
+        )
+      else if (_ctrl.error.value != null)
+        Text(
+          'Prescriptions could not be loaded: ${_ctrl.error.value}',
+          style: const TextStyle(color: Color(0xFFDC2626)),
+        )
+      else if (shown.isEmpty)
+        _empty(items.isEmpty)
+      else
+        for (final item in shown) _card(context, item, isDark, border),
+    ];
   }
 
   Widget _empty(bool queueEmpty) => Padding(
@@ -196,8 +256,9 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> {
         child: Text(text, style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: color)),
       );
 
-  Widget? _verificationBadge(MedicationOrder o) {
-    switch (o.verificationStatus) {
+  Widget? _verificationBadge(PharmacyQueueItem item) {
+    if (!item.order.isLive) return null;
+    switch (item.order.verificationStatus) {
       case VerificationStatus.pending:
         return _badge('NEEDS VERIFICATION', const Color(0xFFD97706));
       case VerificationStatus.queried:
@@ -205,6 +266,23 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> {
       case VerificationStatus.verified:
         return _badge('VERIFIED', const Color(0xFF16A34A));
       case VerificationStatus.notRequired:
+        return null;
+    }
+  }
+
+  Widget? _supplyBadge(PharmacyQueueItem item) {
+    if (item.toReturn) {
+      return _badge('TO RETURN ${item.order.supply!.quantityLabel.toUpperCase()}', const Color(0xFF2563EB));
+    }
+    if (!item.order.isLive) return null;
+    switch (item.supplyState) {
+      case SupplyState.none:
+        return _badge('NO SUPPLY', const Color(0xFF64748B));
+      case SupplyState.endingSoon:
+        return _badge('SUPPLY ENDS SOON', const Color(0xFFD97706));
+      case SupplyState.ranOut:
+        return _badge('SUPPLY RAN OUT', const Color(0xFFDC2626));
+      case SupplyState.ok:
         return null;
     }
   }
@@ -222,16 +300,30 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> {
     return '$what by ${o.verifiedBy ?? 'the pharmacy'}$at$note';
   }
 
+  /// "On the ward: 14 tablet · supplied to 19 Sep 08:00 · last issued 12 Sep 08:00".
+  String? _supplyLine(MedicationOrder o) {
+    final s = o.supply;
+    if (s == null || !s.hasStock) return null;
+    return [
+      'On the ward: ${s.quantityLabel}',
+      if (s.suppliedUntil != null) 'supplied to ${DateFormat('d MMM HH:mm').format(s.suppliedUntil!)}',
+      if (s.lastDispensedAt != null) 'last issued ${DateFormat('d MMM HH:mm').format(s.lastDispensedAt!)}',
+    ].join('  ·  ');
+  }
+
   Widget _card(BuildContext context, PharmacyQueueItem item, bool isDark, Color border) {
     final o = item.order;
     final priority = item.priorityLabel;
-    final verification = _verificationBadge(o);
+    final verification = _verificationBadge(item);
+    final supplyBadge = _supplyBadge(item);
     final checkLine = _checkLine(o);
+    final supplyLine = _supplyLine(o);
     final busy = _busy.contains(o.id);
     final muted = TextStyle(fontSize: 12, color: isDark ? Colors.white54 : Colors.grey.shade600);
     final details = [
       item.patientName,
       if (item.location.isNotEmpty) item.location,
+      if (!o.isLive) 'stopped (${o.status.displayName.toLowerCase()})',
       'ordered ${DateFormat('d MMM, HH:mm').format(o.createdAt)}',
     ].join('  ·  ');
     return Container(
@@ -262,6 +354,7 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> {
                     if (priority != null)
                       _badge(priority, item.priorityRank <= 1 ? const Color(0xFFDC2626) : const Color(0xFFD97706)),
                     ?verification,
+                    ?supplyBadge,
                     if (item.isOnHold) _badge('ON HOLD', const Color(0xFF64748B)),
                     if (item.isChange) _badge('CHANGED', const Color(0xFF2563EB)),
                     if (item.isControlled) _badge('CONTROLLED', const Color(0xFFDC2626)),
@@ -275,6 +368,11 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> {
                 Text(details, style: muted),
                 if (o.indication != null && o.indication!.trim().isNotEmpty)
                   Text('Indication: ${o.indication}', style: muted),
+                if (supplyLine != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(supplyLine, key: ValueKey('pharmacy-supply-${o.id}'), style: muted),
+                  ),
                 if (checkLine != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 4),
@@ -310,6 +408,24 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> {
                 ),
                 const SizedBox(height: 6),
               ],
+              if (_canDispense && o.isLive) ...[
+                OutlinedButton.icon(
+                  key: ValueKey('pharmacy-dispense-${o.id}'),
+                  onPressed: busy ? null : () => _dispense(context, item, returning: false),
+                  icon: const Icon(LucideIcons.package, size: 16),
+                  label: Text(o.supply?.lastDispensedAt == null ? 'Dispense' : 'Refill'),
+                ),
+                const SizedBox(height: 6),
+              ],
+              if (_canDispense && (o.supply?.hasStock ?? false)) ...[
+                OutlinedButton.icon(
+                  key: ValueKey('pharmacy-return-${o.id}'),
+                  onPressed: busy ? null : () => _dispense(context, item, returning: true),
+                  icon: const Icon(LucideIcons.undo2, size: 16),
+                  label: const Text('Return'),
+                ),
+                const SizedBox(height: 6),
+              ],
               TextButton.icon(
                 key: ValueKey('pharmacy-open-${o.id}'),
                 icon: const Icon(LucideIcons.externalLink, size: 16),
@@ -318,6 +434,120 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> {
               ),
             ],
           ),
+        ],
+      ),
+    );
+  }
+
+  // --- Dispensing log -----------------------------------------------------
+
+  String _eventLine(DispenseEvent e, Map<String, String> names, ClinicalService? encounter) {
+    final bed = encounter?.bedNumber?.trim() ?? '';
+    final batch = e.batchNumber == null
+        ? null
+        : 'batch ${e.batchNumber}${e.expiryDate == null ? '' : ', exp ${DateFormat('MM/yyyy').format(e.expiryDate!)}'}';
+    return [
+      DateFormat('HH:mm').format(e.dispensedAt),
+      '${names[e.patientId] ?? 'Unknown patient'}${bed.isEmpty ? '' : ' (bed $bed)'}',
+      e.medicationName,
+      e.description,
+      ?batch,
+      'by ${e.dispensedBy}${e.receivedBy == null ? '' : ', received by ${e.receivedBy}'}',
+    ].join('  ·  ');
+  }
+
+  Widget _log(Map<String, String> names, List<ClinicalService> encounters, bool isDark, Color border) {
+    final day = _ctrl.logDay.value;
+    final today = DateTime.now();
+    final isToday = day.year == today.year && day.month == today.month && day.day == today.day;
+    final encounterById = {for (final e in encounters) e.id: e};
+    final groups = <String, List<DispenseEvent>>{};
+    for (final e in _ctrl.dayEvents) {
+      final ward = PharmacyQueue.wardOf(encounterById[e.encounterId]);
+      groups.putIfAbsent(ward.isEmpty ? 'Unknown location' : ward, () => []).add(e);
+    }
+    final wards = groups.keys.toList()..sort();
+    final title = 'Dispensing log: ${DateFormat('EEEE d MMMM yyyy').format(day)}';
+    final plainText = [
+      title,
+      for (final ward in wards) ...[
+        '',
+        '$ward (${groups[ward]!.length})',
+        for (final e in groups[ward]!) '  ${_eventLine(e, names, encounterById[e.encounterId])}',
+      ],
+    ].join('\n');
+
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF1E293B) : Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              IconButton(
+                key: const Key('pharmacy-log-prev'),
+                tooltip: 'Previous day',
+                icon: const Icon(LucideIcons.chevronLeft, size: 18),
+                onPressed: () => _ctrl.showLogFor(day.subtract(const Duration(days: 1))),
+              ),
+              Expanded(
+                child: Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+              ),
+              IconButton(
+                key: const Key('pharmacy-log-next'),
+                tooltip: 'Next day',
+                icon: const Icon(LucideIcons.chevronRight, size: 18),
+                onPressed: isToday ? null : () => _ctrl.showLogFor(day.add(const Duration(days: 1))),
+              ),
+              TextButton.icon(
+                key: const Key('pharmacy-log-copy'),
+                icon: const Icon(LucideIcons.copy, size: 16),
+                label: const Text('Copy text'),
+                onPressed: () {
+                  Clipboard.setData(ClipboardData(text: plainText));
+                  _toast('Dispensing log copied.');
+                },
+              ),
+            ],
+          ),
+          const Divider(height: 24),
+          if (_ctrl.dayEvents.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 24),
+              child: Text('Nothing was dispensed or returned on this day.', style: TextStyle(color: Colors.grey)),
+            )
+          else
+            for (final ward in wards) ...[
+              Padding(
+                padding: const EdgeInsets.only(top: 8, bottom: 4),
+                child: Text(
+                  '${ward.toUpperCase()} (${groups[ward]!.length})',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 0.5,
+                    color: isDark ? Colors.white54 : const Color(0xFF64748B),
+                  ),
+                ),
+              ),
+              for (final e in groups[ward]!)
+                Padding(
+                  key: ValueKey('dispense-event-${e.id}'),
+                  padding: const EdgeInsets.symmetric(vertical: 3),
+                  child: Text(
+                    _eventLine(e, names, encounterById[e.encounterId]),
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: e.kind == DispenseKind.returned ? const Color(0xFF2563EB) : null,
+                    ),
+                  ),
+                ),
+            ],
         ],
       ),
     );
@@ -380,6 +610,230 @@ class _PharmacyQueryDialogState extends State<PharmacyQueryDialog> {
           key: const Key('pharmacy-query-send'),
           onPressed: _send,
           child: const Text('Send query'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Records an issue, refill or return against [order]. Returns what to
+/// record, or null when cancelled. An issue is a refill once the order has
+/// been supplied before.
+class DispenseDialog extends StatefulWidget {
+  final MedicationOrder order;
+  final DrugProduct? product;
+  final bool returning;
+
+  const DispenseDialog({super.key, required this.order, this.product, this.returning = false});
+
+  @override
+  State<DispenseDialog> createState() => _DispenseDialogState();
+}
+
+class _DispenseDialogState extends State<DispenseDialog> {
+  late final TextEditingController _quantity;
+  late final TextEditingController _unit;
+  final _days = TextEditingController();
+  final _batch = TextEditingController();
+  final _received = TextEditingController();
+  final _notes = TextEditingController();
+  DateTime? _expiry;
+  bool _settle = false;
+  String? _error;
+
+  MedicationOrder get _order => widget.order;
+  double get _onWard => _order.supply?.quantityOnWard ?? 0;
+  DispenseKind get _kind => widget.returning
+      ? DispenseKind.returned
+      : (_order.supply?.lastDispensedAt == null ? DispenseKind.initial : DispenseKind.refill);
+
+  @override
+  void initState() {
+    super.initState();
+    final supplyUnit = _order.supply?.unit;
+    _quantity = TextEditingController();
+    _unit = TextEditingController(
+      text: widget.returning
+          ? (supplyUnit ?? _order.unit)
+          : (widget.product?.dispensingUnit ??
+              (supplyUnit != null && supplyUnit.isNotEmpty ? supplyUnit : _order.unit)),
+    );
+  }
+
+  @override
+  void dispose() {
+    for (final c in [_quantity, _unit, _days, _batch, _received, _notes]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  String? _text(TextEditingController c) {
+    final s = c.text.trim();
+    return s.isEmpty ? null : s;
+  }
+
+  Future<void> _pickExpiry() async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _expiry ?? now.add(const Duration(days: 365)),
+      firstDate: DateTime(now.year, now.month, now.day),
+      lastDate: DateTime(now.year + 10),
+    );
+    if (picked != null) setState(() => _expiry = picked);
+  }
+
+  void _submit() {
+    final qtyText = _quantity.text.trim();
+    final quantity = qtyText.isEmpty ? (widget.returning ? 0.0 : null) : double.tryParse(qtyText);
+    final unit = _unit.text.trim();
+    final daysText = _days.text.trim();
+    final days = daysText.isEmpty ? null : int.tryParse(daysText);
+    String? error;
+    if (quantity == null || quantity < 0) {
+      error = 'Enter the quantity as a number.';
+    } else if (unit.isEmpty) {
+      error = 'Enter the unit, e.g. tablet or vial.';
+    } else if (widget.returning) {
+      if (quantity == 0 && !_settle) {
+        error = 'Enter how much came back, or tick that nothing more will.';
+      } else if (quantity > _onWard) {
+        error = 'Only ${_order.supply?.quantityLabel ?? '0 $unit'} was issued to the ward.';
+      }
+    } else if (quantity == 0) {
+      error = 'Enter the quantity dispensed.';
+    } else if (daysText.isNotEmpty && (days == null || days <= 0)) {
+      error = 'Days covered must be a whole number above zero.';
+    }
+    if (error != null) {
+      setState(() => _error = error);
+      return;
+    }
+    Navigator.of(context).pop(DispenseRequest(
+      kind: _kind,
+      quantity: quantity!,
+      unit: unit,
+      daysSupply: widget.returning ? null : days,
+      batchNumber: widget.returning ? null : _text(_batch),
+      expiryDate: widget.returning ? null : _expiry,
+      receivedBy: _text(_received),
+      notes: _text(_notes),
+      settle: widget.returning && _settle,
+    ));
+  }
+
+  Widget _field(TextEditingController c, String label, {Key? key, String? helper, bool number = false}) =>
+      TextField(
+        key: key,
+        controller: c,
+        keyboardType: number ? const TextInputType.numberWithOptions(decimal: true) : null,
+        inputFormatters: number ? [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))] : null,
+        decoration: InputDecoration(
+          labelText: label,
+          helperText: helper,
+          helperMaxLines: 2,
+          border: const OutlineInputBorder(),
+          isDense: true,
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final returning = widget.returning;
+    final unverified = !returning &&
+        (_order.verificationStatus == VerificationStatus.pending ||
+            _order.verificationStatus == VerificationStatus.queried);
+    Widget pair(Widget a, Widget b) => Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [Expanded(child: a), const SizedBox(width: 12), Expanded(child: b)],
+        );
+    return AlertDialog(
+      title: Text('${_kind.label} ${_order.medicationName}'),
+      content: SizedBox(
+        width: 480,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                '${_order.dose} ${_order.unit} · ${_order.route} · ${_order.frequency}',
+                style: const TextStyle(fontSize: 13, color: Colors.grey),
+              ),
+              if (unverified) ...[
+                const SizedBox(height: 8),
+                Text(
+                  _order.verificationStatus == VerificationStatus.queried
+                      ? 'This order is queried: ${_order.verificationNote ?? ''}'
+                      : 'This order has not been verified yet.',
+                  key: const Key('dispense-unverified'),
+                  style: const TextStyle(fontSize: 12, color: Color(0xFFB45309), fontWeight: FontWeight.w600),
+                ),
+              ],
+              const SizedBox(height: 12),
+              pair(
+                _field(
+                  _quantity,
+                  returning ? 'Quantity returned' : 'Quantity *',
+                  key: const Key('dispense-quantity'),
+                  number: true,
+                  helper: returning ? '${_order.supply?.quantityLabel ?? 'Nothing'} issued to the ward' : null,
+                ),
+                _field(_unit, 'Unit *', key: const Key('dispense-unit'), helper: 'tablet, vial, ampoule'),
+              ),
+              if (!returning) ...[
+                const SizedBox(height: 12),
+                _field(
+                  _days,
+                  'Days covered',
+                  key: const Key('dispense-days'),
+                  number: true,
+                  helper: 'Sets when the ward runs out and is reminded to reorder.',
+                ),
+                const SizedBox(height: 12),
+                pair(
+                  _field(_batch, 'Batch', key: const Key('dispense-batch')),
+                  OutlinedButton.icon(
+                    key: const Key('dispense-expiry'),
+                    onPressed: _pickExpiry,
+                    icon: const Icon(LucideIcons.calendar, size: 16),
+                    label: Text(_expiry == null ? 'Expiry date' : 'Exp ${DateFormat('d MMM yyyy').format(_expiry!)}'),
+                  ),
+                ),
+              ],
+              if (returning)
+                CheckboxListTile(
+                  key: const Key('dispense-settle'),
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: const Text('Nothing more will come back (the rest was used on the ward)'),
+                  value: _settle,
+                  onChanged: (v) => setState(() => _settle = v ?? false),
+                ),
+              const SizedBox(height: 12),
+              _field(
+                _received,
+                returning ? 'Returned by' : 'Received on the ward by',
+                key: const Key('dispense-received-by'),
+              ),
+              const SizedBox(height: 12),
+              _field(_notes, 'Notes', key: const Key('dispense-notes')),
+              if (_error != null) ...[
+                const SizedBox(height: 12),
+                Text(_error!, style: const TextStyle(color: Color(0xFFDC2626), fontSize: 12)),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
+        FilledButton(
+          key: const Key('dispense-submit'),
+          onPressed: _submit,
+          child: Text(returning ? 'Record return' : 'Dispense'),
         ),
       ],
     );

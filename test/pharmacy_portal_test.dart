@@ -156,6 +156,8 @@ void main() {
         PharmacyQueueFilter.all: 3,
         PharmacyQueueFilter.needsVerification: 0,
         PharmacyQueueFilter.queried: 0,
+        PharmacyQueueFilter.needsSupply: 3,
+        PharmacyQueueFilter.toReturn: 0,
         PharmacyQueueFilter.urgent: 1,
         PharmacyQueueFilter.notInFormulary: 1,
         PharmacyQueueFilter.controlled: 1,

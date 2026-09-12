@@ -431,6 +431,50 @@ Each phase ships on its own and is useful on its own.
   migration.
 - Tests: `test/medication_verification_test.dart` (12 tests).
 
+### Phase 3 status: implemented 2026-09-12 (not yet committed or deployed)
+
+- Migration `20260912200000_dispensing.sql`:
+  - `dispense_events` (issue, refill, return, take-home; batch, expiry,
+    dispensed by, received by), readable by any active user and written only
+    by the RPC. `stock_item_id` is there without its foreign key until
+    Phase 4.
+  - `medication_orders.supply` jsonb: `{quantityOnWard, unit,
+    lastDispensedAt, suppliedUntil}`. Changed from §3.3's design:
+    `estimatedRunOutAt` is not computed from the schedule, because turning
+    mg doses into tablets needs numeric strengths the formulary doesn't
+    hold. The pharmacist enters "days covered", and a refill extends
+    `suppliedUntil` from the later of now and the current date.
+  - The guard from Phase 2 now protects `supply` as well, and the app never
+    writes it. A regimen change carries the supply to the new order and
+    empties the old one, so a dose change is not a return.
+  - `dispense_medication_order(...)` needs `dispense_medication`. Issue,
+    refill and take-home need a live order and an unexpired batch. A return
+    cannot exceed what is on the ward, and `p_settle` records that nothing
+    more will come back (a return of 0). It logs DISPENSE or DISPENSE
+    RETURN on the order. It does not wait for verification.
+  - `pharmacy_return` to `dispense_medication` holders when an order stops
+    with stock on the ward. This is a deferred constraint trigger, so a
+    regimen change's carry-over is seen first.
+  - `sweep_pharmacy_resupply()`, scheduled hourly by pg_cron when it is
+    available, sends `pharmacy_resupply` when a live order's supply runs out
+    within 24 hours, once per supply period.
+- App: `DispenseKind`, `SupplyState`, `MedicationSupply` (with `after`,
+  mirroring the RPC) and `DispenseEvent` in the medication models;
+  `MedicationOrder.supply` and `isLive`; `dispenseMedication` and
+  `getDispenseEventsSinceStream` on every database service. The pharmacy
+  stream now also carries stopped orders with stock still on the ward.
+- Portal: "Needs supply" and "To return" filters, with stopped orders
+  listed last. Cards show what is on the ward and until when, plus
+  Dispense/Refill and Return buttons for users who can dispense. The
+  dispense dialog warns when the order is unverified or queried. A
+  "Dispensing log" view shows one day grouped by ward, with previous and
+  next day and Copy text (the same approach as the fluid balance report).
+- Ward: `MedicationSupplyBadge` beside the verification badge (Supply to
+  date, Supply ends time, Supply ran out). It shows nothing when the
+  pharmacy has supplied nothing, since many drugs come from ward stock.
+- Take-home supplies are recorded but have no screen yet; that is Phase 5.
+- Tests: `test/dispensing_test.dart` (17 tests).
+
 Tests per phase, in the existing style (`test/*_test.dart`): model
 round-trips, queue projection (sorting and filters are pure functions over
 `List<MedicationOrder>`), supply run-out arithmetic, stock ledger arithmetic
