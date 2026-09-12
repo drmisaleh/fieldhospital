@@ -308,7 +308,13 @@ class _NotificationTile extends StatelessWidget {
       case 'dose_due':
       case 'dose_overdue':
       case 'pharmacy_order':
+      case 'pharmacy_query':
         return LucideIcons.pill;
+      case 'pharmacy_resupply':
+      case 'pharmacy_return':
+      case 'pharmacy_low_stock':
+      case 'pharmacy_expiry':
+        return LucideIcons.package;
       case 'critical_vital':
       case 'critical_escalation':
         return LucideIcons.triangleAlert;

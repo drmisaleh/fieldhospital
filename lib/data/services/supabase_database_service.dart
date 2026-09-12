@@ -1,5 +1,6 @@
 import 'dart:async';
 import '../models/drug_product.dart';
+import '../models/pharmacy_stock.dart';
 
 import 'package:get/get.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -1041,7 +1042,8 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Future<String> addDrugProduct(DrugProduct product) async {
-    final row = _toRow(product.toMap(), drop: {'id', 'createdAt'});
+    // reorderLevel is set only by set_reorder_level (20260912300000).
+    final row = _toRow(product.toMap(), drop: {'id', 'createdAt', 'reorderLevel'});
     try {
       final inserted = await _db.from('drug_products').insert(row).select('id').single();
       return inserted['id'] as String;
@@ -1052,7 +1054,7 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Future<void> updateDrugProduct(DrugProduct product) async {
-    final row = _toRow(product.toMap(), drop: {'id', 'createdAt'});
+    final row = _toRow(product.toMap(), drop: {'id', 'createdAt', 'reorderLevel'});
     try {
       await _db.from('drug_products').update(row).eq('id', product.id);
     } on PostgrestException catch (e) {
@@ -1112,11 +1114,15 @@ class SupabaseDatabaseService implements DatabaseService {
     String? receivedBy,
     String? notes,
     bool settle = false,
+    String? stockItemId,
+    String? witnessId,
     String? dispensedBy,
     String? dispensedById,
   }) async {
     try {
       final id = await _db.rpc('dispense_medication_order', params: {
+        'p_stock_item_id': stockItemId,
+        'p_witness_id': witnessId,
         'p_order_id': orderId,
         'p_kind': kind.dbValue,
         'p_quantity': quantity,
@@ -1145,6 +1151,115 @@ class SupabaseDatabaseService implements DatabaseService {
         .map((rows) => [
               for (final r in rows) DispenseEvent.fromMap(_toModelMap(r), docId: r['id'] as String),
             ]..sort((a, b) => b.dispensedAt.compareTo(a.dispensedAt)));
+  }
+
+  // --- Pharmacy stock (20260912300000): read by stream, written by RPC ---
+
+  Future<dynamic> _pharmacyRpc(String function, Map<String, dynamic> params) async {
+    try {
+      return await _db.rpc(function, params: params);
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
+    }
+  }
+
+  @override
+  Stream<List<StockItem>> getStockItemsStream() {
+    return _db.from('stock_items').stream(primaryKey: ['id']).map((rows) => [
+          for (final r in rows) StockItem.fromMap(_toModelMap(r), docId: r['id'] as String),
+        ]..sort(StockItem.compare));
+  }
+
+  @override
+  Stream<List<StockMovement>> getStockMovementsStream(List<String> stockItemIds) {
+    if (stockItemIds.isEmpty) return Stream.value(const <StockMovement>[]);
+    // Movements are never updated, so a realtime filter cannot go stale.
+    return _db
+        .from('stock_movements')
+        .stream(primaryKey: ['id'])
+        .inFilter('stock_item_id', stockItemIds)
+        .map((rows) => [
+              for (final r in rows) StockMovement.fromMap(_toModelMap(r), docId: r['id'] as String),
+            ]..sort((a, b) => a.performedAt.compareTo(b.performedAt)));
+  }
+
+  @override
+  Future<String> receiveStock({
+    required String drugProductId,
+    required String batchNumber,
+    required DateTime expiryDate,
+    required double quantity,
+    String? unit,
+    String location = pharmacyLocation,
+    String? reason,
+    String? witnessId,
+    String? performedBy,
+    String? performedById,
+  }) async {
+    final id = await _pharmacyRpc('receive_stock', {
+      'p_drug_product_id': drugProductId,
+      'p_batch_number': batchNumber,
+      'p_expiry_date': stockDate(expiryDate),
+      'p_quantity': quantity,
+      'p_unit': unit,
+      'p_location': location,
+      'p_reason': reason,
+      'p_witness_id': witnessId,
+    });
+    return id as String;
+  }
+
+  @override
+  Future<void> adjustStock({
+    required String stockItemId,
+    required StockMovementKind kind,
+    required double quantity,
+    required String reason,
+    String? witnessId,
+    String? performedBy,
+    String? performedById,
+  }) async {
+    await _pharmacyRpc('adjust_stock', {
+      'p_stock_item_id': stockItemId,
+      'p_kind': kind.dbValue,
+      'p_quantity': quantity,
+      'p_reason': reason,
+      'p_witness_id': witnessId,
+    });
+  }
+
+  @override
+  Future<String> transferStock({
+    required String stockItemId,
+    required String toLocation,
+    required double quantity,
+    String? reason,
+    String? witnessId,
+    String? performedBy,
+    String? performedById,
+  }) async {
+    final id = await _pharmacyRpc('transfer_stock', {
+      'p_stock_item_id': stockItemId,
+      'p_to_location': toLocation,
+      'p_quantity': quantity,
+      'p_reason': reason,
+      'p_witness_id': witnessId,
+    });
+    return id as String;
+  }
+
+  @override
+  Future<void> setReorderLevel(String drugProductId, double? level) async {
+    await _pharmacyRpc('set_reorder_level', {'p_drug_product_id': drugProductId, 'p_level': level});
+  }
+
+  @override
+  Future<List<StaffRef>> getWitnessCandidates() async {
+    final rows = await _pharmacyRpc('pharmacy_witness_candidates', {});
+    return [
+      for (final r in (rows as List? ?? const []).whereType<Map>())
+        StaffRef(id: r['id'] as String, name: r['name']?.toString() ?? '', role: r['role']?.toString()),
+    ];
   }
 
   @override

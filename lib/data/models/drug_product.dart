@@ -6,6 +6,8 @@ import 'master_data_audit_event.dart';
 // pharmacy verifies and dispenses against. Rows of drug_products
 // (20260911234000), edited from Settings.
 
+const _keep = Object();
+
 /// How a product is presented. The names are stored in drug_products.form.
 enum DrugForm {
   tablet('Tablet', 'tablet'),
@@ -69,6 +71,10 @@ class DrugProduct {
   /// A 24-hour ceiling in [doseUnit], prefilled into a PRN order's limit.
   final double? maxDailyDose;
 
+  /// Pharmacy stock (in date) at or below which the product is low
+  /// (§3.4). Set with set_reorder_level, never by a formulary edit.
+  final double? reorderLevel;
+
   final bool isActive; // archived products aren't offered, but orders that named them still resolve
   final int sortOrder;
   final DateTime? createdAt;
@@ -89,6 +95,7 @@ class DrugProduct {
     this.isHighAlert = false,
     this.storage,
     this.maxDailyDose,
+    this.reorderLevel,
     this.isActive = true,
     this.sortOrder = 0,
     this.createdAt,
@@ -129,6 +136,7 @@ class DrugProduct {
       'isHighAlert': isHighAlert,
       'storage': storage?.name,
       'maxDailyDose': maxDailyDose,
+      'reorderLevel': reorderLevel,
       'isActive': isActive,
       'sortOrder': sortOrder,
       if (createdAt != null) 'createdAt': AppDateTimeUtils.toUtcIso(createdAt),
@@ -158,6 +166,7 @@ class DrugProduct {
       isHighAlert: map['isHighAlert'] == true,
       storage: DrugStorage.fromString(map['storage']?.toString()),
       maxDailyDose: (map['maxDailyDose'] as num?)?.toDouble(),
+      reorderLevel: (map['reorderLevel'] as num?)?.toDouble(),
       isActive: map['isActive'] != false,
       sortOrder: (map['sortOrder'] as num?)?.toInt() ?? 0,
       createdAt: AppDateTimeUtils.parseToLocal(map['createdAt']),
@@ -176,6 +185,7 @@ class DrugProduct {
     int? sortOrder,
     DateTime? createdAt,
     List<MasterDataAuditEvent>? history,
+    Object? reorderLevel = _keep,
   }) {
     return DrugProduct(
       id: id ?? this.id,
@@ -192,6 +202,7 @@ class DrugProduct {
       isHighAlert: isHighAlert,
       storage: storage,
       maxDailyDose: maxDailyDose,
+      reorderLevel: identical(reorderLevel, _keep) ? this.reorderLevel : (reorderLevel as num?)?.toDouble(),
       isActive: isActive ?? this.isActive,
       sortOrder: sortOrder ?? this.sortOrder,
       createdAt: createdAt ?? this.createdAt,

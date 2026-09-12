@@ -375,6 +375,7 @@ class _DrugProductDialogState extends State<DrugProductDialog> {
       isHighAlert: _isHighAlert,
       storage: _storage,
       maxDailyDose: maxDaily,
+      reorderLevel: e?.reorderLevel, // the pharmacy's to set, from its Stock view
       isActive: e?.isActive ?? true,
       sortOrder: e?.sortOrder ?? 1000,
       createdAt: e?.createdAt,

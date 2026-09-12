@@ -787,6 +787,9 @@ class DispenseEvent {
   final String? receivedBy;
   final String? notes;
 
+  /// Who witnessed it: every movement of a controlled drug needs one (§3.4).
+  final String? witnessName;
+
   const DispenseEvent({
     required this.id,
     required this.medicationOrderId,
@@ -805,6 +808,7 @@ class DispenseEvent {
     required this.dispensedAt,
     this.receivedBy,
     this.notes,
+    this.witnessName,
   });
 
   /// "Issued 14 tablet for 7 days", "Returned 6 tablet", or for a settled
@@ -841,6 +845,7 @@ class DispenseEvent {
         'dispensedAt': AppDateTimeUtils.toUtcIsoRequired(dispensedAt),
         'receivedBy': receivedBy,
         'notes': notes,
+        'witnessName': witnessName,
       };
 
   factory DispenseEvent.fromMap(Map<String, dynamic> map, {String? docId}) {
@@ -863,6 +868,7 @@ class DispenseEvent {
       dispensedAt: AppDateTimeUtils.parseToLocal(map['dispensedAt']) ?? DateTime.now(),
       receivedBy: map['receivedBy']?.toString(),
       notes: map['notes']?.toString(),
+      witnessName: map['witnessName']?.toString(),
     );
   }
 }

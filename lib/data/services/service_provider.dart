@@ -29,6 +29,7 @@ import '../models/roster_models.dart';
 import '../models/roster_board.dart';
 import '../models/fluid_calculators.dart';
 import '../models/drug_product.dart';
+import '../models/pharmacy_stock.dart';
 
 class ServiceProvider extends GetxController {
   final RxBool isMockMode = false.obs;
@@ -491,10 +492,14 @@ class DelegatingDatabaseService implements DatabaseService {
     String? receivedBy,
     String? notes,
     bool settle = false,
+    String? stockItemId,
+    String? witnessId,
     String? dispensedBy,
     String? dispensedById,
   }) =>
       _sp.db.dispenseMedication(
+        stockItemId: stockItemId,
+        witnessId: witnessId,
         orderId: orderId,
         kind: kind,
         quantity: quantity,
@@ -512,6 +517,86 @@ class DelegatingDatabaseService implements DatabaseService {
   @override
   Stream<List<DispenseEvent>> getDispenseEventsSinceStream(DateTime since) =>
       _sp.db.getDispenseEventsSinceStream(since);
+
+  @override
+  Stream<List<StockItem>> getStockItemsStream() => _sp.db.getStockItemsStream();
+
+  @override
+  Stream<List<StockMovement>> getStockMovementsStream(List<String> stockItemIds) =>
+      _sp.db.getStockMovementsStream(stockItemIds);
+
+  @override
+  Future<String> receiveStock({
+    required String drugProductId,
+    required String batchNumber,
+    required DateTime expiryDate,
+    required double quantity,
+    String? unit,
+    String location = pharmacyLocation,
+    String? reason,
+    String? witnessId,
+    String? performedBy,
+    String? performedById,
+  }) =>
+      _sp.db.receiveStock(
+        drugProductId: drugProductId,
+        batchNumber: batchNumber,
+        expiryDate: expiryDate,
+        quantity: quantity,
+        unit: unit,
+        location: location,
+        reason: reason,
+        witnessId: witnessId,
+        performedBy: performedBy,
+        performedById: performedById,
+      );
+
+  @override
+  Future<void> adjustStock({
+    required String stockItemId,
+    required StockMovementKind kind,
+    required double quantity,
+    required String reason,
+    String? witnessId,
+    String? performedBy,
+    String? performedById,
+  }) =>
+      _sp.db.adjustStock(
+        stockItemId: stockItemId,
+        kind: kind,
+        quantity: quantity,
+        reason: reason,
+        witnessId: witnessId,
+        performedBy: performedBy,
+        performedById: performedById,
+      );
+
+  @override
+  Future<String> transferStock({
+    required String stockItemId,
+    required String toLocation,
+    required double quantity,
+    String? reason,
+    String? witnessId,
+    String? performedBy,
+    String? performedById,
+  }) =>
+      _sp.db.transferStock(
+        stockItemId: stockItemId,
+        toLocation: toLocation,
+        quantity: quantity,
+        reason: reason,
+        witnessId: witnessId,
+        performedBy: performedBy,
+        performedById: performedById,
+      );
+
+  @override
+  Future<void> setReorderLevel(String drugProductId, double? level) =>
+      _sp.db.setReorderLevel(drugProductId, level);
+
+  @override
+  Future<List<StaffRef>> getWitnessCandidates() => _sp.db.getWitnessCandidates();
 
   @override
   Stream<List<OutpatientClinic>> getOutpatientClinicsStream() =>

@@ -24,6 +24,7 @@ import '../models/master_data_audit_event.dart';
 import 'follow_up_reconciliation.dart';
 import 'medication_scheduler_service.dart';
 import '../models/drug_product.dart';
+import '../models/pharmacy_stock.dart';
 import '../../app/utils/app_datetime_utils.dart';
 import '../models/fluid_calculators.dart';
 
@@ -185,12 +186,73 @@ abstract class DatabaseService {
     String? receivedBy,
     String? notes,
     bool settle = false,
+    String? stockItemId,
+    String? witnessId,
     String? dispensedBy,
     String? dispensedById,
   });
 
   /// Dispense events at or after [since], newest first.
   Stream<List<DispenseEvent>> getDispenseEventsSinceStream(DateTime since);
+
+  // --- Pharmacy stock (docs/pharmacy-portal-design.md §3.4) --------------
+  //
+  // A controlled drug's every movement needs [witnessId]: someone else on
+  // the staff. Each call throws [StateError] with the reason it was refused.
+  // performedBy/performedById are for the mock; the database takes them
+  // from the session.
+
+  /// Every batch, in every location, earliest expiry first.
+  Stream<List<StockItem>> getStockItemsStream();
+
+  /// The ledger for [stockItemIds], oldest first.
+  Stream<List<StockMovement>> getStockMovementsStream(List<String> stockItemIds);
+
+  /// Receives [quantity] of a batch into [location], adding to the batch if
+  /// it is already there. Returns the batch's id.
+  Future<String> receiveStock({
+    required String drugProductId,
+    required String batchNumber,
+    required DateTime expiryDate,
+    required double quantity,
+    String? unit,
+    String location = pharmacyLocation,
+    String? reason,
+    String? witnessId,
+    String? performedBy,
+    String? performedById,
+  });
+
+  /// A count ([StockMovementKind.adjustment], [quantity] the quantity
+  /// counted) or a write-off ([StockMovementKind.expired] or
+  /// [StockMovementKind.damaged], [quantity] the quantity removed).
+  Future<void> adjustStock({
+    required String stockItemId,
+    required StockMovementKind kind,
+    required double quantity,
+    required String reason,
+    String? witnessId,
+    String? performedBy,
+    String? performedById,
+  });
+
+  /// Moves [quantity] of a batch to [toLocation]. Returns the id of the
+  /// batch there.
+  Future<String> transferStock({
+    required String stockItemId,
+    required String toLocation,
+    required double quantity,
+    String? reason,
+    String? witnessId,
+    String? performedBy,
+    String? performedById,
+  });
+
+  /// Sets or clears a product's reorder level.
+  Future<void> setReorderLevel(String drugProductId, double? level);
+
+  /// The staff who can witness, less the current user.
+  Future<List<StaffRef>> getWitnessCandidates();
 
   Stream<List<AnthropometricMeasurement>> getAnthropometricsStream(
     String patientId,
@@ -532,6 +594,8 @@ class MockDatabaseService implements DatabaseService {
   final RxList<FluidProduct> _fluidProducts = <FluidProduct>[].obs;
   final RxList<DrugProduct> _drugProducts = <DrugProduct>[].obs;
   final RxList<DispenseEvent> _dispenseEvents = <DispenseEvent>[].obs;
+  final RxList<StockItem> _stockItems = <StockItem>[].obs;
+  final RxList<StockMovement> _stockMovements = <StockMovement>[].obs;
   final RxList<LabActionOrder> _labRequests = <LabActionOrder>[].obs;
   final RxList<RadiologyActionOrder> _radiologyRequests =
       <RadiologyActionOrder>[].obs;
@@ -2220,25 +2284,42 @@ class MockDatabaseService implements DatabaseService {
     String? receivedBy,
     String? notes,
     bool settle = false,
+    String? stockItemId,
+    String? witnessId,
     String? dispensedBy,
     String? dispensedById,
   }) async {
     await Future.delayed(const Duration(milliseconds: 50));
-    final cleanUnit = unit.trim();
     final isReturn = kind == DispenseKind.returned;
     if (quantity < 0 || (quantity == 0 && !(isReturn && settle))) {
       throw StateError('Enter a quantity above zero.');
     }
-    if (cleanUnit.isEmpty) throw StateError('Enter the unit dispensed.');
     if (daysSupply != null && daysSupply <= 0) throw StateError('Days covered must be above zero.');
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
-    if (!isReturn && expiryDate != null && expiryDate.isBefore(today)) {
-      throw StateError('That batch expired on ${expiryDate.toIso8601String().substring(0, 10)}.');
-    }
     final idx = _medicationOrders.indexWhere((o) => o.id == orderId);
     if (idx == -1) throw StateError('Medication order $orderId was not found.');
     final order = _medicationOrders[idx];
+
+    StockItem? item;
+    if (stockItemId != null) {
+      final itemIdx = _stockItems.indexWhere((i) => i.id == stockItemId);
+      if (itemIdx == -1) throw StateError('Stock batch $stockItemId was not found.');
+      item = _stockItems[itemIdx];
+      if (order.drugProductId != null && item.drugProductId != order.drugProductId) {
+        throw StateError('That batch is a different product from the one prescribed.');
+      }
+      if (!isReturn && quantity > item.quantityOnHand) {
+        throw StateError('Only ${item.quantityLabel} of batch ${item.batchNumber} is in stock.');
+      }
+    }
+    final cleanUnit = item?.unit ?? unit.trim();
+    if (cleanUnit.isEmpty) throw StateError('Enter the unit dispensed.');
+    final expiry = item?.expiryDate ?? expiryDate;
+    if (!isReturn && expiry != null && expiry.isBefore(today)) {
+      throw StateError('That batch expired on ${stockDate(expiry)}.');
+    }
+
     final onWard = order.supply?.quantityOnWard ?? 0;
     if (!isReturn && !order.isLive) {
       throw StateError(
@@ -2247,6 +2328,7 @@ class MockDatabaseService implements DatabaseService {
     if (isReturn && quantity > onWard) {
       throw StateError('Only ${order.supply?.quantityLabel ?? '0 $cleanUnit'} is on the ward to return.');
     }
+    final witnessName = _checkWitness(item?.drugProductId ?? order.drugProductId, witnessId, dispensedById);
 
     String? clean(String? s) => s == null || s.trim().isEmpty ? null : s.trim();
     final event = DispenseEvent(
@@ -2254,21 +2336,35 @@ class MockDatabaseService implements DatabaseService {
       medicationOrderId: orderId,
       patientId: order.patientId,
       encounterId: order.encounterId,
-      drugProductId: order.drugProductId,
+      drugProductId: item?.drugProductId ?? order.drugProductId,
       medicationName: order.medicationName,
       kind: kind,
       quantity: quantity,
       unit: cleanUnit,
       daysSupply: daysSupply,
-      batchNumber: clean(batchNumber),
-      expiryDate: expiryDate,
+      batchNumber: item?.batchNumber ?? clean(batchNumber),
+      expiryDate: expiry,
       dispensedBy: dispensedBy ?? 'Pharmacy',
       dispensedById: dispensedById,
       dispensedAt: now,
       receivedBy: clean(receivedBy),
       notes: clean(notes),
+      witnessName: witnessName,
     );
     _dispenseEvents.add(event);
+    if (item != null && quantity > 0) {
+      _moveStock(
+        item.id,
+        isReturn ? StockMovementKind.returned : StockMovementKind.dispense,
+        isReturn ? quantity : -quantity,
+        referenceId: event.id,
+        reason: order.medicationName,
+        performedBy: dispensedBy,
+        performedById: dispensedById,
+        witnessId: witnessName == null ? null : witnessId,
+        witnessName: witnessName,
+      );
+    }
 
     if (kind != DispenseKind.takeHome) {
       _medicationOrders[idx] = order.copyWith(
@@ -2305,6 +2401,238 @@ class MockDatabaseService implements DatabaseService {
         (list) => list.where((e) => !e.dispensedAt.isBefore(since)).toList()
           ..sort((a, b) => b.dispensedAt.compareTo(a.dispensedAt)),
       );
+
+  // --- Pharmacy stock, mirroring 20260912300000 ---------------------------
+
+  String? _staffName(String? id) {
+    if (id == null) return null;
+    for (final u in MockAuthService.mockStaff) {
+      if (u.uid == id) return u.name;
+    }
+    return null;
+  }
+
+  /// pharmacy_check_witness: a controlled drug needs someone else to witness.
+  String? _checkWitness(String? productId, String? witnessId, String? performedById) {
+    DrugProduct? product;
+    for (final p in _drugProducts) {
+      if (p.id == productId) product = p;
+    }
+    final name = witnessId == null || witnessId.isEmpty ? null : (_staffName(witnessId) ?? witnessId);
+    if (!(product?.isControlled ?? false)) return name;
+    if (name == null) throw StateError('A controlled drug needs a witness.');
+    if (witnessId == performedById) throw StateError('The witness must be someone else.');
+    return name;
+  }
+
+  /// stock_movements_apply: the movement changes its batch, or is refused.
+  StockMovement _moveStock(
+    String stockItemId,
+    StockMovementKind kind,
+    double quantity, {
+    String? referenceId,
+    String? reason,
+    String? performedBy,
+    String? performedById,
+    String? witnessId,
+    String? witnessName,
+  }) {
+    final idx = _stockItems.indexWhere((i) => i.id == stockItemId);
+    if (idx == -1) throw StateError('Stock batch $stockItemId was not found.');
+    final item = _stockItems[idx];
+    final balance = item.quantityOnHand + quantity;
+    if (balance < 0) throw StateError('Only ${item.quantityLabel} of batch ${item.batchNumber} is in stock.');
+    _stockItems[idx] = item.copyWith(quantityOnHand: balance);
+    final now = DateTime.now();
+    final movement = StockMovement(
+      id: 'sm_${now.microsecondsSinceEpoch}_${_stockMovements.length}',
+      stockItemId: stockItemId,
+      kind: kind,
+      quantity: quantity,
+      balanceAfter: balance,
+      referenceId: referenceId,
+      performedBy: performedBy ?? 'Pharmacy',
+      performedById: performedById,
+      performedAt: now,
+      reason: reason,
+      witnessId: witnessId,
+      witnessName: witnessName,
+    );
+    _stockMovements.add(movement);
+    return movement;
+  }
+
+  StockItem _batchAt(String productId, String location, String batch, DateTime expiry, String unit) {
+    for (final i in _stockItems) {
+      if (i.drugProductId == productId &&
+          i.location.trim().toLowerCase() == location.trim().toLowerCase() &&
+          i.batchNumber == batch) {
+        return i;
+      }
+    }
+    final created = StockItem(
+      id: 'si_${DateTime.now().microsecondsSinceEpoch}_${_stockItems.length}',
+      drugProductId: productId,
+      location: location,
+      batchNumber: batch,
+      expiryDate: expiry,
+      unit: unit,
+      createdAt: DateTime.now(),
+    );
+    _stockItems.add(created);
+    return created;
+  }
+
+  @override
+  Stream<List<StockItem>> getStockItemsStream() =>
+      _createMockStream(_stockItems, (list) => [...list]..sort(StockItem.compare));
+
+  @override
+  Stream<List<StockMovement>> getStockMovementsStream(List<String> stockItemIds) => _createMockStream(
+        _stockMovements,
+        (list) => list.where((m) => stockItemIds.contains(m.stockItemId)).toList()
+          ..sort((a, b) => a.performedAt.compareTo(b.performedAt)),
+      );
+
+  @override
+  Future<String> receiveStock({
+    required String drugProductId,
+    required String batchNumber,
+    required DateTime expiryDate,
+    required double quantity,
+    String? unit,
+    String location = pharmacyLocation,
+    String? reason,
+    String? witnessId,
+    String? performedBy,
+    String? performedById,
+  }) async {
+    await Future.delayed(const Duration(milliseconds: 50));
+    final batch = batchNumber.trim();
+    final now = DateTime.now();
+    if (batch.isEmpty) throw StateError('Enter the batch number.');
+    if (expiryDate.isBefore(DateTime(now.year, now.month, now.day))) {
+      throw StateError('That batch has already expired.');
+    }
+    if (quantity <= 0) throw StateError('Enter a quantity above zero.');
+    DrugProduct? product;
+    for (final p in _drugProducts) {
+      if (p.id == drugProductId) product = p;
+    }
+    if (product == null) throw StateError('Product $drugProductId was not found.');
+    if (!product.isActive) throw StateError('${product.label} is archived; reactivate it before receiving stock.');
+    final loc = location.trim().isEmpty ? pharmacyLocation : location.trim();
+    final cleanUnit = unit == null || unit.trim().isEmpty ? product.dispensingUnit : unit.trim();
+    final witnessName = _checkWitness(product.id, witnessId, performedById);
+
+    final item = _batchAt(product.id, loc, batch, expiryDate, cleanUnit);
+    if (stockDate(item.expiryDate) != stockDate(expiryDate)) {
+      throw StateError('Batch $batch is already recorded with expiry ${stockDate(item.expiryDate)}.');
+    }
+    if (item.unit != cleanUnit) throw StateError('Batch $batch is counted in ${item.unit}.');
+    _moveStock(item.id, StockMovementKind.receipt, quantity,
+        reason: reason == null || reason.trim().isEmpty ? null : reason.trim(),
+        performedBy: performedBy,
+        performedById: performedById,
+        witnessId: witnessName == null ? null : witnessId,
+        witnessName: witnessName);
+    return item.id;
+  }
+
+  @override
+  Future<void> adjustStock({
+    required String stockItemId,
+    required StockMovementKind kind,
+    required double quantity,
+    required String reason,
+    String? witnessId,
+    String? performedBy,
+    String? performedById,
+  }) async {
+    await Future.delayed(const Duration(milliseconds: 50));
+    if (kind != StockMovementKind.adjustment && kind != StockMovementKind.expired && kind != StockMovementKind.damaged) {
+      throw ArgumentError.value(kind, 'kind', 'A stock adjustment is a count or a write-off');
+    }
+    if (reason.trim().isEmpty) throw StateError('Give a reason.');
+    final idx = _stockItems.indexWhere((i) => i.id == stockItemId);
+    if (idx == -1) throw StateError('Stock batch $stockItemId was not found.');
+    final item = _stockItems[idx];
+    double delta;
+    if (kind == StockMovementKind.adjustment) {
+      if (quantity < 0) throw StateError('A count cannot be negative.');
+      delta = quantity - item.quantityOnHand;
+      if (delta == 0) throw StateError('The count matches the stock; there is nothing to adjust.');
+    } else {
+      if (quantity <= 0) throw StateError('Enter a quantity above zero.');
+      delta = -quantity;
+    }
+    final witnessName = _checkWitness(item.drugProductId, witnessId, performedById);
+    _moveStock(item.id, kind, delta,
+        reason: reason.trim(),
+        performedBy: performedBy,
+        performedById: performedById,
+        witnessId: witnessName == null ? null : witnessId,
+        witnessName: witnessName);
+  }
+
+  @override
+  Future<String> transferStock({
+    required String stockItemId,
+    required String toLocation,
+    required double quantity,
+    String? reason,
+    String? witnessId,
+    String? performedBy,
+    String? performedById,
+  }) async {
+    await Future.delayed(const Duration(milliseconds: 50));
+    final to = toLocation.trim();
+    if (to.isEmpty) throw StateError('Enter where the stock is going.');
+    if (quantity <= 0) throw StateError('Enter a quantity above zero.');
+    final idx = _stockItems.indexWhere((i) => i.id == stockItemId);
+    if (idx == -1) throw StateError('Stock batch $stockItemId was not found.');
+    final item = _stockItems[idx];
+    if (item.location.trim().toLowerCase() == to.toLowerCase()) {
+      throw StateError('The stock is already in ${item.location}.');
+    }
+    if (quantity > item.quantityOnHand) {
+      throw StateError('Only ${item.quantityLabel} of batch ${item.batchNumber} is in stock.');
+    }
+    final witnessName = _checkWitness(item.drugProductId, witnessId, performedById);
+    final target = _batchAt(item.drugProductId, to, item.batchNumber, item.expiryDate, item.unit);
+    final ref = 'tr_${DateTime.now().microsecondsSinceEpoch}';
+    final cleanReason = reason == null || reason.trim().isEmpty ? null : reason.trim();
+    _moveStock(item.id, StockMovementKind.transferOut, -quantity,
+        referenceId: ref,
+        reason: cleanReason ?? 'To $to',
+        performedBy: performedBy,
+        performedById: performedById,
+        witnessId: witnessName == null ? null : witnessId,
+        witnessName: witnessName);
+    _moveStock(target.id, StockMovementKind.transferIn, quantity,
+        referenceId: ref,
+        reason: cleanReason ?? 'From ${item.location}',
+        performedBy: performedBy,
+        performedById: performedById,
+        witnessId: witnessName == null ? null : witnessId,
+        witnessName: witnessName);
+    return target.id;
+  }
+
+  @override
+  Future<void> setReorderLevel(String drugProductId, double? level) async {
+    await Future.delayed(const Duration(milliseconds: 50));
+    if (level != null && level <= 0) throw StateError('A reorder level must be above zero.');
+    final idx = _drugProducts.indexWhere((p) => p.id == drugProductId);
+    if (idx == -1) throw StateError('Product $drugProductId was not found.');
+    _drugProducts[idx] = _drugProducts[idx].copyWith(reorderLevel: level);
+  }
+
+  @override
+  Future<List<StaffRef>> getWitnessCandidates() async => [
+        for (final u in MockAuthService.mockStaff)
+          if (u.isActive) StaffRef(id: u.uid, name: u.name, role: u.roleDisplayName ?? u.role),
+      ];
 
   @override
   Stream<List<OutpatientClinic>> getOutpatientClinicsStream() async* {

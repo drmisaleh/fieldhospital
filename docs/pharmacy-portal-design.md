@@ -475,6 +475,52 @@ Each phase ships on its own and is useful on its own.
 - Take-home supplies are recorded but have no screen yet; that is Phase 5.
 - Tests: `test/dispensing_test.dart` (17 tests).
 
+### Phase 4 status: implemented 2026-09-12 (not yet committed or deployed)
+
+- Migration `20260912300000_pharmacy_stock.sql`:
+  - `manage_stock` permission for `pharmacist` and `admin`.
+  - `stock_items`: product, location (`pharmacy`, or free text such as a
+    ward), batch, expiry, quantity on hand and unit. It is unique per
+    product, location and batch.
+  - `stock_movements`: a signed ledger (receipt, dispense, return, transfer
+    in and out, count, expired and damaged write-offs), each row with the
+    balance it left. A before-insert trigger applies the movement and
+    refuses one that would go below zero. Nothing edits a movement, so the
+    ledger read in order is the controlled drug register.
+  - Both tables are readable by any active user and written only by
+    functions: `receive_stock`, `adjust_stock` (a count takes the quantity
+    counted, a write-off the quantity removed), `transfer_stock` and
+    `set_reorder_level`.
+  - Controlled drugs: every movement needs a witness who is another active
+    member of staff (`pharmacy_check_witness`). `pharmacy_witness_candidates()`
+    lists them, because `profiles` may not be readable to pharmacy staff.
+  - `drug_products.reorder_level`, set only by `set_reorder_level`. The app
+    never sends it with a formulary edit.
+  - `dispense_medication_order` gains `p_stock_item_id` and
+    `p_witness_id`. An issue comes off the batch and a return goes back into
+    it. The batch must be the prescribed product and in date, and its batch,
+    expiry and unit become the event's. `dispense_events` gains
+    `witness_id` and `witness_name`, plus the `stock_item_id` foreign key.
+  - `sweep_pharmacy_stock()` runs daily at 06:00 when pg_cron is available.
+    It sends `pharmacy_low_stock` (in-date pharmacy stock at or below the
+    reorder level) and `pharmacy_expiry` (batches with stock expiring
+    within 90 days, or already expired) to `manage_stock` holders, once a
+    week per item.
+- App: `pharmacy_stock.dart` (`StockItem`, `StockMovement`,
+  `StockMovementKind`, `StaffRef`, `ProductStock` with `build` and
+  first-expiry-first `dispensable`); `DrugProduct.reorderLevel`; the stock
+  methods on every database service.
+- Portal: a Stock view lists each product's usable pharmacy stock, reorder
+  level and next expiry, and every batch anywhere. It flags low, expiring,
+  expired and controlled stock. Buttons: Receive, Count, Write off,
+  Transfer, Reorder level, and History (Register for a controlled drug),
+  with Copy text.
+- Dispensing: the dialog offers the pharmacy's in-date batches,
+  earliest-expiring first, and uses the batch's unit. A return can go back
+  into a batch. A controlled drug asks for a witness.
+- Notifications: the bell now has icons for every pharmacy category.
+- Tests: `test/pharmacy_stock_test.dart` (15 tests).
+
 Tests per phase, in the existing style (`test/*_test.dart`): model
 round-trips, queue projection (sorting and filters are pure functions over
 `List<MedicationOrder>`), supply run-out arithmetic, stock ledger arithmetic

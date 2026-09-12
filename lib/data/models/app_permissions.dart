@@ -49,6 +49,7 @@ class AppPermissions {
   static const administerMedication = 'administer_medication';
   static const dispenseMedication = 'dispense_medication';
   static const verifyMedicationOrder = 'verify_medication_order';
+  static const manageStock = 'manage_stock';
 
   // --- Surgery & Perioperative ---
   static const accessOtPortal = 'access_ot_portal';
@@ -287,6 +288,12 @@ class AppPermissions {
       label: 'Verify Medication Orders',
       category: 'Medication & Pharmacy',
       description: 'Check prescriptions, query the prescriber, and be notified of new orders',
+    ),
+    AppPermissionItem(
+      code: manageStock,
+      label: 'Manage Pharmacy Stock',
+      category: 'Medication & Pharmacy',
+      description: 'Receive, count, write off and transfer stock, set reorder levels, and be told of low or expiring stock',
     ),
 
     // Staffing & Duty Roster
