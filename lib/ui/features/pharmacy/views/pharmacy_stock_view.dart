@@ -159,16 +159,20 @@ class _PharmacyStockViewState extends State<PharmacyStockView> {
   }
 
   Widget _badge(String text, Color color) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-        decoration: BoxDecoration(color: color.withAlpha(28), borderRadius: BorderRadius.circular(4)),
-        child: Text(text, style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: color)),
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+        decoration: BoxDecoration(
+          color: color.withAlpha(28),
+          borderRadius: BorderRadius.circular(5),
+          border: Border.all(color: color.withAlpha(70), width: 0.8),
+        ),
+        child: Text(text, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, letterSpacing: 0.3, color: color)),
       );
 
   Widget _mini(String label, Key key, VoidCallback onPressed) => TextButton(
         key: key,
         style: TextButton.styleFrom(
           visualDensity: VisualDensity.compact,
-          padding: const EdgeInsets.symmetric(horizontal: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         ),
         onPressed: onPressed,
         child: Text(label, style: const TextStyle(fontSize: 12)),
@@ -207,10 +211,24 @@ class _PharmacyStockViewState extends State<PharmacyStockView> {
                     for (final f in StockFilter.values)
                       ChoiceChip(
                         key: Key('stock-filter-${f.name}'),
-                        label: Text('${f.label} (${all.where((s) => _passes(s, f)).length})',
-                            style: const TextStyle(fontSize: 12)),
+                        label: Text(
+                          '${f.label} (${all.where((s) => _passes(s, f)).length})',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: _filter == f ? FontWeight.w700 : FontWeight.w500,
+                            color: _filter == f
+                                ? (isDark ? const Color(0xFF60A5FA) : const Color(0xFF1D4ED8))
+                                : (isDark ? const Color(0xFFCBD5E1) : const Color(0xFF475569)),
+                          ),
+                        ),
                         selected: _filter == f,
-                        selectedColor: const Color(0xFFEDE9FE),
+                        selectedColor: isDark ? const Color(0xFF1E3A5F) : const Color(0xFFEFF6FF),
+                        backgroundColor: isDark ? const Color(0xFF1E293B) : const Color(0xFFF8FAFC),
+                        side: BorderSide(
+                          color: _filter == f
+                              ? (isDark ? const Color(0xFF3B82F6) : const Color(0xFF2563EB))
+                              : border,
+                        ),
                         onSelected: (_) => setState(() => _filter = f),
                       ),
                   ],
@@ -219,6 +237,10 @@ class _PharmacyStockViewState extends State<PharmacyStockView> {
               if (widget.canManage)
                 FilledButton.icon(
                   key: const Key('stock-receive'),
+                  style: FilledButton.styleFrom(
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  ),
                   icon: const Icon(LucideIcons.plus, size: 16),
                   label: const Text('Receive stock'),
                   onPressed: () => _receive(null),
@@ -230,11 +252,38 @@ class _PharmacyStockViewState extends State<PharmacyStockView> {
             key: const Key('stock-search'),
             controller: _search,
             onChanged: (_) => setState(() {}),
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               hintText: 'Search by product, code or batch...',
-              prefixIcon: Icon(LucideIcons.search, size: 18, color: Colors.grey),
-              border: OutlineInputBorder(),
-              isDense: true,
+              hintStyle: TextStyle(
+                color: isDark ? const Color(0xFF64748B) : const Color(0xFF94A3B8),
+                fontSize: 13.5,
+              ),
+              prefixIcon: Icon(
+                LucideIcons.search,
+                size: 18,
+                color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+              ),
+              suffixIcon: _search.text.isEmpty
+                  ? null
+                  : IconButton(
+                      icon: const Icon(LucideIcons.x, size: 16, color: Colors.grey),
+                      onPressed: () => setState(_search.clear),
+                    ),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              filled: true,
+              fillColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+                borderSide: BorderSide(color: border),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+                borderSide: BorderSide(color: border),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+                borderSide: const BorderSide(color: Color(0xFF0284C7), width: 1.5),
+              ),
             ),
           ),
           const Divider(height: 32),
@@ -260,11 +309,21 @@ class _PharmacyStockViewState extends State<PharmacyStockView> {
     return Container(
       key: ValueKey('stock-product-${p.id}'),
       margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF1E293B) : Colors.white,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: s.belowReorder ? _amber : border),
+        border: Border.all(
+          color: s.belowReorder ? _amber : (s.hasExpired ? _red : border),
+          width: s.belowReorder || s.hasExpired ? 1.5 : 1,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withAlpha(isDark ? 60 : 10),
+            blurRadius: 4,
+            offset: const Offset(0, 1),
+          ),
+        ],
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,

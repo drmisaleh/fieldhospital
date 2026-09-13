@@ -56,4 +56,55 @@ void main() {
       registry.unregisterProvider('custom_view_key');
     });
   });
+
+  group('CommandPaletteTriggerButton tests', () {
+    testWidgets('renders minimalist pill trigger with minimal: true', (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: CommandPaletteTriggerButton(minimal: true),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(CommandPaletteTriggerButton), findsOneWidget);
+      expect(find.byType(Tooltip), findsWidgets);
+      expect(find.byIcon(Icons.search), findsNothing); // Uses LucideIcons.search
+      // Does not render bulky placeholder in minimal mode
+      expect(find.text('Search or command...'), findsNothing);
+    });
+
+    testWidgets('renders full-sized trigger by default with placeholder', (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: CommandPaletteTriggerButton(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(CommandPaletteTriggerButton), findsOneWidget);
+      expect(find.text('Search or command...'), findsOneWidget);
+    });
+
+    testWidgets('respects showHeaderButton toggle', (tester) async {
+      CommandPaletteConfig.setShowHeaderButton(false);
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: CommandPaletteTriggerButton(minimal: true),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(InkWell), findsNothing);
+
+      CommandPaletteConfig.setShowHeaderButton(true);
+      await tester.pumpAndSettle();
+      expect(find.byType(InkWell), findsOneWidget);
+    });
+  });
 }

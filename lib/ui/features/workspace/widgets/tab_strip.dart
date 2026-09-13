@@ -130,8 +130,9 @@ class TabStrip extends StatelessWidget {
                       onPressed: () => _confirmCloseAll(context, tabsCtrl),
                     ),
                   if (showCommandPalette) ...[
-                    const SizedBox(width: 8),
-                    const CommandPaletteTriggerButton(width: 180),
+                    const SizedBox(width: 4),
+                    const CommandPaletteTriggerButton(minimal: true),
+                    const SizedBox(width: 2),
                   ],
                   const NotificationBell(),
                 ],

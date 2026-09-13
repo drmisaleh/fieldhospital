@@ -393,5 +393,95 @@ void main() {
       expect(submitted.single.medicationName, 'Omeprazole');
       expect(submitted.single.drugProductId, isNull);
     });
+
+    testWidgets('picking a simple product auto-fills dose from strength', (tester) async {
+      final submitted = await pumpForm(tester);
+      await pick(tester, 'parac', 'dp_pct'); // Paracetamol 500 mg tablet
+      await activate(tester);
+      expect(submitted.single.dose, '500');
+      expect(submitted.single.unit, 'mg');
+    });
+
+    testWidgets('picking a concentration product computes total dose', (tester) async {
+      final submitted = await pumpForm(tester);
+      await pick(tester, 'morph', 'dp_mor'); // Morphine 10 mg/mL (1 mL)
+      await activate(tester);
+      expect(submitted.single.dose, '10');
+      expect(submitted.single.unit, 'mg');
+    });
+  });
+
+  group('DrugProduct.parseStrength', () {
+    test('returns dose for simple strength matching doseUnit', () {
+      final r = DrugProduct.parseStrength('500 mg', 'mg');
+      expect(r, isNotNull);
+      expect(r!.dose, '500');
+      expect(r.unit, 'mg');
+      expect(r.diluentVolumeMl, isNull);
+    });
+
+    test('handles decimal doses', () {
+      final r = DrugProduct.parseStrength('2.5 mg', 'mg');
+      expect(r, isNotNull);
+      expect(r!.dose, '2.5');
+    });
+
+    test('parses infusion concentration with diluent volume', () {
+      final r = DrugProduct.parseStrength('500 mg/100 mL', 'mg');
+      expect(r, isNotNull);
+      expect(r!.dose, '500');
+      expect(r.unit, 'mg');
+      expect(r.diluentVolumeMl, 100);
+    });
+
+    test('parses g-based infusion concentration', () {
+      final r = DrugProduct.parseStrength('1 g/100 mL', 'g');
+      expect(r, isNotNull);
+      expect(r!.dose, '1');
+      expect(r.unit, 'g');
+      expect(r.diluentVolumeMl, 100);
+    });
+
+    test('computes total dose for concentration with volume', () {
+      final r = DrugProduct.parseStrength('40 mg/mL (2 mL)', 'mg');
+      expect(r, isNotNull);
+      expect(r!.dose, '80');
+      expect(r.unit, 'mg');
+      expect(r.diluentVolumeMl, isNull);
+    });
+
+    test('returns primary ingredient dose for compound', () {
+      final r = DrugProduct.parseStrength('500 mg + 125 mg', 'mg');
+      expect(r, isNotNull);
+      expect(r!.dose, '500');
+      expect(r.unit, 'mg');
+      expect(r.diluentVolumeMl, isNull);
+    });
+
+    test('parses dual-unit notation', () {
+      final r = DrugProduct.parseStrength('600 mg (1 MU)', 'mg');
+      expect(r, isNotNull);
+      expect(r!.dose, '600');
+      expect(r.unit, 'mg');
+    });
+
+    test('returns null when parsed unit does not match doseUnit', () {
+      expect(DrugProduct.parseStrength('500 mg', 'g'), isNull);
+      expect(DrugProduct.parseStrength('1 g', 'mg'), isNull);
+    });
+
+    test('returns null for per-dose inhaler strengths', () {
+      expect(DrugProduct.parseStrength('100 mcg/dose', 'puffs'), isNull);
+    });
+
+    test('returns null for empty or whitespace-only strength', () {
+      expect(DrugProduct.parseStrength('', 'mg'), isNull);
+      expect(DrugProduct.parseStrength('   ', 'mg'), isNull);
+    });
+
+    test('returns null for unrecognized formats', () {
+      expect(DrugProduct.parseStrength('as needed', 'mg'), isNull);
+      expect(DrugProduct.parseStrength('PRN', 'mg'), isNull);
+    });
   });
 }

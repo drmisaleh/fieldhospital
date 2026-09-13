@@ -21,4 +21,8 @@ class CommandPaletteConfig {
   static void setEnabled(bool enabled) {
     isEnabled.value = enabled;
   }
+
+  static void setShowHeaderButton(bool show) {
+    showHeaderButton.value = show;
+  }
 }

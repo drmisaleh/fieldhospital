@@ -119,7 +119,16 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> with TickerProvid
       if (!_tabCtrl.indexIsChanging) {
         final next = _PortalView.values[_tabCtrl.index];
         setState(() {});
-        context.go('${Routes.PHARMACY_PORTAL}/${next.slug}');
+        final router = GoRouter.maybeOf(context);
+        if (router != null) {
+          final target = '${Routes.PHARMACY_PORTAL}/${next.slug}';
+          try {
+            final match = router.configuration.findMatch(Uri.parse(target));
+            if (match.isNotEmpty && !match.isError) {
+              context.go(target);
+            }
+          } catch (_) {}
+        }
       }
     });
     _ctrl = Get.isRegistered<PharmacyController>()
@@ -212,6 +221,71 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> with TickerProvid
                 : '${_qty(request.quantity)} ${request.unit} of ${order.medicationName} dispensed.'));
   }
 
+  Widget _metricPill({
+    required String label,
+    required String value,
+    required IconData icon,
+    required Color color,
+    required bool isDark,
+    bool isAlert = false,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF1E293B) : Colors.white,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: isAlert ? color.withAlpha(isDark ? 160 : 120) : (isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0)),
+          width: isAlert ? 1.5 : 1,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: isDark ? Colors.black.withAlpha(50) : const Color(0xFF64748B).withAlpha(15),
+            blurRadius: 4,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(6),
+            decoration: BoxDecoration(
+              color: color.withAlpha(isDark ? 40 : 22),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(icon, size: 14, color: color),
+          ),
+          const SizedBox(width: 10),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                value,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.bold,
+                  color: isAlert ? color : (isDark ? Colors.white : const Color(0xFF0F172A)),
+                  height: 1.1,
+                ),
+              ),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w500,
+                  color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -221,64 +295,241 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> with TickerProvid
     return Obx(() {
       final names = {for (final p in _patients.patients) p.id: p.name};
       final encounters = _patients.allEncounters.toList();
+      final allItems = PharmacyQueue.build(
+        orders: _ctrl.activeOrders,
+        patientNames: names,
+        encounters: encounters,
+        products: _patients.drugProducts,
+      );
+      final totalActive = allItems.length;
+      final pendingVerify = allItems.where((i) => i.order.isLive && i.order.verificationStatus == VerificationStatus.pending).length;
+      final urgentCount = allItems.where((i) => i.order.isLive && i.priorityRank <= 1).length;
+      final returnCount = allItems.where((i) => i.toReturn).length;
 
       return Padding(
         padding: const EdgeInsets.all(24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('Pharmacy Portal', style: theme.textTheme.headlineMedium),
-            const SizedBox(height: 8),
-            const Text(
-              'Every active prescription in the hospital, most urgent first: check it, supply the ward, '
-              'and take back what is no longer needed. Nothing here stops a dose being given.',
-              style: TextStyle(color: Colors.grey),
-            ),
-            const SizedBox(height: 16),
-            TabBar(
-              controller: _tabCtrl,
-              isScrollable: true,
-              tabs: const [
-                Tab(text: 'Queue'),
-                Tab(text: 'Discharges'),
-                Tab(text: 'Stock'),
-                Tab(text: 'Reports'),
-                Tab(text: 'Dispensing log'),
-                Tab(text: 'Formulary'),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF0284C7).withAlpha(isDark ? 45 : 24),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: const Color(0xFF0284C7).withAlpha(isDark ? 80 : 40),
+                    ),
+                  ),
+                  child: const Icon(LucideIcons.pill, color: Color(0xFF0284C7), size: 26),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Text(
+                            'Pharmacy Portal',
+                            style: theme.textTheme.headlineMedium?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.5,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF10B981).withAlpha(isDark ? 36 : 22),
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(color: const Color(0xFF10B981).withAlpha(isDark ? 80 : 50)),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  width: 7,
+                                  height: 7,
+                                  decoration: const BoxDecoration(
+                                    color: Color(0xFF10B981),
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                const Text(
+                                  'DISPENSARY ACTIVE',
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 0.5,
+                                    color: Color(0xFF10B981),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Every active prescription in the hospital, most urgent first: check it, supply the ward, '
+                        'and take back what is no longer needed. Nothing here stops a dose being given.',
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ],
             ),
             const SizedBox(height: 16),
+            Wrap(
+              spacing: 12,
+              runSpacing: 10,
+              children: [
+                _metricPill(
+                  label: 'Prescription Queue',
+                  value: '$totalActive',
+                  icon: LucideIcons.clipboardList,
+                  color: const Color(0xFF0284C7),
+                  isDark: isDark,
+                ),
+                _metricPill(
+                  label: 'Needs Verification',
+                  value: '$pendingVerify',
+                  icon: LucideIcons.shieldAlert,
+                  color: pendingVerify > 0 ? const Color(0xFFF59E0B) : const Color(0xFF64748B),
+                  isDark: isDark,
+                  isAlert: pendingVerify > 0,
+                ),
+                _metricPill(
+                  label: 'STAT / Urgent',
+                  value: '$urgentCount',
+                  icon: LucideIcons.zap,
+                  color: urgentCount > 0 ? const Color(0xFFEF4444) : const Color(0xFF64748B),
+                  isDark: isDark,
+                  isAlert: urgentCount > 0,
+                ),
+                _metricPill(
+                  label: 'Ward Returns',
+                  value: '$returnCount',
+                  icon: LucideIcons.undo2,
+                  color: returnCount > 0 ? const Color(0xFF3B82F6) : const Color(0xFF64748B),
+                  isDark: isDark,
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Container(
+              decoration: BoxDecoration(
+                color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: border),
+              ),
+              padding: const EdgeInsets.all(4),
+              child: TabBar(
+                controller: _tabCtrl,
+                isScrollable: true,
+                tabAlignment: TabAlignment.start,
+                indicatorSize: TabBarIndicatorSize.tab,
+                dividerColor: Colors.transparent,
+                labelColor: isDark ? Colors.white : const Color(0xFF0F172A),
+                unselectedLabelColor: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+                labelStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                unselectedLabelStyle: const TextStyle(fontWeight: FontWeight.w500, fontSize: 13),
+                indicator: BoxDecoration(
+                  color: isDark ? const Color(0xFF1E293B) : Colors.white,
+                  borderRadius: BorderRadius.circular(9),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withAlpha(isDark ? 80 : 15),
+                      blurRadius: 4,
+                      offset: const Offset(0, 1),
+                    ),
+                  ],
+                ),
+                tabs: const [
+                  Tab(text: 'Queue'),
+                  Tab(text: 'Discharges'),
+                  Tab(text: 'Stock'),
+                  Tab(text: 'Reports'),
+                  Tab(text: 'Dispensing log'),
+                  Tab(text: 'Formulary'),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
             Expanded(
               child: TabBarView(
                 controller: _tabCtrl,
                 children: [
                   SingleChildScrollView(
+                    padding: const EdgeInsets.only(top: 8, bottom: 24),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: _queue(context, names, encounters, isDark, border),
                     ),
                   ),
-                  PharmacyDischargesView(
-                    canDispense: _canDispense,
-                    onTakeHome: (order, product) => _takeHome(context, order, product),
+                  SingleChildScrollView(
+                    padding: const EdgeInsets.only(top: 8, bottom: 24),
+                    child: PharmacyDischargesView(
+                      canDispense: _canDispense,
+                      onTakeHome: (order, product) => _takeHome(context, order, product),
+                    ),
                   ),
-                  PharmacyStockView(canManage: _canManageStock, loadWitnesses: _witnesses),
-                  const PharmacyReportsView(),
-                  _log(names, encounters, isDark, border),
-                  DefaultTabController(
-                    length: 2,
-                    child: Column(
-                      children: [
-                        const TabBar(tabs: [Tab(text: 'Drugs'), Tab(text: 'Fluids')]),
-                        Expanded(
-                          child: TabBarView(
-                            children: [
-                              SingleChildScrollView(child: const DrugFormularyPanel()),
-                              SingleChildScrollView(child: const FluidFormularyPanel()),
-                            ],
+                  SingleChildScrollView(
+                    padding: const EdgeInsets.only(top: 8, bottom: 24),
+                    child: PharmacyStockView(canManage: _canManageStock, loadWitnesses: _witnesses),
+                  ),
+                  const Padding(
+                    padding: EdgeInsets.only(top: 8, bottom: 24),
+                    child: PharmacyReportsView(),
+                  ),
+                  SingleChildScrollView(
+                    padding: const EdgeInsets.only(top: 8, bottom: 24),
+                    child: _log(names, encounters, isDark, border),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8, bottom: 24),
+                    child: DefaultTabController(
+                      length: 2,
+                      child: Column(
+                        children: [
+                          Container(
+                            decoration: BoxDecoration(
+                              color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: border),
+                            ),
+                            padding: const EdgeInsets.all(3),
+                            child: TabBar(
+                              indicatorSize: TabBarIndicatorSize.tab,
+                              dividerColor: Colors.transparent,
+                              labelColor: isDark ? Colors.white : const Color(0xFF0F172A),
+                              unselectedLabelColor: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+                              indicator: BoxDecoration(
+                                color: isDark ? const Color(0xFF1E293B) : Colors.white,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              tabs: const [Tab(text: 'Drugs'), Tab(text: 'Fluids')],
+                            ),
                           ),
-                        ),
-                      ],
+                          const SizedBox(height: 12),
+                          Expanded(
+                            child: TabBarView(
+                              children: [
+                                SingleChildScrollView(child: const DrugFormularyPanel()),
+                                SingleChildScrollView(child: const FluidFormularyPanel()),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ],
@@ -313,9 +564,24 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> with TickerProvid
           for (final f in PharmacyQueueFilter.values)
             ChoiceChip(
               key: Key('pharmacy-filter-${f.name}'),
-              label: Text('${f.label} (${counts[f]})', style: const TextStyle(fontSize: 12)),
+              label: Text(
+                '${f.label} (${counts[f]})',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: _filter == f ? FontWeight.w700 : FontWeight.w500,
+                  color: _filter == f
+                      ? (isDark ? const Color(0xFF60A5FA) : const Color(0xFF1D4ED8))
+                      : (isDark ? const Color(0xFFCBD5E1) : const Color(0xFF475569)),
+                ),
+              ),
               selected: _filter == f,
-              selectedColor: const Color(0xFFEDE9FE),
+              selectedColor: isDark ? const Color(0xFF1E3A5F) : const Color(0xFFEFF6FF),
+              backgroundColor: isDark ? const Color(0xFF1E293B) : const Color(0xFFF8FAFC),
+              side: BorderSide(
+                color: _filter == f
+                    ? (isDark ? const Color(0xFF3B82F6) : const Color(0xFF2563EB))
+                    : border,
+              ),
               onSelected: (_) => setState(() => _filter = f),
             ),
         ],
@@ -327,7 +593,15 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> with TickerProvid
         onChanged: (_) => setState(() {}),
         decoration: InputDecoration(
           hintText: 'Search by drug, patient, ward or ICRC ID...',
-          prefixIcon: const Icon(LucideIcons.search, size: 18, color: Colors.grey),
+          hintStyle: TextStyle(
+            color: isDark ? const Color(0xFF64748B) : const Color(0xFF94A3B8),
+            fontSize: 13.5,
+          ),
+          prefixIcon: Icon(
+            LucideIcons.search,
+            size: 18,
+            color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+          ),
           suffixIcon: _search.text.isEmpty
               ? null
               : IconButton(
@@ -345,9 +619,13 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> with TickerProvid
             borderRadius: BorderRadius.circular(10),
             borderSide: BorderSide(color: border),
           ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: Color(0xFF0284C7), width: 1.5),
+          ),
         ),
       ),
-      const Divider(height: 36),
+      const Divider(height: 32),
       if (!_ctrl.loaded.value)
         const Padding(
           padding: EdgeInsets.all(32),
@@ -387,12 +665,21 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> with TickerProvid
       );
 
   Widget _badge(String text, Color color) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
         decoration: BoxDecoration(
           color: color.withAlpha(28),
-          borderRadius: BorderRadius.circular(4),
+          borderRadius: BorderRadius.circular(5),
+          border: Border.all(color: color.withAlpha(70), width: 0.8),
         ),
-        child: Text(text, style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: color)),
+        child: Text(
+          text,
+          style: TextStyle(
+            fontSize: 10.5,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 0.3,
+            color: color,
+          ),
+        ),
       );
 
   Widget? _verificationBadge(PharmacyQueueItem item) {
@@ -458,13 +745,23 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> with TickerProvid
     final checkLine = _checkLine(o);
     final supplyLine = _supplyLine(o);
     final busy = _busy.contains(o.id);
-    final muted = TextStyle(fontSize: 12, color: isDark ? Colors.white54 : Colors.grey.shade600);
+    final muted = TextStyle(fontSize: 12, color: isDark ? Colors.white60 : Colors.grey.shade600);
     final details = [
       item.patientName,
       if (item.location.isNotEmpty) item.location,
       if (!o.isLive) 'stopped (${o.status.displayName.toLowerCase()})',
       'ordered ${DateFormat('d MMM, HH:mm').format(o.createdAt)}',
     ].join('  ·  ');
+
+    final isStat = item.priorityRank <= 1;
+    final accentColor = isStat
+        ? const Color(0xFFEF4444)
+        : (item.toReturn
+            ? const Color(0xFF3B82F6)
+            : (item.awaitsPharmacy
+                ? const Color(0xFFF59E0B)
+                : (item.priorityRank == 2 ? const Color(0xFFF59E0B) : border)));
+
     return Container(
       key: ValueKey('pharmacy-order-${o.id}'),
       margin: const EdgeInsets.only(bottom: 12),
@@ -473,9 +770,16 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> with TickerProvid
         color: isDark ? const Color(0xFF1E293B) : Colors.white,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: item.priorityRank <= 1 ? const Color(0xFFF59E0B) : border,
-          width: item.priorityRank <= 1 ? 1.5 : 1,
+          color: accentColor,
+          width: isStat ? 2 : 1,
         ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withAlpha(isDark ? 60 : 10),
+            blurRadius: 4,
+            offset: const Offset(0, 1),
+          ),
+        ],
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -489,7 +793,10 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> with TickerProvid
                   runSpacing: 4,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Text(o.medicationName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                    Text(
+                      o.medicationName,
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5),
+                    ),
                     if (priority != null)
                       _badge(priority, item.priorityRank <= 1 ? const Color(0xFFDC2626) : const Color(0xFFD97706)),
                     ?verification,
@@ -501,48 +808,121 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> with TickerProvid
                     if (!item.isInFormulary) _badge('NOT IN FORMULARY', const Color(0xFF7C3AED)),
                   ],
                 ),
-                const SizedBox(height: 4),
-                Text(item.regimen, style: const TextStyle(fontSize: 13)),
-                const SizedBox(height: 4),
-                Text(details, style: muted),
+                Container(
+                  margin: const EdgeInsets.only(top: 8, bottom: 6),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: isDark ? const Color(0xFF0F172A).withAlpha(160) : const Color(0xFFF8FAFC),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0)),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(LucideIcons.clock, size: 13, color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B)),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          item.regimen,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: isDark ? const Color(0xFFE2E8F0) : const Color(0xFF1E293B),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  child: Text(details, style: muted),
+                ),
                 if (o.indication != null && o.indication!.trim().isNotEmpty)
-                  Text('Indication: ${o.indication}', style: muted),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text('Indication: ${o.indication}', style: muted),
+                  ),
                 if (supplyLine != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 4),
-                    child: Text(supplyLine, key: ValueKey('pharmacy-supply-${o.id}'), style: muted),
+                    child: Row(
+                      children: [
+                        Icon(LucideIcons.packageCheck, size: 13, color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B)),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(supplyLine, key: ValueKey('pharmacy-supply-${o.id}'), style: muted),
+                        ),
+                      ],
+                    ),
                   ),
                 if (checkLine != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Text(
-                      checkLine,
-                      key: ValueKey('pharmacy-check-${o.id}'),
-                      style: muted.copyWith(
-                        color: item.isQueried ? const Color(0xFFBE123C) : null,
-                        fontStyle: FontStyle.italic,
+                  Container(
+                    margin: const EdgeInsets.only(top: 8),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: (item.isQueried ? const Color(0xFFEF4444) : const Color(0xFF10B981))
+                          .withAlpha(isDark ? 30 : 15),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(
+                        color: (item.isQueried ? const Color(0xFFEF4444) : const Color(0xFF10B981))
+                            .withAlpha(isDark ? 80 : 40),
                       ),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          item.isQueried ? LucideIcons.helpCircle : LucideIcons.checkCircle2,
+                          size: 14,
+                          color: item.isQueried ? const Color(0xFFEF4444) : const Color(0xFF10B981),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            checkLine,
+                            key: ValueKey('pharmacy-check-${o.id}'),
+                            style: muted.copyWith(
+                              color: item.isQueried
+                                  ? (isDark ? const Color(0xFFFCA5A5) : const Color(0xFFB91C1C))
+                                  : (isDark ? const Color(0xFF86EFAC) : const Color(0xFF15803D)),
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
               ],
             ),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 14),
           Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               if (_canVerify && item.awaitsPharmacy) ...[
                 FilledButton.icon(
                   key: ValueKey('pharmacy-verify-${o.id}'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF10B981),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  ),
                   onPressed: busy ? null : () => _record(o, VerificationStatus.verified),
-                  icon: const Icon(LucideIcons.check, size: 16),
-                  label: const Text('Verify'),
+                  icon: const Icon(LucideIcons.check, size: 15),
+                  label: const Text('Verify', style: TextStyle(fontWeight: FontWeight.bold)),
                 ),
                 const SizedBox(height: 6),
                 OutlinedButton.icon(
                   key: ValueKey('pharmacy-query-${o.id}'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: const Color(0xFFEF4444),
+                    side: BorderSide(color: const Color(0xFFEF4444).withAlpha(isDark ? 140 : 100)),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  ),
                   onPressed: busy ? null : () => _query(context, o),
-                  icon: const Icon(LucideIcons.messageSquare, size: 16),
+                  icon: const Icon(LucideIcons.messageSquare, size: 15),
                   label: Text(item.isQueried ? 'Query again' : 'Query'),
                 ),
                 const SizedBox(height: 6),
@@ -550,25 +930,42 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> with TickerProvid
               if (_canDispense && o.isLive) ...[
                 OutlinedButton.icon(
                   key: ValueKey('pharmacy-dispense-${o.id}'),
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  ),
                   onPressed: busy ? null : () => _dispense(context, item, returning: false),
-                  icon: const Icon(LucideIcons.package, size: 16),
-                  label: Text(o.supply?.lastDispensedAt == null ? 'Dispense' : 'Refill'),
+                  icon: const Icon(LucideIcons.package, size: 15),
+                  label: Text(
+                    o.supply?.lastDispensedAt == null ? 'Dispense' : 'Refill',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
                 ),
                 const SizedBox(height: 6),
               ],
               if (_canDispense && (o.supply?.hasStock ?? false)) ...[
                 OutlinedButton.icon(
                   key: ValueKey('pharmacy-return-${o.id}'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: const Color(0xFF3B82F6),
+                    side: BorderSide(color: const Color(0xFF3B82F6).withAlpha(isDark ? 140 : 100)),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  ),
                   onPressed: busy ? null : () => _dispense(context, item, returning: true),
-                  icon: const Icon(LucideIcons.undo2, size: 16),
+                  icon: const Icon(LucideIcons.undo2, size: 15),
                   label: const Text('Return'),
                 ),
                 const SizedBox(height: 6),
               ],
               TextButton.icon(
                 key: ValueKey('pharmacy-open-${o.id}'),
-                icon: const Icon(LucideIcons.externalLink, size: 16),
-                label: const Text('Open chart'),
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                ),
+                icon: const Icon(LucideIcons.externalLink, size: 14),
+                label: const Text('Open chart', style: TextStyle(fontSize: 12)),
                 onPressed: () => context.go(AppLinks.encounter(o.encounterId, tab: EncounterTab.medications)),
               ),
             ],
@@ -618,36 +1015,71 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> with TickerProvid
     ].join('\n');
 
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(22),
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF1E293B) : Colors.white,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: border),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withAlpha(isDark ? 80 : 15),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              IconButton(
-                key: const Key('pharmacy-log-prev'),
-                tooltip: 'Previous day',
-                icon: const Icon(LucideIcons.chevronLeft, size: 18),
-                onPressed: () => _ctrl.showLogFor(day.subtract(const Duration(days: 1))),
+              Container(
+                decoration: BoxDecoration(
+                  color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: border),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      key: const Key('pharmacy-log-prev'),
+                      tooltip: 'Previous day',
+                      icon: const Icon(LucideIcons.chevronLeft, size: 18),
+                      onPressed: () => _ctrl.showLogFor(day.subtract(const Duration(days: 1))),
+                    ),
+                    IconButton(
+                      key: const Key('pharmacy-log-next'),
+                      tooltip: 'Next day',
+                      icon: const Icon(LucideIcons.chevronRight, size: 18),
+                      onPressed: isToday ? null : () => _ctrl.showLogFor(day.add(const Duration(days: 1))),
+                    ),
+                  ],
+                ),
               ),
+              const SizedBox(width: 14),
               Expanded(
-                child: Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                child: Row(
+                  children: [
+                    const Icon(LucideIcons.calendar, size: 18, color: Color(0xFF0284C7)),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        title,
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              IconButton(
-                key: const Key('pharmacy-log-next'),
-                tooltip: 'Next day',
-                icon: const Icon(LucideIcons.chevronRight, size: 18),
-                onPressed: isToday ? null : () => _ctrl.showLogFor(day.add(const Duration(days: 1))),
-              ),
-              TextButton.icon(
+              FilledButton.tonalIcon(
                 key: const Key('pharmacy-log-copy'),
-                icon: const Icon(LucideIcons.copy, size: 16),
+                icon: const Icon(LucideIcons.copy, size: 15),
                 label: const Text('Copy text'),
+                style: FilledButton.styleFrom(
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                ),
                 onPressed: () {
                   Clipboard.setData(ClipboardData(text: plainText));
                   _toast('Dispensing log copied.');
@@ -655,36 +1087,92 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> with TickerProvid
               ),
             ],
           ),
-          const Divider(height: 24),
+          const Divider(height: 32),
           if (_ctrl.dayEvents.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 24),
-              child: Text('Nothing was dispensed or returned on this day.', style: TextStyle(color: Colors.grey)),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 40),
+              child: Center(
+                child: Column(
+                  children: [
+                    Icon(LucideIcons.fileClock, size: 36, color: Colors.grey.withAlpha(120)),
+                    const SizedBox(height: 10),
+                    const Text(
+                      'Nothing was dispensed or returned on this day.',
+                      style: TextStyle(color: Colors.grey, fontSize: 13.5),
+                    ),
+                  ],
+                ),
+              ),
             )
           else
             for (final ward in wards) ...[
-              Padding(
-                padding: const EdgeInsets.only(top: 8, bottom: 4),
-                child: Text(
-                  '${ward.toUpperCase()} (${groups[ward]!.length})',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: 0.5,
-                    color: isDark ? Colors.white54 : const Color(0xFF64748B),
-                  ),
+              Container(
+                margin: const EdgeInsets.only(top: 12, bottom: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: isDark ? const Color(0xFF334155) : const Color(0xFFF1F5F9),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(LucideIcons.building, size: 13, color: Color(0xFF64748B)),
+                    const SizedBox(width: 6),
+                    Text(
+                      '${ward.toUpperCase()} (${groups[ward]!.length})',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.5,
+                        color: isDark ? Colors.white70 : const Color(0xFF475569),
+                      ),
+                    ),
+                  ],
                 ),
               ),
               for (final e in groups[ward]!)
-                Padding(
+                Container(
                   key: ValueKey('dispense-event-${e.id}'),
-                  padding: const EdgeInsets.symmetric(vertical: 3),
-                  child: Text(
-                    _eventLine(e, names, encounterById[e.encounterId]),
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: e.kind == DispenseKind.returned ? const Color(0xFF2563EB) : null,
-                    ),
+                  margin: const EdgeInsets.symmetric(vertical: 3),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: (e.kind == DispenseKind.returned ? const Color(0xFF3B82F6) : Colors.transparent)
+                        .withAlpha(isDark ? 20 : 10),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(4),
+                        decoration: BoxDecoration(
+                          color: (e.kind == DispenseKind.returned
+                                  ? const Color(0xFF3B82F6)
+                                  : const Color(0xFF10B981))
+                              .withAlpha(isDark ? 40 : 25),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          e.kind == DispenseKind.returned ? LucideIcons.undo2 : LucideIcons.check,
+                          size: 11,
+                          color: e.kind == DispenseKind.returned
+                              ? const Color(0xFF3B82F6)
+                              : const Color(0xFF10B981),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          _eventLine(e, names, encounterById[e.encounterId]),
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                            color: e.kind == DispenseKind.returned
+                                ? const Color(0xFF2563EB)
+                                : (isDark ? const Color(0xFFE2E8F0) : const Color(0xFF1E293B)),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
             ],

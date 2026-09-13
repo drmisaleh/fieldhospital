@@ -95,6 +95,11 @@ class _UnifiedMedicationFormDialogState
   DrugProduct? _selectedDrug;
   String? _drugProductId;
   String? _linkedName;
+
+  // Diluent volume parsed from infusion-concentration strengths like
+  // "500 mg/100 mL". Threaded through to _buildResultingOrder so new orders
+  // carry the diluent without a separate form field.
+  double? _parsedDiluentVolumeMl;
   late TextEditingController _doseController;
   late TextEditingController _unitController;
   late TextEditingController _durationController;
@@ -656,7 +661,7 @@ class _UnifiedMedicationFormDialogState
       // taken from a catalogue preset such as Maintenance 0.9% Saline.
       therapyCategory: orig?.therapyCategory ?? _catalogTherapy(medName),
       fluidProfile: orig != null ? orig.fluidProfile : _catalogFluidProfile(medName),
-      diluentVolumeMl: orig?.diluentVolumeMl,
+      diluentVolumeMl: _parsedDiluentVolumeMl ?? orig?.diluentVolumeMl,
       parentOrderId: parentId,
       version: version,
     );
@@ -672,10 +677,18 @@ class _UnifiedMedicationFormDialogState
 
   static String _fmtNum(double v) => v == v.roundToDouble() ? v.toInt().toString() : v.toString();
 
-  /// Prescribes [p]: its label as the name, its dose unit and default route,
-  /// and its daily ceiling as the PRN limit. A different drug, so the last
-  /// one's ceiling and infusion guardrails go, as in [_applyCatalogItem].
+  /// Prescribes [p]: its label as the name, its dose unit, default route,
+  /// a dose parsed from strength when unambiguous, and its daily ceiling
+  /// as the PRN limit. Infusion-concentration strengths also set the
+  /// diluent volume. A different drug, so the last one's ceiling and
+  /// infusion guardrails go, as in [_applyCatalogItem].
   void _applyDrugProduct(DrugProduct p) {
+    // Parse strength into dose/unit/diluent before setState so the values
+    // are available synchronously inside the state callback.
+    final parsed = _scheduleType != MedicationScheduleType.continuous
+        ? DrugProduct.parseStrength(p.strength, p.doseUnit)
+        : null;
+
     setState(() {
       _selectedDrug = p;
       _drugProductId = p.id;
@@ -692,6 +705,17 @@ class _UnifiedMedicationFormDialogState
       _titrationTargetController.text = '';
       _minRateController.text = '';
       _maxRateController.text = '';
+
+      // Auto-fill dose from strength when parseable. Concentrations compute
+      // total dose (mg/mL × mL). Compounds use the primary ingredient's dose.
+      // Continuous infusions are excluded — their dose semantics differ.
+      if (parsed != null) {
+        _doseController.text = parsed.dose;
+        if (_units.contains(parsed.unit)) _unitController.text = parsed.unit;
+        _parsedDiluentVolumeMl = parsed.diluentVolumeMl;
+      } else {
+        _parsedDiluentVolumeMl = null;
+      }
     });
   }
 

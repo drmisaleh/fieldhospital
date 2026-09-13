@@ -12,11 +12,15 @@ import 'command_palette_dialog.dart';
 class CommandPaletteTriggerButton extends StatelessWidget {
   final double? width;
   final String? placeholder;
+  final bool minimal;
+  final bool iconOnly;
 
   const CommandPaletteTriggerButton({
     super.key,
     this.width,
     this.placeholder,
+    this.minimal = false,
+    this.iconOnly = false,
   });
 
   @override
@@ -32,51 +36,34 @@ class CommandPaletteTriggerButton extends StatelessWidget {
 
       final isApple = !kIsWeb && (Platform.isMacOS || Platform.isIOS);
       final shortcutLabel = isApple ? '⌘K' : 'Ctrl+K';
+      final tooltip = 'Search or command ($shortcutLabel)';
 
-      return InkWell(
-        onTap: () => showCommandPalette(context),
-        borderRadius: BorderRadius.circular(10),
-        child: Container(
-          width: width ?? 240,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: BoxDecoration(
-            color: isDark
-                ? const Color(0xFF1E293B)
-                : const Color(0xFFF1F5F9),
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: isDark
-                  ? const Color(0xFF334155)
-                  : const Color(0xFFCBD5E1),
-              width: 0.8,
-            ),
-          ),
-          child: Row(
-            children: [
-              Icon(
-                LucideIcons.search,
-                size: 15,
-                color: isDark ? Colors.white54 : const Color(0xFF64748B),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  placeholder ?? 'Search or command...',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    color: isDark ? Colors.white54 : const Color(0xFF64748B),
-                    fontWeight: FontWeight.w500,
-                  ),
-                  overflow: TextOverflow.ellipsis,
+      if (minimal) {
+        final isNarrow = MediaQuery.sizeOf(context).width < 500;
+        final showIconOnly = iconOnly || isNarrow;
+
+        return Tooltip(
+          message: tooltip,
+          waitDuration: const Duration(milliseconds: 300),
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: () => showCommandPalette(context),
+              borderRadius: BorderRadius.circular(6),
+              hoverColor: isDark
+                  ? Colors.white.withAlpha(18)
+                  : Colors.black.withAlpha(10),
+              child: Container(
+                height: 28,
+                padding: EdgeInsets.symmetric(
+                  horizontal: showIconOnly ? 7 : 8,
+                  vertical: 3,
                 ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
                 decoration: BoxDecoration(
                   color: isDark
-                      ? const Color(0xFF0F172A)
-                      : Colors.white,
-                  borderRadius: BorderRadius.circular(4),
+                      ? const Color(0xFF1E293B).withAlpha(180)
+                      : const Color(0xFFF1F5F9),
+                  borderRadius: BorderRadius.circular(6),
                   border: Border.all(
                     color: isDark
                         ? const Color(0xFF334155)
@@ -84,16 +71,123 @@ class CommandPaletteTriggerButton extends StatelessWidget {
                     width: 0.8,
                   ),
                 ),
-                child: Text(
-                  shortcutLabel,
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.bold,
-                    color: isDark ? Colors.white70 : const Color(0xFF475569),
-                  ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      LucideIcons.search,
+                      size: 13.5,
+                      color: isDark ? Colors.white70 : const Color(0xFF475569),
+                    ),
+                    if (!showIconOnly) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 4.5,
+                          vertical: 1.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isDark
+                              ? const Color(0xFF0F172A)
+                              : Colors.white,
+                          borderRadius: BorderRadius.circular(4),
+                          border: Border.all(
+                            color: isDark
+                                ? const Color(0xFF334155)
+                                : const Color(0xFFCBD5E1),
+                            width: 0.6,
+                          ),
+                        ),
+                        child: Text(
+                          shortcutLabel,
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.2,
+                            color: isDark
+                                ? Colors.white70
+                                : const Color(0xFF475569),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
-            ],
+            ),
+          ),
+        );
+      }
+
+      return Tooltip(
+        message: tooltip,
+        waitDuration: const Duration(milliseconds: 500),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () => showCommandPalette(context),
+            borderRadius: BorderRadius.circular(8),
+            child: Container(
+              width: width ?? 240,
+              height: 34,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: isDark
+                    ? const Color(0xFF1E293B)
+                    : const Color(0xFFF1F5F9),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: isDark
+                      ? const Color(0xFF334155)
+                      : const Color(0xFFCBD5E1),
+                  width: 0.8,
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    LucideIcons.search,
+                    size: 14,
+                    color: isDark ? Colors.white54 : const Color(0xFF64748B),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      placeholder ?? 'Search or command...',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: isDark ? Colors.white54 : const Color(0xFF64748B),
+                        fontWeight: FontWeight.w500,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? const Color(0xFF0F172A)
+                          : Colors.white,
+                      borderRadius: BorderRadius.circular(4),
+                      border: Border.all(
+                        color: isDark
+                            ? const Color(0xFF334155)
+                            : const Color(0xFFCBD5E1),
+                        width: 0.8,
+                      ),
+                    ),
+                    child: Text(
+                      shortcutLabel,
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                        color: isDark ? Colors.white70 : const Color(0xFF475569),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
       );

@@ -52,6 +52,28 @@ enum DrugStorage {
 }
 
 /// One product in the drug formulary: a generic name in one form and
+/// Structured result of parsing a [DrugProduct.strength] string into a
+/// dose amount, unit, and optional diluent volume. Returned by
+/// [DrugProduct.parseStrength] so the prescribing form can pre-fill these
+/// fields when a clinician selects a formulary product.
+class StrengthParseResult {
+  /// The numeric dose amount, e.g. "500" or "80".
+  final String dose;
+
+  /// The matched dose unit, e.g. "mg" or "g".
+  final String unit;
+
+  /// For infusion concentrations like "500 mg/100 mL", the diluent volume.
+  /// Null for all other patterns.
+  final double? diluentVolumeMl;
+
+  const StrengthParseResult({
+    required this.dose,
+    required this.unit,
+    this.diluentVolumeMl,
+  });
+}
+
 /// strength. The same drug in a second strength is a second product.
 class DrugProduct {
   final String id;
@@ -119,6 +141,121 @@ class DrugProduct {
   static int compare(DrugProduct a, DrugProduct b) => a.sortOrder != b.sortOrder
       ? a.sortOrder.compareTo(b.sortOrder)
       : a.label.toLowerCase().compareTo(b.label.toLowerCase());
+
+  /// Structured result of parsing a [DrugProduct.strength] string into a
+  /// dose amount, unit, and optional diluent volume. Returned by
+  /// [parseStrength] so the prescribing form can pre-fill these fields
+  /// when a clinician selects a formulary product.
+  static String _fmtDoseNum(double v) =>
+      v == v.roundToDouble() ? v.toInt().toString() : v.toString();
+
+  /// Parses [strength] into a dose, unit, and optional diluent volume.
+  ///
+  /// Handles five patterns (tried most-specific first):
+  /// 1. Infusion concentration: "500 mg/100 mL" → dose 500, unit mg, diluent 100
+  /// 2. Concentration with volume: "40 mg/mL (2 mL)" → dose 80 (40×2), unit mg
+  /// 3. Compound: "500 mg + 125 mg" → dose 500 (primary ingredient), unit mg
+  /// 4. Dual-unit: "600 mg (1 MU)" → dose 600, unit mg
+  /// 5. Simple: "500 mg", "1 g" → dose 500/1, unit mg/g
+  ///
+  /// Returns null when no pattern matches or the parsed unit does not equal
+  /// [doseUnit]. Per-dose formats ("100 mcg/dose") are intentionally not
+  /// handled — they require device-specific dosing that a parser cannot infer.
+  static StrengthParseResult? parseStrength(String strength, String doseUnit) {
+    final s = strength.trim();
+    if (s.isEmpty) return null;
+    final unitLower = doseUnit.trim().toLowerCase();
+
+    // 1. Infusion concentration: "X mg/100 mL" or "X g/100 mL"
+    final infusionRe = RegExp(
+      r'^(\d+(?:\.\d+)?)\s*(mg|g|units|mcg)\s*/\s*(\d+(?:\.\d+)?)\s*mL$',
+      caseSensitive: false,
+    );
+    final infusionMatch = infusionRe.firstMatch(s);
+    if (infusionMatch != null) {
+      final parsedUnit = infusionMatch.group(2)!.toLowerCase();
+      if (parsedUnit == unitLower) {
+        return StrengthParseResult(
+          dose: infusionMatch.group(1)!,
+          unit: infusionMatch.group(2)!,
+          diluentVolumeMl: double.tryParse(infusionMatch.group(3)!),
+        );
+      }
+      return null;
+    }
+
+    // 2. Concentration with volume: "X mg/mL (Y mL)"
+    final concVolRe = RegExp(
+      r'^(\d+(?:\.\d+)?)\s*(mg|g|units|mcg)\s*/\s*mL\s*\(\s*(\d+(?:\.\d+)?)\s*mL\s*\)$',
+      caseSensitive: false,
+    );
+    final concVolMatch = concVolRe.firstMatch(s);
+    if (concVolMatch != null) {
+      final parsedUnit = concVolMatch.group(2)!.toLowerCase();
+      if (parsedUnit == unitLower) {
+        final conc = double.tryParse(concVolMatch.group(1)!) ?? 0;
+        final vol = double.tryParse(concVolMatch.group(3)!) ?? 0;
+        return StrengthParseResult(
+          dose: _fmtDoseNum(conc * vol),
+          unit: concVolMatch.group(2)!,
+        );
+      }
+      return null;
+    }
+
+    // 3. Compound: "X mg + Y mg"
+    final compoundRe = RegExp(
+      r'^(\d+(?:\.\d+)?)\s*(mg|g|units|mcg)\s*\+\s*\d+(?:\.\d+)?\s*(mg|g|units|mcg)',
+      caseSensitive: false,
+    );
+    final compoundMatch = compoundRe.firstMatch(s);
+    if (compoundMatch != null) {
+      final parsedUnit = compoundMatch.group(2)!.toLowerCase();
+      if (parsedUnit == unitLower) {
+        return StrengthParseResult(
+          dose: compoundMatch.group(1)!,
+          unit: compoundMatch.group(2)!,
+        );
+      }
+      return null;
+    }
+
+    // 4. Dual-unit: "X mg (Y MU)" — number followed by unit then open paren
+    final dualRe = RegExp(
+      r'^(\d+(?:\.\d+)?)\s*(mg|g|units|mcg)\s*\(',
+      caseSensitive: false,
+    );
+    final dualMatch = dualRe.firstMatch(s);
+    if (dualMatch != null) {
+      final parsedUnit = dualMatch.group(2)!.toLowerCase();
+      if (parsedUnit == unitLower) {
+        return StrengthParseResult(
+          dose: dualMatch.group(1)!,
+          unit: dualMatch.group(2)!,
+        );
+      }
+      return null;
+    }
+
+    // 5. Simple: "X mg", "1 g", "500 units"
+    final simpleRe = RegExp(
+      r'^(\d+(?:\.\d+)?)\s*(mg|g|units|mcg|tablets|puffs|drops|mL)$',
+      caseSensitive: false,
+    );
+    final simpleMatch = simpleRe.firstMatch(s);
+    if (simpleMatch != null) {
+      final parsedUnit = simpleMatch.group(2)!.toLowerCase();
+      if (parsedUnit == unitLower) {
+        return StrengthParseResult(
+          dose: simpleMatch.group(1)!,
+          unit: simpleMatch.group(2)!,
+        );
+      }
+      return null;
+    }
+
+    return null;
+  }
 
   Map<String, dynamic> toMap() {
     return {

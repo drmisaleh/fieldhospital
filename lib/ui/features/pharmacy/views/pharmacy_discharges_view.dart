@@ -32,9 +32,16 @@ class PharmacyDischargesView extends StatelessWidget {
   const PharmacyDischargesView({super.key, required this.canDispense, required this.onTakeHome, this.now});
 
   Widget _badge(String text, Color color) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-        decoration: BoxDecoration(color: color.withAlpha(28), borderRadius: BorderRadius.circular(4)),
-        child: Text(text, style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: color)),
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+        decoration: BoxDecoration(
+          color: color.withAlpha(28),
+          borderRadius: BorderRadius.circular(5),
+          border: Border.all(color: color.withAlpha(70), width: 0.8),
+        ),
+        child: Text(
+          text,
+          style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, letterSpacing: 0.3, color: color),
+        ),
       );
 
   @override
@@ -58,16 +65,27 @@ class PharmacyDischargesView extends StatelessWidget {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text(
+          Text(
             'Patients with an order to leave hospital, and those who left in the last three days. '
             'Supply what they take with them, and give them the list.',
-            style: TextStyle(color: Colors.grey),
+            style: TextStyle(
+              fontSize: 13,
+              color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+            ),
           ),
           const SizedBox(height: 16),
           if (discharges.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 40),
-              child: Center(child: Text('Nobody is due to go home.', style: TextStyle(color: Colors.grey))),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 48),
+              child: Center(
+                child: Column(
+                  children: [
+                    Icon(LucideIcons.userCheck, size: 38, color: Colors.grey.withAlpha(120)),
+                    const SizedBox(height: 12),
+                    const Text('Nobody is due to go home.', style: TextStyle(color: Colors.grey, fontWeight: FontWeight.w600)),
+                  ],
+                ),
+              ),
             )
           else
             for (final d in discharges) _card(context, d, at, isDark, border),
@@ -78,7 +96,7 @@ class PharmacyDischargesView extends StatelessWidget {
 
   Widget _card(BuildContext context, PharmacyDischarge d, DateTime at, bool isDark, Color border) {
     final o = d.disposition;
-    final muted = TextStyle(fontSize: 12, color: isDark ? Colors.white54 : Colors.grey.shade600);
+    final muted = TextStyle(fontSize: 12, color: isDark ? Colors.white60 : Colors.grey.shade600);
     final when = d.isOpen
         ? (o.scheduledDate != null
             ? 'due ${DateFormat('d MMM HH:mm').format(o.scheduledDate!)}'
@@ -92,7 +110,17 @@ class PharmacyDischargesView extends StatelessWidget {
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF1E293B) : Colors.white,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: border),
+        border: Border.all(
+          color: d.isOpen ? const Color(0xFFF59E0B) : border,
+          width: d.isOpen ? 1.5 : 1,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withAlpha(isDark ? 60 : 10),
+            blurRadius: 4,
+            offset: const Offset(0, 1),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -102,7 +130,7 @@ class PharmacyDischargesView extends StatelessWidget {
             runSpacing: 4,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Text(d.patientName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+              Text(d.patientName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5)),
               _badge(d.isOpen ? 'GOING HOME' : 'LEFT', d.isOpen ? _amber : _grey),
               _badge(o.disposition.displayName.toUpperCase(), _grey),
               _badge('${d.suppliedCount} OF ${d.lines.length} SUPPLIED', allSupplied ? _green : _amber),
@@ -111,18 +139,38 @@ class PharmacyDischargesView extends StatelessWidget {
           const SizedBox(height: 4),
           Text([if (d.location.isNotEmpty) d.location, when].join('  ·  '), style: muted),
           if (d.prescribed.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            const Text('On the discharge order', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-            for (final m in d.prescribed) Text('- $m', style: const TextStyle(fontSize: 13)),
+            Container(
+              margin: const EdgeInsets.only(top: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: isDark ? const Color(0xFF0F172A).withAlpha(160) : const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('On the discharge order', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 4),
+                  for (final m in d.prescribed) Text('- $m', style: const TextStyle(fontSize: 13)),
+                ],
+              ),
+            ),
           ],
           const SizedBox(height: 10),
           if (d.lines.isEmpty)
             Text('No active prescriptions for this visit.', style: muted)
           else
             for (final line in d.lines)
-              Padding(
+              Container(
                 key: ValueKey('takehome-line-${line.order.id}'),
-                padding: const EdgeInsets.symmetric(vertical: 3),
+                margin: const EdgeInsets.symmetric(vertical: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                decoration: BoxDecoration(
+                  color: isDark ? const Color(0xFF0F172A).withAlpha(100) : const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: border),
+                ),
                 child: Row(
                   children: [
                     Expanded(
@@ -130,7 +178,8 @@ class PharmacyDischargesView extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(line.order.medicationName,
-                              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                              style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+                          const SizedBox(height: 2),
                           Text(
                             '${line.regimen}  ·  ${line.suppliedLabel}',
                             style: muted.copyWith(color: line.isSupplied ? _green : null),
@@ -141,18 +190,26 @@ class PharmacyDischargesView extends StatelessWidget {
                     if (canDispense && line.order.isLive)
                       OutlinedButton.icon(
                         key: ValueKey('takehome-${line.order.id}'),
-                        icon: const Icon(LucideIcons.package, size: 16),
+                        style: OutlinedButton.styleFrom(
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        ),
+                        icon: const Icon(LucideIcons.package, size: 15),
                         label: Text(line.isSupplied ? 'Supply more' : 'Supply'),
                         onPressed: () => onTakeHome(line.order, line.product),
                       ),
                   ],
                 ),
               ),
+          const SizedBox(height: 6),
           Align(
             alignment: Alignment.centerRight,
             child: TextButton.icon(
               key: ValueKey('discharge-copy-${o.id}'),
-              icon: const Icon(LucideIcons.copy, size: 16),
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+              ),
+              icon: const Icon(LucideIcons.copy, size: 15),
               label: const Text('Copy take-home list'),
               onPressed: () {
                 Clipboard.setData(ClipboardData(text: d.takeHomeText(printedAt: at)));
