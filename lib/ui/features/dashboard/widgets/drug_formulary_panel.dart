@@ -318,6 +318,7 @@ class _DrugProductDialogState extends State<DrugProductDialog> {
   DrugStorage? _storage;
   late bool _isControlled;
   late bool _isHighAlert;
+  late TherapeuticClass _therapeuticClass;
   String? _error;
 
   @override
@@ -337,6 +338,7 @@ class _DrugProductDialogState extends State<DrugProductDialog> {
     _storage = e?.storage;
     _isControlled = e?.isControlled ?? false;
     _isHighAlert = e?.isHighAlert ?? false;
+    _therapeuticClass = e?.therapeuticClass ?? TherapeuticClass.other;
   }
 
   @override
@@ -374,6 +376,7 @@ class _DrugProductDialogState extends State<DrugProductDialog> {
       isControlled: _isControlled,
       isHighAlert: _isHighAlert,
       storage: _storage,
+      therapeuticClass: _therapeuticClass,
       maxDailyDose: maxDaily,
       reorderLevel: e?.reorderLevel, // the pharmacy's to set, from its Stock view
       isActive: e?.isActive ?? true,
@@ -498,6 +501,9 @@ class _DrugProductDialogState extends State<DrugProductDialog> {
               const SizedBox(height: 12),
               _dropdown<DrugStorage>('Storage', _storage, [null, ...DrugStorage.values],
                   (s) => s?.displayName ?? 'Not specified', (s) => _storage = s),
+              const SizedBox(height: 12),
+              _dropdown<TherapeuticClass>('Therapeutic class', _therapeuticClass, TherapeuticClass.values,
+                  (c) => c!.displayName, (c) => _therapeuticClass = c ?? TherapeuticClass.other),
               const SizedBox(height: 12),
               pair(
                 _field(_brand, 'Brand name'),

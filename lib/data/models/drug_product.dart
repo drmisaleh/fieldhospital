@@ -32,6 +32,34 @@ enum DrugForm {
       DrugForm.values.firstWhere((f) => f.name == value, orElse: () => DrugForm.other);
 }
 
+/// Therapeutic classification for grouped browsing and clinical decision support.
+enum TherapeuticClass {
+  antibiotic('Antibiotic'),
+  analgesic('Analgesic'),
+  antipyretic('Antipyretic'),
+  antiInflammatory('Anti-inflammatory'),
+  anticoagulant('Anticoagulant'),
+  antiplatelet('Antiplatelet'),
+  antiviral('Antiviral'),
+  antifungal('Antifungal'),
+  antiparasitic('Antiparasitic'),
+  cardiovascular('Cardiovascular'),
+  respiratory('Respiratory'),
+  gastrointestinal('Gastrointestinal'),
+  endocrine('Endocrine'),
+  cnsActive('CNS active'),
+  anaesthetic('Anaesthetic'),
+  fluidElectrolyte('Fluid & electrolyte'),
+  other('Other');
+
+  final String displayName;
+
+  const TherapeuticClass(this.displayName);
+
+  static TherapeuticClass fromString(String? value) =>
+      TherapeuticClass.values.firstWhere((c) => c.name == value, orElse: () => TherapeuticClass.other);
+}
+
 /// Where a product is kept. The names are stored in drug_products.storage.
 enum DrugStorage {
   room('Room temperature'),
@@ -89,6 +117,7 @@ class DrugProduct {
   final bool isControlled;
   final bool isHighAlert;
   final DrugStorage? storage;
+  final TherapeuticClass therapeuticClass;
 
   /// A 24-hour ceiling in [doseUnit], prefilled into a PRN order's limit.
   final double? maxDailyDose;
@@ -116,6 +145,7 @@ class DrugProduct {
     this.isControlled = false,
     this.isHighAlert = false,
     this.storage,
+    this.therapeuticClass = TherapeuticClass.other,
     this.maxDailyDose,
     this.reorderLevel,
     this.isActive = true,
@@ -124,11 +154,13 @@ class DrugProduct {
     this.history = const [],
   });
 
-  /// What the prescriber sees and the order records as its medication name,
-  /// e.g. "Gentamicin 40 mg/mL (2 mL) injection".
-  String get label => [genericName.trim(), strength.trim(), form.noun]
-      .where((s) => s.isNotEmpty)
-      .join(' ');
+  /// What the prescriber picks from, e.g. "Gentamicin 40 mg/mL (2 mL)
+  /// injection": the generic name and its [formulation].
+  String get label => '${genericName.trim()} $formulation'.trim();
+
+  /// The strength and form, e.g. "40 mg/mL (2 mL) injection". An order
+  /// records it beside its name, which is the [genericName] alone.
+  String get formulation => [strength.trim(), form.noun].where((s) => s.isNotEmpty).join(' ');
 
   String? get defaultRoute => routes.isEmpty ? null : routes.first;
 
@@ -237,7 +269,24 @@ class DrugProduct {
       return null;
     }
 
-    // 5. Simple: "X mg", "1 g", "500 units"
+    // 5. Per-dose: "100 mcg/dose", "50 mcg/actuation" — for inhalers and nasal sprays
+    final perDoseRe = RegExp(
+      r'^(\d+(?:\.\d+)?)\s*(mg|g|units|mcg)\s*/\s*(dose|actuation|puff)s?$',
+      caseSensitive: false,
+    );
+    final perDoseMatch = perDoseRe.firstMatch(s);
+    if (perDoseMatch != null) {
+      final parsedUnit = perDoseMatch.group(2)!.toLowerCase();
+      if (parsedUnit == unitLower || (unitLower == 'puffs' && parsedUnit == 'mcg')) {
+        return StrengthParseResult(
+          dose: perDoseMatch.group(1)!,
+          unit: unitLower == 'puffs' ? 'puffs' : perDoseMatch.group(2)!,
+        );
+      }
+      return null;
+    }
+
+    // 6. Simple: "X mg", "1 g", "500 units"
     final simpleRe = RegExp(
       r'^(\d+(?:\.\d+)?)\s*(mg|g|units|mcg|tablets|puffs|drops|mL)$',
       caseSensitive: false,
@@ -272,6 +321,7 @@ class DrugProduct {
       'isControlled': isControlled,
       'isHighAlert': isHighAlert,
       'storage': storage?.name,
+      'therapeuticClass': therapeuticClass.name,
       'maxDailyDose': maxDailyDose,
       'reorderLevel': reorderLevel,
       'isActive': isActive,
@@ -302,6 +352,7 @@ class DrugProduct {
       isControlled: map['isControlled'] == true,
       isHighAlert: map['isHighAlert'] == true,
       storage: DrugStorage.fromString(map['storage']?.toString()),
+      therapeuticClass: TherapeuticClass.fromString(map['therapeuticClass']?.toString()),
       maxDailyDose: (map['maxDailyDose'] as num?)?.toDouble(),
       reorderLevel: (map['reorderLevel'] as num?)?.toDouble(),
       isActive: map['isActive'] != false,
@@ -338,6 +389,7 @@ class DrugProduct {
       isControlled: isControlled,
       isHighAlert: isHighAlert,
       storage: storage,
+      therapeuticClass: therapeuticClass,
       maxDailyDose: maxDailyDose,
       reorderLevel: identical(reorderLevel, _keep) ? this.reorderLevel : (reorderLevel as num?)?.toDouble(),
       isActive: isActive ?? this.isActive,
@@ -366,6 +418,7 @@ class DrugProduct {
     compare('isControlled', before.isControlled, isControlled);
     compare('isHighAlert', before.isHighAlert, isHighAlert);
     compare('storage', before.storage?.name, storage?.name);
+    compare('therapeuticClass', before.therapeuticClass.name, therapeuticClass.name);
     compare('maxDailyDose', before.maxDailyDose, maxDailyDose);
     return changes;
   }
@@ -404,7 +457,11 @@ class DrugFormulary {
   /// item code, then a word inside the generic name ("acid" finds
   /// tranexamic acid), then anything else in the label (a strength).
   /// Nothing for an empty query.
-  static List<DrugProduct> search(String query, Iterable<DrugProduct> products, {int limit = 8}) {
+  /// When [preferredRoute] is given, products supporting that route sort ahead
+  /// of others at the same text-match rank — so typing "morph" with IV already
+  /// selected puts Morphine IV above Morphine tablet.
+  static List<DrugProduct> search(String query, Iterable<DrugProduct> products,
+      {int limit = 8, String? preferredRoute}) {
     final q = query.trim().toLowerCase();
     if (q.isEmpty) return const [];
     final wordStart = RegExp('(^|[^a-z0-9])${RegExp.escape(q)}');
@@ -423,7 +480,16 @@ class DrugFormulary {
       final r = rank(p);
       if (r != null) ranked.add(MapEntry(p, r));
     }
-    ranked.sort((a, b) => a.value != b.value ? a.value.compareTo(b.value) : DrugProduct.compare(a.key, b.key));
+    final route = preferredRoute?.toUpperCase();
+    ranked.sort((a, b) {
+      if (a.value != b.value) return a.value.compareTo(b.value);
+      if (route != null) {
+        final aMatch = a.key.routes.contains(route) ? 0 : 1;
+        final bMatch = b.key.routes.contains(route) ? 0 : 1;
+        if (aMatch != bMatch) return aMatch.compareTo(bMatch);
+      }
+      return DrugProduct.compare(a.key, b.key);
+    });
     return [for (final e in ranked.take(limit)) e.key];
   }
 }

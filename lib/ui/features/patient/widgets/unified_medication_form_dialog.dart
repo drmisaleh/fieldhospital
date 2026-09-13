@@ -90,8 +90,9 @@ class _UnifiedMedicationFormDialogState
 
   // The formulary product the name was picked from
   // (docs/pharmacy-portal-design.md §3.1). [_linkedName] is what the pick put
-  // in the name field; typing anything else unlinks it, so a drug typed by
-  // name never carries a product it isn't.
+  // in the name field, the generic name; typing anything else unlinks it, so
+  // a drug typed by name never carries a product it isn't. The product's
+  // strength and form go on the order as its formulation, not in the name.
   DrugProduct? _selectedDrug;
   String? _drugProductId;
   String? _linkedName;
@@ -630,6 +631,7 @@ class _UnifiedMedicationFormDialogState
       medicationName: medName,
       genericName: _selectedDrug?.genericName ?? (_drugProductId != null ? orig?.genericName : null),
       drugProductId: _drugProductId,
+      formulation: _drugProductId != null ? (_selectedDrug?.formulation ?? orig?.formulation) : null,
       dose: dose,
       unit: unit,
       route: route,
@@ -677,7 +679,7 @@ class _UnifiedMedicationFormDialogState
 
   static String _fmtNum(double v) => v == v.roundToDouble() ? v.toInt().toString() : v.toString();
 
-  /// Prescribes [p]: its label as the name, its dose unit, default route,
+  /// Prescribes [p]: its generic name as the name, its dose unit, default route,
   /// a dose parsed from strength when unambiguous, and its daily ceiling
   /// as the PRN limit. Infusion-concentration strengths also set the
   /// diluent volume. A different drug, so the last one's ceiling and
@@ -692,9 +694,9 @@ class _UnifiedMedicationFormDialogState
     setState(() {
       _selectedDrug = p;
       _drugProductId = p.id;
-      _linkedName = p.label;
-      _medNameController.text = p.label;
-      _searchController.text = p.label;
+      _linkedName = p.genericName.trim();
+      _medNameController.text = _linkedName!;
+      _searchController.text = _linkedName!;
       if (_units.contains(p.doseUnit)) _unitController.text = p.doseUnit;
       final route = p.defaultRoute;
       if (route != null) {
@@ -736,26 +738,31 @@ class _UnifiedMedicationFormDialogState
     final drug = _selectedDrug;
     String? helper;
     Color? helperColor;
+    // Which product was picked: the name field holds only its generic name.
+    final fromFormulary = drug != null && drug.formulation.isNotEmpty
+        ? 'From the formulary: ${drug.formulation}'
+        : 'From the formulary';
     if (isAdjust) {
       helper = 'Locked — discontinue and start a new order to change the drug';
     } else if (drug != null && (drug.isControlled || drug.isHighAlert)) {
       helper = [
         if (drug.isControlled) 'Controlled drug',
         if (drug.isHighAlert) 'High-alert medicine: double-check dose and route',
+        fromFormulary,
       ].join(' · ');
       helperColor = const Color(0xFFB45309);
     } else if (_drugProductId != null) {
-      helper = 'From the formulary';
+      helper = fromFormulary;
     } else if (products.isNotEmpty && _medNameController.text.trim().isNotEmpty) {
       helper = 'Not in the formulary: the pharmacy will see the name as typed';
     }
     return RawAutocomplete<DrugProduct>(
       textEditingController: _medNameController,
       focusNode: _medNameFocus,
-      displayStringForOption: (p) => p.label,
+      displayStringForOption: (p) => p.genericName.trim(),
       optionsBuilder: (value) => isAdjust || value.text.trim() == _linkedName
           ? const <DrugProduct>[]
-          : DrugFormulary.search(value.text, products),
+          : DrugFormulary.search(value.text, products, preferredRoute: _selectedRoute),
       onSelected: _applyDrugProduct,
       fieldViewBuilder: (context, controller, focusNode, onFieldSubmitted) => TextFormField(
         key: const Key('med-name'),

@@ -46,6 +46,17 @@ void main() {
       expect(morphine.defaultRoute, 'SC');
     });
 
+    test('gives its strength and form apart from its name, for an order to keep', () {
+      expect(paracetamol.formulation, '500 mg tablet');
+      expect(morphine.formulation, '10 mg/mL (1 mL) injection');
+      const oxygen = DrugProduct(
+        genericName: 'Oxygen', form: DrugForm.other, strength: '2 L/min',
+        doseUnit: 'mL', dispensingUnit: 'cylinder',
+      );
+      expect(oxygen.formulation, '2 L/min'); // "other" has no noun
+      expect(oxygen.label, 'Oxygen 2 L/min');
+    });
+
     test('survives a round trip through its map, history included', () {
       final product = morphine.copyWith(
         createdAt: DateTime(2026, 9, 11),
@@ -137,13 +148,13 @@ void main() {
   });
 
   group('MedicationOrder.drugProductId', () {
-    MedicationOrder order({String? drugProductId}) => MedicationOrder(
+    MedicationOrder order({String? drugProductId, String? formulation}) => MedicationOrder(
           id: 'o1',
           patientId: 'p1',
           encounterId: 'e1',
           planId: 'plan1',
-          medicationId: 'Ceftriaxone 1 g injection',
-          medicationName: 'Ceftriaxone 1 g injection',
+          medicationId: 'Ceftriaxone',
+          medicationName: 'Ceftriaxone',
           dose: '2',
           unit: 'g',
           route: 'IV',
@@ -151,16 +162,21 @@ void main() {
           createdAt: DateTime(2026, 9, 11, 8),
           updatedAt: DateTime(2026, 9, 11, 8),
           drugProductId: drugProductId,
+          formulation: formulation,
         );
 
-    test('round-trips through the order map', () {
-      final restored = MedicationOrder.fromMap(order(drugProductId: 'dp_cef').toMap());
+    test('round-trips through the order map, with its formulation', () {
+      final restored = MedicationOrder.fromMap(order(drugProductId: 'dp_cef', formulation: '1 g injection').toMap());
       expect(restored.drugProductId, 'dp_cef');
+      expect(restored.formulation, '1 g injection');
+      expect(restored.copyWith(dose: '1').formulation, '1 g injection');
     });
 
     test('is left out of the map for a drug prescribed by name', () {
       expect(order().toMap().containsKey('drugProductId'), isFalse);
+      expect(order().toMap().containsKey('formulation'), isFalse);
       expect(MedicationOrder.fromMap(order().toMap()).drugProductId, isNull);
+      expect(MedicationOrder.fromMap(order().toMap()).formulation, isNull);
     });
 
     test('copyWith keeps it, or clears it when asked', () {
@@ -334,15 +350,18 @@ void main() {
       final submitted = await pumpForm(tester);
       await pick(tester, 'cef', 'dp_cef');
 
-      expect(find.text('Ceftriaxone 1 g injection'), findsOneWidget);
-      expect(find.text('From the formulary'), findsOneWidget);
+      // The name is the drug; the product's strength and form sit beside it.
+      expect(tester.widget<TextFormField>(find.byKey(const Key('med-name'))).controller!.text, 'Ceftriaxone');
+      expect(find.text('From the formulary: 1 g injection'), findsOneWidget);
       expect(find.byKey(const ValueKey('drug-option-dp_cez')), findsNothing);
 
       await activate(tester);
       final order = submitted.single;
       expect(order.drugProductId, 'dp_cef');
-      expect(order.medicationName, 'Ceftriaxone 1 g injection');
+      expect(order.medicationName, 'Ceftriaxone');
+      expect(order.formulation, '1 g injection');
       expect(order.genericName, 'Ceftriaxone');
+      expect(order.formattedRegimen, startsWith('Ceftriaxone 1 g IV'));
       expect(order.unit, 'g');
       expect(order.route, 'IV');
     });
@@ -368,6 +387,7 @@ void main() {
       await activate(tester);
       expect(submitted.single.drugProductId, isNull);
       expect(submitted.single.genericName, isNull);
+      expect(submitted.single.formulation, isNull);
       expect(submitted.single.medicationName, 'Ceftriaxone 1 g injection (own supply)');
     });
 
@@ -470,8 +490,18 @@ void main() {
       expect(DrugProduct.parseStrength('1 g', 'mg'), isNull);
     });
 
-    test('returns null for per-dose inhaler strengths', () {
-      expect(DrugProduct.parseStrength('100 mcg/dose', 'puffs'), isNull);
+    test('parses per-dose inhaler strengths as puffs', () {
+      final r = DrugProduct.parseStrength('100 mcg/dose', 'puffs');
+      expect(r, isNotNull);
+      expect(r!.dose, '100');
+      expect(r.unit, 'puffs');
+    });
+
+    test('parses per-actuation nasal spray strengths', () {
+      final r = DrugProduct.parseStrength('50 mcg/actuation', 'puffs');
+      expect(r, isNotNull);
+      expect(r!.dose, '50');
+      expect(r.unit, 'puffs');
     });
 
     test('returns null for empty or whitespace-only strength', () {
@@ -482,6 +512,59 @@ void main() {
     test('returns null for unrecognized formats', () {
       expect(DrugProduct.parseStrength('as needed', 'mg'), isNull);
       expect(DrugProduct.parseStrength('PRN', 'mg'), isNull);
+    });
+  });
+
+  group('TherapeuticClass', () {
+    test('round-trips through toMap/fromMap', () {
+      final p = DrugProduct(
+        id: 'tc-1',
+        genericName: 'Test Drug',
+        doseUnit: 'mg',
+        routes: ['PO'],
+        therapeuticClass: TherapeuticClass.antibiotic,
+      );
+      final restored = DrugProduct.fromMap(p.toMap());
+      expect(restored.therapeuticClass, TherapeuticClass.antibiotic);
+    });
+
+    test('defaults to other when missing from map', () {
+      final map = DrugProduct(
+        id: 'tc-2',
+        genericName: 'Test Drug',
+        doseUnit: 'mg',
+        routes: ['PO'],
+      ).toMap()..remove('therapeuticClass');
+      final restored = DrugProduct.fromMap(map);
+      expect(restored.therapeuticClass, TherapeuticClass.other);
+    });
+  });
+
+  group('Route-aware search', () {
+    late List<DrugProduct> products;
+
+    setUp(() {
+      products = [
+        DrugProduct(id: 'm-tab', genericName: 'Morphine', doseUnit: 'mg', routes: ['PO'], therapeuticClass: TherapeuticClass.analgesic),
+        DrugProduct(id: 'm-iv', genericName: 'Morphine', doseUnit: 'mg', routes: ['IV'], therapeuticClass: TherapeuticClass.analgesic),
+        DrugProduct(id: 'p-tab', genericName: 'Paracetamol', doseUnit: 'mg', routes: ['PO'], therapeuticClass: TherapeuticClass.analgesic),
+      ];
+    });
+
+    test('ranks preferred-route products above same-name non-matching route', () {
+      final results = DrugFormulary.search('morph', products, preferredRoute: 'IV');
+      expect(results.first.id, 'm-iv');
+      expect(results.last.id, 'm-tab');
+    });
+
+    test('falls back to alphabetical when no preferred route given', () {
+      final results = DrugFormulary.search('morph', products);
+      expect(results.length, 2);
+    });
+
+    test('preferred route does not exclude non-matching products', () {
+      final results = DrugFormulary.search('para', products, preferredRoute: 'IV');
+      expect(results.single.id, 'p-tab');
     });
   });
 }
