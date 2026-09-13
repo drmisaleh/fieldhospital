@@ -1510,14 +1510,26 @@ class MedicationController extends GetxController {
 
     // 1. Newly staged ADD orders (not yet in DB)
     if (change.changeType == StagedMedicationChangeType.add) {
-      final newMedName = change.newOrder?.medicationName.trim().toLowerCase() ?? '';
-      final newMedId = change.newOrder?.medicationId;
+      final newOrder = change.newOrder;
+      final newMedName = newOrder?.medicationName.trim().toLowerCase() ?? '';
+      final newMedId = newOrder?.medicationId;
+
+      // The same drug staged twice. A formulary pick is named by its generic
+      // name, which every strength and form share, so two picks are the same
+      // only as the same product; otherwise the name must match on the same
+      // route (Metronidazole IV and Metronidazole PO are two orders).
+      bool sameDrug(MedicationOrder? o) {
+        if (o == null || newOrder == null) return false;
+        if (newOrder.drugProductId != null && o.drugProductId != null) {
+          return o.drugProductId == newOrder.drugProductId;
+        }
+        final sameName = (newMedName.isNotEmpty && o.medicationName.trim().toLowerCase() == newMedName) ||
+            (newMedId != null && newMedId.isNotEmpty && o.medicationId == newMedId);
+        return sameName && o.route == newOrder.route;
+      }
 
       final existingAddIdx = stagedChanges.indexWhere(
-        (c) =>
-            c.changeType == StagedMedicationChangeType.add &&
-            ((newMedName.isNotEmpty && c.newOrder?.medicationName.trim().toLowerCase() == newMedName) ||
-             (newMedId != null && newMedId.isNotEmpty && c.newOrder?.medicationId == newMedId)),
+        (c) => c.changeType == StagedMedicationChangeType.add && sameDrug(c.newOrder),
       );
 
       if (existingAddIdx != -1) {

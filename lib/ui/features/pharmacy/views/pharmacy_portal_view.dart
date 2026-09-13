@@ -797,6 +797,8 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> with TickerProvid
                       o.medicationName,
                       style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5),
                     ),
+                    if (o.formulation != null)
+                      Text(o.formulation!, style: const TextStyle(fontSize: 13, color: Color(0xFF64748B))),
                     if (priority != null)
                       _badge(priority, item.priorityRank <= 1 ? const Color(0xFFDC2626) : const Color(0xFFD97706)),
                     ?verification,

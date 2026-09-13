@@ -520,6 +520,9 @@ void main() {
       final p = DrugProduct(
         id: 'tc-1',
         genericName: 'Test Drug',
+        form: DrugForm.tablet,
+        strength: '250 mg',
+        dispensingUnit: 'tablet',
         doseUnit: 'mg',
         routes: ['PO'],
         therapeuticClass: TherapeuticClass.antibiotic,
@@ -532,6 +535,9 @@ void main() {
       final map = DrugProduct(
         id: 'tc-2',
         genericName: 'Test Drug',
+        form: DrugForm.tablet,
+        strength: '250 mg',
+        dispensingUnit: 'tablet',
         doseUnit: 'mg',
         routes: ['PO'],
       ).toMap()..remove('therapeuticClass');
@@ -545,9 +551,12 @@ void main() {
 
     setUp(() {
       products = [
-        DrugProduct(id: 'm-tab', genericName: 'Morphine', doseUnit: 'mg', routes: ['PO'], therapeuticClass: TherapeuticClass.analgesic),
-        DrugProduct(id: 'm-iv', genericName: 'Morphine', doseUnit: 'mg', routes: ['IV'], therapeuticClass: TherapeuticClass.analgesic),
-        DrugProduct(id: 'p-tab', genericName: 'Paracetamol', doseUnit: 'mg', routes: ['PO'], therapeuticClass: TherapeuticClass.analgesic),
+        DrugProduct(id: 'm-tab', genericName: 'Morphine', form: DrugForm.tablet, strength: '10 mg',
+            dispensingUnit: 'tablet', doseUnit: 'mg', routes: ['PO'], therapeuticClass: TherapeuticClass.analgesic),
+        DrugProduct(id: 'm-iv', genericName: 'Morphine', form: DrugForm.injection, strength: '10 mg/mL (1 mL)',
+            dispensingUnit: 'ampoule', doseUnit: 'mg', routes: ['IV'], therapeuticClass: TherapeuticClass.analgesic),
+        DrugProduct(id: 'p-tab', genericName: 'Paracetamol', form: DrugForm.tablet, strength: '500 mg',
+            dispensingUnit: 'tablet', doseUnit: 'mg', routes: ['PO'], therapeuticClass: TherapeuticClass.analgesic),
       ];
     });
 

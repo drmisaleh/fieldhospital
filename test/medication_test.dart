@@ -167,6 +167,44 @@ void main() {
       expect(action.planId, equals('session_plan_1'));
     });
 
+    test('staging one drug in two formulary products keeps both orders', () {
+      Get.reset();
+      Get.testMode = true;
+      Get.put<DatabaseService>(MockDatabaseService());
+      final medCtrl = Get.put<MedicationController>(MedicationController());
+      medCtrl.bindEncounter(patientId: 'pat_1', encounterId: 'enc_1');
+
+      final now = DateTime.now();
+      // A formulary pick is named by its generic name, which both share.
+      MedicationOrder metronidazole({String? productId, required String route}) => MedicationOrder(
+            id: '',
+            patientId: 'pat_1',
+            encounterId: 'enc_1',
+            planId: '',
+            medicationId: 'Metronidazole',
+            medicationName: 'Metronidazole',
+            drugProductId: productId,
+            dose: '500',
+            unit: 'mg',
+            route: route,
+            startAt: now,
+            createdAt: now,
+            updatedAt: now,
+          );
+
+      medCtrl.stageAdd(metronidazole(productId: 'dp_mtz_iv', route: 'IV'));
+      medCtrl.stageAdd(metronidazole(productId: 'dp_mtz_po', route: 'PO'));
+      expect(medCtrl.stagedChanges, hasLength(2));
+
+      // The same product again replaces its staged order.
+      medCtrl.stageAdd(metronidazole(productId: 'dp_mtz_iv', route: 'IV'));
+      expect(medCtrl.stagedChanges, hasLength(2));
+
+      // By name, the route tells two orders apart.
+      medCtrl.stageAdd(metronidazole(route: 'PR'));
+      expect(medCtrl.stagedChanges, hasLength(3));
+    });
+
     test('Medication workspace combines START and ADJUST actions into a single session ClinicalPlan', () async {
       Get.reset();
       Get.testMode = true;

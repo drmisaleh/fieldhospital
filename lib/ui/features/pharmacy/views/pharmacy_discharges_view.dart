@@ -179,6 +179,7 @@ class PharmacyDischargesView extends StatelessWidget {
                         children: [
                           Text(line.order.medicationName,
                               style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+                          if (line.order.formulation != null) Text(line.order.formulation!, style: muted),
                           const SizedBox(height: 2),
                           Text(
                             '${line.regimen}  ·  ${line.suppliedLabel}',

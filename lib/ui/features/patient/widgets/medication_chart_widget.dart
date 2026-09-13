@@ -1244,6 +1244,15 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ),
+                              if (order.formulation != null)
+                                Flexible(
+                                  child: Text(
+                                    ' ${order.formulation}',
+                                    style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
                               MedicationVersionBadge(order: order),
                               MedicationVerificationBadge(order: order),
                               MedicationSupplyBadge(order: order),
@@ -4218,6 +4227,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
             subtitle: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (slot.order.formulation != null) Text(slot.order.formulation!),
                 Text(
                   '${slot.order.dose} ${slot.order.unit} ${slot.order.route} • ${slot.order.frequency}',
                 ),
@@ -4365,6 +4375,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
             subtitle: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (order.formulation != null) Text(order.formulation!),
                 Text(
                   '${order.dose} ${order.unit} ${order.route} PRN (${order.schedule.prnIndication ?? order.indication ?? "As Needed"})',
                 ),
@@ -4451,12 +4462,22 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
             const Icon(LucideIcons.pill, color: Color(0xFF059669)),
             const SizedBox(width: 10),
             Expanded(
-              child: Text(
-                slot.order.medicationName,
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 16,
-                ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    slot.order.medicationName,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 16,
+                    ),
+                  ),
+                  if (slot.order.formulation != null)
+                    Text(
+                      slot.order.formulation!,
+                      style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
+                    ),
+                ],
               ),
             ),
           ],

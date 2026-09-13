@@ -1183,6 +1183,12 @@ class MedicationOrder {
   /// prescribed by name.
   final String? drugProductId;
 
+  /// That product's strength and form as prescribed, e.g. "500 mg/100 mL
+  /// infusion" ([DrugProduct.formulation]), kept beside [medicationName],
+  /// which is the generic name. Stored rather than looked up, so a later
+  /// formulary edit doesn't change what the order says was prescribed.
+  final String? formulation;
+
   // The pharmacy's check (§3.2). Owned by the database: read here, and never
   // written by an ordinary save (SupabaseDatabaseService drops them).
   final VerificationStatus verificationStatus;
@@ -1267,6 +1273,7 @@ class MedicationOrder {
     this.fluidProfile,
     this.diluentVolumeMl,
     this.drugProductId,
+    this.formulation,
     this.verificationStatus = VerificationStatus.notRequired,
     this.verifiedBy,
     this.verifiedById,
@@ -1369,6 +1376,7 @@ class MedicationOrder {
       // Only when set, so an order prescribed by name writes nothing to a
       // column the database may not have yet (20260911234000).
       if (drugProductId != null) 'drugProductId': drugProductId,
+      if (formulation != null) 'formulation': formulation, // likewise (20260913000000)
       'verificationStatus': verificationStatus.name,
       'verifiedBy': verifiedBy,
       'verifiedById': verifiedById,
@@ -1441,6 +1449,7 @@ class MedicationOrder {
       fluidProfile: FluidProfile.tryFromMap(map['fluidProfile']),
       diluentVolumeMl: (map['diluentVolumeMl'] as num?)?.toDouble(),
       drugProductId: map['drugProductId']?.toString(),
+      formulation: map['formulation']?.toString(),
       verificationStatus: VerificationStatus.fromString(map['verificationStatus']?.toString()),
       verifiedBy: map['verifiedBy']?.toString(),
       verifiedById: map['verifiedById']?.toString(),
@@ -1485,6 +1494,7 @@ class MedicationOrder {
     Object? fluidProfile = _unset,
     Object? diluentVolumeMl = _unset,
     Object? drugProductId = _unset,
+    Object? formulation = _unset,
     VerificationStatus? verificationStatus,
     Object? verifiedBy = _unset,
     Object? verifiedById = _unset,
@@ -1531,6 +1541,7 @@ class MedicationOrder {
           ? this.diluentVolumeMl
           : (diluentVolumeMl as num?)?.toDouble(),
       drugProductId: identical(drugProductId, _unset) ? this.drugProductId : drugProductId as String?,
+      formulation: identical(formulation, _unset) ? this.formulation : formulation as String?,
       verificationStatus: verificationStatus ?? this.verificationStatus,
       verifiedBy: identical(verifiedBy, _unset) ? this.verifiedBy : verifiedBy as String?,
       verifiedById: identical(verifiedById, _unset) ? this.verifiedById : verifiedById as String?,

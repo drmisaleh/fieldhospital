@@ -1299,6 +1299,17 @@ class _AdministerMedicationDialogState
                         letterSpacing: -0.3,
                       ),
                     ),
+                    if (order.formulation != null) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        order.formulation!,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          color: Color(0xFF64748B),
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
                     if (order.genericName != null &&
                         order.genericName!.trim().isNotEmpty &&
                         order.genericName!.toLowerCase() !=
