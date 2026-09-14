@@ -43,6 +43,8 @@ class MedicationSchedulerService {
         order.status == MedicationOrderStatus.draft) {
       return [];
     }
+    // A prescription is taken at home: nobody charts its doses, so it has none.
+    if (order.isPrescription) return [];
 
     final start = startWindow ?? order.startAt;
     // Default search horizon of 14 days if no endWindow provided
@@ -437,6 +439,13 @@ class MedicationSchedulerService {
 
     final now = referenceTime ?? DateTime.now();
 
+    // A prescription has no doses here to count: it ends when its course
+    // runs out, or never, for one that runs until stopped.
+    if (order.isPrescription) {
+      final end = order.prescriptionEndsAt;
+      return end != null && !now.isBefore(end);
+    }
+
     // A fluid bolus is started, then completed; only a completion is a dose,
     // and the order ends once the first bolus and any repeats are given.
     if (BolusProgress.isBolusOrder(order)) {
@@ -550,6 +559,8 @@ class MedicationSchedulerService {
     }
 
     for (final order in orders) {
+      // Prescriptions are taken at home, and listed apart from the MAR.
+      if (order.isPrescription) continue;
       if (order.status == MedicationOrderStatus.cancelled ||
           order.status == MedicationOrderStatus.draft ||
           order.status == MedicationOrderStatus.completed ||

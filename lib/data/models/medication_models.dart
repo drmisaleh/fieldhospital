@@ -160,6 +160,26 @@ class MedicationSchedule {
     }
   }
 
+  /// Doses in 24 hours, for working out how much a prescription needs: null
+  /// for a single or continuous dose, and for PRN without a dose ceiling.
+  double? get dosesPerDay {
+    switch (kind) {
+      case ScheduleKind.fixedInterval:
+        return intervalHours != null && intervalHours! > 0 ? 24 / intervalHours! : null;
+      case ScheduleKind.daily:
+        return (timesPerDay ?? 1).toDouble();
+      case ScheduleKind.fixedTimes:
+        return clockTimes == null || clockTimes!.isEmpty ? null : clockTimes!.length.toDouble();
+      case ScheduleKind.weekly:
+        return daysOfWeek == null || daysOfWeek!.isEmpty ? null : daysOfWeek!.length / 7;
+      case ScheduleKind.prn:
+        return maxDosesPer24h?.toDouble();
+      case ScheduleKind.oneTime:
+      case ScheduleKind.continuous:
+        return null;
+    }
+  }
+
   MedicationScheduleType toScheduleType() {
     switch (kind) {
       case ScheduleKind.oneTime:
@@ -650,6 +670,43 @@ enum VerificationStatus {
 }
 
 String _fmtQty(double v) => v == v.roundToDouble() ? v.toInt().toString() : v.toString();
+
+/// Whether an order's doses are given here and charted on the MAR, or it is
+/// a prescription the patient takes away (an OPD visit, or medicines to take
+/// home at discharge). A prescription has no dose slots, raises no dose
+/// alerts and is supplied once, as a take-home dispense. [dbValue] is what
+/// medication_orders.order_kind stores.
+enum MedicationOrderKind {
+  administered('administered', 'Given here'),
+  prescription('prescription', 'Prescription');
+
+  final String dbValue;
+  final String label;
+
+  const MedicationOrderKind(this.dbValue, this.label);
+
+  static MedicationOrderKind fromString(String? value) => MedicationOrderKind.values
+      .firstWhere((k) => k.dbValue == value || k.name == value, orElse: () => MedicationOrderKind.administered);
+}
+
+/// Who supplies a prescription: the hospital pharmacy, or the patient fills
+/// it elsewhere. [dbValue] is what medication_orders.supply_source stores.
+enum PrescriptionSupply {
+  pharmacy('pharmacy', 'Hospital pharmacy'),
+  outside('outside', 'Filled outside');
+
+  final String dbValue;
+  final String label;
+
+  const PrescriptionSupply(this.dbValue, this.label);
+
+  static PrescriptionSupply? fromString(String? value) {
+    for (final s in PrescriptionSupply.values) {
+      if (s.dbValue == value || s.name == value) return s;
+    }
+    return null;
+  }
+}
 
 /// A pharmacy dispensing event's kind (docs/pharmacy-portal-design.md §3.3).
 /// [dbValue] is what dispense_events.kind stores.
@@ -1189,6 +1246,14 @@ class MedicationOrder {
   /// formulary edit doesn't change what the order says was prescribed.
   final String? formulation;
 
+  /// Given here and charted on the MAR, or a prescription to take away
+  /// ([MedicationOrderKind]). Orders from before prescriptions are
+  /// administered.
+  final MedicationOrderKind orderKind;
+
+  /// For a prescription, who supplies it; null for an administered order.
+  final PrescriptionSupply? supplySource;
+
   // The pharmacy's check (§3.2). Owned by the database: read here, and never
   // written by an ordinary save (SupabaseDatabaseService drops them).
   final VerificationStatus verificationStatus;
@@ -1205,6 +1270,33 @@ class MedicationOrder {
 
   /// Active or on hold: an order the ward is still giving.
   bool get isLive => status == MedicationOrderStatus.active || status == MedicationOrderStatus.onHold;
+
+  /// A prescription to take away rather than doses given here.
+  bool get isPrescription => orderKind == MedicationOrderKind.prescription;
+
+  /// When the course runs out: its duration or end date, or for a dose
+  /// count, the time those doses take on its schedule. Null for a course
+  /// that runs until stopped. A prescription ends here, having no doses
+  /// charted to count.
+  DateTime? get prescriptionEndsAt {
+    switch (course.kind) {
+      case CourseKind.duration:
+        final days = course.durationDays ?? 0;
+        final hours = course.durationHours ?? 0;
+        return days == 0 && hours == 0 ? null : startAt.add(Duration(days: days, hours: hours));
+      case CourseKind.endDate:
+        return course.endDateTime ?? stopAt;
+      case CourseKind.doseCount:
+        final perDay = schedule.dosesPerDay;
+        final count = course.maxDoseCount;
+        if (perDay == null || perDay <= 0 || count == null) return null;
+        return startAt.add(Duration(minutes: (count / perDay * 24 * 60).ceil()));
+      case CourseKind.singleDose:
+        return startAt.add(const Duration(days: 1));
+      case CourseKind.untilDiscontinued:
+        return null;
+    }
+  }
   String get frequency => schedule.formattedSchedule;
   String? get duration => course.formattedCourse;
   MedicationScheduleType get scheduleType => schedule.toScheduleType();
@@ -1274,6 +1366,8 @@ class MedicationOrder {
     this.diluentVolumeMl,
     this.drugProductId,
     this.formulation,
+    this.orderKind = MedicationOrderKind.administered,
+    this.supplySource,
     this.verificationStatus = VerificationStatus.notRequired,
     this.verifiedBy,
     this.verifiedById,
@@ -1377,6 +1471,10 @@ class MedicationOrder {
       // column the database may not have yet (20260911234000).
       if (drugProductId != null) 'drugProductId': drugProductId,
       if (formulation != null) 'formulation': formulation, // likewise (20260913000000)
+      // Only for a prescription, likewise (20260914000000); an administered
+      // order is the column's default.
+      if (orderKind != MedicationOrderKind.administered) 'orderKind': orderKind.dbValue,
+      if (supplySource != null) 'supplySource': supplySource!.dbValue,
       'verificationStatus': verificationStatus.name,
       'verifiedBy': verifiedBy,
       'verifiedById': verifiedById,
@@ -1450,6 +1548,8 @@ class MedicationOrder {
       diluentVolumeMl: (map['diluentVolumeMl'] as num?)?.toDouble(),
       drugProductId: map['drugProductId']?.toString(),
       formulation: map['formulation']?.toString(),
+      orderKind: MedicationOrderKind.fromString(map['orderKind']?.toString()),
+      supplySource: PrescriptionSupply.fromString(map['supplySource']?.toString()),
       verificationStatus: VerificationStatus.fromString(map['verificationStatus']?.toString()),
       verifiedBy: map['verifiedBy']?.toString(),
       verifiedById: map['verifiedById']?.toString(),
@@ -1495,6 +1595,8 @@ class MedicationOrder {
     Object? diluentVolumeMl = _unset,
     Object? drugProductId = _unset,
     Object? formulation = _unset,
+    MedicationOrderKind? orderKind,
+    Object? supplySource = _unset,
     VerificationStatus? verificationStatus,
     Object? verifiedBy = _unset,
     Object? verifiedById = _unset,
@@ -1542,6 +1644,8 @@ class MedicationOrder {
           : (diluentVolumeMl as num?)?.toDouble(),
       drugProductId: identical(drugProductId, _unset) ? this.drugProductId : drugProductId as String?,
       formulation: identical(formulation, _unset) ? this.formulation : formulation as String?,
+      orderKind: orderKind ?? this.orderKind,
+      supplySource: identical(supplySource, _unset) ? this.supplySource : supplySource as PrescriptionSupply?,
       verificationStatus: verificationStatus ?? this.verificationStatus,
       verifiedBy: identical(verifiedBy, _unset) ? this.verifiedBy : verifiedBy as String?,
       verifiedById: identical(verifiedById, _unset) ? this.verifiedById : verifiedById as String?,

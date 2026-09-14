@@ -15,6 +15,9 @@ import '../../../../data/services/service_provider.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../controllers/patient_controller.dart';
 import '../views/clinical_plan_form_view.dart';
+import '../../../../data/models/prescription.dart';
+import '../controllers/medication_controller.dart';
+import 'prescription_list_widget.dart';
 
 /// The one discharge form. Every encounter, of any type, ends by carrying
 /// out a disposition order here - home, admission, internal transfer,
@@ -184,7 +187,9 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
     _instructionsCtrl.text = order.instructions ?? '';
     _summaryCtrl.text = order.dischargeSummary ?? '';
     if (order.takeHomeMedications != null && order.takeHomeMedications!.isNotEmpty) {
-      _medicationsCtrl.text = order.takeHomeMedications!.join('\n');
+      // Lines the prescriptions wrote are shown by the prescriptions themselves.
+      final prescribed = _currentPrescriptionLines().toSet();
+      _medicationsCtrl.text = order.takeHomeMedications!.where((m) => !prescribed.contains(m)).join('\n');
     }
     if (order.conditionAtDisposition != null && order.conditionAtDisposition!.isNotEmpty) {
       _conditionAtDischarge = order.conditionAtDisposition!;
@@ -922,6 +927,22 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
     );
   }
 
+  /// Whether the patient is leaving hospital, and so may take medicines home.
+  bool get _goesHome => const {
+        EncounterDisposition.dischargeHome,
+        EncounterDisposition.leftAgainstMedicalAdvice,
+        EncounterDisposition.referToHospital,
+        EncounterDisposition.scheduleOpd,
+      }.contains(_selectedDisposition);
+
+  /// The visit's current prescriptions, as the lines the order keeps.
+  Iterable<String> _currentPrescriptionLines() => Get.isRegistered<MedicationController>()
+      ? Get.find<MedicationController>()
+          .orders
+          .where((o) => o.encounterId == widget.encounter.id && o.isPrescription && o.isLive)
+          .map(Prescriptions.takeHomeLine)
+      : const <String>[];
+
   Widget _buildSummarySection(ThemeData theme) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -948,10 +969,19 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
           maxLines: 2,
         ),
         const SizedBox(height: 12),
+        if (_goesHome) ...[
+          TakeHomePrescriptionsPanel(
+            patientId: widget.patientId,
+            encounterId: widget.encounter.id,
+            isErEncounter: widget.encounter.type == ServiceType.er,
+          ),
+          const SizedBox(height: 12),
+        ],
         TextFormField(
           controller: _medicationsCtrl,
           decoration: const InputDecoration(
-            labelText: 'Take-Home Medications (One per line)',
+            labelText: 'Other take-home items (one per line)',
+            helperText: 'Medicines go in as prescriptions, so the pharmacy can supply them.',
             border: OutlineInputBorder(),
             alignLabelWithHint: true,
           ),
@@ -1006,12 +1036,13 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
     final patCtrl = Get.find<PatientController>();
     final currentUserId = authCtrl.user.value?.uid ?? 'staff';
 
-    // Parse take-home medications
-    final medsList = _medicationsCtrl.text
-        .split('\n')
-        .map((s) => s.trim())
-        .where((s) => s.isNotEmpty)
-        .toList();
+    // Take-home medicines: the visit's current prescriptions, then anything
+    // else typed (a dressing kit, say). Kept on the order as lines, for the
+    // pharmacy's notice and the discharge record.
+    final medsList = {
+      ..._currentPrescriptionLines(),
+      ..._medicationsCtrl.text.split('\n').map((s) => s.trim()).where((s) => s.isNotEmpty),
+    }.toList();
 
     // Verified checklist items
     final verifiedItems = _checklist.entries

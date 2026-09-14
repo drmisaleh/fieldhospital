@@ -32,6 +32,7 @@ import '../widgets/diagnosis_management_widget.dart';
 import '../widgets/clinical_action_center_widget.dart';
 import 'clinical_plan_form_view.dart';
 import '../widgets/medication_chart_widget.dart';
+import '../widgets/prescription_list_widget.dart';
 import '../../../../data/models/clinical_plan_model.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../widgets/charts/charts_tab_widget.dart';
@@ -9482,21 +9483,43 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
     bool canEdit,
     PatientController patientCtrl,
   ) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          height: 720,
-          child: MedicationChartWidget(
-            patientId: patient.id,
-            encounterId: encounter.id,
-            planId: '',
-            isPhysician: canEdit,
-            isErEncounter: encounter.type == ServiceType.er,
-          ),
-        ),
-      ],
+    final isEr = encounter.type == ServiceType.er;
+    final prescriptions = PrescriptionListWidget(
+      patientId: patient.id,
+      encounterId: encounter.id,
+      canPrescribe: canEdit,
+      isErEncounter: isEr,
     );
+    final chart = SizedBox(
+      height: 720,
+      child: MedicationChartWidget(
+        patientId: patient.id,
+        encounterId: encounter.id,
+        planId: '',
+        isPhysician: canEdit,
+        isErEncounter: isEr,
+      ),
+    );
+    // The ER and wards chart doses given here first, and list what goes
+    // home below. An OPD visit prescribes to take home; its MAR shows only
+    // once a dose is ordered to be given in clinic (a STAT injection, say).
+    if (encounter.type != ServiceType.opd || !Get.isRegistered<MedicationController>()) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [chart, const SizedBox(height: 16), prescriptions],
+      );
+    }
+    final medCtrl = Get.find<MedicationController>();
+    return Obx(() {
+      final givenHere = medCtrl.orders.any((o) => o.encounterId == encounter.id && !o.isPrescription);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          prescriptions,
+          if (givenHere) ...[const SizedBox(height: 16), chart],
+        ],
+      );
+    });
   }
 
   Widget _buildOverviewTabContent(

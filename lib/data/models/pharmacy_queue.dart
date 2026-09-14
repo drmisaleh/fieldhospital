@@ -121,8 +121,10 @@ class PharmacyQueue {
   }
 
   /// Whether [order] belongs in the pharmacy's queue: live, or stopped with
-  /// stock on the ward; never a blood product, which is the blood bank's.
+  /// stock on the ward; never a blood product, which is the blood bank's, nor
+  /// a prescription, which is supplied once to take away, not kept on a ward.
   static bool isQueued(MedicationOrder order) =>
+      !order.isPrescription &&
       (order.isLive || (order.supply?.hasStock ?? false)) &&
       order.therapyCategory.name != 'bloodProduct';
 

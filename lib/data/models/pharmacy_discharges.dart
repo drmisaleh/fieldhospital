@@ -126,11 +126,24 @@ class PharmacyDischarge {
     final result = <PharmacyDischarge>[];
     for (final d in dispositions) {
       if (!isRelevant(d, now)) continue;
-      final lines = [
+      final visit = [
         for (final o in orders)
-          if (o.encounterId == d.encounterId &&
-              o.therapyCategory.name != 'bloodProduct' &&
-              (o.isLive || takeHomes.containsKey(o.id)))
+          if (o.encounterId == d.encounterId && o.therapyCategory.name != 'bloodProduct') o,
+      ];
+      // A visit with prescriptions says what goes home: the ones the
+      // pharmacy supplies, not doses given here nor those filled outside. A
+      // visit from before prescriptions lists its live orders, as it did.
+      // Anything already supplied to take home stays either way.
+      final prescribes = visit.any((o) => o.isPrescription);
+      bool goesHome(MedicationOrder o) {
+        if (takeHomes.containsKey(o.id)) return true;
+        if (!o.isLive) return false;
+        return !prescribes || (o.isPrescription && o.supplySource != PrescriptionSupply.outside);
+      }
+
+      final lines = [
+        for (final o in visit)
+          if (goesHome(o))
             TakeHomeLine(
               order: o,
               product: o.drugProductId == null ? null : productById[o.drugProductId],

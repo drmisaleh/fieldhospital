@@ -22,11 +22,14 @@ import 'pharmacy_reports_view.dart';
 import 'pharmacy_stock_view.dart';
 import '../../dashboard/widgets/drug_formulary_panel.dart';
 import '../../dashboard/widgets/fluid_formulary_panel.dart';
+import '../../../../data/models/prescription.dart';
+import 'pharmacy_prescriptions_view.dart';
 
 String _qty(double v) => v == v.roundToDouble() ? v.toInt().toString() : v.toString();
 
 enum _PortalView {
   queue,
+  prescriptions,
   discharges,
   stock,
   reports,
@@ -35,6 +38,7 @@ enum _PortalView {
 
   String get slug => switch (this) {
         _PortalView.queue => 'queue',
+        _PortalView.prescriptions => 'prescriptions',
         _PortalView.discharges => 'discharges',
         _PortalView.stock => 'stock',
         _PortalView.reports => 'reports',
@@ -44,6 +48,7 @@ enum _PortalView {
 
   static _PortalView? fromSlug(String? value) => switch (value) {
         'queue' => _PortalView.queue,
+        'prescriptions' => _PortalView.prescriptions,
         'discharges' => _PortalView.discharges,
         'stock' => _PortalView.stock,
         'reports' => _PortalView.reports,
@@ -193,6 +198,8 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> with TickerProvid
             .toList()
           ..sort(StockItem.compare))
         : ProductStock.dispensable(_ctrl.stockItems, order.drugProductId, today);
+    // A prescription's whole course, worked out; the pharmacist can change it.
+    final estimate = takeHome && order.isPrescription ? PrescriptionQuantity.estimate(order, product) : null;
     final controlled = product?.isControlled ?? false;
     final witnesses = controlled ? await _witnesses() : const <StaffRef>[];
     if (!context.mounted) return;
@@ -206,6 +213,8 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> with TickerProvid
         batches: batches,
         controlled: controlled,
         witnesses: witnesses,
+        initialQuantity: estimate?.quantity,
+        initialDays: estimate?.days,
       ),
     );
     if (request == null || !mounted) return;
@@ -455,6 +464,7 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> with TickerProvid
                 ),
                 tabs: const [
                   Tab(text: 'Queue'),
+                  Tab(text: 'Prescriptions'),
                   Tab(text: 'Discharges'),
                   Tab(text: 'Stock'),
                   Tab(text: 'Reports'),
@@ -473,6 +483,13 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> with TickerProvid
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: _queue(context, names, encounters, isDark, border),
+                    ),
+                  ),
+                  SingleChildScrollView(
+                    padding: const EdgeInsets.only(top: 8, bottom: 24),
+                    child: PharmacyPrescriptionsView(
+                      canDispense: _canDispense,
+                      onSupply: (order, product) => _takeHome(context, order, product),
                     ),
                   ),
                   SingleChildScrollView(
@@ -1268,6 +1285,10 @@ class DispenseDialog extends StatefulWidget {
   final bool controlled;
   final List<StaffRef> witnesses;
 
+  /// What to start the quantity and days at: a prescription's course.
+  final double? initialQuantity;
+  final int? initialDays;
+
   const DispenseDialog({
     super.key,
     required this.order,
@@ -1277,6 +1298,8 @@ class DispenseDialog extends StatefulWidget {
     this.batches = const [],
     this.controlled = false,
     this.witnesses = const [],
+    this.initialQuantity,
+    this.initialDays,
   });
 
   @override
@@ -1286,7 +1309,7 @@ class DispenseDialog extends StatefulWidget {
 class _DispenseDialogState extends State<DispenseDialog> {
   late final TextEditingController _quantity;
   late final TextEditingController _unit;
-  final _days = TextEditingController();
+  late final TextEditingController _days;
   final _batch = TextEditingController();
   final _received = TextEditingController();
   final _notes = TextEditingController();
@@ -1309,7 +1332,8 @@ class _DispenseDialogState extends State<DispenseDialog> {
     super.initState();
     if (!widget.returning && widget.batches.isNotEmpty) _stock = widget.batches.first;
     final supplyUnit = _order.supply?.unit;
-    _quantity = TextEditingController();
+    _quantity = TextEditingController(text: widget.initialQuantity == null ? '' : _qty(widget.initialQuantity!));
+    _days = TextEditingController(text: widget.initialDays?.toString() ?? '');
     _unit = TextEditingController(
       text: _stock?.unit ??
           (widget.returning

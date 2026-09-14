@@ -26,6 +26,8 @@ import '../../surgery/controllers/surgery_controller.dart';
 import '../controllers/diagnosis_controller.dart';
 import '../controllers/form_draft.dart';
 import '../controllers/medication_controller.dart';
+import '../../../../data/models/prescription.dart';
+import 'prescription_list_widget.dart';
 import '../controllers/patient_controller.dart';
 import 'medication_action_dialogs.dart';
 import 'unified_medication_form_dialog.dart';
@@ -402,7 +404,9 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         _dispositionReceivingPhoneCtrl.text = act.receivingContact ?? '';
         _takeHomeMeds.clear();
         if (act.takeHomeMedications != null) {
-          _takeHomeMeds.addAll(act.takeHomeMedications!);
+          // Lines the prescriptions wrote are shown by the prescriptions themselves.
+          final prescribed = _currentPrescriptionLines().toSet();
+          _takeHomeMeds.addAll(act.takeHomeMedications!.where((m) => !prescribed.contains(m)));
         }
         _chkDischargeVitalsStable =
             act.checklistItems?.contains('Vitals Stable (<2h)') ?? false;
@@ -450,8 +454,17 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
   );
   bool _dispositionIsDaycare = false;
 
-  // Take-Home Prescriptions state
+  // Take-Home Prescriptions state: medicines are the visit's prescriptions;
+  // [_takeHomeMeds] is anything else to take (a dressing kit, say).
   final List<String> _takeHomeMeds = [];
+
+  /// The visit's current prescriptions, as the lines a disposition keeps.
+  Iterable<String> _currentPrescriptionLines() => Get.isRegistered<MedicationController>()
+      ? Get.find<MedicationController>()
+          .orders
+          .where((o) => o.encounterId == widget.encounterId && o.isPrescription && o.isLive)
+          .map(Prescriptions.takeHomeLine)
+      : const <String>[];
   final _takeHomeMedInputCtrl = TextEditingController();
 
   // Referral Transport & Escort Logistics state
@@ -2533,9 +2546,11 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
           instructions: instructions,
           conditionAtDisposition: _dispositionCondition,
           dischargeSummary: summary,
-          takeHomeMedications: _takeHomeMeds.isNotEmpty
-              ? List<String>.from(_takeHomeMeds)
-              : null,
+          // The visit's prescriptions as lines, then anything else to take.
+          takeHomeMedications: () {
+            final lines = {..._currentPrescriptionLines(), ..._takeHomeMeds}.toList();
+            return lines.isEmpty ? null : lines;
+          }(),
           checklistItems: [
             if (_chkDischargeVitalsStable) 'Vitals Stable (<2h)',
             if (_chkDischargeLinesRemoved) 'Lines / Cannulas Removed',
@@ -6125,32 +6140,12 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                   ],
                 ),
                 const SizedBox(height: 8),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children:
-                      [
-                        'Paracetamol 1g PO QDS x 3d',
-                        'Amoxicillin-Clav 625mg PO TID x 5d',
-                        'Ibuprofen 400mg PO TDS x 3d',
-                        'Ciprofloxacin 500mg PO BD x 5d',
-                        'ORS 1 Sachet PO PRN',
-                        'Wound Dressing Kit',
-                      ].map((preset) {
-                        return ActionChip(
-                          label: Text(
-                            preset,
-                            style: const TextStyle(fontSize: 10),
-                          ),
-                          avatar: const Icon(LucideIcons.plus, size: 12),
-                          padding: EdgeInsets.zero,
-                          onPressed: () {
-                            if (!_takeHomeMeds.contains(preset)) {
-                              setState(() => _takeHomeMeds.add(preset));
-                            }
-                          },
-                        );
-                      }).toList(),
+                // Medicines go home as prescriptions, which the pharmacy can
+                // supply; the box below is for anything else.
+                TakeHomePrescriptionsPanel(
+                  patientId: widget.patientId,
+                  encounterId: widget.encounterId,
+                  isErEncounter: widget.isErEncounter,
                 ),
                 const SizedBox(height: 8),
                 Row(
@@ -6160,7 +6155,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                         controller: _takeHomeMedInputCtrl,
                         decoration: const InputDecoration(
                           hintText:
-                              'Enter custom medication & dose (e.g. Tramadol 50mg PO BD x 3d)',
+                              'Other take-home item, not a medicine (e.g. wound dressing kit)',
                           isDense: true,
                           border: OutlineInputBorder(),
                         ),

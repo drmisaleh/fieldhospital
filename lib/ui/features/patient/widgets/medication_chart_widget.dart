@@ -134,11 +134,13 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
   }
 
   void _openAdjustDialog([MedicationOrder? initialOrder]) {
+    // Prescriptions are taken at home, and changed from their own list.
     final activeOrders = _medController.orders
         .where(
           (o) =>
-              o.status == MedicationOrderStatus.active ||
-              o.status == MedicationOrderStatus.onHold,
+              !o.isPrescription &&
+              (o.status == MedicationOrderStatus.active ||
+                  o.status == MedicationOrderStatus.onHold),
         )
         .toList();
     if (initialOrder != null) {
@@ -216,7 +218,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
 
   void _openHoldDialog([MedicationOrder? initialOrder]) {
     final activeOrders = _medController.orders
-        .where((o) => o.status == MedicationOrderStatus.active)
+        .where((o) => !o.isPrescription && o.status == MedicationOrderStatus.active)
         .toList();
     showDialog(
       context: context,
@@ -239,7 +241,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
 
   void _openResumeDialog([MedicationOrder? initialOrder]) {
     final heldOrders = _medController.orders
-        .where((o) => o.status == MedicationOrderStatus.onHold)
+        .where((o) => !o.isPrescription && o.status == MedicationOrderStatus.onHold)
         .toList();
     showDialog(
       context: context,
@@ -262,8 +264,9 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
     final activeOrHeldOrders = _medController.orders
         .where(
           (o) =>
-              o.status == MedicationOrderStatus.active ||
-              o.status == MedicationOrderStatus.onHold,
+              !o.isPrescription &&
+              (o.status == MedicationOrderStatus.active ||
+                  o.status == MedicationOrderStatus.onHold),
         )
         .toList();
     showDialog(
@@ -3438,9 +3441,10 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
         _medController.orders
             .where(
               (o) =>
-                  o.status == MedicationOrderStatus.discontinued ||
-                  o.status == MedicationOrderStatus.completed ||
-                  o.status == MedicationOrderStatus.cancelled,
+                  !o.isPrescription &&
+                  (o.status == MedicationOrderStatus.discontinued ||
+                      o.status == MedicationOrderStatus.completed ||
+                      o.status == MedicationOrderStatus.cancelled),
             )
             .toList()
           ..sort(

@@ -13,6 +13,8 @@ import '../../workspace/widgets/patient_scope.dart';
 import '../controllers/patient_session_controller.dart';
 import 'fluid_order_panel.dart';
 import '../controllers/patient_controller.dart';
+import '../../../../data/models/clinical_service.dart';
+import '../../../../data/models/prescription.dart';
 
 enum UnifiedMedicationFormMode {
   start,
@@ -54,6 +56,10 @@ class UnifiedMedicationFormDialog extends StatefulWidget {
 
   /// The drug formulary to search; defaults to PatientController's.
   final List<DrugProduct>? drugProducts;
+
+  /// Given here or a prescription, for a new order; an order being changed
+  /// keeps its own. Defaults by the visit: a prescription on an OPD visit.
+  final MedicationOrderKind? initialOrderKind;
   final Function(
     MedicationOrder order, {
     Map<String, Map<String, String>>? changes,
@@ -72,6 +78,7 @@ class UnifiedMedicationFormDialog extends StatefulWidget {
     this.mode = UnifiedMedicationFormMode.start,
     this.originalOrder,
     this.drugProducts,
+    this.initialOrderKind,
     required this.onSubmit,
   });
 
@@ -96,6 +103,12 @@ class _UnifiedMedicationFormDialogState
   DrugProduct? _selectedDrug;
   String? _drugProductId;
   String? _linkedName;
+
+  // Given here (charted on the MAR), or a prescription to take away, and
+  // for a prescription, who supplies it.
+  late MedicationOrderKind _orderKind;
+  late PrescriptionSupply _supplySource;
+  bool get _isPrescription => _orderKind == MedicationOrderKind.prescription;
 
   // Diluent volume parsed from infusion-concentration strengths like
   // "500 mg/100 mL". Threaded through to _buildResultingOrder so new orders
@@ -324,6 +337,10 @@ class _UnifiedMedicationFormDialogState
     super.initState();
     final orig = widget.originalOrder;
     _prescribingMode = PrescribingMode.of(orig);
+    _orderKind = orig?.orderKind ??
+        widget.initialOrderKind ??
+        (_isOpdEncounter() ? MedicationOrderKind.prescription : MedicationOrderKind.administered);
+    _supplySource = orig?.supplySource ?? PrescriptionSupply.pharmacy;
     // An order being changed keeps its formulary link while its name does.
     _drugProductId = orig?.drugProductId;
     _selectedDrug = DrugFormulary.byId(_drugProductId, _allDrugProducts());
@@ -437,7 +454,8 @@ class _UnifiedMedicationFormDialogState
       _selectedRoute = 'IV';
       _selectedFrequency = 'QD';
       _selectedPriority = ActionPriority.routine;
-      _scheduleType = widget.isErEncounter
+      // The ER gives a first dose now; a prescription is for home.
+      _scheduleType = widget.isErEncounter && !_isPrescription
           ? MedicationScheduleType.stat
           : MedicationScheduleType.scheduled;
       _startAt = DateTime.now();
@@ -493,7 +511,7 @@ class _UnifiedMedicationFormDialogState
       _minRateController.text = item['minRate'] ?? '';
       _maxRateController.text = item['maxRate'] ?? '';
 
-      if (widget.isErEncounter) {
+      if (widget.isErEncounter && !_isPrescription) {
         _scheduleType = MedicationScheduleType.stat;
         _selectedFrequency = 'STAT';
       } else if (item['freq'] == 'Continuous') {
@@ -583,7 +601,8 @@ class _UnifiedMedicationFormDialogState
       schedule = MedicationSchedule.fromPreset(_selectedFrequency);
     }
 
-    final dur = (_scheduleType == MedicationScheduleType.prn ||
+    // A PRN prescription still has a course: it is supplied for so many days.
+    final dur = ((_scheduleType == MedicationScheduleType.prn && !_isPrescription) ||
             _scheduleType == MedicationScheduleType.stat ||
             _scheduleType == MedicationScheduleType.continuous)
         ? null
@@ -632,6 +651,8 @@ class _UnifiedMedicationFormDialogState
       genericName: _selectedDrug?.genericName ?? (_drugProductId != null ? orig?.genericName : null),
       drugProductId: _drugProductId,
       formulation: _drugProductId != null ? (_selectedDrug?.formulation ?? orig?.formulation) : null,
+      orderKind: _orderKind,
+      supplySource: _isPrescription ? _supplySource : null,
       dose: dose,
       unit: unit,
       route: route,
@@ -899,6 +920,117 @@ class _UnifiedMedicationFormDialogState
     Navigator.of(context).pop();
   }
 
+  /// An OPD visit prescribes to take home by default; the ER and wards give
+  /// doses here.
+  bool _isOpdEncounter() {
+    if (!Get.isRegistered<PatientController>()) return false;
+    final encounter =
+        Get.find<PatientController>().allEncounters.firstWhereOrNull((e) => e.id == widget.encounterId);
+    return encounter?.type == ServiceType.opd;
+  }
+
+  /// Given here (charted on the MAR) or a prescription to take away. Fixed
+  /// once an order exists, like the kind of therapy.
+  Widget _buildOrderKindToggle() {
+    final locked = widget.originalOrder != null;
+    return SegmentedButton<MedicationOrderKind>(
+      key: const Key('order-kind'),
+      segments: const [
+        ButtonSegment(
+          value: MedicationOrderKind.administered,
+          label: Text('Given here'),
+          icon: Icon(LucideIcons.clipboardList, size: 16),
+        ),
+        ButtonSegment(
+          value: MedicationOrderKind.prescription,
+          label: Text('Prescription'),
+          icon: Icon(LucideIcons.fileText, size: 16),
+        ),
+      ],
+      selected: {_orderKind},
+      showSelectedIcon: false,
+      onSelectionChanged: locked
+          ? null
+          : (selection) => setState(() {
+                _orderKind = selection.first;
+                // A prescription is never a continuous infusion.
+                if (_isPrescription && _scheduleType == MedicationScheduleType.continuous) {
+                  _scheduleType = MedicationScheduleType.scheduled;
+                  if (!_frequencies.contains(_selectedFrequency)) _selectedFrequency = _frequencies.first;
+                }
+              }),
+    );
+  }
+
+  /// A prescription's own details: how long the course runs, who supplies
+  /// it, and how much that comes to.
+  Widget _buildPrescriptionCard(MedicationOrder candidate) {
+    final estimate = PrescriptionQuantity.estimate(candidate, _selectedDrug);
+    final fromPharmacy = _supplySource == PrescriptionSupply.pharmacy;
+    return Container(
+      key: const Key('prescription-card'),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFEFF6FF),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: const Color(0xFFBFDBFE)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Prescription, taken at home', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+          const SizedBox(height: 2),
+          Text(
+            'No doses are charted. ${fromPharmacy ? 'The pharmacy supplies the whole course.' : 'The patient fills it elsewhere.'}',
+            style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              if (_scheduleType != MedicationScheduleType.stat) ...[
+                Expanded(
+                  child: TextFormField(
+                    key: const Key('rx-duration'),
+                    controller: _durationController,
+                    onChanged: (_) => setState(() {}),
+                    validator: (_) => _isPrescription && _buildResultingOrder().course.kind == CourseKind.untilDiscontinued
+                        ? 'Enter days or doses, e.g. 7 days'
+                        : null,
+                    decoration: const InputDecoration(
+                      labelText: 'Course *',
+                      hintText: 'e.g. 7 days, 10 doses',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+              ],
+              SegmentedButton<PrescriptionSupply>(
+                key: const Key('rx-supply'),
+                segments: [
+                  for (final s in PrescriptionSupply.values)
+                    ButtonSegment(value: s, label: Text(s.label, style: const TextStyle(fontSize: 12))),
+                ],
+                selected: {_supplySource},
+                showSelectedIcon: false,
+                onSelectionChanged: (selection) => setState(() => _supplySource = selection.first),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            estimate == null
+                ? (fromPharmacy ? 'Quantity: the pharmacy will work it out' : 'Quantity: not worked out')
+                : '${fromPharmacy ? 'Dispense' : 'Patient needs'}: ${estimate.label}',
+            key: const Key('rx-quantity'),
+            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+          ),
+        ],
+      ),
+    );
+  }
+
   /// Medication, IV fluid or blood & colloids. Fixed once an order exists:
   /// changing what kind of therapy it is means a new order.
   Widget _buildPrescribingModeToggle() {
@@ -1139,6 +1271,10 @@ class _UnifiedMedicationFormDialogState
               const SizedBox(height: 8),
               _buildPrescribingModeToggle(),
               const SizedBox(height: 12),
+              if (_prescribingMode == PrescribingMode.medication) ...[
+                _buildOrderKindToggle(),
+                const SizedBox(height: 12),
+              ],
 
               Expanded(
                 child: SingleChildScrollView(
@@ -1407,7 +1543,9 @@ class _UnifiedMedicationFormDialogState
                                     border: OutlineInputBorder(),
                                     isDense: true,
                                   ),
-                                  items: MedicationScheduleType.values.map((t) {
+                                  items: MedicationScheduleType.values
+                                      .where((t) => !_isPrescription || t != MedicationScheduleType.continuous)
+                                      .map((t) {
                                     return DropdownMenuItem(
                                       value: t,
                                       child: Text(t.displayName),
@@ -1477,18 +1615,21 @@ class _UnifiedMedicationFormDialogState
                                 },
                               ),
                             ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: TextFormField(
-                                controller: _durationController,
-                                decoration: const InputDecoration(
-                                  labelText: 'Duration / Course',
-                                  hintText: 'e.g. 7 days, 10 doses',
-                                  border: OutlineInputBorder(),
-                                  isDense: true,
+                            // A prescription's course is in its own card.
+                            if (!_isPrescription) ...[
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: TextFormField(
+                                  controller: _durationController,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Duration / Course',
+                                    hintText: 'e.g. 7 days, 10 doses',
+                                    border: OutlineInputBorder(),
+                                    isDense: true,
+                                  ),
                                 ),
                               ),
-                            ),
+                            ],
                           ],
                         ),
                         const SizedBox(height: 16),
@@ -1737,6 +1878,11 @@ class _UnifiedMedicationFormDialogState
                         const SizedBox(height: 16),
                       ],
 
+
+                      if (_isPrescription) ...[
+                        _buildPrescriptionCard(candidateOrder),
+                        const SizedBox(height: 16),
+                      ],
 
                       // PRN Specific Configuration
                       if (_scheduleType == MedicationScheduleType.prn) ...[
@@ -2093,7 +2239,9 @@ class _UnifiedMedicationFormDialogState
                               ? (widget.originalOrder != null
                                   ? 'Update Staged Medication'
                                   : 'Stage Medication Order')
-                              : 'Activate Medication Order'),
+                              : (_isPrescription && _prescribingMode == PrescribingMode.medication
+                                  ? 'Save Prescription'
+                                  : 'Activate Medication Order')),
                     ),
                     onPressed: _handleFormSubmission,
                   ),
