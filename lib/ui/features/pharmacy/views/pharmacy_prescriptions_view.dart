@@ -10,6 +10,10 @@ import '../../../../data/models/pharmacy_prescriptions.dart';
 import '../../../../data/models/prescription.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../controllers/pharmacy_controller.dart';
+import '../../../../data/models/prescription_sheet.dart';
+import '../../patient/widgets/prescription_print.dart';
+
+String _qty(double v) => v == v.roundToDouble() ? v.toInt().toString() : v.toString();
 
 const _green = Color(0xFF16A34A);
 const _amber = Color(0xFFD97706);
@@ -128,6 +132,24 @@ class PharmacyPrescriptionsView extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           for (final line in v.lines) _line(line, isDark, border, muted),
+          const SizedBox(height: 6),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              key: ValueKey('rx-print-${v.encounterId}'),
+              style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+              icon: const Icon(LucideIcons.printer, size: 15),
+              label: const Text('Print for patient'),
+              onPressed: () => printPrescriptionSheet(PrescriptionSheet.build(
+                patientName: v.patientName,
+                visit: [if (v.encounter != null) v.encounter!.type.displayName, if (v.location.isNotEmpty) v.location]
+                    .join(' · '),
+                prescriptions: [for (final l in v.lines) l.order],
+                supplied: {for (final l in v.lines) if (l.isSupplied) l.order.id: '${_qty(l.quantity)} ${l.unit}'},
+                printedAt: DateTime.now(),
+              )),
+            ),
+          ),
         ],
       ),
     );

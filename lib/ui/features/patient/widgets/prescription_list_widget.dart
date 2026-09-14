@@ -10,6 +10,8 @@ import '../../auth/controllers/auth_controller.dart';
 import '../controllers/medication_controller.dart';
 import '../controllers/patient_controller.dart';
 import 'unified_medication_form_dialog.dart';
+import '../../../../data/models/prescription_sheet.dart';
+import 'prescription_print.dart';
 
 /// The visit's prescriptions: medicines taken at home, from an OPD visit or
 /// to take away at discharge ([MedicationOrderKind.prescription]). They sit
@@ -73,6 +75,15 @@ class PrescriptionListWidget extends StatelessWidget {
                   ),
                 ),
                 const Spacer(),
+                if (prescriptions.any((o) => o.isLive)) ...[
+                  TextButton.icon(
+                    key: const Key('print-prescriptions'),
+                    icon: const Icon(LucideIcons.printer, size: 16),
+                    label: const Text('Print'),
+                    onPressed: () => _print(prescriptions.where((o) => o.isLive)),
+                  ),
+                  const SizedBox(width: 8),
+                ],
                 if (canPrescribe)
                   FilledButton.icon(
                     key: const Key('new-prescription'),
@@ -149,6 +160,22 @@ class PrescriptionListWidget extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  /// The patient's sheet of [prescriptions], to print and give them.
+  Future<void> _print(Iterable<MedicationOrder> prescriptions) {
+    final patientCtrl = Get.isRegistered<PatientController>() ? Get.find<PatientController>() : null;
+    final patient = patientCtrl?.patients.firstWhereOrNull((p) => p.id == patientId);
+    final encounter = patientCtrl?.allEncounters.firstWhereOrNull((e) => e.id == encounterId);
+    final user = Get.isRegistered<AuthController>() ? Get.find<AuthController>().user.value : null;
+    return printPrescriptionSheet(PrescriptionSheet.build(
+      patientName: patient?.name ?? 'Patient',
+      patientDetails: patient == null ? '' : 'Age ${patient.ageString}',
+      visit: encounter?.type.displayName ?? '',
+      printedBy: user?.name,
+      prescriptions: prescriptions,
+      printedAt: DateTime.now(),
+    ));
   }
 
   void _prescribe(BuildContext context, MedicationController medCtrl) {

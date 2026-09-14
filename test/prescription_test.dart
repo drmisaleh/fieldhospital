@@ -6,6 +6,8 @@ import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
 import 'package:icrc_fieldhospital/data/models/drug_product.dart';
 import 'package:icrc_fieldhospital/data/models/pharmacy_discharges.dart';
 import 'package:icrc_fieldhospital/data/models/pharmacy_prescriptions.dart';
+import 'package:icrc_fieldhospital/data/models/prescription_sheet.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/widgets/prescription_print.dart';
 import 'package:icrc_fieldhospital/data/models/medication_models.dart';
 import 'package:icrc_fieldhospital/data/models/pharmacy_queue.dart';
 import 'package:icrc_fieldhospital/data/models/prescription.dart';
@@ -312,6 +314,50 @@ void main() {
         now: at,
       );
       expect(visits, isEmpty);
+    });
+  });
+
+  group("The patient's prescription sheet", () {
+    final at = DateTime(2026, 9, 14, 12);
+
+    test('says each medicine, how to take it in words, for how long and where from', () {
+      final sheet = PrescriptionSheet.build(
+        patientName: 'Amina',
+        patientDetails: 'Age 34',
+        visit: 'OPD Visit',
+        printedBy: 'Dr Salah',
+        prescriptions: [
+          _order().copyWith(formulation: '500 mg capsule'),
+          _order(
+            id: 'rx2',
+            dose: '1',
+            unit: 'tablets',
+            supply: PrescriptionSupply.outside,
+            schedule: const MedicationSchedule(kind: ScheduleKind.prn, maxDosesPer24h: 4, prnIndication: 'Pain'),
+            course: const MedicationCourse(kind: CourseKind.duration, durationDays: 3),
+          ).copyWith(medicationName: 'Paracetamol'),
+          _order(id: 'given', kind: MedicationOrderKind.administered).copyWith(medicationName: 'Ceftriaxone'),
+        ],
+        supplied: const {'rx1': '21 capsule'},
+        printedAt: at,
+      );
+      expect(sheet.items.map((i) => i.medicine), ['Amoxicillin 500 mg capsule', 'Paracetamol']);
+      final amoxicillin = sheet.items.first;
+      expect(amoxicillin.howToTake, '500 mg by mouth, every 8 hours');
+      expect(amoxicillin.course, 'For 7 days (until 21 Sep)');
+      expect(amoxicillin.supply, 'Given by the hospital pharmacy: 21 capsule');
+      final paracetamol = sheet.items.last;
+      expect(paracetamol.howToTake, '1 tablets by mouth, when needed, for pain, no more than 4 times a day');
+      expect(paracetamol.supply, 'Fill at a pharmacy outside the hospital');
+      expect(sheet.text, contains('1. Amoxicillin 500 mg capsule'));
+      expect(sheet.text, contains('Printed 14 Sep 2026 12:00 by Dr Salah'));
+    });
+
+    test('renders to a PDF', () async {
+      final bytes = await prescriptionPdf(
+        PrescriptionSheet.build(patientName: 'Amina', prescriptions: [_order()], printedAt: at),
+      );
+      expect(String.fromCharCodes(bytes.take(4)), '%PDF');
     });
   });
 
