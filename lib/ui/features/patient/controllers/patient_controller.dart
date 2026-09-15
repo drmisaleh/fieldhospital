@@ -6,6 +6,8 @@ import '../../../../data/models/patient.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/ward.dart';
 import '../../../../data/models/outpatient_clinic.dart';
+import '../../../../data/models/service_line.dart';
+import '../../../../data/models/er_room.dart';
 import '../../../../data/models/clinical_entry.dart';
 import '../../../../data/repositories/patient_repository.dart';
 
@@ -69,6 +71,15 @@ class PatientController extends GetxController {
   final RxBool isLoading = false.obs;
   final RxList<Ward> wards = <Ward>[].obs;
   final RxList<OutpatientClinic> outpatientClinics = <OutpatientClinic>[].obs;
+
+  /// Every service line and ER room, archived ones included, in sort order.
+  final RxList<ServiceLine> serviceLines = <ServiceLine>[].obs;
+  final RxList<ErRoom> erRooms = <ErRoom>[].obs;
+
+  ServiceLine? serviceLineById(String? id) =>
+      id == null ? null : serviceLines.firstWhereOrNull((l) => l.id == id);
+  ErRoom? erRoomById(String? id) =>
+      id == null ? null : erRooms.firstWhereOrNull((r) => r.id == id);
 
   /// The fluid formulary: every fluid, archived ones included.
   final RxList<FluidProduct> fluidProducts = <FluidProduct>[].obs;
@@ -143,6 +154,8 @@ class PatientController extends GetxController {
     allVitals.bindStream(_patientRepo.getAllVitals());
     wards.bindStream(_patientRepo.getWardsStream());
     outpatientClinics.bindStream(_patientRepo.getOutpatientClinicsStream());
+    serviceLines.bindStream(_patientRepo.getServiceLinesStream());
+    erRooms.bindStream(_patientRepo.getErRoomsStream());
     fluidProducts.bindStream(_patientRepo.getFluidProductsStream());
     drugProducts.bindStream(_patientRepo.getDrugProductsStream());
   }
@@ -443,6 +456,129 @@ class PatientController extends GetxController {
     } finally {
       isLoading.value = false;
     }
+  }
+
+  // --- Service lines and ER rooms -----------------------------------------
+
+  MasterDataAuditEvent _masterDataAudit(String action, String reason) {
+    final user = Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
+    return MasterDataAuditEvent(
+      eventId: 'audit_${DateTime.now().millisecondsSinceEpoch}',
+      timestamp: DateTime.now(),
+      userId: user?.uid ?? 'system',
+      userName: user?.name ?? 'System',
+      action: action,
+      reason: reason,
+    );
+  }
+
+  /// Creates [line] when it has no id yet, otherwise updates it. Returns
+  /// whether it was saved.
+  Future<bool> saveServiceLine(ServiceLine line, {String? reason}) async {
+    final isNew = line.id.isEmpty;
+    final audit = _masterDataAudit(
+      isNew ? 'create' : 'update',
+      reason ?? (isNew ? 'Service line created' : 'Service line details updated'),
+    );
+    final toSave = line.copyWith(history: [...line.history, audit]);
+    try {
+      isLoading.value = true;
+      if (isNew) {
+        final id = await _patientRepo.addServiceLine(toSave);
+        _upsertLocal(serviceLines, toSave.copyWith(id: id), (l) => l.id == id);
+      } else {
+        await _patientRepo.updateServiceLine(toSave);
+        _upsertLocal(serviceLines, toSave, (l) => l.id == line.id);
+      }
+      _showNotification('Success', 'Service line "${line.name}" saved');
+      return true;
+    } catch (e) {
+      _showNotification('Error', 'Failed to save service line: $e');
+      return false;
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
+  Future<void> setServiceLineActive(ServiceLine line, bool active, {String? reason}) async {
+    final audit = _masterDataAudit(
+      active ? 'reactivate' : 'archive',
+      reason ?? (active ? 'Service line reactivated' : 'Archived via administrative action'),
+    );
+    final updated = line.copyWith(isActive: active, history: [...line.history, audit]);
+    try {
+      isLoading.value = true;
+      await _patientRepo.updateServiceLine(updated);
+      _upsertLocal(serviceLines, updated, (l) => l.id == line.id);
+      _showNotification(
+        active ? 'Service Line Reactivated' : 'Service Line Archived',
+        '"${line.name}" is now ${active ? 'active' : 'archived'}',
+      );
+    } catch (e) {
+      _showNotification('Error', 'Failed to update service line: $e');
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
+  /// Creates [room] when it has no id yet, otherwise updates it. Returns
+  /// whether it was saved.
+  Future<bool> saveErRoom(ErRoom room, {String? reason}) async {
+    final isNew = room.id.isEmpty;
+    final audit = _masterDataAudit(
+      isNew ? 'create' : 'update',
+      reason ?? (isNew ? 'ER room created' : 'ER room details updated'),
+    );
+    final toSave = room.copyWith(history: [...room.history, audit]);
+    try {
+      isLoading.value = true;
+      if (isNew) {
+        final id = await _patientRepo.addErRoom(toSave);
+        _upsertLocal(erRooms, toSave.copyWith(id: id), (r) => r.id == id);
+      } else {
+        await _patientRepo.updateErRoom(toSave);
+        _upsertLocal(erRooms, toSave, (r) => r.id == room.id);
+      }
+      _showNotification('Success', 'ER room "${room.name}" saved');
+      return true;
+    } catch (e) {
+      _showNotification('Error', 'Failed to save ER room: $e');
+      return false;
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
+  Future<void> setErRoomActive(ErRoom room, bool active, {String? reason}) async {
+    final audit = _masterDataAudit(
+      active ? 'reactivate' : 'archive',
+      reason ?? (active ? 'ER room reactivated' : 'Archived via administrative action'),
+    );
+    final updated = room.copyWith(isActive: active, history: [...room.history, audit]);
+    try {
+      isLoading.value = true;
+      await _patientRepo.updateErRoom(updated);
+      _upsertLocal(erRooms, updated, (r) => r.id == room.id);
+      _showNotification(
+        active ? 'ER Room Reactivated' : 'ER Room Archived',
+        '"${room.name}" is now ${active ? 'active' : 'archived'}',
+      );
+    } catch (e) {
+      _showNotification('Error', 'Failed to update ER room: $e');
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
+  /// Shows a save at once rather than waiting for the realtime echo.
+  void _upsertLocal<T>(RxList<T> list, T item, bool Function(T) matches) {
+    final idx = list.indexWhere(matches);
+    if (idx >= 0) {
+      list[idx] = item;
+    } else {
+      list.add(item);
+    }
+    list.refresh();
   }
 
   Future<void> addWard(Ward ward) async {

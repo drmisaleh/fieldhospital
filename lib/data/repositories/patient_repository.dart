@@ -4,6 +4,8 @@ import '../models/clinical_service.dart';
 import '../models/ward.dart';
 import '../models/anthropometric_measurement.dart';
 import '../models/outpatient_clinic.dart';
+import '../models/service_line.dart';
+import '../models/er_room.dart';
 import '../models/clinical_entry.dart';
 import '../models/clinical_action_models.dart';
 import '../services/database_service.dart';
@@ -125,6 +127,14 @@ class PatientRepository {
   Future<void> deleteOutpatientClinic(String clinicId) {
     return _db.deleteOutpatientClinic(clinicId);
   }
+
+  Stream<List<ServiceLine>> getServiceLinesStream() => _db.getServiceLinesStream();
+  Future<String> addServiceLine(ServiceLine line) => _db.addServiceLine(line);
+  Future<void> updateServiceLine(ServiceLine line) => _db.updateServiceLine(line);
+
+  Stream<List<ErRoom>> getErRoomsStream() => _db.getErRoomsStream();
+  Future<String> addErRoom(ErRoom room) => _db.addErRoom(room);
+  Future<void> updateErRoom(ErRoom room) => _db.updateErRoom(room);
 
   Stream<List<FluidProduct>> getFluidProductsStream() => _db.getFluidProductsStream();
 

@@ -179,9 +179,9 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
         (w) => w.id == effectiveWardId,
       );
 
-      final wardAdmissions = effectiveWardId != null
+      final wardAdmissions = selectedWard != null
           ? allActiveAdmissions
-              .where((adm) => adm.wardNumber == effectiveWardId)
+              .where((adm) => adm.isOnWard(selectedWard))
               .toList()
           : <ClinicalService>[];
 
@@ -473,7 +473,7 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
         ? (totalAdmitted / totalCapacity).clamp(0.0, 1.0)
         : 0.0;
     final highOccupancyCount = wards.where((w) {
-      final count = admissions.where((a) => a.wardNumber == w.id).length;
+      final count = admissions.where((a) => a.isOnWard(w)).length;
       return w.capacity > 0 && (count / w.capacity) >= 0.85;
     }).length;
 
@@ -572,7 +572,7 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
               itemBuilder: (context, index) {
                 final ward = wards[index];
                 final wardAdms =
-                    admissions.where((a) => a.wardNumber == ward.id).toList();
+                    admissions.where((a) => a.isOnWard(ward)).toList();
                 final occupied = wardAdms.length;
                 final occRate = ward.capacity > 0
                     ? (occupied / ward.capacity).clamp(0.0, 1.0)
@@ -2357,7 +2357,7 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
 
     // Fetch Ward information if available
     final ward = patientCtrl.wards.firstWhereOrNull(
-      (w) => w.id == admission.wardNumber,
+      (w) => admission.isOnWard(w),
     );
     final wardCode =
         ward?.code ??

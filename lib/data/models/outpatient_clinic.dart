@@ -15,6 +15,10 @@ class OutpatientClinic {
   final DateTime createdAt;
   final List<MasterDataAuditEvent> history;
 
+  /// The service line that runs this clinic (e.g. Maternity); null for a
+  /// general clinic.
+  final String? serviceLineId;
+
   OutpatientClinic({
     required this.id,
     required this.name,
@@ -27,6 +31,7 @@ class OutpatientClinic {
     this.isActive = true,
     required this.createdAt,
     this.history = const [],
+    this.serviceLineId,
   });
 
   static const List<String> dayNames = [
@@ -91,6 +96,8 @@ class OutpatientClinic {
     bool? isActive,
     DateTime? createdAt,
     List<MasterDataAuditEvent>? history,
+    String? serviceLineId,
+    bool clearServiceLineId = false,
   }) {
     return OutpatientClinic(
       id: id ?? this.id,
@@ -104,6 +111,7 @@ class OutpatientClinic {
       isActive: isActive ?? this.isActive,
       createdAt: createdAt ?? this.createdAt,
       history: history ?? this.history,
+      serviceLineId: clearServiceLineId ? null : (serviceLineId ?? this.serviceLineId),
     );
   }
 
@@ -120,6 +128,7 @@ class OutpatientClinic {
       'isActive': isActive,
       'createdAt': AppDateTimeUtils.toUtcIsoRequired(createdAt),
       'history': history.map((e) => e.toMap()).toList(),
+      'serviceLineId': serviceLineId,
     };
   }
 
@@ -151,6 +160,7 @@ class OutpatientClinic {
       isActive: map['isActive'] ?? map['is_active'] ?? true,
       createdAt: AppDateTimeUtils.parseToLocalRequired(map['createdAt'] ?? map['created_at']),
       history: parsedHistory,
+      serviceLineId: map['serviceLineId'] ?? map['service_line_id'],
     );
   }
 

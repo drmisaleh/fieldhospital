@@ -198,7 +198,7 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
     final patCtrl = Get.find<PatientController>();
     if (_selectedWardId == null && patCtrl.wards.isNotEmpty) {
       final match = patCtrl.wards.firstWhereOrNull(
-        (w) => w.id == widget.encounter.wardNumber || w.name == widget.encounter.wardNumber,
+        (w) => widget.encounter.isOnWard(w),
       );
       _selectedWardId = match?.id ?? patCtrl.wards.first.id;
     }

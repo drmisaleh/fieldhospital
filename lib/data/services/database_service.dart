@@ -7,6 +7,8 @@ import '../models/ward.dart';
 import '../models/operation_theater.dart';
 import '../models/anthropometric_measurement.dart';
 import '../models/outpatient_clinic.dart';
+import '../models/service_line.dart';
+import '../models/er_room.dart';
 import '../models/clinical_entry.dart';
 import '../models/diagnosis_model.dart' hide DiagnosisPriority;
 import '../models/clinical_plan_model.dart';
@@ -132,6 +134,18 @@ abstract class DatabaseService {
   Future<String> addOutpatientClinic(OutpatientClinic clinic);
   Future<void> updateOutpatientClinic(OutpatientClinic clinic);
   Future<void> deleteOutpatientClinic(String clinicId);
+
+  // --- Service lines and ER rooms (20260915300000) -------------------------
+  // Retired by archiving (isActive = false), never deleted: encounters keep
+  // pointing at them.
+
+  Stream<List<ServiceLine>> getServiceLinesStream();
+  Future<String> addServiceLine(ServiceLine line);
+  Future<void> updateServiceLine(ServiceLine line);
+
+  Stream<List<ErRoom>> getErRoomsStream();
+  Future<String> addErRoom(ErRoom room);
+  Future<void> updateErRoom(ErRoom room);
 
   /// The fluid formulary (docs/fluid-therapy-design.md §3.6): every fluid,
   /// archived ones included, in formulary order. A name may appear once
@@ -647,6 +661,8 @@ class MockDatabaseService implements DatabaseService {
   final RxList<Ward> _wards = <Ward>[].obs;
   final RxList<OperationTheater> _operationTheaters = <OperationTheater>[].obs;
   final RxList<OutpatientClinic> _outpatientClinics = <OutpatientClinic>[].obs;
+  final RxList<ServiceLine> _serviceLines = <ServiceLine>[].obs;
+  final RxList<ErRoom> _erRooms = <ErRoom>[].obs;
   final RxList<FluidProduct> _fluidProducts = <FluidProduct>[].obs;
   final RxList<DrugProduct> _drugProducts = <DrugProduct>[].obs;
   final RxList<DispenseEvent> _dispenseEvents = <DispenseEvent>[].obs;
@@ -2953,7 +2969,7 @@ class MockDatabaseService implements DatabaseService {
       if (e.id == encounterId) enc = e;
     }
     if (enc == null) throw StateError('Encounter $encounterId was not found.');
-    final ward = enc.wardNumber;
+    final ward = enc.wardId ?? enc.wardNumber;
     if (ward == null || ward.trim().isEmpty) {
       throw StateError('This patient is not on a ward, so ward stock was not changed.');
     }
@@ -2998,6 +3014,48 @@ class MockDatabaseService implements DatabaseService {
   /// Puts [action] straight into the mock's store, as if a plan had placed
   /// it. For tests; the app places actions through clinical plans.
   void addClinicalActionForTest(ClinicalAction action) => _clinicalActions.add(action);
+
+  @override
+  Stream<List<ServiceLine>> getServiceLinesStream() async* {
+    yield _serviceLines;
+    await for (final _ in _serviceLines.stream) {
+      yield _serviceLines;
+    }
+  }
+
+  @override
+  Future<String> addServiceLine(ServiceLine line) async {
+    final id = line.id.isEmpty ? 'sl_${DateTime.now().millisecondsSinceEpoch}' : line.id;
+    _serviceLines.add(line.copyWith(id: id));
+    return id;
+  }
+
+  @override
+  Future<void> updateServiceLine(ServiceLine line) async {
+    final idx = _serviceLines.indexWhere((l) => l.id == line.id);
+    if (idx != -1) _serviceLines[idx] = line;
+  }
+
+  @override
+  Stream<List<ErRoom>> getErRoomsStream() async* {
+    yield _erRooms;
+    await for (final _ in _erRooms.stream) {
+      yield _erRooms;
+    }
+  }
+
+  @override
+  Future<String> addErRoom(ErRoom room) async {
+    final id = room.id.isEmpty ? 'er_${DateTime.now().millisecondsSinceEpoch}' : room.id;
+    _erRooms.add(room.copyWith(id: id));
+    return id;
+  }
+
+  @override
+  Future<void> updateErRoom(ErRoom room) async {
+    final idx = _erRooms.indexWhere((r) => r.id == room.id);
+    if (idx != -1) _erRooms[idx] = room;
+  }
 
   @override
   Stream<List<OutpatientClinic>> getOutpatientClinicsStream() async* {

@@ -6649,7 +6649,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                               (e) =>
                                   e.type == ServiceType.admission &&
                                   e.dischargeDateTime == null &&
-                                  e.wardNumber == w.name,
+                                  e.isOnWard(w),
                             )
                             .length ??
                         0;

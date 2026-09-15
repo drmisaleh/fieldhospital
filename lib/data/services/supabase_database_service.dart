@@ -23,6 +23,8 @@ import '../models/operation_theater.dart';
 import '../models/outpatient_clinic.dart';
 import '../models/patient.dart';
 import '../models/ward.dart';
+import '../models/service_line.dart';
+import '../models/er_room.dart';
 import '../models/master_data_audit_event.dart';
 import 'auth_service.dart';
 import 'database_service.dart';
@@ -407,16 +409,20 @@ class SupabaseDatabaseService implements DatabaseService {
         });
   }
 
+  // What an encounter row never takes from the app: its id, and is_outlier,
+  // which the encounters_sync_unit trigger derives.
+  static const Set<String> _encounterReadOnly = {'id', 'isOutlier'};
+
   @override
   Future<String> addEncounter(ClinicalService encounter) async {
-    final row = _toRow(encounter.toMap(), drop: {'id'});
+    final row = _toRow(encounter.toMap(), drop: _encounterReadOnly);
     final inserted = await _db.from('encounters').insert(row).select('id').single();
     return inserted['id'] as String;
   }
 
   @override
   Future<void> updateEncounter(ClinicalService encounter) async {
-    final row = _toRow(encounter.toMap(), drop: {'id'});
+    final row = _toRow(encounter.toMap(), drop: _encounterReadOnly);
     await _db.from('encounters').update(row).eq('id', encounter.id);
   }
 
@@ -1425,6 +1431,56 @@ class SupabaseDatabaseService implements DatabaseService {
         .map((rows) => [
               for (final r in rows) StockMovement.fromMap(_toModelMap(r), docId: r['id'] as String),
             ]..sort((a, b) => a.performedAt.compareTo(b.performedAt)));
+  }
+
+  // ===========================================================================
+  // Service lines / ER rooms (20260915300000)
+  // ===========================================================================
+
+  @override
+  Stream<List<ServiceLine>> getServiceLinesStream() {
+    return _db
+        .from('service_lines')
+        .stream(primaryKey: ['id'])
+        .order('sort_order')
+        .map((rows) => rows
+            .map((r) => ServiceLine.fromMap(_toModelMap(r), docId: r['id'] as String))
+            .toList());
+  }
+
+  @override
+  Future<String> addServiceLine(ServiceLine line) async {
+    final row = _toRow(line.toMap(), drop: {'id'});
+    final inserted = await _db.from('service_lines').insert(row).select('id').single();
+    return inserted['id'] as String;
+  }
+
+  @override
+  Future<void> updateServiceLine(ServiceLine line) async {
+    await _db.from('service_lines').update(_toRow(line.toMap(), drop: {'id'})).eq('id', line.id);
+  }
+
+  @override
+  Stream<List<ErRoom>> getErRoomsStream() {
+    return _db
+        .from('er_rooms')
+        .stream(primaryKey: ['id'])
+        .order('sort_order')
+        .map((rows) => rows
+            .map((r) => ErRoom.fromMap(_toModelMap(r), docId: r['id'] as String))
+            .toList());
+  }
+
+  @override
+  Future<String> addErRoom(ErRoom room) async {
+    final row = _toRow(room.toMap(), drop: {'id'});
+    final inserted = await _db.from('er_rooms').insert(row).select('id').single();
+    return inserted['id'] as String;
+  }
+
+  @override
+  Future<void> updateErRoom(ErRoom room) async {
+    await _db.from('er_rooms').update(_toRow(room.toMap(), drop: {'id'})).eq('id', room.id);
   }
 
   @override

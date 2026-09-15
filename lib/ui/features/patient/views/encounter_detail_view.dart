@@ -2632,7 +2632,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
   ) {
     final patientCtrl = Get.find<PatientController>();
     final ward = patientCtrl.wards.firstWhereOrNull(
-      (w) => w.id == encounter.wardNumber,
+      (w) => encounter.isOnWard(w),
     );
     final wardCode = ward?.code ?? encounter.wardNumber;
     final wardDisplay = wardCode != null

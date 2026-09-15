@@ -19,6 +19,8 @@ import '../models/ward.dart';
 import '../models/operation_theater.dart';
 import '../models/anthropometric_measurement.dart';
 import '../models/outpatient_clinic.dart';
+import '../models/service_line.dart';
+import '../models/er_room.dart';
 import '../models/clinical_entry.dart';
 import '../models/diagnosis_model.dart' hide DiagnosisPriority;
 import '../models/clinical_plan_model.dart';
@@ -702,6 +704,24 @@ class DelegatingDatabaseService implements DatabaseService {
   @override
   Future<void> deleteOutpatientClinic(String clinicId) =>
       _sp.db.deleteOutpatientClinic(clinicId);
+
+  @override
+  Stream<List<ServiceLine>> getServiceLinesStream() => _sp.db.getServiceLinesStream();
+
+  @override
+  Future<String> addServiceLine(ServiceLine line) => _sp.db.addServiceLine(line);
+
+  @override
+  Future<void> updateServiceLine(ServiceLine line) => _sp.db.updateServiceLine(line);
+
+  @override
+  Stream<List<ErRoom>> getErRoomsStream() => _sp.db.getErRoomsStream();
+
+  @override
+  Future<String> addErRoom(ErRoom room) => _sp.db.addErRoom(room);
+
+  @override
+  Future<void> updateErRoom(ErRoom room) => _sp.db.updateErRoom(room);
 
   @override
   Stream<List<AnthropometricMeasurement>> getAnthropometricsStream(

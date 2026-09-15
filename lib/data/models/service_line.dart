@@ -1,0 +1,172 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+
+import 'master_data_audit_event.dart';
+import 'patient.dart';
+import '../../app/utils/app_datetime_utils.dart';
+
+/// A clinical team that owns units — Maternity today, Paediatrics or Burns
+/// tomorrow. Rows, never code: nothing in the app names a particular line.
+///
+/// A ward, OPD clinic or ER room with a `serviceLineId` belongs to that line;
+/// one without is a general unit. An encounter's `serviceLineId` names the
+/// team that owns the patient, which can differ from the ward the bed is on
+/// (an outlier, see `ClinicalService.isOutlier`).
+///
+/// [eligibleGenders] is enforced by the database: a patient outside it cannot
+/// be put on the line. [minAge]/[maxAge] are advisory, used by [suggests] only,
+/// so a clinician can still route a patient outside the range.
+class ServiceLine {
+  final String id;
+  final String name;
+  final String code;
+  final List<Gender> eligibleGenders;
+  final int? minAge;
+  final int? maxAge;
+
+  /// '#RRGGBB', or null for the default accent.
+  final String? color;
+  final int sortOrder;
+  final bool isActive;
+  final DateTime createdAt;
+  final List<MasterDataAuditEvent> history;
+
+  ServiceLine({
+    required this.id,
+    required this.name,
+    required this.code,
+    this.eligibleGenders = const [],
+    this.minAge,
+    this.maxAge,
+    this.color,
+    this.sortOrder = 0,
+    this.isActive = true,
+    required this.createdAt,
+    this.history = const [],
+  });
+
+  /// Whether a patient of [gender] may belong to this line at all.
+  bool admits(Gender gender) =>
+      eligibleGenders.isEmpty || eligibleGenders.contains(gender);
+
+  /// Whether this line is a sensible default for [patient]: active, and the
+  /// patient fits both the gender gate and the advisory age range.
+  bool suggests(Patient patient) {
+    if (!isActive || !admits(patient.gender)) return false;
+    final age = patient.age;
+    if (minAge != null && age < minAge!) return false;
+    if (maxAge != null && age > maxAge!) return false;
+    return true;
+  }
+
+  Color? get displayColor => parseHexColor(color);
+
+  /// e.g. 'Female • 12–55 yrs', or 'All patients'.
+  String get eligibilitySummary {
+    final parts = <String>[];
+    if (eligibleGenders.isNotEmpty) {
+      parts.add(eligibleGenders.map((g) => g.displayName).join(' / '));
+    }
+    if (minAge != null && maxAge != null) {
+      parts.add('$minAge–$maxAge yrs');
+    } else if (minAge != null) {
+      parts.add('$minAge+ yrs');
+    } else if (maxAge != null) {
+      parts.add('up to $maxAge yrs');
+    }
+    return parts.isEmpty ? 'All patients' : parts.join(' • ');
+  }
+
+  ServiceLine copyWith({
+    String? id,
+    String? name,
+    String? code,
+    List<Gender>? eligibleGenders,
+    int? minAge,
+    int? maxAge,
+    String? color,
+    int? sortOrder,
+    bool? isActive,
+    DateTime? createdAt,
+    List<MasterDataAuditEvent>? history,
+    bool clearMinAge = false,
+    bool clearMaxAge = false,
+    bool clearColor = false,
+  }) {
+    return ServiceLine(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      code: code ?? this.code,
+      eligibleGenders: eligibleGenders ?? this.eligibleGenders,
+      minAge: clearMinAge ? null : (minAge ?? this.minAge),
+      maxAge: clearMaxAge ? null : (maxAge ?? this.maxAge),
+      color: clearColor ? null : (color ?? this.color),
+      sortOrder: sortOrder ?? this.sortOrder,
+      isActive: isActive ?? this.isActive,
+      createdAt: createdAt ?? this.createdAt,
+      history: history ?? this.history,
+    );
+  }
+
+  Map<String, dynamic> toMap() {
+    return {
+      'id': id,
+      'name': name,
+      'code': code,
+      'eligibleGenders': eligibleGenders.map((g) => g.name).toList(),
+      'minAge': minAge,
+      'maxAge': maxAge,
+      'color': color,
+      'sortOrder': sortOrder,
+      'isActive': isActive,
+      'createdAt': AppDateTimeUtils.toUtcIsoRequired(createdAt),
+      'history': history.map((e) => e.toMap()).toList(),
+    };
+  }
+
+  factory ServiceLine.fromMap(Map<String, dynamic> map, {String? docId}) {
+    final rawGenders = map['eligibleGenders'] ?? map['eligible_genders'];
+    final rawHistory = map['history'];
+    return ServiceLine(
+      id: docId ?? map['id'] ?? '',
+      name: map['name'] ?? '',
+      code: map['code'] ?? '',
+      eligibleGenders: rawGenders is List
+          ? rawGenders.map((g) => Gender.fromString(g?.toString())).toSet().toList()
+          : const [],
+      minAge: ((map['minAge'] ?? map['min_age']) as num?)?.toInt(),
+      maxAge: ((map['maxAge'] ?? map['max_age']) as num?)?.toInt(),
+      color: map['color'],
+      sortOrder: ((map['sortOrder'] ?? map['sort_order'] ?? 0) as num).toInt(),
+      isActive: map['isActive'] ?? map['is_active'] ?? true,
+      createdAt: AppDateTimeUtils.parseToLocalRequired(map['createdAt'] ?? map['created_at']),
+      history: rawHistory is List
+          ? rawHistory
+              .whereType<Map>()
+              .map((e) => MasterDataAuditEvent.fromMap(Map<String, dynamic>.from(e)))
+              .toList()
+          : const [],
+    );
+  }
+
+  String toJson() => json.encode(toMap());
+
+  factory ServiceLine.fromJson(String source) => ServiceLine.fromMap(json.decode(source));
+}
+
+/// Parses '#RRGGBB' (or 'RRGGBB') into an opaque colour; null when absent or
+/// malformed.
+Color? parseHexColor(String? hex) {
+  if (hex == null) return null;
+  final digits = hex.trim().replaceFirst('#', '');
+  if (digits.length != 6) return null;
+  final value = int.tryParse(digits, radix: 16);
+  return value == null ? null : Color(0xFF000000 | value);
+}
+
+/// The inverse of [parseHexColor]: '#RRGGBB'.
+String toHexColor(Color color) {
+  final rgb = color.toARGB32() & 0xFFFFFF;
+  return '#${rgb.toRadixString(16).padLeft(6, '0').toUpperCase()}';
+}

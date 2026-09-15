@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../app/utils/app_datetime_utils.dart';
+import 'ward.dart';
 export 'vital_entry.dart';
 
 enum ErTriageLevel {
@@ -216,6 +217,21 @@ class ClinicalService {
   final String? arrivalMobility;
   final String? accompaniedBy;
 
+  /// The bed's ward. Resolved by the database from [wardNumber], which holds
+  /// the ward's id on some paths and its name on others; prefer [isOnWard].
+  final String? wardId;
+
+  /// The ER room the patient is in.
+  final String? erRoomId;
+
+  /// The team that owns the patient — separate from the bed, so a Maternity
+  /// patient on the Female Ward is still Maternity's.
+  final String? serviceLineId;
+
+  /// Maintained by the database, never written by the app: the bed is not on
+  /// the owning service line's ward.
+  final bool isOutlier;
+
   ClinicalService({
     required this.id,
     required this.patientId,
@@ -242,7 +258,21 @@ class ClinicalService {
     this.arrivalMode,
     this.arrivalMobility,
     this.accompaniedBy,
+    this.wardId,
+    this.erRoomId,
+    this.serviceLineId,
+    this.isOutlier = false,
   });
+
+  /// Whether this encounter's bed is on [ward]. Uses [wardId] once the
+  /// database has resolved it; until then [wardNumber] may hold the ward's id
+  /// or, from a disposition, its name.
+  bool isOnWard(Ward ward) {
+    if (wardId != null && wardId!.isNotEmpty) return wardId == ward.id;
+    final key = wardNumber?.trim();
+    if (key == null || key.isEmpty) return false;
+    return key == ward.id || key.toLowerCase() == ward.name.trim().toLowerCase();
+  }
 
   ClinicalService copyWith({
     String? id,
@@ -270,7 +300,13 @@ class ClinicalService {
     String? arrivalMode,
     String? arrivalMobility,
     String? accompaniedBy,
+    String? wardId,
+    String? erRoomId,
+    String? serviceLineId,
+    bool? isOutlier,
     bool clearDisposition = false,
+    bool clearErRoomId = false,
+    bool clearServiceLineId = false,
     bool clearFollowUpEncounterId = false,
     bool clearReferredHospitalName = false,
   }) {
@@ -310,6 +346,10 @@ class ClinicalService {
       arrivalMode: arrivalMode ?? this.arrivalMode,
       arrivalMobility: arrivalMobility ?? this.arrivalMobility,
       accompaniedBy: accompaniedBy ?? this.accompaniedBy,
+      wardId: wardId ?? this.wardId,
+      erRoomId: clearErRoomId ? null : (erRoomId ?? this.erRoomId),
+      serviceLineId: clearServiceLineId ? null : (serviceLineId ?? this.serviceLineId),
+      isOutlier: isOutlier ?? this.isOutlier,
     );
   }
 
@@ -340,6 +380,10 @@ class ClinicalService {
       'arrivalMode': arrivalMode,
       'arrivalMobility': arrivalMobility,
       'accompaniedBy': accompaniedBy,
+      'wardId': wardId,
+      'erRoomId': erRoomId,
+      'serviceLineId': serviceLineId,
+      'isOutlier': isOutlier,
     };
     map.removeWhere((key, value) => value == null);
     return map;
@@ -374,6 +418,10 @@ class ClinicalService {
       arrivalMode: map['arrivalMode'],
       arrivalMobility: map['arrivalMobility'],
       accompaniedBy: map['accompaniedBy'],
+      wardId: map['wardId'],
+      erRoomId: map['erRoomId'],
+      serviceLineId: map['serviceLineId'],
+      isOutlier: map['isOutlier'] ?? false,
     );
   }
 }

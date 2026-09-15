@@ -14,6 +14,7 @@ import '../../surgery/controllers/surgery_controller.dart';
 import '../../../../data/models/ward.dart';
 import '../../../../data/models/operation_theater.dart';
 import '../../../../data/models/outpatient_clinic.dart';
+import '../../../../data/models/patient.dart';
 import 'inpatient_portal_view.dart';
 import 'opd_portal_view.dart';
 import 'er_portal_view.dart';
@@ -23,6 +24,7 @@ import '../../pharmacy/views/pharmacy_portal_view.dart';
 import '../../admin/views/user_management_view.dart';
 import '../widgets/master_data_audit_dialog.dart';
 import '../widgets/fluid_formulary_panel.dart';
+import '../widgets/care_unit_config_panels.dart';
 
 /// Names the body widget for each dashboard section.
 ///
@@ -816,7 +818,11 @@ class _SettingsTab extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 24),
+          const ServiceLineConfigPanel(),
+          const SizedBox(height: 24),
           _buildOutpatientClinicConfigPanel(context, theme, isDark),
+          const SizedBox(height: 24),
+          const ErRoomConfigPanel(),
           const SizedBox(height: 24),
           _buildWardConfigPanel(context, theme, isDark),
           const SizedBox(height: 24),
@@ -1083,6 +1089,7 @@ class _SettingsTab extends StatelessWidget {
                                       color: Colors.grey,
                                     ),
                                   ),
+                                  WardCareUnitSummary(ward: ward),
                                 ],
                               ),
                             ),
@@ -1169,6 +1176,9 @@ class _SettingsTab extends StatelessWidget {
     final capCtrl = TextEditingController(
       text: existingWard?.capacity.toString() ?? '',
     );
+    String? serviceLineId = existingWard?.serviceLineId;
+    Gender? genderRestriction = existingWard?.genderRestriction;
+    final overflowIds = <String>[...?existingWard?.overflowWardIds];
 
     final formKey = GlobalKey<FormState>();
 
@@ -1187,7 +1197,9 @@ class _SettingsTab extends StatelessWidget {
               ),
               content: Form(
                 key: formKey,
-                child: SingleChildScrollView(
+                child: SizedBox(
+                  width: 480,
+                  child: SingleChildScrollView(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -1224,8 +1236,87 @@ class _SettingsTab extends StatelessWidget {
                           return null;
                         },
                       ),
+                      const SizedBox(height: 16),
+                      ServiceLineDropdown(
+                        lines: patientCtrl.serviceLines,
+                        value: serviceLineId,
+                        onChanged: (id) => setState(() => serviceLineId = id),
+                      ),
+                      const SizedBox(height: 16),
+                      DropdownButtonFormField<Gender?>(
+                        initialValue: genderRestriction,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Admits',
+                          prefixIcon: Icon(LucideIcons.user, size: 16),
+                          helperText: 'Enforced at admission.',
+                        ),
+                        items: const [
+                          DropdownMenuItem<Gender?>(
+                            value: null,
+                            child: Text('All patients (mixed ward)'),
+                          ),
+                          DropdownMenuItem<Gender?>(
+                            value: Gender.female,
+                            child: Text('Female patients only'),
+                          ),
+                          DropdownMenuItem<Gender?>(
+                            value: Gender.male,
+                            child: Text('Male patients only'),
+                          ),
+                        ],
+                        onChanged: (g) => setState(() => genderRestriction = g),
+                      ),
+                      const SizedBox(height: 16),
+                      const Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          'Overflow wards',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      const Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          'When this ward is full, its patients are offered these wards, in the order picked.',
+                          style: TextStyle(fontSize: 12, color: Colors.grey),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (final w in patientCtrl.wards.where(
+                              (w) =>
+                                  w.id != existingWard?.id &&
+                                  (w.isActive || overflowIds.contains(w.id)),
+                            ))
+                              FilterChip(
+                                label: Text(
+                                  overflowIds.contains(w.id)
+                                      ? '${overflowIds.indexOf(w.id) + 1}. ${w.name}'
+                                      : w.name,
+                                ),
+                                selected: overflowIds.contains(w.id),
+                                onSelected: (on) => setState(
+                                  () => on
+                                      ? overflowIds.add(w.id)
+                                      : overflowIds.remove(w.id),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
                     ],
                   ),
+                ),
                 ),
               ),
               actions: [
@@ -1251,6 +1342,9 @@ class _SettingsTab extends StatelessWidget {
                                   code: code,
                                   capacity: capacity,
                                   createdAt: DateTime.now(),
+                                  serviceLineId: serviceLineId,
+                                  genderRestriction: genderRestriction,
+                                  overflowWardIds: overflowIds,
                                 );
                                 await patientCtrl.addWard(newWard);
                               } else {
@@ -1258,6 +1352,12 @@ class _SettingsTab extends StatelessWidget {
                                   name: name,
                                   code: code,
                                   capacity: capacity,
+                                  serviceLineId: serviceLineId,
+                                  genderRestriction: genderRestriction,
+                                  overflowWardIds: overflowIds,
+                                  clearServiceLineId: serviceLineId == null,
+                                  clearGenderRestriction:
+                                      genderRestriction == null,
                                 );
                                 await patientCtrl.updateWard(updatedWard);
                               }
@@ -1995,6 +2095,10 @@ class _SettingsTab extends StatelessWidget {
                                             ),
                                           ],
                                         ),
+                                      if (clinic.serviceLineId != null)
+                                        ServiceLineChipById(
+                                          id: clinic.serviceLineId!,
+                                        ),
                                     ],
                                   ),
                                 ],
@@ -2095,6 +2199,7 @@ class _SettingsTab extends StatelessWidget {
     final selectedDays = List<int>.from(
       existingClinic?.availableDays ?? [1, 2, 3, 4, 5],
     );
+    String? serviceLineId = existingClinic?.serviceLineId;
 
     final formKey = GlobalKey<FormState>();
 
@@ -2257,6 +2362,13 @@ class _SettingsTab extends StatelessWidget {
                             ),
                           ],
                         ),
+                        const SizedBox(height: 16),
+                        ServiceLineDropdown(
+                          lines: patientCtrl.serviceLines,
+                          value: serviceLineId,
+                          onChanged: (id) =>
+                              setStateModal(() => serviceLineId = id),
+                        ),
                       ],
                     ),
                   ),
@@ -2310,6 +2422,7 @@ class _SettingsTab extends StatelessWidget {
                                   attendingDoctor: doctor,
                                   location: location,
                                   createdAt: DateTime.now(),
+                                  serviceLineId: serviceLineId,
                                 );
                                 await patientCtrl.addOutpatientClinic(
                                   newClinic,
@@ -2323,6 +2436,8 @@ class _SettingsTab extends StatelessWidget {
                                   endTime: end,
                                   attendingDoctor: doctor,
                                   location: location,
+                                  serviceLineId: serviceLineId,
+                                  clearServiceLineId: serviceLineId == null,
                                 );
                                 await patientCtrl.updateOutpatientClinic(
                                   updatedClinic,
