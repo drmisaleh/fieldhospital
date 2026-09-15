@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../../data/models/care_unit_routing.dart';
 import '../../../../data/models/er_room.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/models/service_line.dart';
+import '../../../../data/models/ward.dart';
 
 // Registration pickers for the care units CareUnitRouter chooses between.
 // They only present choices; the caller decides what to offer and what to
@@ -142,6 +144,134 @@ class ErRoomPicker extends StatelessWidget {
           'Suggested from the service line and triage; change it if the patient is placed elsewhere.',
           style: _hintStyle,
         ),
+      ],
+    );
+  }
+}
+
+/// The ward to admit or transfer to, grouped the way CareUnitRouter ranks
+/// them: the patient's own wards, their overflow, then the rest. Warns when
+/// the choice is full, or puts a service-line patient outside the line's
+/// wards (an outlier).
+class WardPicker extends StatelessWidget {
+  final List<WardOption> options;
+  final String? value;
+  final ValueChanged<Ward?> onChanged;
+  final String label;
+
+  /// The patient's service line, when they are on one.
+  final String? lineName;
+
+  const WardPicker({
+    super.key,
+    required this.options,
+    required this.value,
+    required this.onChanged,
+    required this.label,
+    this.lineName,
+  });
+
+  static String _heading(WardFit fit, String? lineName) => switch (fit) {
+        WardFit.primary => lineName != null ? '$lineName wards' : 'General wards',
+        WardFit.overflow => 'Overflow wards',
+        WardFit.other => 'Other wards',
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    WardOption? selected;
+    for (final o in options) {
+      if (o.ward.id == value) selected = o;
+    }
+
+    final items = <DropdownMenuItem<String>>[];
+    for (final fit in WardFit.values) {
+      final group = options.where((o) => o.fit == fit).toList();
+      if (group.isEmpty) continue;
+      items.add(DropdownMenuItem<String>(
+        value: '__${fit.name}',
+        enabled: false,
+        child: Text(
+          _heading(fit, lineName).toUpperCase(),
+          style: const TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.bold,
+            color: Colors.grey,
+            letterSpacing: 0.5,
+          ),
+        ),
+      ));
+      for (final o in group) {
+        final cap = o.ward.capacity;
+        items.add(DropdownMenuItem<String>(
+          value: o.ward.id,
+          child: Row(
+            children: [
+              Expanded(
+                child: Text('${o.ward.name} (${o.ward.code})', overflow: TextOverflow.ellipsis),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                cap > 0 ? '${o.isFull ? 'FULL ' : ''}${o.occupied}/$cap' : '${o.occupied} in',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: o.isFull ? Colors.redAccent : Colors.green.shade700,
+                ),
+              ),
+            ],
+          ),
+        ));
+      }
+    }
+
+    final warnings = <String>[
+      if (selected != null && selected.isFull)
+        '${selected.ward.name} is full (${selected.occupied}/${selected.ward.capacity}); '
+            'this patient goes over its beds.',
+      if (selected != null && lineName != null && selected.fit != WardFit.primary)
+        'Outside the $lineName wards: the patient stays $lineName\'s and shows as an outlier, '
+            'while the bed counts against ${selected.ward.name}.',
+    ];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        DropdownButtonFormField<String>(
+          // initialValue is read once; a new key shows a changed selection.
+          key: ValueKey('ward-picker-${selected?.ward.id}'),
+          initialValue: selected?.ward.id,
+          isExpanded: true,
+          decoration: InputDecoration(
+            labelText: label,
+            prefixIcon: const Icon(LucideIcons.hotel, size: 18),
+            border: const OutlineInputBorder(),
+            isDense: true,
+            helperText: options.isEmpty ? 'No active ward admits this patient.' : null,
+          ),
+          items: items,
+          onChanged: (id) {
+            for (final o in options) {
+              if (o.ward.id == id) return onChanged(o.ward);
+            }
+            onChanged(null);
+          },
+        ),
+        for (final warning in warnings)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(LucideIcons.triangleAlert, size: 14, color: Colors.amber.shade800),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(warning, style: TextStyle(fontSize: 11, color: Colors.amber.shade900)),
+                ),
+              ],
+            ),
+          ),
       ],
     );
   }

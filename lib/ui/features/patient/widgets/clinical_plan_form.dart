@@ -14,6 +14,8 @@ import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/clinical_entry.dart';
 import '../../../../data/models/outpatient_clinic.dart';
 import '../../../../data/models/ward.dart';
+import '../../../../data/models/care_unit_routing.dart';
+import '../../dashboard/widgets/care_unit_pickers.dart';
 import '../../../../data/models/user_profile.dart';
 import '../../../../data/repositories/auth_repository.dart';
 import '../../../../data/repositories/patient_repository.dart';
@@ -792,10 +794,8 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     final patientCtrl = Get.isRegistered<PatientController>()
         ? Get.find<PatientController>()
         : null;
-    if (patientCtrl != null && patientCtrl.wards.isNotEmpty) {
-      _dispositionWard =
-          patientCtrl.wards.firstWhereOrNull((w) => w.isActive) ??
-          patientCtrl.wards.first;
+    if (patientCtrl != null) {
+      _dispositionWard = _suggestedDispositionWard(patientCtrl);
       _dispositionWardId = _dispositionWard?.id;
     }
 
@@ -5889,6 +5889,26 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     }
   }
 
+  /// The wards this patient may be admitted or transferred to, ranked by
+  /// CareUnitRouter: their service line's wards, its overflow, then the rest.
+  List<WardOption> _dispositionWardOptions(PatientController? ctrl) {
+    if (ctrl == null) return const [];
+    final patient = widget.patient ??
+        ctrl.patients.firstWhereOrNull((p) => p.id == widget.patientId);
+    return CareUnitRouter.wardOptions(
+      gender: patient?.gender ?? Gender.other,
+      serviceLineId: widget.encounter?.serviceLineId,
+      wards: ctrl.wards,
+      occupancy: CareUnitRouter.wardOccupancy(ctrl.allEncounters, ctrl.wards),
+    );
+  }
+
+  /// The first ward with a free bed, else the first on offer.
+  Ward? _suggestedDispositionWard(PatientController? ctrl) {
+    final options = _dispositionWardOptions(ctrl);
+    return (CareUnitRouter.suggestWard(options) ?? (options.isEmpty ? null : options.first))?.ward;
+  }
+
   Widget _buildDispositionForm(bool isDark) {
     final patientCtrl = Get.isRegistered<PatientController>()
         ? Get.find<PatientController>()
@@ -5896,6 +5916,9 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     final clinics = patientCtrl?.outpatientClinics ?? <OutpatientClinic>[];
     final wards =
         patientCtrl?.wards.where((w) => w.isActive).toList() ?? <Ward>[];
+    final wardOptions = _dispositionWardOptions(patientCtrl);
+    final lineName =
+        patientCtrl?.serviceLineById(widget.encounter?.serviceLineId)?.name;
 
     final dispositionOptions = [
       (
@@ -5973,8 +5996,8 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                             opt.$1 == EncounterDisposition.internalTransfer) &&
                         _dispositionWard == null &&
                         wards.isNotEmpty) {
-                      _dispositionWard = wards.first;
-                      _dispositionWardId = wards.first.id;
+                      _dispositionWard = _suggestedDispositionWard(patientCtrl);
+                      _dispositionWardId = _dispositionWard?.id;
                     }
                   });
                 },
@@ -6632,38 +6655,11 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
             children: [
               Expanded(
                 flex: 3,
-                child: DropdownButtonFormField<Ward>(
-                  value:
-                      _dispositionWard ??
-                      (wards.isNotEmpty ? wards.first : null),
-                  decoration: const InputDecoration(
-                    labelText: 'Target Inpatient Ward *',
-                    prefixIcon: Icon(LucideIcons.hotel, size: 18),
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                  items: wards.map((w) {
-                    final occ =
-                        patientCtrl?.allEncounters
-                            .where(
-                              (e) =>
-                                  e.type == ServiceType.admission &&
-                                  e.dischargeDateTime == null &&
-                                  e.isOnWard(w),
-                            )
-                            .length ??
-                        0;
-                    final cap = w.capacity;
-                    final avail = (cap - occ).clamp(0, 999);
-                    final isFull = occ >= cap;
-
-                    return DropdownMenuItem<Ward>(
-                      value: w,
-                      child: Text(
-                        '${w.name} (${w.code}) • Cap: $occ/$cap (${isFull ? "FULL 🔴" : "$avail Avail 🟢"})',
-                      ),
-                    );
-                  }).toList(),
+                child: WardPicker(
+                  label: 'Target Inpatient Ward *',
+                  options: wardOptions,
+                  lineName: lineName,
+                  value: _dispositionWard?.id ?? _dispositionWardId,
                   onChanged: (val) => setState(() {
                     _dispositionWard = val;
                     _dispositionWardId = val?.id;
@@ -6726,22 +6722,11 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
             children: [
               Expanded(
                 flex: 3,
-                child: DropdownButtonFormField<Ward>(
-                  value:
-                      _dispositionWard ??
-                      (wards.isNotEmpty ? wards.first : null),
-                  decoration: const InputDecoration(
-                    labelText: 'Destination Ward / Unit *',
-                    prefixIcon: Icon(LucideIcons.hotel, size: 18),
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                  items: wards.map((w) {
-                    return DropdownMenuItem<Ward>(
-                      value: w,
-                      child: Text('${w.name} (${w.code})'),
-                    );
-                  }).toList(),
+                child: WardPicker(
+                  label: 'Destination Ward / Unit *',
+                  options: wardOptions,
+                  lineName: lineName,
+                  value: _dispositionWard?.id ?? _dispositionWardId,
                   onChanged: (val) => setState(() {
                     _dispositionWard = val;
                     _dispositionWardId = val?.id;

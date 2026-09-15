@@ -15,6 +15,7 @@ import '../../../../data/models/user_profile.dart';
 import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../app/routes/app_links.dart';
+import 'care_unit_config_panels.dart';
 
 class ErVisitCard extends StatelessWidget {
   final ClinicalService visit;
@@ -230,6 +231,9 @@ class ErVisitCard extends StatelessWidget {
                               crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
                                 _buildStatusPill(isVisitActive),
+                                if (visit.erRoomId != null)
+                                  ErRoomChipById(id: visit.erRoomId!),
+                                CareTeamChip(encounter: visit),
                                 if (visit.icrcId != null &&
                                     visit.icrcId!.isNotEmpty)
                                   _buildIcrcBadge(theme, visit.icrcId!),
@@ -316,6 +320,9 @@ class ErVisitCard extends StatelessWidget {
                                       _buildTriageBadge(context, visit),
                                     const SizedBox(height: 4),
                                     _buildStatusPill(isVisitActive),
+                                if (visit.erRoomId != null)
+                                  ErRoomChipById(id: visit.erRoomId!),
+                                CareTeamChip(encounter: visit),
                                   ],
                                 ),
                               ],

@@ -13,6 +13,7 @@ import '../../../../app/routes/app_routes.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../../../app/routes/app_links.dart';
 import '../widgets/ward_stock_card.dart';
+import '../widgets/care_unit_config_panels.dart';
 import '../../../../data/models/app_permissions.dart';
 import '../../roster/controllers/roster_controller.dart';
 
@@ -37,6 +38,7 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
 
   String? selectedWardId;
   bool isAllWardsMode = false;
+  String? _lineFilter; // null = all, 'general' = wards of no service line
   bool isBedGridView = true;
   WardStationTab _currentWardTab = WardStationTab.bedMatrix;
   final TextEditingController _searchCtrl = TextEditingController();
@@ -73,6 +75,7 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
           _searchQuery = queryParams['q']!;
           _searchCtrl.text = _searchQuery;
         }
+        _lineFilter = queryParams['line'];
       } catch (_) {}
     }
   }
@@ -95,6 +98,7 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
     if (_searchQuery.isNotEmpty) {
       params['q'] = _searchQuery;
     }
+    if (_lineFilter != null) params['line'] = _lineFilter!;
 
     final uri = Uri(path: Routes.INPATIENT_PORTAL, queryParameters: params);
     context.replace(uri.toString());
@@ -148,7 +152,7 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
       final canViewAll =
           authCtrl.can(AppPermissions.viewAllWards) || (user?.isAdmin ?? false);
       final allWards = patientCtrl.wards;
-      final accessibleWards = _getAccessibleWards(allWards, canViewAll);
+      final accessibleWards = _scopeToLine(_getAccessibleWards(allWards, canViewAll));
 
       // Resolve effective ward selection purely without mutating state inside Obx
       final effectiveAllWardsMode = canViewAll && isAllWardsMode;
@@ -161,6 +165,10 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
       // Active admissions filtered by search query
       final allActiveAdmissions = dashCtrl.allEncounters.where((e) {
         if (e.type.name != 'admission' || e.dischargeDateTime != null) {
+          return false;
+        }
+        // Scoped to a service line: the census counts that line's wards.
+        if (_lineFilter != null && !accessibleWards.any(e.isOnWard)) {
           return false;
         }
         if (_searchQuery.isNotEmpty) {
@@ -203,6 +211,7 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
               effectiveAllWardsMode,
               effectiveWardId,
             ),
+            _buildOutlierStrip(isDark, accessibleWards),
             const SizedBox(height: 24),
 
             if (allWards.isEmpty) ...[
@@ -371,6 +380,120 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
     );
   }
 
+  /// [wards] narrowed to the service line being viewed, if any.
+  List<Ward> _scopeToLine(List<Ward> wards) {
+    if (_lineFilter == null) return wards;
+    return wards.where((w) => (w.serviceLineId ?? 'general') == _lineFilter).toList();
+  }
+
+  /// Service-line chips leading the scope bar; none until lines exist.
+  List<Widget> _buildLineScopeChips(bool isDark) {
+    final lines = patientCtrl.serviceLines.where((l) => l.isActive).toList()
+      ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+    if (lines.isEmpty) return const [];
+
+    Widget chip(String label, String? value, Color? color) {
+      final selected = _lineFilter == value;
+      final accent = color ?? const Color(0xFF0D9488);
+      return ChoiceChip(
+        avatar: color == null
+            ? null
+            : Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(
+                  color: selected ? Colors.white : color,
+                  shape: BoxShape.circle,
+                ),
+              ),
+        label: Text(label),
+        selected: selected,
+        selectedColor: accent,
+        labelStyle: TextStyle(
+          color: selected ? Colors.white : (isDark ? Colors.white70 : Colors.black87),
+          fontWeight: selected ? FontWeight.bold : FontWeight.normal,
+        ),
+        onSelected: (_) {
+          setState(() => _lineFilter = value);
+          _updateUrl();
+        },
+      );
+    }
+
+    return [
+      chip('All Lines', null, null),
+      chip('General', 'general', null),
+      for (final l in lines) chip(l.name, l.id, l.displayColor),
+      const SizedBox(height: 24, child: VerticalDivider(thickness: 1, width: 16)),
+    ];
+  }
+
+  /// A service line's patients lying on wards outside it, so the team keeps
+  /// sight of them while the line's wards are full.
+  Widget _buildOutlierStrip(bool isDark, List<Ward> lineWards) {
+    final lineId = _lineFilter;
+    if (lineId == null || lineId == 'general') return const SizedBox.shrink();
+    final line = patientCtrl.serviceLineById(lineId);
+    if (line == null) return const SizedBox.shrink();
+    final outliers = dashCtrl.allEncounters
+        .where((e) =>
+            e.type == ServiceType.admission &&
+            e.dischargeDateTime == null &&
+            e.serviceLineId == lineId &&
+            !lineWards.any(e.isOnWard))
+        .toList();
+    if (outliers.isEmpty) return const SizedBox.shrink();
+
+    return Container(
+      margin: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.amber.withValues(alpha: isDark ? 0.12 : 0.08),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.amber.withValues(alpha: 0.4)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(LucideIcons.arrowRightLeft, size: 16, color: Colors.amber.shade800),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '${outliers.length} ${line.name} patient${outliers.length == 1 ? '' : 's'} '
+                  'on other wards',
+                  style: TextStyle(fontWeight: FontWeight.bold, color: Colors.amber.shade900),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              for (final e in outliers)
+                Builder(builder: (context) {
+                  final patient = patientCtrl.patients.firstWhereOrNull((p) => p.id == e.patientId);
+                  final ward = patientCtrl.wards.firstWhereOrNull(e.isOnWard);
+                  return Chip(
+                    visualDensity: VisualDensity.compact,
+                    avatar: const Icon(LucideIcons.bedDouble, size: 14),
+                    label: Text(
+                      '${patient?.name ?? 'Unknown patient'} — ${ward?.name ?? e.wardNumber ?? 'ward unknown'}'
+                      '${e.bedNumber != null && e.bedNumber!.isNotEmpty ? ', bed ${e.bedNumber}' : ''}',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  );
+                }),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildWardScopeBar(
     ThemeData theme,
     bool isDark,
@@ -393,6 +516,7 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
         runSpacing: 8,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
+          ..._buildLineScopeChips(isDark),
           if (canViewAll) ...[
             ChoiceChip(
               avatar: Icon(
@@ -1441,6 +1565,10 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
+              if (admission.serviceLineId != null) ...[
+                const SizedBox(height: 3),
+                CareTeamChip(encounter: admission),
+              ],
               const SizedBox(height: 3),
               // Primary Diagnosis
               Row(
@@ -2475,6 +2603,10 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
                             ),
                           ),
                           const SizedBox(width: 8),
+                          if (admission.serviceLineId != null) ...[
+                            CareTeamChip(encounter: admission),
+                            const SizedBox(width: 8),
+                          ],
 
                           // Admission Type Badge (Inpatient vs Daycare)
                           Container(

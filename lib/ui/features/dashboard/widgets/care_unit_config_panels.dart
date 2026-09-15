@@ -64,6 +64,77 @@ class ServiceLineChipById extends StatelessWidget {
   }
 }
 
+/// The ER room an encounter is in, as a small chip; nothing when unknown.
+class ErRoomChipById extends StatelessWidget {
+  final String id;
+  const ErRoomChipById({super.key, required this.id});
+
+  @override
+  Widget build(BuildContext context) {
+    return Obx(() {
+      final room = Get.find<PatientController>().erRoomById(id);
+      if (room == null) return const SizedBox.shrink();
+      final color = room.displayColor ?? const Color(0xFF64748B);
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: color, width: 0.8),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(LucideIcons.doorOpen, size: 11, color: color),
+            const SizedBox(width: 4),
+            Text(room.name, style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: color)),
+          ],
+        ),
+      );
+    });
+  }
+}
+
+/// The team that owns an encounter's patient, flagged when the bed is on a
+/// ward outside the team's own (an outlier). Nothing for a general patient.
+class CareTeamChip extends StatelessWidget {
+  final ClinicalService encounter;
+  const CareTeamChip({super.key, required this.encounter});
+
+  @override
+  Widget build(BuildContext context) {
+    if (encounter.serviceLineId == null) return const SizedBox.shrink();
+    return Obx(() {
+      final line = Get.find<PatientController>().serviceLineById(encounter.serviceLineId);
+      if (line == null) return const SizedBox.shrink();
+      if (!encounter.isOutlier) return ServiceLineChip(line: line);
+      final color = line.displayColor ?? const Color(0xFF0D9488);
+      return Tooltip(
+        message: '${line.name} patient on a ward outside ${line.name}',
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          decoration: BoxDecoration(
+            color: Colors.amber.withValues(alpha: 0.15),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: color, width: 0.8),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(LucideIcons.arrowRightLeft, size: 11, color: color),
+              const SizedBox(width: 4),
+              Text(
+                '${line.name} • outlier',
+                style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: color),
+              ),
+            ],
+          ),
+        ),
+      );
+    });
+  }
+}
+
 class _InfoChip extends StatelessWidget {
   final IconData icon;
   final String label;

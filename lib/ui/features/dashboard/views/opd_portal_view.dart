@@ -33,6 +33,7 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
   OpdGroupingMode _groupingMode = OpdGroupingMode.groupByClinic;
   DateTime _selectedDate = DateTime.now();
   String? _selectedClinicId; // null = All Clinics
+  String? _lineFilter; // null = all, 'general' = on no service line
   final TextEditingController _searchCtrl = TextEditingController();
   String _searchQuery = '';
   bool _urlSynced = false;
@@ -47,6 +48,7 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
         if (queryParams.containsKey('clinicId')) {
           _selectedClinicId = queryParams['clinicId'];
         }
+        _lineFilter = queryParams['line'];
         if (queryParams.containsKey('date')) {
           final parsed = DateTime.tryParse(queryParams['date']!);
           if (parsed != null) _selectedDate = parsed;
@@ -66,11 +68,18 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
     }
   }
 
+  /// Whether [clinic] belongs to the service line being filtered on.
+  bool _clinicInLineFilter(OutpatientClinic clinic) {
+    if (_lineFilter == null) return true;
+    return (clinic.serviceLineId ?? 'general') == _lineFilter;
+  }
+
   void _updateUrl() {
     final params = <String, String>{};
     if (_selectedClinicId != null && _selectedClinicId!.isNotEmpty) {
       params['clinicId'] = _selectedClinicId!;
     }
+    if (_lineFilter != null) params['line'] = _lineFilter!;
     params['date'] = DateFormat('yyyy-MM-dd').format(_selectedDate);
     if (_searchQuery.isNotEmpty) {
       params['q'] = _searchQuery;
@@ -133,6 +142,9 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
       // 1. Filter encounters by ServiceType.opd & text search
       final opdEncounters = allEncounters.where((e) {
         if (e.type != ServiceType.opd) return false;
+        if (_lineFilter != null && (e.serviceLineId ?? 'general') != _lineFilter) {
+          return false;
+        }
 
         // Text search filter
         if (_searchQuery.isNotEmpty) {
@@ -373,7 +385,7 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
             ),
           );
 
-          final clinicDropdown = Container(
+          final clinicOnlyDropdown = Container(
             height: 42,
             padding: const EdgeInsets.symmetric(horizontal: 12),
             decoration: BoxDecoration(
@@ -405,7 +417,7 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
                       ],
                     ),
                   ),
-                  ...configuredClinics.map((c) => DropdownMenuItem<String?>(
+                  ...configuredClinics.where(_clinicInLineFilter).map((c) => DropdownMenuItem<String?>(
                         value: c.id,
                         child: Row(
                           children: [
@@ -431,6 +443,67 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
               ),
             ),
           );
+
+          // Service-line filter beside the clinic filter, once lines exist.
+          final activeLines = patientCtrl.serviceLines.where((l) => l.isActive).toList()
+            ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+          final clinicDropdown = activeLines.isEmpty
+              ? clinicOnlyDropdown
+              : Row(
+                  children: [
+                    Expanded(
+                      child: Container(
+                        height: 42,
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        decoration: BoxDecoration(
+                          color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                          ),
+                        ),
+                        child: DropdownButtonHideUnderline(
+                          child: DropdownButton<String?>(
+                            value: _lineFilter == null ||
+                                    _lineFilter == 'general' ||
+                                    activeLines.any((l) => l.id == _lineFilter)
+                                ? _lineFilter
+                                : null,
+                            isExpanded: true,
+                            items: [
+                              const DropdownMenuItem<String?>(
+                                value: null,
+                                child: Text('All Service Lines', style: TextStyle(fontSize: 13)),
+                              ),
+                              const DropdownMenuItem<String?>(
+                                value: 'general',
+                                child: Text('General', style: TextStyle(fontSize: 13)),
+                              ),
+                              ...activeLines.map((l) => DropdownMenuItem<String?>(
+                                    value: l.id,
+                                    child: Text(l.name, style: const TextStyle(fontSize: 13)),
+                                  )),
+                            ],
+                            onChanged: (val) {
+                              setState(() {
+                                _lineFilter = val;
+                                // Keep the clinic filter only if the line still offers it.
+                                final clinic = configuredClinics
+                                    .firstWhereOrNull((c) => c.id == _selectedClinicId);
+                                if (clinic != null && !_clinicInLineFilter(clinic)) {
+                                  _selectedClinicId = null;
+                                }
+                              });
+                              _updateUrl();
+                            },
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(child: clinicOnlyDropdown),
+                  ],
+                );
 
           final searchInput = TextField(
             controller: _searchCtrl,

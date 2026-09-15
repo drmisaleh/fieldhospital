@@ -11,6 +11,7 @@ import '../../../../data/models/clinical_service.dart';
 import '../../../../app/routes/app_routes.dart';
 import '../widgets/schedule_visit_dialog.dart';
 import '../widgets/er_visit_card.dart';
+import '../../../../data/models/care_unit_routing.dart';
 
 class ErPortalTab extends StatefulWidget {
   const ErPortalTab({super.key});
@@ -25,6 +26,11 @@ class _ErPortalTabState extends State<ErPortalTab> {
 
   late DateTime selectedDate;
   ErTriageLevel? selectedTriageFilter;
+
+  // Room ('none' = not assigned) and service line ('general' = on none)
+  // filters; null shows all.
+  String? _roomFilter;
+  String? _lineFilter;
   final TextEditingController _searchCtrl = TextEditingController();
   String _searchQuery = '';
   bool _urlSynced = false;
@@ -87,6 +93,8 @@ class _ErPortalTabState extends State<ErPortalTab> {
           _searchCtrl.text = _searchQuery;
           dashCtrl.erSearchQuery = _searchQuery;
         }
+        _roomFilter = queryParams['room'];
+        _lineFilter = queryParams['line'];
       } catch (_) {}
     }
   }
@@ -100,6 +108,8 @@ class _ErPortalTabState extends State<ErPortalTab> {
     if (selectedTriageFilter != null) {
       params['triage'] = selectedTriageFilter!.name;
     }
+    if (_roomFilter != null) params['room'] = _roomFilter!;
+    if (_lineFilter != null) params['line'] = _lineFilter!;
 
     final uri = Uri(path: Routes.ER_PORTAL, queryParameters: params);
     context.replace(uri.toString());
@@ -146,6 +156,13 @@ class _ErPortalTabState extends State<ErPortalTab> {
 
         if (selectedTriageFilter != null &&
             e.triageLevel != selectedTriageFilter) {
+          return false;
+        }
+        if (_roomFilter != null && (e.erRoomId ?? 'none') != _roomFilter) {
+          return false;
+        }
+        if (_lineFilter != null &&
+            (e.serviceLineId ?? 'general') != _lineFilter) {
           return false;
         }
 
@@ -278,22 +295,7 @@ class _ErPortalTabState extends State<ErPortalTab> {
                 if (erVisits.isEmpty)
                   _buildEmptyState(theme, isDark)
                 else
-                  Column(
-                    children: List.generate(erVisits.length, (index) {
-                      final visit = erVisits[index];
-                      final patient = patientCtrl.patients.firstWhereOrNull(
-                        (p) => p.id == visit.patientId,
-                      );
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 12),
-                        child: ErVisitCard(
-                          visit: visit,
-                          patient: patient,
-                          isMobile: isMobile,
-                        ),
-                      );
-                    }),
-                  ),
+                  _buildVisitList(theme, isDark, erVisits, isMobile),
               ],
             ),
           );
@@ -392,8 +394,10 @@ class _ErPortalTabState extends State<ErPortalTab> {
     ThemeData theme,
     bool isDark,
   ) {
-    final hasActiveFilter =
-        selectedTriageFilter != null || _searchQuery.isNotEmpty;
+    final hasActiveFilter = selectedTriageFilter != null ||
+        _searchQuery.isNotEmpty ||
+        _roomFilter != null ||
+        _lineFilter != null;
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -481,6 +485,8 @@ class _ErPortalTabState extends State<ErPortalTab> {
                     setState(() {
                       _searchQuery = '';
                       selectedTriageFilter = null;
+                      _roomFilter = null;
+                      _lineFilter = null;
                       dashCtrl.erSearchQuery = '';
                       dashCtrl.erSelectedTriageFilter = null;
                     });
@@ -530,6 +536,167 @@ class _ErPortalTabState extends State<ErPortalTab> {
                   );
                 }),
               ],
+            ),
+          ),
+          _buildCareUnitFilters(isDark),
+        ],
+      ),
+    );
+  }
+
+  /// Room and service-line filters; nothing until either is configured.
+  Widget _buildCareUnitFilters(bool isDark) {
+    final rooms = patientCtrl.erRooms.where((r) => r.isActive).toList()
+      ..sort((a, b) => a.sortOrder != b.sortOrder
+          ? a.sortOrder.compareTo(b.sortOrder)
+          : a.name.compareTo(b.name));
+    final lines = patientCtrl.serviceLines.where((l) => l.isActive).toList()
+      ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+    if (rooms.isEmpty && lines.isEmpty) return const SizedBox.shrink();
+
+    Widget chip(String label, bool selected, Color? color, VoidCallback onTap) {
+      return Padding(
+        padding: const EdgeInsets.only(right: 8),
+        child: color == null
+            ? _buildTriageFilterChip(
+                label: label, isSelected: selected, onTap: onTap, isDark: isDark)
+            : _buildTriageFilterChip(
+                label: label,
+                isSelected: selected,
+                color: color,
+                onTap: onTap,
+                isDark: isDark),
+      );
+    }
+
+    void setRoom(String? value) {
+      setState(() => _roomFilter = value);
+      _updateUrl();
+    }
+
+    void setLine(String? value) {
+      setState(() => _lineFilter = value);
+      _updateUrl();
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            if (rooms.isNotEmpty) ...[
+              chip('All Rooms', _roomFilter == null, null, () => setRoom(null)),
+              for (final r in rooms)
+                chip(r.name, _roomFilter == r.id, r.displayColor,
+                    () => setRoom(_roomFilter == r.id ? null : r.id)),
+              chip('Not assigned', _roomFilter == 'none', null,
+                  () => setRoom(_roomFilter == 'none' ? null : 'none')),
+            ],
+            if (rooms.isNotEmpty && lines.isNotEmpty)
+              const SizedBox(height: 24, child: VerticalDivider(width: 16)),
+            if (lines.isNotEmpty) ...[
+              chip('All Lines', _lineFilter == null, null, () => setLine(null)),
+              chip('General', _lineFilter == 'general', null,
+                  () => setLine(_lineFilter == 'general' ? null : 'general')),
+              for (final l in lines)
+                chip(l.name, _lineFilter == l.id, l.displayColor,
+                    () => setLine(_lineFilter == l.id ? null : l.id)),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// The day's visits, grouped by ER room once rooms are configured.
+  Widget _buildVisitList(
+    ThemeData theme,
+    bool isDark,
+    List<ClinicalService> visits,
+    bool isMobile,
+  ) {
+    Widget card(ClinicalService visit) => Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: ErVisitCard(
+            visit: visit,
+            patient: patientCtrl.patients.firstWhereOrNull(
+              (p) => p.id == visit.patientId,
+            ),
+            isMobile: isMobile,
+          ),
+        );
+
+    final rooms = patientCtrl.erRooms.toList()
+      ..sort((a, b) => a.sortOrder != b.sortOrder
+          ? a.sortOrder.compareTo(b.sortOrder)
+          : a.name.compareTo(b.name));
+    if (_roomFilter != null || !rooms.any((r) => r.isActive)) {
+      return Column(children: visits.map(card).toList());
+    }
+
+    final occupancy = CareUnitRouter.erRoomOccupancy(patientCtrl.allEncounters);
+    final sections = <Widget>[];
+    for (final room in rooms) {
+      final inRoom = visits.where((v) => v.erRoomId == room.id).toList();
+      if (inRoom.isEmpty) continue;
+      sections.add(_buildRoomHeader(
+        isDark,
+        name: room.name,
+        color: room.displayColor,
+        visits: inRoom.length,
+        occupied: occupancy[room.id] ?? 0,
+        capacity: room.capacity,
+      ));
+      sections.addAll(inRoom.map(card));
+    }
+    final unassigned = visits
+        .where((v) => v.erRoomId == null || !rooms.any((r) => r.id == v.erRoomId))
+        .toList();
+    if (unassigned.isNotEmpty) {
+      sections.add(_buildRoomHeader(isDark,
+          name: 'Not assigned to a room', color: null, visits: unassigned.length));
+      sections.addAll(unassigned.map(card));
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: sections);
+  }
+
+  Widget _buildRoomHeader(
+    bool isDark, {
+    required String name,
+    required Color? color,
+    required int visits,
+    int occupied = 0,
+    int capacity = 0,
+  }) {
+    final accent = color ?? Colors.grey;
+    return Padding(
+      padding: const EdgeInsets.only(top: 4, bottom: 10),
+      child: Row(
+        children: [
+          Container(
+            width: 10,
+            height: 10,
+            decoration: BoxDecoration(color: accent, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              name,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.bold,
+                color: isDark ? const Color(0xFFF1F5F9) : const Color(0xFF1E293B),
+              ),
+            ),
+          ),
+          Text(
+            '$visits visit${visits == 1 ? '' : 's'}'
+            '${capacity > 0 ? '  •  now $occupied/$capacity' : ''}',
+            style: TextStyle(
+              fontSize: 12,
+              color: capacity > 0 && occupied >= capacity ? Colors.redAccent : Colors.grey,
+              fontWeight: FontWeight.w600,
             ),
           ),
         ],

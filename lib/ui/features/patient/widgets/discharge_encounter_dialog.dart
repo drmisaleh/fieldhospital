@@ -18,6 +18,7 @@ import '../views/clinical_plan_form_view.dart';
 import '../../../../data/models/prescription.dart';
 import '../controllers/medication_controller.dart';
 import 'prescription_list_widget.dart';
+import '../../../../data/models/care_unit_routing.dart';
 
 /// The one discharge form. Every encounter, of any type, ends by carrying
 /// out a disposition order here - home, admission, internal transfer,
@@ -200,7 +201,7 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
       final match = patCtrl.wards.firstWhereOrNull(
         (w) => widget.encounter.isOnWard(w),
       );
-      _selectedWardId = match?.id ?? patCtrl.wards.first.id;
+      _selectedWardId = match?.id ?? _suggestedWardId(patCtrl);
     }
   }
 
@@ -520,18 +521,16 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
               Expanded(
                 flex: 2,
                 child: DropdownButtonFormField<String>(
-                  initialValue: _selectedWardId,
+                  initialValue: _wardOptions(patCtrl).any((o) => o.ward.id == _selectedWardId)
+                      ? _selectedWardId
+                      : null,
+                  isExpanded: true,
                   decoration: const InputDecoration(
                     labelText: 'Target Ward *',
                     border: OutlineInputBorder(),
                     isDense: true,
                   ),
-                  items: patCtrl.wards.map((w) {
-                    return DropdownMenuItem<String>(
-                      value: w.id,
-                      child: Text('${w.name} (${w.code})'),
-                    );
-                  }).toList(),
+                  items: _wardItems(_wardOptions(patCtrl)),
                   onChanged: (val) => setState(() => _selectedWardId = val),
                   validator: (v) => v == null ? 'Please select a ward' : null,
                 ),
@@ -552,6 +551,37 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
         ],
       ),
     );
+  }
+
+  /// Wards this patient may go to, ranked by CareUnitRouter: their service
+  /// line's wards, its overflow, then the rest. Wards that do not admit the
+  /// patient's gender are left out, since the database would refuse them.
+  List<WardOption> _wardOptions(PatientController patCtrl) {
+    final patient = patCtrl.patients.firstWhereOrNull((p) => p.id == widget.patientId);
+    return CareUnitRouter.wardOptions(
+      gender: patient?.gender ?? Gender.other,
+      serviceLineId: widget.encounter.serviceLineId,
+      wards: patCtrl.wards,
+      occupancy: CareUnitRouter.wardOccupancy(patCtrl.allEncounters, patCtrl.wards),
+    );
+  }
+
+  String? _suggestedWardId(PatientController patCtrl) {
+    final options = _wardOptions(patCtrl);
+    return (CareUnitRouter.suggestWard(options) ?? (options.isEmpty ? null : options.first))?.ward.id;
+  }
+
+  List<DropdownMenuItem<String>> _wardItems(List<WardOption> options) {
+    return options.map((o) {
+      final w = o.ward;
+      final beds = w.capacity > 0 ? ' • ${o.occupied}/${w.capacity}${o.isFull ? ' FULL' : ''}' : '';
+      final fit = switch (o.fit) {
+        WardFit.primary => '',
+        WardFit.overflow => ' • overflow',
+        WardFit.other => ' • other',
+      };
+      return DropdownMenuItem<String>(value: w.id, child: Text('${w.name} (${w.code})$beds$fit'));
+    }).toList();
   }
 
   Widget _buildInternalTransferFields(ThemeData theme, PatientController patCtrl) {
@@ -590,18 +620,16 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
               Expanded(
                 flex: 2,
                 child: DropdownButtonFormField<String>(
-                  initialValue: _selectedWardId,
+                  initialValue: _wardOptions(patCtrl).any((o) => o.ward.id == _selectedWardId)
+                      ? _selectedWardId
+                      : null,
+                  isExpanded: true,
                   decoration: const InputDecoration(
                     labelText: 'Destination Ward / Unit *',
                     border: OutlineInputBorder(),
                     isDense: true,
                   ),
-                  items: patCtrl.wards.map((w) {
-                    return DropdownMenuItem<String>(
-                      value: w.id,
-                      child: Text('${w.name} (${w.code})'),
-                    );
-                  }).toList(),
+                  items: _wardItems(_wardOptions(patCtrl)),
                   onChanged: (val) => setState(() => _selectedWardId = val),
                   validator: (v) => v == null ? 'Please select a target ward' : null,
                 ),
