@@ -9,6 +9,7 @@ import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 
 import '../../../../../data/models/app_permissions.dart';
 import '../../../../../app/routes/app_links.dart';
+import '../../../../../data/models/antenatal_visit.dart';
 import '../../../../../data/models/clinical_service.dart';
 import '../../../../../data/models/delivery_record.dart';
 import '../../../../../data/models/labour_record.dart';
@@ -19,12 +20,14 @@ import '../../../../../data/services/database_service.dart';
 import '../../../auth/controllers/auth_controller.dart';
 import 'partograph_chart.dart';
 
+part 'antenatal_card.dart';
 part 'delivery_card.dart';
 
 /// The maternity records of an encounter: the patient's pregnancy and, once
 /// she is in labour, the partograph. Shown for a woman whose encounter is on
 /// a service line that uses maternity records, or who has an active
-/// pregnancy. Delivery, newborn and antenatal records follow later.
+/// pregnancy or a recent delivery: pregnancy, antenatal care, labour and
+/// partograph, and the delivery with its newborns.
 class MaternityTab extends StatefulWidget {
   final Patient? patient;
   final ClinicalService encounter;
@@ -44,6 +47,7 @@ class _MaternityTabState extends State<MaternityTab> {
   StreamSubscription<List<PartographObservation>>? _observationSub;
   StreamSubscription<List<Delivery>>? _deliverySub;
   StreamSubscription<List<Newborn>>? _newbornSub;
+  StreamSubscription<List<AntenatalVisit>>? _antenatalSub;
   Timer? _clock;
 
   List<Pregnancy> _pregnancies = const [];
@@ -51,6 +55,7 @@ class _MaternityTabState extends State<MaternityTab> {
   List<PartographObservation> _observations = const [];
   List<Delivery> _deliveries = const [];
   List<Newborn> _newborns = const [];
+  List<AntenatalVisit> _antenatalVisits = const [];
   String? _watchedLabourId;
   bool _loaded = false;
 
@@ -106,6 +111,9 @@ class _MaternityTabState extends State<MaternityTab> {
     _newbornSub = _db.getNewbornsForMotherStream(id).listen((rows) {
       if (mounted) setState(() => _newborns = rows);
     }, onError: (Object e) => _toastError('Could not load the newborns', e));
+    _antenatalSub = _db.getAntenatalVisitsForPatientStream(id).listen((rows) {
+      if (mounted) setState(() => _antenatalVisits = rows);
+    }, onError: (Object e) => _toastError('Could not load the antenatal visits', e));
   }
 
   void _cancel() {
@@ -114,6 +122,7 @@ class _MaternityTabState extends State<MaternityTab> {
     _observationSub?.cancel();
     _deliverySub?.cancel();
     _newbornSub?.cancel();
+    _antenatalSub?.cancel();
     _watchedLabourId = null;
     _observations = const [];
   }
@@ -351,6 +360,10 @@ class _MaternityTabState extends State<MaternityTab> {
             children: [
               if (!_loaded) const LinearProgressIndicator(minHeight: 2),
               _pregnancyCard(isDark, patient, pregnancy),
+              if (pregnancy != null) ...[
+                const SizedBox(height: 16),
+                _antenatalCard(isDark, pregnancy),
+              ],
               if (pregnancy != null || labour != null) ...[
                 const SizedBox(height: 16),
                 _labourCard(isDark, pregnancy, labour),

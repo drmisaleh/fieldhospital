@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:icrc_fieldhospital/data/models/antenatal_visit.dart';
 import 'package:icrc_fieldhospital/data/models/delivery_record.dart';
 import 'package:icrc_fieldhospital/data/models/labour_record.dart';
 import 'package:icrc_fieldhospital/data/models/patient.dart';
@@ -296,6 +297,110 @@ void main() {
       ]).join(' | ');
       expect(m, allOf(contains('Baby 1 1400 g: very low'), contains('Baby 2 2300 g: low'),
           contains('Baby 1 Apgar 5'), contains('Baby 2 Apgar 3'), contains('Baby 2 not yet registered')));
+    });
+  });
+
+  group('Antenatal visits', () {
+    // LMP 1 Jan 2026: 28 weeks on 16 Jul 2026.
+    final pregnancy = Pregnancy(id: 'p1', patientId: 'm1', lmp: DateTime(2026, 1, 1), createdAt: _t0);
+    final at28 = DateTime(2026, 7, 16, 10);
+    AntenatalVisit visit({
+      DateTime? at,
+      int? sys,
+      int? dia,
+      String? protein,
+      double? hb,
+      double? fundal,
+      int? fhr,
+      FetalPresentation? presentation,
+      FetalMovements? movements,
+      Oedema? oedema,
+      TestResult? hiv,
+      List<String> signs = const [],
+      DateTime? next,
+    }) =>
+        AntenatalVisit(
+          id: 'v1',
+          pregnancyId: 'p1',
+          encounterId: 'e1',
+          patientId: 'm1',
+          visitedAt: at ?? at28,
+          systolic: sys,
+          diastolic: dia,
+          urineProtein: protein,
+          haemoglobin: hb,
+          fundalHeightCm: fundal,
+          fetalHeartRate: fhr,
+          presentation: presentation,
+          fetalMovements: movements,
+          oedema: oedema,
+          hivResult: hiv,
+          dangerSigns: signs,
+          nextVisitOn: next,
+        );
+    List<String> msgs(AntenatalVisit v) => AntenatalRules.findings(v, pregnancy).map((f) => f.message).toList();
+
+    test('round-trips with wire values and a date-only next visit', () {
+      final v = visit(sys: 120, dia: 80, presentation: FetalPresentation.cephalic, hiv: TestResult.notDone,
+          next: DateTime(2026, 8, 13));
+      final map = v.toMap();
+      expect(map['hivResult'], 'not_done');
+      expect(map['nextVisitOn'], '2026-08-13');
+      // A database row carries snake_case keys only.
+      final row = {...map}..remove('fundalHeightCm')..remove('dangerSigns');
+      final back = AntenatalVisit.fromMap({...row, 'fundal_height_cm': 28, 'danger_signs': ['Fever']});
+      expect(back.hivResult, TestResult.notDone);
+      expect(back.nextVisitOn, DateTime(2026, 8, 13));
+      expect(back.fundalHeightCm, 28);
+      expect(back.dangerSigns, ['Fever']);
+    });
+
+    test('a normal visit raises nothing', () {
+      expect(msgs(visit(sys: 118, dia: 76, protein: 'neg', hb: 12, fundal: 28, fhr: 144,
+          movements: FetalMovements.present, oedema: Oedema.none)), isEmpty);
+    });
+
+    test('blood pressure, with and without proteinuria', () {
+      expect(msgs(visit(sys: 145, dia: 92)).single, contains('hypertension'));
+      expect(AntenatalRules.findings(visit(sys: 165, dia: 100), pregnancy).single.severity, FindingSeverity.critical);
+      expect(msgs(visit(sys: 145, dia: 92, protein: '++')).single, contains('pre-eclampsia'));
+      expect(msgs(visit(sys: 162, dia: 112, protein: '+')).single, contains('severe features'));
+      expect(msgs(visit(sys: 120, dia: 80, protein: 'trace')), isEmpty);
+    });
+
+    test('anaemia thresholds', () {
+      expect(AntenatalRules.findings(visit(hb: 6.5), pregnancy).single.severity, FindingSeverity.critical);
+      expect(AntenatalRules.findings(visit(hb: 9.8), pregnancy).single.severity, FindingSeverity.warning);
+    });
+
+    test('fundal height against gestation, 20 to 36 weeks only', () {
+      expect(msgs(visit(fundal: 23)).single, contains('check growth'));
+      expect(msgs(visit(fundal: 33)).single, contains('multiple pregnancy'));
+      expect(msgs(visit(fundal: 30)), isEmpty);
+      expect(msgs(visit(at: DateTime(2026, 3, 1), fundal: 25)), isEmpty, reason: 'under 20 weeks');
+    });
+
+    test('malpresentation matters from 36 weeks', () {
+      expect(msgs(visit(presentation: FetalPresentation.breech)), isEmpty);
+      expect(msgs(visit(at: DateTime(2026, 9, 12), presentation: FetalPresentation.breech)).single,
+          contains('Breech presentation'));
+    });
+
+    test('fetal movements, danger signs and positive tests', () {
+      final f = AntenatalRules.findings(
+          visit(movements: FetalMovements.absent, signs: ['Vaginal bleeding'], hiv: TestResult.positive), pregnancy);
+      expect(f.first.severity, FindingSeverity.critical);
+      expect(f.map((x) => x.message).join(' | '),
+          allOf(contains('Danger signs: Vaginal bleeding'), contains('No fetal movements'), contains('HIV positive')));
+    });
+
+    test('an overdue next visit, from the latest visit only', () {
+      final older = visit(at: DateTime(2026, 6, 1), next: DateTime(2026, 6, 29));
+      final latest = visit(at: DateTime(2026, 7, 1), next: DateTime(2026, 7, 29));
+      expect(AntenatalRules.scheduleFindings([older, latest], DateTime(2026, 7, 20)), isEmpty);
+      expect(AntenatalRules.scheduleFindings([older, latest], DateTime(2026, 8, 1)).single.message,
+          contains('overdue by 3 days'));
+      expect(AntenatalRules.scheduleFindings(const [], DateTime(2026, 8, 1)), isEmpty);
     });
   });
 }

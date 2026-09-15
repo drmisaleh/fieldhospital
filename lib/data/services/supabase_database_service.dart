@@ -27,6 +27,7 @@ import '../models/service_line.dart';
 import '../models/pregnancy.dart';
 import '../models/labour_record.dart';
 import '../models/delivery_record.dart';
+import '../models/antenatal_visit.dart';
 import '../models/er_room.dart';
 import '../models/master_data_audit_event.dart';
 import 'auth_service.dart';
@@ -1651,6 +1652,36 @@ class SupabaseDatabaseService implements DatabaseService {
       'p_date_of_birth': dateOfBirth == null ? null : AppDateTimeUtils.toDateOnlyIsoRequired(dateOfBirth),
     });
     return id as String;
+  }
+
+  // --- Antenatal visits (20260915900000) ------------------------------------
+
+  @override
+  Stream<List<AntenatalVisit>> getAntenatalVisitsForPatientStream(String patientId) => _db
+      .from('antenatal_visits')
+      .stream(primaryKey: ['id'])
+      .eq('patient_id', patientId)
+      .map((rows) => rows
+          .map((r) => AntenatalVisit.fromMap(_toModelMap(r), docId: r['id'] as String))
+          .toList()
+        ..sort((a, b) => b.visitedAt.compareTo(a.visitedAt)));
+
+  @override
+  Future<String> addAntenatalVisit(AntenatalVisit visit) async {
+    final inserted = await _db
+        .from('antenatal_visits')
+        .insert(_toRow(visit.toMap(), drop: {'id'}))
+        .select('id')
+        .single();
+    return inserted['id'] as String;
+  }
+
+  @override
+  Future<void> updateAntenatalVisit(AntenatalVisit visit) async {
+    await _db
+        .from('antenatal_visits')
+        .update(_toRow(visit.toMap(), drop: {'id', 'pregnancyId', 'patientId', 'encounterId'}))
+        .eq('id', visit.id);
   }
 
   @override

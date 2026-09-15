@@ -11,6 +11,7 @@ import '../models/service_line.dart';
 import '../models/pregnancy.dart';
 import '../models/labour_record.dart';
 import '../models/delivery_record.dart';
+import '../models/antenatal_visit.dart';
 import '../models/er_room.dart';
 import '../models/clinical_entry.dart';
 import '../models/diagnosis_model.dart' hide DiagnosisPriority;
@@ -182,6 +183,12 @@ abstract class DatabaseService {
   /// Registers a live-born baby as a patient of its own, linked to the
   /// mother; returns the new patient's id (the same one if already done).
   Future<String> registerNewborn(String newbornId, {required String name, String? nationalId, DateTime? dateOfBirth});
+
+  // --- Maternity: antenatal visits (20260915900000) -----------------------
+
+  Stream<List<AntenatalVisit>> getAntenatalVisitsForPatientStream(String patientId);
+  Future<String> addAntenatalVisit(AntenatalVisit visit);
+  Future<void> updateAntenatalVisit(AntenatalVisit visit);
 
   /// The fluid formulary (docs/fluid-therapy-design.md §3.6): every fluid,
   /// archived ones included, in formulary order. A name may appear once
@@ -704,6 +711,7 @@ class MockDatabaseService implements DatabaseService {
   final RxList<PartographObservation> _partographObservations = <PartographObservation>[].obs;
   final RxList<Delivery> _deliveries = <Delivery>[].obs;
   final RxList<Newborn> _newborns = <Newborn>[].obs;
+  final RxList<AntenatalVisit> _antenatalVisits = <AntenatalVisit>[].obs;
   final RxList<FluidProduct> _fluidProducts = <FluidProduct>[].obs;
   final RxList<DrugProduct> _drugProducts = <DrugProduct>[].obs;
   final RxList<DispenseEvent> _dispenseEvents = <DispenseEvent>[].obs;
@@ -3189,6 +3197,23 @@ class MockDatabaseService implements DatabaseService {
     ).copyWith(motherPatientId: baby.motherPatientId));
     _newborns[idx] = baby.copyWith(patientId: patientId);
     return patientId;
+  }
+
+  @override
+  Stream<List<AntenatalVisit>> getAntenatalVisitsForPatientStream(String patientId) =>
+      _watchWhere(_antenatalVisits, (v) => v.patientId == patientId);
+
+  @override
+  Future<String> addAntenatalVisit(AntenatalVisit visit) async {
+    final id = _mockId('anc');
+    _antenatalVisits.add(AntenatalVisit.fromMap(visit.toMap(), docId: id));
+    return id;
+  }
+
+  @override
+  Future<void> updateAntenatalVisit(AntenatalVisit visit) async {
+    final idx = _antenatalVisits.indexWhere((v) => v.id == visit.id);
+    if (idx != -1) _antenatalVisits[idx] = visit;
   }
 
   @override

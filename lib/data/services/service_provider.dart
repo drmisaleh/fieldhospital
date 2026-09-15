@@ -23,6 +23,7 @@ import '../models/service_line.dart';
 import '../models/pregnancy.dart';
 import '../models/labour_record.dart';
 import '../models/delivery_record.dart';
+import '../models/antenatal_visit.dart';
 import '../models/er_room.dart';
 import '../models/clinical_entry.dart';
 import '../models/diagnosis_model.dart' hide DiagnosisPriority;
@@ -785,6 +786,16 @@ class DelegatingDatabaseService implements DatabaseService {
   Future<String> registerNewborn(String newbornId,
           {required String name, String? nationalId, DateTime? dateOfBirth}) =>
       _sp.db.registerNewborn(newbornId, name: name, nationalId: nationalId, dateOfBirth: dateOfBirth);
+
+  @override
+  Stream<List<AntenatalVisit>> getAntenatalVisitsForPatientStream(String patientId) =>
+      _sp.db.getAntenatalVisitsForPatientStream(patientId);
+
+  @override
+  Future<String> addAntenatalVisit(AntenatalVisit visit) => _sp.db.addAntenatalVisit(visit);
+
+  @override
+  Future<void> updateAntenatalVisit(AntenatalVisit visit) => _sp.db.updateAntenatalVisit(visit);
 
   @override
   Stream<List<AnthropometricMeasurement>> getAnthropometricsStream(
