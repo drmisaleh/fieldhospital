@@ -10,6 +10,9 @@ import '../../../../data/models/clinical_entry.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/models/outpatient_clinic.dart';
+import '../../../../data/models/care_unit_routing.dart';
+import '../../../../data/models/er_room.dart';
+import 'care_unit_pickers.dart';
 import '../../../../data/models/anthropometric_measurement.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
@@ -119,6 +122,12 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
 
   ErTriageLevel _triageLevel = ErTriageLevel.urgent;
 
+  // Care unit: the service line the patient is put on (null = general) and
+  // the ER room, which follows the line and triage until picked by hand.
+  String? _serviceLineId;
+  String? _erRoomId;
+  bool _erRoomTouched = false;
+
   /// Triage is a permissioned act; without it the visit is scheduled untriaged
   /// rather than rejected outright by guard_encounter_transitions.
   bool get _canTriage =>
@@ -185,6 +194,7 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
     _visitDateTime = DateTime.now();
     final patientCtrl = Get.find<PatientController>();
     _icrcIdCtrl.text = patientCtrl.getNextIcrcSequence(_visitDateTime);
+    _resuggestErRoom();
 
     _searchCtrl.addListener(() {
       setState(() {
@@ -217,6 +227,30 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
   void _selectPatient(Patient p) {
     setState(() {
       _selectedPatient = p;
+      _serviceLineId = null;
+      _resuggestErRoom();
+    });
+  }
+
+  void _resuggestErRoom() {
+    if (_erRoomTouched) return;
+    _erRoomId = CareUnitRouter.suggestErRoom(
+      serviceLineId: _serviceLineId,
+      triage: _canTriage ? _triageLevel : null,
+      rooms: patientCtrl.erRooms,
+      occupancy: CareUnitRouter.erRoomOccupancy(patientCtrl.allEncounters),
+    )?.id;
+  }
+
+  void _onServiceLineChanged(String? id) {
+    setState(() {
+      _serviceLineId = id;
+      // A room picked by hand stays only while the new line still offers it.
+      if (_erRoomTouched &&
+          !CareUnitRouter.erRoomsFor(id, patientCtrl.erRooms).any((r) => r.id == _erRoomId)) {
+        _erRoomTouched = false;
+      }
+      _resuggestErRoom();
     });
   }
 
@@ -298,6 +332,8 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
           setState(() {
             _selectedPatient = newPatient;
             _isCreatingNewPatient = false;
+            _serviceLineId = null;
+            _resuggestErRoom();
           });
         }
       }
@@ -321,6 +357,39 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
     final numVal = int.tryParse(val);
     final formattedSeq = numVal != null ? numVal.toString().padLeft(3, '0') : val;
     return '$day.$month.$year.$formattedSeq';
+  }
+
+  /// Service line and ER room; nothing until either is configured.
+  Widget _buildCareUnitSection() {
+    return Obx(() {
+      final lines = CareUnitRouter.eligibleLines(_selectedPatient!, patientCtrl.serviceLines);
+      final rooms = CareUnitRouter.erRoomsFor(_serviceLineId, patientCtrl.erRooms);
+      final occupancy = CareUnitRouter.erRoomOccupancy(patientCtrl.allEncounters);
+      if (lines.isEmpty && rooms.isEmpty) return const SizedBox.shrink();
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (lines.isNotEmpty)
+            ServiceLinePicker(
+              lines: lines,
+              patient: _selectedPatient!,
+              value: _serviceLineId,
+              onChanged: _onServiceLineChanged,
+            ),
+          if (lines.isNotEmpty && rooms.isNotEmpty) const SizedBox(height: 16),
+          if (rooms.isNotEmpty)
+            ErRoomPicker(
+              rooms: rooms,
+              occupancy: occupancy,
+              value: _erRoomId,
+              onChanged: (ErRoom? room) => setState(() {
+                _erRoomId = room?.id;
+                _erRoomTouched = true;
+              }),
+            ),
+        ],
+      );
+    });
   }
 
   Future<void> _handleStartErVisit() async {
@@ -393,6 +462,8 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
         arrivalMode: modeVal,
         arrivalMobility: mobilityVal,
         accompaniedBy: accompaniedVal,
+        serviceLineId: _serviceLineId,
+        erRoomId: _erRoomId,
       );
 
       final encounterId = await patientCtrl.addEncounter(encounter);
@@ -1280,6 +1351,7 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
                           if (selected) {
                             setState(() {
                               _triageLevel = level;
+                              _resuggestErRoom();
                             });
                           }
                         }
@@ -1287,6 +1359,8 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
                 );
               }).toList(),
             ),
+            const SizedBox(height: 16),
+            _buildCareUnitSection(),
             const SizedBox(height: 16),
             const Divider(),
             const SizedBox(height: 12),
@@ -1615,6 +1689,11 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
   // Outpatient clinic state
   OutpatientClinic? _selectedClinic;
 
+  // The service line the patient is put on (null = general). A line picks
+  // its own clinic until one is chosen by hand.
+  String? _serviceLineId;
+  bool _clinicTouched = false;
+
   // Workflow state
   bool _isCreatingNewPatient = false;
   Patient? _selectedPatient;
@@ -1681,6 +1760,31 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
     setState(() {
       _selectedPatient = p;
       _allergiesCtrl.text = p.allergies ?? '';
+      _resetCareUnit();
+    });
+  }
+
+  /// A newly chosen patient starts on no service line, at a general clinic.
+  void _resetCareUnit() {
+    _serviceLineId = null;
+    _clinicTouched = false;
+    if (_selectedClinic?.serviceLineId != null) _selectedClinic = null;
+  }
+
+  void _onServiceLineChanged(String? id) {
+    setState(() {
+      _serviceLineId = id;
+      // A clinic picked by hand stays only while the new line still offers it.
+      final keep = _clinicTouched &&
+          _selectedClinic != null &&
+          CareUnitRouter.clinicsFor(id, patientCtrl.outpatientClinics)
+              .any((c) => c.id == _selectedClinic!.id);
+      if (!keep) {
+        _clinicTouched = false;
+        _applyClinic(
+          CareUnitRouter.suggestClinic(id, patientCtrl.outpatientClinics, _visitDateTime),
+        );
+      }
     });
   }
 
@@ -1701,22 +1805,29 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
 
   void _onClinicChanged(OutpatientClinic? clinic) {
     setState(() {
-      _selectedClinic = clinic;
-      if (clinic != null) {
-        if (clinic.attendingDoctor != null &&
-            clinic.attendingDoctor!.isNotEmpty) {
-          _providerCtrl.text = clinic.attendingDoctor!;
-        } else if (_providerCtrl.text.isEmpty ||
-            _providerCtrl.text == 'Staff Clinician') {
-          _providerCtrl.text = clinic.name;
-        }
-
-        // Orient date of visit with clinic operating days
-        if (!clinic.operatesOn(_visitDateTime)) {
-          _visitDateTime = clinic.getNextAvailableDate(_visitDateTime);
-        }
-      }
+      _clinicTouched = true;
+      _applyClinic(clinic);
     });
+  }
+
+  /// Selects [clinic] and fits the provider and visit date to it. Call
+  /// inside setState.
+  void _applyClinic(OutpatientClinic? clinic) {
+    _selectedClinic = clinic;
+    if (clinic != null) {
+      if (clinic.attendingDoctor != null &&
+          clinic.attendingDoctor!.isNotEmpty) {
+        _providerCtrl.text = clinic.attendingDoctor!;
+      } else if (_providerCtrl.text.isEmpty ||
+          _providerCtrl.text == 'Staff Clinician') {
+        _providerCtrl.text = clinic.name;
+      }
+
+      // Orient date of visit with clinic operating days
+      if (!clinic.operatesOn(_visitDateTime)) {
+        _visitDateTime = clinic.getNextAvailableDate(_visitDateTime);
+      }
+    }
   }
 
   void _selectVisitDateTime(BuildContext context) async {
@@ -1791,6 +1902,7 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
             _selectedPatient = newPatient;
             _allergiesCtrl.text = newPatient.allergies ?? '';
             _isCreatingNewPatient = false;
+            _resetCareUnit();
           });
         }
       }
@@ -1842,6 +1954,7 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
         createdBy: currentUserId,
         clinicId: _selectedClinic?.id,
         clinicName: _selectedClinic?.name,
+        serviceLineId: _serviceLineId,
       );
 
       final encounterId = await patientCtrl.addEncounter(encounter);
@@ -2458,11 +2571,30 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
             ),
             const SizedBox(height: 16),
 
+            // Service line, which decides the clinics offered below
+            Obx(() {
+              final lines = CareUnitRouter.eligibleLines(_selectedPatient!, patientCtrl.serviceLines);
+              if (lines.isEmpty) return const SizedBox.shrink();
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: ServiceLinePicker(
+                  lines: lines,
+                  patient: _selectedPatient!,
+                  value: _serviceLineId,
+                  onChanged: _onServiceLineChanged,
+                ),
+              );
+            }),
+
             // Outpatient Clinic Selection
             Obx(() {
-              final clinics = patientCtrl.outpatientClinics;
+              final clinics = CareUnitRouter.clinicsFor(_serviceLineId, patientCtrl.outpatientClinics);
+              final current = clinics.firstWhereOrNull((c) => c.id == _selectedClinic?.id);
               return DropdownButtonFormField<OutpatientClinic>(
-                initialValue: _selectedClinic,
+                // initialValue is read once; a new key shows a clinic the
+                // service line picked.
+                key: ValueKey('opd-clinic-${_serviceLineId ?? 'general'}-${current?.id ?? 'none'}'),
+                initialValue: current,
                 isExpanded: true,
                 decoration: const InputDecoration(
                   labelText: 'Select Outpatient Clinic',
