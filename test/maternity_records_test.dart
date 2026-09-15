@@ -403,4 +403,51 @@ void main() {
       expect(AntenatalRules.scheduleFindings(const [], DateTime(2026, 8, 1)), isEmpty);
     });
   });
+
+  group('MaternityStatus', () {
+    final now = DateTime(2026, 9, 15, 12);
+    Pregnancy preg(String id, {PregnancyStatus status = PregnancyStatus.active, DateTime? endedAt}) => Pregnancy(
+          id: id,
+          patientId: 'm1',
+          status: status,
+          lmp: DateTime(2026, 1, 1),
+          createdAt: _t0,
+          endedAt: endedAt,
+        );
+    LabourRecord labour(String pregnancyId, {LabourStatus status = LabourStatus.active}) => LabourRecord(
+          id: 'l-$pregnancyId',
+          pregnancyId: pregnancyId,
+          encounterId: 'e1',
+          patientId: 'm1',
+          status: status,
+          createdAt: _t0,
+        );
+
+    test('pregnant with her gestation', () {
+      final s = MaternityStatus.of('m1', [preg('p1')], const [], now);
+      expect(s?.kind, MaternityStatusKind.pregnant);
+      expect(s?.label, 'Pregnant · 36w 5d');
+    });
+
+    test('an open labour outranks the pregnancy; a closed one does not', () {
+      expect(MaternityStatus.of('m1', [preg('p1')], [labour('p1')], now)?.label, 'In labour · 36w 5d');
+      expect(MaternityStatus.of('m1', [preg('p1')], [labour('p1', status: LabourStatus.ended)], now)?.kind,
+          MaternityStatusKind.pregnant);
+    });
+
+    test('postnatal day counts from the delivery, for 42 days', () {
+      final delivered = preg('p1', status: PregnancyStatus.delivered, endedAt: DateTime(2026, 9, 12, 23));
+      expect(MaternityStatus.of('m1', [delivered], const [], now)?.label, 'Postnatal day 3');
+      final long = preg('p1', status: PregnancyStatus.delivered, endedAt: DateTime(2026, 7, 1));
+      expect(MaternityStatus.of('m1', [long], const [], now), isNull);
+    });
+
+    test('a new pregnancy outranks an earlier delivery; others see nothing', () {
+      final delivered = preg('p0', status: PregnancyStatus.delivered, endedAt: DateTime(2026, 9, 1));
+      expect(MaternityStatus.of('m1', [delivered, preg('p1')], const [], now)?.kind, MaternityStatusKind.pregnant);
+      expect(MaternityStatus.of('someone-else', [preg('p1')], const [], now), isNull);
+      expect(MaternityStatus.of('m1', [preg('p1', status: PregnancyStatus.ended, endedAt: now)], const [], now),
+          isNull);
+    });
+  });
 }

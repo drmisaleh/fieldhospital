@@ -751,6 +751,9 @@ class DelegatingDatabaseService implements DatabaseService {
   Future<void> updateLabourRecord(LabourRecord record) => _sp.db.updateLabourRecord(record);
 
   @override
+  Stream<List<LabourRecord>> getOpenLabourRecordsStream() => _sp.db.getOpenLabourRecordsStream();
+
+  @override
   Stream<List<PartographObservation>> getPartographObservationsStream(String labourId) =>
       _sp.db.getPartographObservationsStream(labourId);
 

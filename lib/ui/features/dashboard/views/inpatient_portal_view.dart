@@ -14,6 +14,7 @@ import '../../auth/controllers/auth_controller.dart';
 import '../../../../app/routes/app_links.dart';
 import '../widgets/ward_stock_card.dart';
 import '../widgets/care_unit_config_panels.dart';
+import '../../patient/widgets/maternity/maternity_views.dart';
 import '../../../../data/models/app_permissions.dart';
 import '../../roster/controllers/roster_controller.dart';
 
@@ -212,6 +213,11 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
               effectiveWardId,
             ),
             _buildOutlierStrip(isDark, accessibleWards),
+            // A maternity line's view leads with who is in labour.
+            if (patientCtrl.serviceLineById(_lineFilter)?.usesMaternityRecords == true) ...[
+              const SizedBox(height: 12),
+              const LabourBoard(),
+            ],
             const SizedBox(height: 24),
 
             if (allWards.isEmpty) ...[
@@ -1569,6 +1575,7 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
                 const SizedBox(height: 3),
                 CareTeamChip(encounter: admission),
               ],
+              MaternityStatusChip(patientId: admission.patientId, padding: const EdgeInsets.only(top: 3)),
               const SizedBox(height: 3),
               // Primary Diagnosis
               Row(
@@ -2607,6 +2614,10 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
                             CareTeamChip(encounter: admission),
                             const SizedBox(width: 8),
                           ],
+                          MaternityStatusChip(
+                            patientId: admission.patientId,
+                            padding: const EdgeInsets.only(right: 8),
+                          ),
 
                           // Admission Type Badge (Inpatient vs Daycare)
                           Container(

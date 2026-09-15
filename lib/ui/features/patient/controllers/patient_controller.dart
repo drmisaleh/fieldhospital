@@ -8,6 +8,7 @@ import '../../../../data/models/ward.dart';
 import '../../../../data/models/outpatient_clinic.dart';
 import '../../../../data/models/service_line.dart';
 import '../../../../data/models/pregnancy.dart';
+import '../../../../data/models/labour_record.dart';
 import '../../../../data/models/er_room.dart';
 import '../../../../data/models/clinical_entry.dart';
 import '../../../../data/repositories/patient_repository.dart';
@@ -81,8 +82,14 @@ class PatientController extends GetxController {
   /// show, and lets ward views show gestation without a query per bed.
   final RxList<Pregnancy> currentPregnancies = <Pregnancy>[].obs;
 
+  /// Every labour still open: the labour board and the "in labour" chips.
+  final RxList<LabourRecord> openLabours = <LabourRecord>[].obs;
+
+  MaternityStatus? maternityStatusFor(String patientId) =>
+      MaternityStatus.of(patientId, currentPregnancies, openLabours, DateTime.now());
+
   /// The postnatal period in which a delivered mother's records stay in view.
-  static const postnatalDays = 42;
+  static const postnatalDays = MaternityStatus.postnatalDays;
 
   Pregnancy? activePregnancyFor(String patientId) =>
       currentPregnancies.firstWhereOrNull((p) => p.patientId == patientId && p.isActive);
@@ -176,6 +183,7 @@ class PatientController extends GetxController {
     serviceLines.bindStream(_patientRepo.getServiceLinesStream());
     erRooms.bindStream(_patientRepo.getErRoomsStream());
     currentPregnancies.bindStream(_patientRepo.getCurrentPregnanciesStream());
+    openLabours.bindStream(_patientRepo.getOpenLabourRecordsStream());
     fluidProducts.bindStream(_patientRepo.getFluidProductsStream());
     drugProducts.bindStream(_patientRepo.getDrugProductsStream());
   }

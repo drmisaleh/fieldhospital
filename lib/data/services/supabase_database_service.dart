@@ -1539,6 +1539,15 @@ class SupabaseDatabaseService implements DatabaseService {
         ..sort((a, b) => b.createdAt.compareTo(a.createdAt)));
 
   @override
+  Stream<List<LabourRecord>> getOpenLabourRecordsStream() => _db
+      .from('labour_records')
+      .stream(primaryKey: ['id'])
+      .eq('status', 'active')
+      .map((rows) => rows
+          .map((r) => LabourRecord.fromMap(_toModelMap(r), docId: r['id'] as String))
+          .toList());
+
+  @override
   Future<String> addLabourRecord(LabourRecord record) async {
     final inserted = await _db
         .from('labour_records')

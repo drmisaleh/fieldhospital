@@ -165,6 +165,9 @@ abstract class DatabaseService {
   Future<String> addLabourRecord(LabourRecord record);
   Future<void> updateLabourRecord(LabourRecord record);
 
+  /// Every labour still open, hospital-wide: the labour board.
+  Stream<List<LabourRecord>> getOpenLabourRecordsStream();
+
   Stream<List<PartographObservation>> getPartographObservationsStream(String labourId);
   Future<String> addPartographObservation(PartographObservation observation);
   Future<void> updatePartographObservation(PartographObservation observation);
@@ -3119,6 +3122,9 @@ class MockDatabaseService implements DatabaseService {
     final idx = _labourRecords.indexWhere((r) => r.id == record.id);
     if (idx != -1) _labourRecords[idx] = record;
   }
+
+  @override
+  Stream<List<LabourRecord>> getOpenLabourRecordsStream() => _watchWhere(_labourRecords, (r) => r.isOpen);
 
   @override
   Stream<List<PartographObservation>> getPartographObservationsStream(String labourId) =>

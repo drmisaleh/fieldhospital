@@ -1,4 +1,5 @@
 import '../../app/utils/app_datetime_utils.dart';
+import 'labour_record.dart';
 
 // A pregnancy of a female patient. It outlives any one encounter: an ER visit
 // in labour and the delivery admission both belong to the same pregnancy.
@@ -240,5 +241,58 @@ class Pregnancy {
       updatedAt: AppDateTimeUtils.parseToLocal(map['updatedAt'] ?? map['updated_at']),
       endedAt: AppDateTimeUtils.parseToLocal(map['endedAt'] ?? map['ended_at']),
     );
+  }
+}
+
+enum MaternityStatusKind { inLabour, pregnant, postnatal }
+
+/// Where a patient stands in her maternity care, for the portals' cards and
+/// boards: in labour, pregnant, or within the postnatal period.
+class MaternityStatus {
+  final MaternityStatusKind kind;
+  final String label;
+  final Pregnancy pregnancy;
+
+  const MaternityStatus(this.kind, this.label, this.pregnancy);
+
+  /// A delivered mother stays in view for the postnatal period.
+  static const postnatalDays = 42;
+
+  /// [patientId]'s status on [now], or null when none applies. An open labour
+  /// outranks the pregnancy it belongs to.
+  static MaternityStatus? of(
+    String patientId,
+    Iterable<Pregnancy> pregnancies,
+    Iterable<LabourRecord> openLabours,
+    DateTime now,
+  ) {
+    Pregnancy? active;
+    Pregnancy? delivered;
+    for (final p in pregnancies) {
+      if (p.patientId != patientId) continue;
+      if (p.isActive) {
+        active = p;
+      } else if (p.status == PregnancyStatus.delivered && p.endedAt != null &&
+          (delivered == null || p.endedAt!.isAfter(delivered.endedAt!))) {
+        delivered = p;
+      }
+    }
+    if (active != null) {
+      final ga = active.gestationLabelOn(now);
+      final inLabour = openLabours.any((l) => l.isOpen && l.pregnancyId == active!.id);
+      return inLabour
+          ? MaternityStatus(MaternityStatusKind.inLabour, ga == null ? 'In labour' : 'In labour · $ga', active)
+          : MaternityStatus(MaternityStatusKind.pregnant, ga == null ? 'Pregnant' : 'Pregnant · $ga', active);
+    }
+    if (delivered != null) {
+      final ended = delivered.endedAt!;
+      final day = DateTime(now.year, now.month, now.day)
+          .difference(DateTime(ended.year, ended.month, ended.day))
+          .inDays;
+      if (day >= 0 && day <= postnatalDays) {
+        return MaternityStatus(MaternityStatusKind.postnatal, 'Postnatal day $day', delivered);
+      }
+    }
+    return null;
   }
 }

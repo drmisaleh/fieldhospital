@@ -12,6 +12,7 @@ import '../../../../app/routes/app_routes.dart';
 import '../widgets/schedule_visit_dialog.dart';
 import '../widgets/er_visit_card.dart';
 import '../../../../data/models/care_unit_routing.dart';
+import '../../patient/widgets/maternity/maternity_views.dart';
 
 class ErPortalTab extends StatefulWidget {
   const ErPortalTab({super.key});
@@ -252,6 +253,12 @@ class _ErPortalTabState extends State<ErPortalTab> {
                 // ── 2. SEARCH & TRIAGE FILTER TOOLBAR ───────────────────────
                 _buildFilterToolbar(context, theme, isDark),
                 const SizedBox(height: 20),
+
+                // A maternity line's view leads with who is in labour.
+                if (patientCtrl.serviceLineById(_lineFilter)?.usesMaternityRecords == true) ...[
+                  const LabourBoard(),
+                  const SizedBox(height: 20),
+                ],
 
                 // ── 3. METRICS CARDS ─────────────────────────────────────────
                 metricsWidget,

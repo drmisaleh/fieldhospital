@@ -6,6 +6,7 @@ import '../models/anthropometric_measurement.dart';
 import '../models/outpatient_clinic.dart';
 import '../models/service_line.dart';
 import '../models/pregnancy.dart';
+import '../models/labour_record.dart';
 import '../models/er_room.dart';
 import '../models/clinical_entry.dart';
 import '../models/clinical_action_models.dart';
@@ -138,6 +139,7 @@ class PatientRepository {
   Future<void> updateErRoom(ErRoom room) => _db.updateErRoom(room);
 
   Stream<List<Pregnancy>> getCurrentPregnanciesStream() => _db.getCurrentPregnanciesStream();
+  Stream<List<LabourRecord>> getOpenLabourRecordsStream() => _db.getOpenLabourRecordsStream();
 
   Stream<List<FluidProduct>> getFluidProductsStream() => _db.getFluidProductsStream();
 
