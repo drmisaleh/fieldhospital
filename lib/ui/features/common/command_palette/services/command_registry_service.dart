@@ -5,6 +5,7 @@ import 'package:icrc_fieldhospital/app/routes/app_routes.dart';
 import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/auth/controllers/switch_user_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/auth/widgets/switch_user_panel.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
 import '../models/command_item.dart';
 
 typedef ContextualCommandsProvider = List<CommandItem> Function(BuildContext context);
@@ -36,6 +37,54 @@ class CommandRegistryService extends GetxService {
         items.addAll(provider(context));
       } catch (e) {
         debugPrint('[CommandRegistryService] Error resolving contextual provider: $e');
+      }
+    }
+    return items;
+  }
+
+  /// "Go to Maternity ER" and the like: one per portal a service line has
+  /// active units in. Lines are configuration, so these follow whatever an
+  /// admin set up.
+  List<CommandItem> _serviceLineCommands(Function(String) navigate) {
+    if (!Get.isRegistered<PatientController>()) return const [];
+    final ctrl = Get.find<PatientController>();
+    final items = <CommandItem>[];
+    for (final line in ctrl.serviceLines.where((l) => l.isActive)) {
+      String link(String route) =>
+          Uri(path: route, queryParameters: {'line': line.id}).toString();
+      final names = [line.name.toLowerCase(), line.code.toLowerCase()];
+      if (ctrl.outpatientClinics.any((c) => c.isActive && c.serviceLineId == line.id)) {
+        items.add(CommandItem(
+          id: 'nav_line_${line.id}_opd',
+          title: 'Go to ${line.name} OPD',
+          subtitle: '${line.name} outpatient clinics',
+          icon: LucideIcons.stethoscope,
+          category: CommandCategory.navigation,
+          keywords: [...names, 'opd', 'clinic', 'outpatient'],
+          onExecute: () => navigate(link(Routes.OPD_PORTAL)),
+        ));
+      }
+      if (ctrl.erRooms.any((r) => r.isActive && r.serviceLineId == line.id)) {
+        items.add(CommandItem(
+          id: 'nav_line_${line.id}_er',
+          title: 'Go to ${line.name} ER',
+          subtitle: '${line.name} emergency rooms and their patients',
+          icon: LucideIcons.activity,
+          category: CommandCategory.navigation,
+          keywords: [...names, 'er', 'emergency', 'triage'],
+          onExecute: () => navigate(link(Routes.ER_PORTAL)),
+        ));
+      }
+      if (ctrl.wards.any((w) => w.isActive && w.serviceLineId == line.id)) {
+        items.add(CommandItem(
+          id: 'nav_line_${line.id}_ward',
+          title: 'Go to ${line.name} Ward',
+          subtitle: '${line.name} wards, beds and outliers',
+          icon: LucideIcons.bed,
+          category: CommandCategory.navigation,
+          keywords: [...names, 'ward', 'inpatient', 'beds'],
+          onExecute: () => navigate(link(Routes.INPATIENT_PORTAL)),
+        ));
       }
     }
     return items;
@@ -116,6 +165,7 @@ class CommandRegistryService extends GetxService {
         shortcut: 'G W',
         onExecute: () => navigate(Routes.INPATIENT_PORTAL),
       ),
+      ..._serviceLineCommands(navigate),
       CommandItem(
         id: 'nav_lab',
         title: 'Go to Laboratory Portal',

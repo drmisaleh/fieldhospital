@@ -9,6 +9,7 @@ import '../../auth/controllers/auth_controller.dart';
 import '../../auth/widgets/switch_user_panel.dart';
 import '../../common/command_palette/command_palette.dart';
 import '../../dashboard/controllers/dashboard_controller.dart';
+import '../../patient/controllers/patient_controller.dart';
 import '../../notifications/widgets/critical_alert_host.dart';
 import '../controllers/tabs_controller.dart';
 import '../widgets/patient_scope.dart';
@@ -54,6 +55,14 @@ class WorkspaceShell extends StatelessWidget {
       _sectionIndexByLocation[Uri.parse(location).path];
 
   int? get _sectionIndex => sectionIndexForLocation(location);
+
+  /// The service line the location is scoped to by `?line=`, when that names
+  /// a configured line; null for a general view.
+  String? get _lineId {
+    final line = Uri.parse(location).queryParameters['line'];
+    if (line == null || !Get.isRegistered<PatientController>()) return null;
+    return Get.find<PatientController>().serviceLineById(line)?.id;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -331,6 +340,14 @@ class WorkspaceShell extends StatelessWidget {
                       isDrawer: isDrawer,
                     ),
 
+                  // --- SERVICE LINES (e.g. Maternity), from configuration ---
+                  ..._buildServiceLineSections(
+                    context,
+                    authCtrl,
+                    isCollapsed,
+                    isDrawer,
+                  ),
+
                   // --- SECTION 2: DIAGNOSTICS & PHARMACY ---
                   if (authCtrl.can(AppPermissions.accessLabPortal) ||
                       authCtrl.can(AppPermissions.accessRadiologyPortal) ||
@@ -418,6 +435,59 @@ class WorkspaceShell extends StatelessWidget {
     );
   }
 
+  /// A section per active service line, linking to the OPD, ER and inpatient
+  /// portals scoped to it. A line lists only the portals it has active units
+  /// in and the user may open; a line with none shows no section.
+  List<Widget> _buildServiceLineSections(
+    BuildContext context,
+    AuthController authCtrl,
+    bool isCollapsed,
+    bool isDrawer,
+  ) {
+    if (!Get.isRegistered<PatientController>()) return const [];
+    final ctrl = Get.find<PatientController>();
+    final lines = ctrl.serviceLines.where((l) => l.isActive).toList()
+      ..sort((a, b) => a.sortOrder != b.sortOrder
+          ? a.sortOrder.compareTo(b.sortOrder)
+          : a.name.compareTo(b.name));
+    final path = Uri.parse(location).path;
+    final selectedLine = _lineId;
+
+    final widgets = <Widget>[];
+    for (final line in lines) {
+      final entries = <(String, int, IconData, String)>[
+        if (authCtrl.can(AppPermissions.accessOpdPortal) &&
+            ctrl.outpatientClinics.any((c) => c.isActive && c.serviceLineId == line.id))
+          (Routes.OPD_PORTAL, 2, LucideIcons.clipboardList, '${line.name} OPD'),
+        if (authCtrl.can(AppPermissions.accessErPortal) &&
+            ctrl.erRooms.any((r) => r.isActive && r.serviceLineId == line.id))
+          (Routes.ER_PORTAL, 3, LucideIcons.shieldAlert, '${line.name} ER'),
+        if (authCtrl.can(AppPermissions.accessInpatientPortal) &&
+            ctrl.wards.any((w) => w.isActive && w.serviceLineId == line.id))
+          (Routes.INPATIENT_PORTAL, 5, LucideIcons.hotel, '${line.name} Ward'),
+      ];
+      if (entries.isEmpty) continue;
+      widgets.add(_buildCategoryHeader(line.name, isCollapsed));
+      for (final (route, index, icon, label) in entries) {
+        widgets.add(_sidebarItem(
+          context,
+          index,
+          icon,
+          label,
+          isCollapsed,
+          isDrawer: isDrawer,
+          accent: line.displayColor,
+          selected: path == route && selectedLine == line.id,
+          onTap: () {
+            Get.find<DashboardController>().currentTabIndex.value = index;
+            context.go(Uri(path: route, queryParameters: {'line': line.id}).toString());
+          },
+        ));
+      }
+    }
+    return widgets;
+  }
+
   Widget _buildCategoryHeader(String title, bool isCollapsed) {
     if (isCollapsed) {
       return const Padding(
@@ -446,10 +516,16 @@ class WorkspaceShell extends StatelessWidget {
     String label,
     bool isCollapsed, {
     bool isDrawer = false,
+    // A service line's entry: its own selection, navigation and colour.
+    bool? selected,
+    VoidCallback? onTap,
+    Color? accent,
   }) {
     final dashCtrl = Get.find<DashboardController>();
-    final isSelected = _sectionIndex == index;
-    const activeColor = Color(0xFF14B8A6);
+    // A general entry is not selected while the page is scoped to a line;
+    // that line's own entry is.
+    final isSelected = selected ?? (_sectionIndex == index && _lineId == null);
+    final activeColor = accent ?? const Color(0xFF14B8A6);
 
     final itemWidget = Padding(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
@@ -457,7 +533,11 @@ class WorkspaceShell extends StatelessWidget {
         color: Colors.transparent,
         child: InkWell(
           onTap: () {
-            dashCtrl.changeTab(index, context);
+            if (onTap != null) {
+              onTap();
+            } else {
+              dashCtrl.changeTab(index, context);
+            }
             if (isDrawer) {
               Navigator.of(context).pop();
             }
@@ -515,7 +595,9 @@ class WorkspaceShell extends StatelessWidget {
                 ],
                 Icon(
                   icon,
-                  color: isSelected ? activeColor : Colors.white60,
+                  color: isSelected
+                      ? activeColor
+                      : (accent?.withValues(alpha: 0.85) ?? Colors.white60),
                   size: 20,
                 ),
                 if (!isCollapsed) ...[

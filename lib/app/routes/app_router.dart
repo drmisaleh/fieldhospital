@@ -74,6 +74,15 @@ class AppRouter {
   static Widget _guard(String permission, Widget child) =>
       Authorized.page(permission: permission, child: child);
 
+  /// A portal page's key suffix for its `?line=` (a service line's menu
+  /// entry). The portals read their filters from the URL once, when they
+  /// open, so moving between a line's entry and the general one must open a
+  /// fresh page rather than reuse the old one.
+  static String _lineSuffix(GoRouterState state) {
+    final line = state.uri.queryParameters['line'];
+    return line == null || line.isEmpty ? '' : '?line=$line';
+  }
+
   /// The value of query parameter [name], or null when it is absent or blank.
   ///
   /// Several routes carry a legacy `?encounterId=`/`?patientId=` spelling that
@@ -185,7 +194,7 @@ class AppRouter {
         GoRoute(
           path: Routes.OPD_PORTAL,
           pageBuilder: (context, state) => NoTransitionPage<void>(
-            key: state.pageKey,
+            key: ValueKey('${state.pageKey.value}${_lineSuffix(state)}'),
             child: DashboardView.opdPortal(),
           ),
         ),
@@ -198,7 +207,7 @@ class AppRouter {
             return encounterId == null ? null : AppLinks.encounter(encounterId);
           },
           pageBuilder: (context, state) => NoTransitionPage<void>(
-            key: const ValueKey('er_portal'),
+            key: ValueKey('er_portal${_lineSuffix(state)}'),
             child: DashboardView.erPortal(),
           ),
         ),
@@ -284,7 +293,7 @@ class AppRouter {
         GoRoute(
           path: Routes.INPATIENT_PORTAL,
           pageBuilder: (context, state) => NoTransitionPage<void>(
-            key: state.pageKey,
+            key: ValueKey('${state.pageKey.value}${_lineSuffix(state)}'),
             child: DashboardView.inpatientPortal(),
           ),
         ),
