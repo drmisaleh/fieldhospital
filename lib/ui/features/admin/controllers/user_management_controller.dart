@@ -260,6 +260,7 @@ class UserManagementController extends GetxController {
     required String password,
     required String role,
     bool isActive = true,
+    List<String> assignedWardIds = const [],
   }) async {
     try {
       isLoading.value = true;
@@ -281,6 +282,7 @@ class UserManagementController extends GetxController {
         isActive: isActive,
         createdAt: DateTime.now(),
         history: [initialAudit],
+        assignedWardIds: assignedWardIds,
       );
       final created = await _authRepo.createUser(newUser, password);
       users.add(created);

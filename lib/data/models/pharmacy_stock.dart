@@ -23,6 +23,10 @@ String stockDate(DateTime d) =>
 /// The pharmacy's own store; every other location is free text.
 const String pharmacyLocation = 'pharmacy';
 
+/// Where ward [wardId]'s stock lives. The encounter's ward number is the
+/// ward's id, so this is the location a dose on that ward comes off.
+String wardLocation(String wardId) => 'ward:${wardId.trim()}';
+
 /// What a stock movement did. [dbValue] is stock_movements.kind.
 enum StockMovementKind {
   receipt('receipt', 'Received'),
@@ -32,7 +36,8 @@ enum StockMovementKind {
   transferOut('transferOut', 'Transferred out'),
   adjustment('adjustment', 'Count'),
   expired('expired', 'Written off: expired'),
-  damaged('damaged', 'Written off: damaged');
+  damaged('damaged', 'Written off: damaged'),
+  administer('administer', 'Given to a patient');
 
   final String dbValue;
   final String label;
@@ -256,4 +261,34 @@ class ProductStock {
         .toList()
       ..sort(StockItem.compare);
   }
+
+  /// The batches of [productId] on [wardId]'s shelf a dose can come off: in
+  /// stock and in date, the first to expire first.
+  static List<StockItem> wardBatches(
+    Iterable<StockItem> items,
+    String? productId,
+    String? wardId,
+    DateTime today,
+  ) {
+    if (productId == null || wardId == null || wardId.trim().isEmpty) return const [];
+    final loc = wardLocation(wardId).toLowerCase();
+    return items
+        .where((i) =>
+            i.drugProductId == productId &&
+            i.location.trim().toLowerCase() == loc &&
+            i.quantityOnHand > 0 &&
+            !i.isExpiredOn(today))
+        .toList()
+      ..sort(StockItem.compare);
+  }
+
+  /// What [wardId]'s shelf holds of [productId], in date: whole dispensing
+  /// units, summed across batches.
+  static double wardOnHand(
+    Iterable<StockItem> items,
+    String? productId,
+    String? wardId,
+    DateTime today,
+  ) =>
+      wardBatches(items, productId, wardId, today).fold(0.0, (sum, b) => sum + b.quantityOnHand);
 }

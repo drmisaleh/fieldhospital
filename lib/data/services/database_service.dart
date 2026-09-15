@@ -25,6 +25,7 @@ import 'follow_up_reconciliation.dart';
 import 'medication_scheduler_service.dart';
 import '../models/drug_product.dart';
 import '../models/pharmacy_stock.dart';
+import '../models/stock_requisition.dart';
 import '../../app/utils/app_datetime_utils.dart';
 import '../models/fluid_calculators.dart';
 
@@ -253,6 +254,51 @@ abstract class DatabaseService {
 
   /// The staff who can witness, less the current user.
   Future<List<StaffRef>> getWitnessCandidates();
+
+  // --- Ward stock and requisitions (20260915100000) -----------------------
+  //
+  // A ward holds its own stock; doses given on it come off that shelf, and
+  // a ward short of a product raises a requisition the pharmacy decides on.
+
+  /// Every stockable location: the pharmacy and each ward.
+  Stream<List<StockLocation>> getStockLocationsStream();
+
+  /// Requisitions with their lines attached, newest first.
+  Stream<List<StockRequisition>> getStockRequisitionsStream();
+
+  /// Raises a requisition from [location]. Returns its id.
+  Future<String> createStockRequisition({
+    required String location,
+    required List<StockRequisitionLineDraft> lines,
+    RequisitionPriority priority = RequisitionPriority.routine,
+    String? note,
+  });
+
+  /// The pharmacy's decision on a requisition: [approve]d or rejected.
+  Future<void> decideStockRequisition({
+    required String id,
+    required bool approve,
+    String? note,
+  });
+
+  /// Delivers lines of a requisition to its ward, taking each from the
+  /// pharmacy (a named batch, or first to expire first).
+  Future<void> deliverStockRequisition({
+    required String id,
+    required List<StockRequisitionDelivery> deliveries,
+    String? witnessId,
+  });
+
+  /// Takes [units] dispensing units of the product off the ward the
+  /// encounter is on, first to expire first. Throws [StateError] when the
+  /// ward holds less than that, or the patient is not on a ward.
+  Future<void> administerMedicationStock({
+    required String encounterId,
+    required String drugProductId,
+    required double units,
+    String? referenceId,
+    String? witnessId,
+  });
 
   // --- Discharges and reports (docs/pharmacy-portal-design.md §5, phase 5)
 
@@ -606,6 +652,8 @@ class MockDatabaseService implements DatabaseService {
   final RxList<DispenseEvent> _dispenseEvents = <DispenseEvent>[].obs;
   final RxList<StockItem> _stockItems = <StockItem>[].obs;
   final RxList<StockMovement> _stockMovements = <StockMovement>[].obs;
+  final RxList<StockRequisition> _stockRequisitions = <StockRequisition>[].obs;
+  final RxList<StockRequisitionLine> _stockRequisitionLines = <StockRequisitionLine>[].obs;
   final RxList<LabActionOrder> _labRequests = <LabActionOrder>[].obs;
   final RxList<RadiologyActionOrder> _radiologyRequests =
       <RadiologyActionOrder>[].obs;
@@ -2643,6 +2691,297 @@ class MockDatabaseService implements DatabaseService {
         for (final u in MockAuthService.mockStaff)
           if (u.isActive) StaffRef(id: u.uid, name: u.name, role: u.roleDisplayName ?? u.role),
       ];
+
+  // --- Ward stock and requisitions (20260915100000) -----------------------
+
+  @override
+  Stream<List<StockLocation>> getStockLocationsStream() {
+    void emit(List<Ward> wards, StreamController<List<StockLocation>> controller) {
+      if (controller.isClosed) return;
+      controller.add([
+        const StockLocation(code: pharmacyLocation, name: 'Pharmacy', kind: 'pharmacy'),
+        for (final w in wards) StockLocation(code: wardLocation(w.id), name: 'Ward ${w.name}'),
+      ]);
+    }
+
+    late StreamController<List<StockLocation>> controller;
+    StreamSubscription<List<Ward>>? sub;
+    controller = StreamController<List<StockLocation>>.broadcast(
+      onListen: () {
+        emit(_wards.toList(), controller);
+        sub = _wards.stream.listen((wards) => emit(wards, controller));
+      },
+      onCancel: () => sub?.cancel(),
+    );
+    return controller.stream;
+  }
+
+  @override
+  Stream<List<StockRequisition>> getStockRequisitionsStream() => _createMockStream(
+        _stockRequisitions,
+        (list) => StockRequisition.withLines(list, _stockRequisitionLines),
+      );
+
+  @override
+  Future<String> createStockRequisition({
+    required String location,
+    required List<StockRequisitionLineDraft> lines,
+    RequisitionPriority priority = RequisitionPriority.routine,
+    String? note,
+  }) async {
+    await Future.delayed(const Duration(milliseconds: 50));
+    if (location.trim().isEmpty) throw StateError('Enter the ward the stock is for.');
+    if (lines.isEmpty) throw StateError('A requisition needs at least one product.');
+    final id = 'sr_${DateTime.now().microsecondsSinceEpoch}';
+    _stockRequisitions.add(StockRequisition(
+      id: id,
+      location: location.trim(),
+      priority: priority,
+      note: note == null || note.trim().isEmpty ? null : note.trim(),
+      requestedBy: 'Ward',
+      requestedAt: DateTime.now(),
+      lines: const [],
+    ));
+    for (final l in lines) {
+      DrugProduct? product;
+      for (final p in _drugProducts) {
+        if (p.id == l.drugProductId) product = p;
+      }
+      if (product == null) throw StateError('Product ${l.drugProductId} was not found.');
+      if (!product.isActive) {
+        throw StateError('${product.label} is archived; reactivate it before requesting it.');
+      }
+      if (l.quantity <= 0) throw StateError('Enter a quantity above zero for ${product.label}.');
+      _stockRequisitionLines.add(StockRequisitionLine(
+        id: 'srl_${DateTime.now().microsecondsSinceEpoch}_${_stockRequisitionLines.length}',
+        requisitionId: id,
+        drugProductId: l.drugProductId,
+        quantity: l.quantity,
+        unit: l.unit.trim().isEmpty ? product.dispensingUnit : l.unit.trim(),
+        note: l.note,
+      ));
+    }
+    return id;
+  }
+
+  @override
+  Future<void> decideStockRequisition({
+    required String id,
+    required bool approve,
+    String? note,
+  }) async {
+    await Future.delayed(const Duration(milliseconds: 50));
+    final idx = _stockRequisitions.indexWhere((r) => r.id == id);
+    if (idx == -1) throw StateError('Requisition $id was not found.');
+    final req = _stockRequisitions[idx];
+    if (req.status != RequisitionStatus.requested) {
+      throw StateError('That requisition is already ${req.status.label.toLowerCase()}.');
+    }
+    // Copy-on-write so RxList.stream always emits for _createMockStream.
+    final updatedReqs = _stockRequisitions.toList();
+    updatedReqs[idx] = StockRequisition(
+      id: req.id,
+      location: req.location,
+      status: approve ? RequisitionStatus.approved : RequisitionStatus.rejected,
+      priority: req.priority,
+      note: req.note,
+      requestedBy: req.requestedBy,
+      requestedById: req.requestedById,
+      requestedAt: req.requestedAt,
+      decidedBy: 'Pharmacy',
+      decidedAt: DateTime.now(),
+      decisionNote: note == null || note.trim().isEmpty ? null : note.trim(),
+      lines: req.lines,
+    );
+    _stockRequisitions.assignAll(updatedReqs);
+    if (!approve) {
+      // Collect indices first, then batch-replace so RxList emits once.
+      final toReject = <int>[];
+      for (var i = 0; i < _stockRequisitionLines.length; i++) {
+        final l = _stockRequisitionLines[i];
+        if (l.requisitionId == id && l.status == 'pending') toReject.add(i);
+      }
+      // Copy-on-write so RxList.stream always emits for _createMockStream.
+      if (toReject.isNotEmpty) {
+        final updatedLines = _stockRequisitionLines.toList();
+        for (final i in toReject) {
+          final l = updatedLines[i];
+          updatedLines[i] = StockRequisitionLine(
+            id: l.id,
+            requisitionId: l.requisitionId,
+            drugProductId: l.drugProductId,
+            quantity: l.quantity,
+            unit: l.unit,
+            status: 'rejected',
+            deliveredQuantity: l.deliveredQuantity,
+            note: l.note,
+          );
+        }
+        _stockRequisitionLines.assignAll(updatedLines);
+      }
+    }
+  }
+
+  @override
+  Future<void> deliverStockRequisition({
+    required String id,
+    required List<StockRequisitionDelivery> deliveries,
+    String? witnessId,
+  }) async {
+    await Future.delayed(const Duration(milliseconds: 50));
+    final rIdx = _stockRequisitions.indexWhere((r) => r.id == id);
+    if (rIdx == -1) throw StateError('Requisition $id was not found.');
+    final req = _stockRequisitions[rIdx];
+    if (req.status != RequisitionStatus.requested && req.status != RequisitionStatus.approved) {
+      throw StateError('That requisition is ${req.status.label.toLowerCase()}; it cannot be delivered.');
+    }
+    if (deliveries.isEmpty) throw StateError('Nothing to deliver.');
+    final to = req.location;
+
+    for (final d in deliveries) {
+      final lIdx = _stockRequisitionLines.indexWhere((l) => l.id == d.lineId && l.requisitionId == id);
+      if (lIdx == -1) throw StateError('Line ${d.lineId} is not part of requisition $id.');
+      final line = _stockRequisitionLines[lIdx];
+      if (line.status == 'rejected') throw StateError('That line was rejected.');
+      final qty = d.quantity ?? line.remaining;
+      if (qty <= 0) throw StateError('Enter a quantity above zero to deliver.');
+      if (line.deliveredQuantity + qty > line.quantity) {
+        throw StateError('That line asked for ${line.quantity}; delivering more would take it past that.');
+      }
+
+      final witnessName = _checkWitness(line.drugProductId, witnessId, null);
+      var left = qty;
+      while (left > 0) {
+        StockItem source;
+        if (d.stockItemId != null && d.stockItemId!.isNotEmpty) {
+          final sIdx = _stockItems.indexWhere((i) => i.id == d.stockItemId);
+          if (sIdx == -1) throw StateError('Stock batch ${d.stockItemId} was not found.');
+          source = _stockItems[sIdx];
+          if (source.drugProductId != line.drugProductId) {
+            throw StateError('That batch is a different product from the one asked for.');
+          }
+          // The database function is atomic: a short named batch delivers
+          // nothing. Fail before any movement so the mock matches that.
+          if (source.quantityOnHand < qty) {
+            throw StateError(
+                'Only ${source.quantityOnHand} of batch ${source.batchNumber} was in stock; ${qty - source.quantityOnHand} short.');
+          }
+        } else {
+          final now = DateTime.now();
+          final candidates = _stockItems
+              .where((i) =>
+                  i.drugProductId == line.drugProductId &&
+                  i.isPharmacy &&
+                  i.quantityOnHand > 0 &&
+                  !i.isExpiredOn(now))
+              .toList()
+            ..sort(StockItem.compare);
+          if (candidates.isEmpty) {
+            throw StateError('The pharmacy has no in-date batch of that product left; $left short.');
+          }
+          source = candidates.first;
+        }
+        final take = left < source.quantityOnHand ? left : source.quantityOnHand;
+        final target = _batchAt(source.drugProductId, to, source.batchNumber, source.expiryDate, source.unit);
+        _moveStock(source.id, StockMovementKind.transferOut, -take,
+            referenceId: id,
+            reason: 'Requisition: to $to',
+            witnessId: witnessName == null ? null : witnessId,
+            witnessName: witnessName);
+        _moveStock(target.id, StockMovementKind.transferIn, take,
+            referenceId: id,
+            reason: 'Requisition: from the pharmacy',
+            witnessId: witnessName == null ? null : witnessId,
+            witnessName: witnessName);
+        left -= take;
+        if (d.stockItemId != null && d.stockItemId!.isNotEmpty && left > 0) {
+          throw StateError('Only ${source.quantityOnHand} of batch ${source.batchNumber} was in stock.');
+        }
+      }
+
+      // Copy-on-write so RxList.stream always emits for _createMockStream.
+      final updatedLines = _stockRequisitionLines.toList();
+      updatedLines[lIdx] = StockRequisitionLine(
+        id: line.id,
+        requisitionId: line.requisitionId,
+        drugProductId: line.drugProductId,
+        quantity: line.quantity,
+        unit: line.unit,
+        status: line.deliveredQuantity + qty >= line.quantity ? 'delivered' : line.status,
+        deliveredQuantity: line.deliveredQuantity + qty,
+        note: line.note,
+      );
+      _stockRequisitionLines.assignAll(updatedLines);
+    }
+
+    final anyPending = _stockRequisitionLines.any((l) => l.requisitionId == id && l.isPending);
+    if (!anyPending) {
+      final updated = _stockRequisitions[rIdx];
+      // Copy-on-write so RxList.stream always emits for _createMockStream.
+      final updatedReqs = _stockRequisitions.toList();
+      updatedReqs[rIdx] = StockRequisition(
+        id: updated.id,
+        location: updated.location,
+        status: RequisitionStatus.delivered,
+        priority: updated.priority,
+        note: updated.note,
+        requestedBy: updated.requestedBy,
+        requestedById: updated.requestedById,
+        requestedAt: updated.requestedAt,
+        decidedBy: updated.decidedBy,
+        decidedAt: updated.decidedAt,
+        decisionNote: updated.decisionNote,
+        deliveredAt: DateTime.now(),
+        lines: updated.lines,
+      );
+      _stockRequisitions.assignAll(updatedReqs);
+    }
+  }
+
+  @override
+  Future<void> administerMedicationStock({
+    required String encounterId,
+    required String drugProductId,
+    required double units,
+    String? referenceId,
+    String? witnessId,
+  }) async {
+    await Future.delayed(const Duration(milliseconds: 50));
+    if (units <= 0) throw StateError('Nothing to take off the ward\'s stock.');
+    ClinicalService? enc;
+    for (final e in _encounters) {
+      if (e.id == encounterId) enc = e;
+    }
+    if (enc == null) throw StateError('Encounter $encounterId was not found.');
+    final ward = enc.wardNumber;
+    if (ward == null || ward.trim().isEmpty) {
+      throw StateError('This patient is not on a ward, so ward stock was not changed.');
+    }
+    final loc = wardLocation(ward);
+    final now = DateTime.now();
+    final witnessName = _checkWitness(drugProductId, witnessId, null);
+    var left = units;
+    while (left > 0) {
+      final candidates = _stockItems
+          .where((i) =>
+              i.drugProductId == drugProductId &&
+              i.location.trim().toLowerCase() == loc.toLowerCase() &&
+              i.quantityOnHand > 0 &&
+              !i.isExpiredOn(now))
+          .toList()
+        ..sort(StockItem.compare);
+      if (candidates.isEmpty) {
+        throw StateError('The ward holds less than that product in date.');
+      }
+      final take = left < candidates.first.quantityOnHand ? left : candidates.first.quantityOnHand;
+      _moveStock(candidates.first.id, StockMovementKind.administer, -take,
+          referenceId: referenceId,
+          reason: 'Given to a patient',
+          witnessId: witnessName == null ? null : witnessId,
+          witnessName: witnessName);
+      left -= take;
+    }
+  }
 
   @override
   Stream<List<DispositionActionOrder>> getDispositionOrdersStream() =>

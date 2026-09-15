@@ -1,6 +1,7 @@
 import 'dart:async';
 import '../models/drug_product.dart';
 import '../models/pharmacy_stock.dart';
+import '../models/stock_requisition.dart';
 
 import 'package:get/get.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -1260,6 +1261,149 @@ class SupabaseDatabaseService implements DatabaseService {
       for (final r in (rows as List? ?? const []).whereType<Map>())
         StaffRef(id: r['id'] as String, name: r['name']?.toString() ?? '', role: r['role']?.toString()),
     ];
+  }
+
+  // --- Ward stock and requisitions (20260915100000) -----------------------
+
+  /// Combines two realtime streams the way the requisitions view needs:
+  /// every time either side emits, the pair's latest values are combined.
+  /// Neither side ever completes (Supabase realtime), so the result stays
+  /// open until the listener goes away, and cancelling it cancels both.
+  Stream<T> _combineLatest2<A, B, T>(
+    Stream<A> a,
+    Stream<B> b,
+    T Function(A, B) combine, {
+    required A defaultA,
+    required B defaultB,
+  }) {
+    late final StreamController<T> ctrl;
+    StreamSubscription<A>? subA;
+    StreamSubscription<B>? subB;
+    var hasA = false;
+    var hasB = false;
+    A lastA = defaultA;
+    B lastB = defaultB;
+
+    void emitIfReady() {
+      if (hasA && hasB && !ctrl.isClosed) {
+        ctrl.add(combine(lastA, lastB));
+      }
+    }
+
+    ctrl = StreamController<T>.broadcast(
+      onListen: () {
+        subA ??= a.listen(
+          (v) {
+            lastA = v;
+            hasA = true;
+            emitIfReady();
+          },
+          onError: (Object e, StackTrace s) {
+            if (!ctrl.isClosed) ctrl.addError(e, s);
+          },
+        );
+        subB ??= b.listen(
+          (v) {
+            lastB = v;
+            hasB = true;
+            emitIfReady();
+          },
+          onError: (Object e, StackTrace s) {
+            if (!ctrl.isClosed) ctrl.addError(e, s);
+          },
+        );
+      },
+      onCancel: () async {
+        if (!ctrl.hasListener) {
+          await subA?.cancel();
+          await subB?.cancel();
+          subA = null;
+          subB = null;
+          hasA = false;
+          hasB = false;
+        }
+      },
+    );
+    return ctrl.stream;
+  }
+
+  @override
+  Stream<List<StockLocation>> getStockLocationsStream() {
+    return _db.from('stock_locations').stream(primaryKey: ['code']).map((rows) => [
+          for (final r in rows) StockLocation.fromMap(_toModelMap(r)),
+        ]..sort((a, b) => a.name.compareTo(b.name)));
+  }
+
+  @override
+  Stream<List<StockRequisition>> getStockRequisitionsStream() => _combineLatest2(
+        _db.from('stock_requisitions').stream(primaryKey: ['id']),
+        _db.from('stock_requisition_lines').stream(primaryKey: ['id']),
+        (List<Map<String, dynamic>> reqRows, List<Map<String, dynamic>> lineRows) =>
+            StockRequisition.withLines(
+          [for (final r in reqRows) StockRequisition.fromMap(_toModelMap(r), docId: r['id'] as String)],
+          [for (final r in lineRows) StockRequisitionLine.fromMap(_toModelMap(r), docId: r['id'] as String)],
+        ),
+        defaultA: const <Map<String, dynamic>>[],
+        defaultB: const <Map<String, dynamic>>[],
+      );
+
+  @override
+  Future<String> createStockRequisition({
+    required String location,
+    required List<StockRequisitionLineDraft> lines,
+    RequisitionPriority priority = RequisitionPriority.routine,
+    String? note,
+  }) async {
+    final id = await _pharmacyRpc('create_stock_requisition', {
+      'p_location': location,
+      'p_lines': [for (final l in lines) l.toMap()],
+      'p_priority': priority.dbValue,
+      'p_note': note,
+    });
+    return id as String;
+  }
+
+  @override
+  Future<void> decideStockRequisition({
+    required String id,
+    required bool approve,
+    String? note,
+  }) async {
+    await _pharmacyRpc('decide_stock_requisition', {
+      'p_requisition_id': id,
+      'p_approve': approve,
+      'p_note': note,
+    });
+  }
+
+  @override
+  Future<void> deliverStockRequisition({
+    required String id,
+    required List<StockRequisitionDelivery> deliveries,
+    String? witnessId,
+  }) async {
+    await _pharmacyRpc('deliver_stock_requisition', {
+      'p_requisition_id': id,
+      'p_deliveries': [for (final d in deliveries) d.toMap()],
+      'p_witness_id': witnessId,
+    });
+  }
+
+  @override
+  Future<void> administerMedicationStock({
+    required String encounterId,
+    required String drugProductId,
+    required double units,
+    String? referenceId,
+    String? witnessId,
+  }) async {
+    await _pharmacyRpc('administer_medication_stock', {
+      'p_encounter_id': encounterId,
+      'p_drug_product_id': drugProductId,
+      'p_units': units,
+      'p_reference_id': referenceId,
+      'p_witness_id': witnessId,
+    });
   }
 
   @override

@@ -19,6 +19,7 @@ import '../../patient/controllers/patient_controller.dart';
 import '../controllers/pharmacy_controller.dart';
 import 'pharmacy_discharges_view.dart';
 import 'pharmacy_reports_view.dart';
+import 'pharmacy_requisitions_view.dart';
 import 'pharmacy_stock_view.dart';
 import '../../dashboard/widgets/drug_formulary_panel.dart';
 import '../../dashboard/widgets/fluid_formulary_panel.dart';
@@ -32,6 +33,7 @@ enum _PortalView {
   prescriptions,
   discharges,
   stock,
+  requisitions,
   reports,
   log,
   formulary;
@@ -41,6 +43,7 @@ enum _PortalView {
         _PortalView.prescriptions => 'prescriptions',
         _PortalView.discharges => 'discharges',
         _PortalView.stock => 'stock',
+        _PortalView.requisitions => 'requisitions',
         _PortalView.reports => 'reports',
         _PortalView.log => 'log',
         _PortalView.formulary => 'formulary',
@@ -51,6 +54,7 @@ enum _PortalView {
         'prescriptions' => _PortalView.prescriptions,
         'discharges' => _PortalView.discharges,
         'stock' => _PortalView.stock,
+        'requisitions' => _PortalView.requisitions,
         'reports' => _PortalView.reports,
         'log' => _PortalView.log,
         'formulary' => _PortalView.formulary,
@@ -467,6 +471,7 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> with TickerProvid
                   Tab(text: 'Prescriptions'),
                   Tab(text: 'Discharges'),
                   Tab(text: 'Stock'),
+                  Tab(text: 'Requisitions'),
                   Tab(text: 'Reports'),
                   Tab(text: 'Dispensing log'),
                   Tab(text: 'Formulary'),
@@ -502,6 +507,10 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> with TickerProvid
                   SingleChildScrollView(
                     padding: const EdgeInsets.only(top: 8, bottom: 24),
                     child: PharmacyStockView(canManage: _canManageStock, loadWitnesses: _witnesses),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8, bottom: 24),
+                    child: PharmacyRequisitionsView(canManage: _canManageStock, loadWitnesses: _witnesses),
                   ),
                   const Padding(
                     padding: EdgeInsets.only(top: 8, bottom: 24),

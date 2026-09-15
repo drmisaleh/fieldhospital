@@ -4,6 +4,7 @@ import 'package:get/get.dart';
 
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/pharmacy_stock.dart';
+import '../../../../data/models/stock_requisition.dart';
 import '../../../../data/services/auth_service.dart';
 import '../../../../data/services/database_service.dart';
 
@@ -109,6 +110,9 @@ class PharmacyController extends GetxController {
   /// Every batch, in every location.
   final RxList<StockItem> stockItems = <StockItem>[].obs;
 
+  /// Requisitions with their lines, newest first: the wards' asks.
+  final RxList<StockRequisition> requisitions = <StockRequisition>[].obs;
+
   /// Every disposition order: who is going home.
   final RxList<DispositionActionOrder> dispositions = <DispositionActionOrder>[].obs;
 
@@ -128,6 +132,7 @@ class PharmacyController extends GetxController {
   StreamSubscription<List<MedicationOrder>>? _sub;
   StreamSubscription<List<DispenseEvent>>? _eventsSub;
   StreamSubscription<List<StockItem>>? _stockSub;
+  StreamSubscription<List<StockRequisition>>? _requisitionSub;
   StreamSubscription<List<DispositionActionOrder>>? _dispositionSub;
   StreamSubscription<List<DispenseEvent>>? _recentSub;
   StreamSubscription<List<DispenseEvent>>? _reportEventsSub;
@@ -155,6 +160,7 @@ class PharmacyController extends GetxController {
       },
     );
     _stockSub = _db.getStockItemsStream().listen(stockItems.assignAll, onError: (Object _) {});
+    _requisitionSub = _db.getStockRequisitionsStream().listen(requisitions.assignAll, onError: (Object _) {});
     _dispositionSub = _db.getDispositionOrdersStream().listen(dispositions.assignAll, onError: (Object _) {});
     _recentSub = _db
         .getDispenseEventsSinceStream(DateTime.now().subtract(recentWindow))
@@ -294,11 +300,26 @@ class PharmacyController extends GetxController {
   Future<String?> setReorderLevel(String drugProductId, double? level) =>
       _attempt(() => _db.setReorderLevel(drugProductId, level));
 
+  /// The pharmacy's decision on a requisition: approved, or rejected with a
+  /// [note] for the ward.
+  Future<String?> decide(StockRequisition r, {required bool approve, String? note}) => _attempt(
+        () => _db.decideStockRequisition(id: r.id, approve: approve, note: note),
+      );
+
+  /// Delivers [deliveries] of a requisition's lines to its ward, each from a
+  /// named batch or the pharmacy's in-date stock first to expire.
+  Future<String?> deliver(StockRequisition r, List<StockRequisitionDelivery> deliveries,
+          {String? witnessId}) =>
+      _attempt(
+        () => _db.deliverStockRequisition(id: r.id, deliveries: deliveries, witnessId: witnessId),
+      );
+
   @override
   void onClose() {
     _sub?.cancel();
     _eventsSub?.cancel();
     _stockSub?.cancel();
+    _requisitionSub?.cancel();
     _dispositionSub?.cancel();
     _recentSub?.cancel();
     _reportEventsSub?.cancel();

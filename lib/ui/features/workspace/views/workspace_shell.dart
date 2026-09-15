@@ -5,12 +5,10 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../app/routes/app_routes.dart';
 import '../../../../data/models/app_permissions.dart';
-import '../../../../data/services/service_provider.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../auth/widgets/switch_user_panel.dart';
 import '../../common/command_palette/command_palette.dart';
 import '../../dashboard/controllers/dashboard_controller.dart';
-import '../../dashboard/widgets/schedule_visit_dialog.dart';
 import '../../notifications/widgets/critical_alert_host.dart';
 import '../controllers/tabs_controller.dart';
 import '../widgets/patient_scope.dart';
@@ -50,25 +48,6 @@ class WorkspaceShell extends StatelessWidget {
     Routes.PHARMACY_PORTAL: 12,
   };
 
-  /// Whether this location shows the workspace header — the greeting, command
-  /// palette trigger and Schedule Visit button.
-  ///
-  /// Only dashboard sections do. Detail and form screens carry their own
-  /// `AppBar`, so adding the header there would stack two titles. The sidebar
-  /// and tab strip, by contrast, now render on *every* authenticated route:
-  /// a tab strip is only useful if it stays visible while a chart is open.
-  static bool hasHeader(String location) {
-    final uri = Uri.parse(location);
-    if (!_sectionIndexByLocation.containsKey(uri.path)) return false;
-    // `/er-portal?encounterId=...` renders EncounterDetailView rather than the
-    // portal itself; mirrors the pageBuilder condition in AppRouter.
-    if (uri.path == Routes.ER_PORTAL &&
-        (uri.queryParameters['encounterId'] ?? '').isNotEmpty) {
-      return false;
-    }
-    return true;
-  }
-
   /// Sidebar index for a location, or null when the location is not a
   /// dashboard section. Replaces the `routeIndex` DashboardView used to pass.
   static int? sectionIndexForLocation(String location) =>
@@ -83,7 +62,6 @@ class WorkspaceShell extends StatelessWidget {
         : Get.put(DashboardController(), permanent: true);
     final tabsCtrl = Get.find<TabsController>();
     final authCtrl = Get.find<AuthController>();
-    final sp = Get.find<ServiceProvider>();
 
     // Tabs are derived from the location the router settled on. Deferred to a
     // post-frame callback because reconciling them mutates observable state,
@@ -91,8 +69,6 @@ class WorkspaceShell extends StatelessWidget {
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => tabsCtrl.syncLocation(location),
     );
-
-    final showHeader = hasHeader(location);
 
     // Deliberately MediaQuery rather than a LayoutBuilder. The strip mutates
     // the tab list while it is being dragged, and doing that inside a
@@ -106,8 +82,10 @@ class WorkspaceShell extends StatelessWidget {
     final workspace = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (showHeader) _buildHeader(context, authCtrl, sp),
-        TabStrip(showMenuButton: !isTablet && !showHeader, showCommandPalette: !showHeader),
+        TabStrip(
+          showMenuButton: !isTablet,
+          showCommandPalette: true,
+        ),
         Expanded(child: _scoped(tabsCtrl, child)),
       ],
     );
@@ -773,91 +751,5 @@ class WorkspaceShell extends StatelessWidget {
               ),
       );
     });
-  }
-
-  Widget _buildHeader(
-    BuildContext context,
-    AuthController authCtrl,
-    ServiceProvider sp,
-  ) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-
-    return Container(
-      color: theme.scaffoldBackgroundColor,
-      child: SafeArea(
-        bottom: false,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-          decoration: BoxDecoration(
-            border: Border(
-              bottom: BorderSide(
-                color: isDark
-                    ? const Color(0xFF1E293B)
-                    : const Color(0xFFE2E8F0),
-              ),
-            ),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              if (MediaQuery.of(context).size.width <= 768) ...[
-                Builder(
-                  builder: (scaffoldContext) => IconButton(
-                    icon: const Icon(LucideIcons.menu),
-                    onPressed: () {
-                      Scaffold.of(scaffoldContext).openDrawer();
-                    },
-                  ),
-                ),
-                const SizedBox(width: 12),
-              ],
-              Expanded(
-                child: Obx(() {
-                  final user = authCtrl.user.value;
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        'Hello, ${user?.name ?? 'Staff'}',
-                        style: theme.textTheme.headlineMedium?.copyWith(
-                          fontSize: 22,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                        maxLines: 1,
-                      ),
-                      Text(
-                        'Clinician Workspace: ${user == null ? '' : authCtrl.getRoleDisplayName(user.role)}',
-                        style: theme.textTheme.bodyMedium,
-                        overflow: TextOverflow.ellipsis,
-                        maxLines: 1,
-                      ),
-                    ],
-                  );
-                }),
-              ),
-              const SizedBox(width: 16),
-              const CommandPaletteTriggerButton(),
-              const SizedBox(width: 12),
-              ElevatedButton.icon(
-                onPressed: () => showScheduleVisitDialog(context),
-                icon: const Icon(LucideIcons.plusCircle, size: 16),
-                label: const Text('Schedule Visit'),
-                style: ElevatedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 12,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
   }
 }

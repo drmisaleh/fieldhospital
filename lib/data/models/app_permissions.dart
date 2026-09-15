@@ -50,6 +50,7 @@ class AppPermissions {
   static const dispenseMedication = 'dispense_medication';
   static const verifyMedicationOrder = 'verify_medication_order';
   static const manageStock = 'manage_stock';
+  static const requestWardStock = 'request_ward_stock';
 
   // --- Surgery & Perioperative ---
   static const accessOtPortal = 'access_ot_portal';
@@ -64,6 +65,7 @@ class AppPermissions {
   static const accessErPortal = 'access_er_portal';
   static const accessOpdPortal = 'access_opd_portal';
   static const accessInpatientPortal = 'access_inpatient_portal';
+  static const viewAllWards = 'view_all_wards';
   static const accessLabPortal = 'access_lab_portal';
   static const enterLabResults = 'enter_lab_results';
   static const accessRadiologyPortal = 'access_radiology_portal';
@@ -254,6 +256,12 @@ class AppPermissions {
       description: 'View hospital wards, bed census, and admitted patients',
     ),
     AppPermissionItem(
+      code: viewAllWards,
+      label: 'View All Wards',
+      category: 'Portals & Diagnostics',
+      description: 'Supervise all hospital wards, census, and cross-ward allocations (Team Leaders / Physicians)',
+    ),
+    AppPermissionItem(
       code: accessLabPortal,
       label: 'Access Laboratory Portal',
       category: 'Portals & Diagnostics',
@@ -294,6 +302,12 @@ class AppPermissions {
       label: 'Manage Pharmacy Stock',
       category: 'Medication & Pharmacy',
       description: 'Receive, count, write off and transfer stock, set reorder levels, and be told of low or expiring stock',
+    ),
+    AppPermissionItem(
+      code: requestWardStock,
+      label: 'Request Ward Stock',
+      category: 'Medication & Pharmacy',
+      description: 'Raise a requisition asking the pharmacy to resupply a ward',
     ),
 
     // Staffing & Duty Roster

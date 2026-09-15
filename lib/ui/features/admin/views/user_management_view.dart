@@ -5,7 +5,6 @@ import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../app/utils/app_datetime_utils.dart';
 import '../../../../data/models/app_permissions.dart';
-import '../../../../data/models/master_data_audit_event.dart';
 import '../../../../data/models/role_definition.dart';
 import '../../../../data/models/user_profile.dart';
 import '../../../../data/repositories/auth_repository.dart';
@@ -14,6 +13,7 @@ import '../../auth/controllers/auth_controller.dart';
 import '../../../../data/models/staff_credentials.dart';
 import '../controllers/user_management_controller.dart';
 import '../widgets/badge_print_dialog.dart';
+import '../../patient/controllers/patient_controller.dart';
 
 class UserManagementView extends StatelessWidget {
   const UserManagementView({super.key});
@@ -531,6 +531,38 @@ class UserManagementView extends StatelessWidget {
                           children: [
                             Text(user.name, style: const TextStyle(fontWeight: FontWeight.w600)),
                             Text(user.email, style: TextStyle(color: Colors.grey.shade500, fontSize: 12)),
+                            if (user.assignedWardIds.isNotEmpty) ...[
+                              const SizedBox(height: 3),
+                              Wrap(
+                                spacing: 4,
+                                children: user.assignedWardIds.map((wid) {
+                                  final patientCtrl = Get.isRegistered<PatientController>()
+                                      ? Get.find<PatientController>()
+                                      : null;
+                                  final ward = patientCtrl?.wards.firstWhereOrNull((w) => w.id == wid);
+                                  final label = ward?.code ?? 'Ward';
+                                  return Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFF0D9488).withValues(alpha: 0.1),
+                                      borderRadius: BorderRadius.circular(4),
+                                      border: Border.all(
+                                        color: const Color(0xFF0D9488).withValues(alpha: 0.25),
+                                        width: 0.5,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      label,
+                                      style: const TextStyle(
+                                        fontSize: 10,
+                                        color: Color(0xFF0D9488),
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  );
+                                }).toList(),
+                              ),
+                            ],
                           ],
                         ),
                       ],
@@ -1386,6 +1418,13 @@ class UserManagementView extends StatelessWidget {
         (controller.roles.isNotEmpty ? controller.roles.first.id : 'doctor');
     bool isActive = existingUser?.isActive ?? true;
 
+    final patientCtrl = Get.isRegistered<PatientController>()
+        ? Get.find<PatientController>()
+        : null;
+    final allWards = patientCtrl?.wards ?? [];
+    List<String> selectedWardIds =
+        List<String>.from(existingUser?.assignedWardIds ?? []);
+
     showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -1402,100 +1441,156 @@ class UserManagementView extends StatelessWidget {
             ],
           ),
           content: SizedBox(
-            width: 440,
+            width: 460,
             child: Form(
               key: formKey,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextFormField(
-                    controller: nameCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Full Name',
-                      hintText: 'e.g. Dr. Sarah Connor',
-                      prefixIcon: Icon(LucideIcons.user, size: 18),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextFormField(
+                      controller: nameCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Full Name',
+                        hintText: 'e.g. Dr. Sarah Connor',
+                        prefixIcon: Icon(LucideIcons.user, size: 18),
+                      ),
+                      validator: (v) => (v == null || v.trim().isEmpty) ? 'Name is required' : null,
                     ),
-                    validator: (v) => (v == null || v.trim().isEmpty) ? 'Name is required' : null,
-                  ),
-                  const SizedBox(height: 14),
-                  TextFormField(
-                    controller: emailCtrl,
-                    keyboardType: TextInputType.emailAddress,
-                    decoration: const InputDecoration(
-                      labelText: 'Email Address',
-                      hintText: 'user@icrc-hospital.org',
-                      prefixIcon: Icon(LucideIcons.mail, size: 18),
-                    ),
-                    validator: (v) {
-                      if (v == null || v.trim().isEmpty) return 'Email is required';
-                      if (!v.contains('@')) return 'Enter a valid email address';
-                      return null;
-                    },
-                  ),
-                  if (!isEditing) ...[
                     const SizedBox(height: 14),
                     TextFormField(
-                      controller: passwordCtrl,
-                      obscureText: true,
+                      controller: emailCtrl,
+                      keyboardType: TextInputType.emailAddress,
                       decoration: const InputDecoration(
-                        labelText: 'Initial Password',
-                        hintText: 'At least 6 characters',
-                        prefixIcon: Icon(LucideIcons.key, size: 18),
+                        labelText: 'Email Address',
+                        hintText: 'user@icrc-hospital.org',
+                        prefixIcon: Icon(LucideIcons.mail, size: 18),
                       ),
-                      validator: (v) => (!isEditing && (v == null || v.length < 6))
-                          ? 'Password must be at least 6 characters'
-                          : null,
+                      validator: (v) {
+                        if (v == null || v.trim().isEmpty) return 'Email is required';
+                        if (!v.contains('@')) return 'Enter a valid email address';
+                        return null;
+                      },
                     ),
-                  ],
-                  const SizedBox(height: 16),
-                  DropdownButtonFormField<String>(
-                    value: controller.roles.any((r) => r.id == selectedRole)
-                        ? selectedRole
-                        : (controller.roles.isNotEmpty ? controller.roles.first.id : null),
-                    decoration: const InputDecoration(
-                      labelText: 'Assigned Role',
-                      prefixIcon: Icon(LucideIcons.shield, size: 18),
+                    if (!isEditing) ...[
+                      const SizedBox(height: 14),
+                      TextFormField(
+                        controller: passwordCtrl,
+                        obscureText: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Initial Password',
+                          hintText: 'At least 6 characters',
+                          prefixIcon: Icon(LucideIcons.key, size: 18),
+                        ),
+                        validator: (v) => (!isEditing && (v == null || v.length < 6))
+                            ? 'Password must be at least 6 characters'
+                            : null,
+                      ),
+                    ],
+                    const SizedBox(height: 16),
+                    DropdownButtonFormField<String>(
+                      value: controller.roles.any((r) => r.id == selectedRole)
+                          ? selectedRole
+                          : (controller.roles.isNotEmpty ? controller.roles.first.id : null),
+                      decoration: const InputDecoration(
+                        labelText: 'Assigned Role',
+                        prefixIcon: Icon(LucideIcons.shield, size: 18),
+                      ),
+                      items: controller.roles
+                          .map(
+                            (r) => DropdownMenuItem(
+                              value: r.id,
+                              child: Text(r.name),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (val) {
+                        if (val != null) {
+                          setState(() => selectedRole = val);
+                        }
+                      },
                     ),
-                    items: controller.roles
-                        .map(
-                          (r) => DropdownMenuItem(
-                            value: r.id,
-                            child: Text(r.name),
+                    if (allWards.isNotEmpty) ...[
+                      const SizedBox(height: 16),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Row(
+                          children: [
+                            const Icon(LucideIcons.hotel, size: 16, color: Color(0xFF0D9488)),
+                            const SizedBox(width: 6),
+                            Text(
+                              'Assigned Inpatient Wards',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: Theme.of(context).colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: Theme.of(context).dividerColor.withValues(alpha: 0.5),
                           ),
-                        )
-                        .toList(),
-                    onChanged: (val) {
-                      if (val != null) {
-                        setState(() => selectedRole = val);
-                      }
-                    },
-                  ),
-                  const SizedBox(height: 16),
-                  SwitchListTile(
-                    title: const Text('Account Active'),
-                    subtitle: Text(
-                      isActive
-                          ? 'User can authenticate and perform assigned duties'
-                          : 'Account is disabled; user cannot log in',
-                      style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
-                    ),
-                    value: isActive,
-                    activeColor: const Color(0xFF0D9488),
-                    onChanged: (v) => setState(() => isActive = v),
-                    contentPadding: EdgeInsets.zero,
-                  ),
-                  if (isEditing) ...[
-                    const SizedBox(height: 10),
-                    TextFormField(
-                      controller: reasonCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Reason for Modification (Audit Log)',
-                        hintText: 'e.g. Promoted to Senior Clinician',
-                        prefixIcon: Icon(LucideIcons.fileText, size: 18),
+                        ),
+                        child: Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: allWards.map((ward) {
+                            final isAssigned = selectedWardIds.contains(ward.id);
+                            return FilterChip(
+                              label: Text('${ward.name} (${ward.code})'),
+                              selected: isAssigned,
+                              selectedColor: const Color(0xFF0D9488).withValues(alpha: 0.2),
+                              checkmarkColor: const Color(0xFF0D9488),
+                              onSelected: (selected) {
+                                setState(() {
+                                  if (selected) {
+                                    selectedWardIds.add(ward.id);
+                                  } else {
+                                    selectedWardIds.remove(ward.id);
+                                  }
+                                });
+                              },
+                            );
+                          }).toList(),
+                        ),
                       ),
+                    ],
+                    const SizedBox(height: 16),
+                    SwitchListTile(
+                      title: const Text('Account Active'),
+                      subtitle: Text(
+                        isActive
+                            ? 'User can authenticate and perform assigned duties'
+                            : 'Account is disabled; user cannot log in',
+                        style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                      ),
+                      value: isActive,
+                      activeColor: const Color(0xFF0D9488),
+                      onChanged: (v) => setState(() => isActive = v),
+                      contentPadding: EdgeInsets.zero,
                     ),
+                    if (isEditing) ...[
+                      const SizedBox(height: 10),
+                      TextFormField(
+                        controller: reasonCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Reason for Modification (Audit Log)',
+                          hintText: 'e.g. Promoted to Senior Clinician',
+                          prefixIcon: Icon(LucideIcons.fileText, size: 18),
+                        ),
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
           ),
@@ -1516,6 +1611,7 @@ class UserManagementView extends StatelessWidget {
                     email: emailCtrl.text.trim(),
                     role: selectedRole,
                     isActive: isActive,
+                    assignedWardIds: selectedWardIds,
                   );
                   await controller.updateUser(
                     updated,
@@ -1528,6 +1624,7 @@ class UserManagementView extends StatelessWidget {
                     password: passwordCtrl.text,
                     role: selectedRole,
                     isActive: isActive,
+                    assignedWardIds: selectedWardIds,
                   );
                 }
               },

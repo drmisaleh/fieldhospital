@@ -12,6 +12,9 @@ import '../../../../data/models/clinical_action_models.dart';
 import '../../../../app/routes/app_routes.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../../../app/routes/app_links.dart';
+import '../widgets/ward_stock_card.dart';
+import '../../../../data/models/app_permissions.dart';
+import '../../roster/controllers/roster_controller.dart';
 
 class InpatientPortalTab extends StatefulWidget {
   const InpatientPortalTab({super.key});
@@ -20,12 +23,24 @@ class InpatientPortalTab extends StatefulWidget {
   State<InpatientPortalTab> createState() => _InpatientPortalTabState();
 }
 
+enum WardStationTab {
+  bedMatrix,
+  tasksAndMar,
+  wardStock,
+  handover,
+}
+
 class _InpatientPortalTabState extends State<InpatientPortalTab> {
   final PatientController patientCtrl = Get.find<PatientController>();
   final DashboardController dashCtrl = Get.find<DashboardController>();
+  final AuthController authCtrl = Get.find<AuthController>();
 
   String? selectedWardId;
+  bool isAllWardsMode = false;
+  bool isBedGridView = true;
+  WardStationTab _currentWardTab = WardStationTab.bedMatrix;
   final TextEditingController _searchCtrl = TextEditingController();
+  final TextEditingController _shiftNotesCtrl = TextEditingController();
   String _searchQuery = '';
   bool _urlSynced = false;
 
@@ -36,8 +51,23 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
       _urlSynced = true;
       try {
         final queryParams = GoRouterState.of(context).uri.queryParameters;
-        if (queryParams.containsKey('wardId')) {
+        if (queryParams['view'] == 'all') {
+          isAllWardsMode = true;
+        } else if (queryParams.containsKey('wardId')) {
           selectedWardId = queryParams['wardId'];
+          isAllWardsMode = false;
+        }
+        if (queryParams.containsKey('tab')) {
+          final tabStr = queryParams['tab'];
+          if (tabStr == 'tasks') {
+            _currentWardTab = WardStationTab.tasksAndMar;
+          } else if (tabStr == 'stock') {
+            _currentWardTab = WardStationTab.wardStock;
+          } else if (tabStr == 'handover') {
+            _currentWardTab = WardStationTab.handover;
+          } else if (tabStr == 'beds') {
+            _currentWardTab = WardStationTab.bedMatrix;
+          }
         }
         if (queryParams.containsKey('q')) {
           _searchQuery = queryParams['q']!;
@@ -49,8 +79,18 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
 
   void _updateUrl() {
     final params = <String, String>{};
-    if (selectedWardId != null && selectedWardId!.isNotEmpty) {
+    if (isAllWardsMode) {
+      params['view'] = 'all';
+    } else if (selectedWardId != null && selectedWardId!.isNotEmpty) {
       params['wardId'] = selectedWardId!;
+    }
+    if (_currentWardTab != WardStationTab.bedMatrix) {
+      params['tab'] = switch (_currentWardTab) {
+        WardStationTab.tasksAndMar => 'tasks',
+        WardStationTab.wardStock => 'stock',
+        WardStationTab.handover => 'handover',
+        WardStationTab.bedMatrix => 'beds',
+      };
     }
     if (_searchQuery.isNotEmpty) {
       params['q'] = _searchQuery;
@@ -63,15 +103,39 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
   @override
   void dispose() {
     _searchCtrl.dispose();
+    _shiftNotesCtrl.dispose();
     super.dispose();
   }
 
-  @override
-  void initState() {
-    super.initState();
-    if (patientCtrl.wards.isNotEmpty) {
-      selectedWardId = patientCtrl.wards.first.id;
+  List<Ward> _getAccessibleWards(List<Ward> allWards, bool canViewAll) {
+    if (canViewAll) {
+      return allWards;
     }
+    final user = authCtrl.user.value;
+    final assignedIds = <String>{...?user?.assignedWardIds};
+
+    // Option C: Check active roster assignments for the current user
+    if (Get.isRegistered<RosterController>() && user?.uid != null) {
+      final rosterCtrl = Get.find<RosterController>();
+      final myAssignments = rosterCtrl.myAssignments;
+      for (final a in myAssignments) {
+        final shiftDept = rosterCtrl.selectedShiftDepartments.firstWhereOrNull(
+          (sd) => sd.id == a.shiftDepartmentId,
+        );
+        final deptId = shiftDept?.departmentId;
+        final dept = rosterCtrl.departments.firstWhereOrNull(
+          (d) => d.id == deptId,
+        );
+        if (dept != null &&
+            dept.unitType?.toLowerCase() == 'ward' &&
+            dept.unitId != null &&
+            dept.unitId!.isNotEmpty) {
+          assignedIds.add(dept.unitId!);
+        }
+      }
+    }
+
+    return allWards.where((w) => assignedIds.contains(w.id)).toList();
   }
 
   @override
@@ -80,18 +144,25 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
     final isDark = theme.brightness == Brightness.dark;
 
     return Obx(() {
-      final wards = patientCtrl.wards;
+      final user = authCtrl.user.value;
+      final canViewAll =
+          authCtrl.can(AppPermissions.viewAllWards) || (user?.isAdmin ?? false);
+      final allWards = patientCtrl.wards;
+      final accessibleWards = _getAccessibleWards(allWards, canViewAll);
 
-      // Handle fallback default selection if wards list loads later
-      if (selectedWardId == null && wards.isNotEmpty) {
-        selectedWardId = wards.first.id;
-      }
+      // Resolve effective ward selection purely without mutating state inside Obx
+      final effectiveAllWardsMode = canViewAll && isAllWardsMode;
+      final effectiveWardId = (!effectiveAllWardsMode &&
+              (selectedWardId == null ||
+                  !accessibleWards.any((w) => w.id == selectedWardId)))
+          ? (accessibleWards.isNotEmpty ? accessibleWards.first.id : null)
+          : selectedWardId;
 
-      // 1. Get currently active admissions
-      final activeAdmissions = dashCtrl.allEncounters.where((e) {
-        if (e.type.name != 'admission' || e.dischargeDateTime != null)
+      // Active admissions filtered by search query
+      final allActiveAdmissions = dashCtrl.allEncounters.where((e) {
+        if (e.type.name != 'admission' || e.dischargeDateTime != null) {
           return false;
-
+        }
         if (_searchQuery.isNotEmpty) {
           final q = _searchQuery.toLowerCase();
           final patient = patientCtrl.patients.firstWhereOrNull(
@@ -104,208 +175,70 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
         return true;
       }).toList();
 
-      final selectedWard = wards.firstWhereOrNull(
-        (w) => w.id == selectedWardId,
+      final selectedWard = accessibleWards.firstWhereOrNull(
+        (w) => w.id == effectiveWardId,
       );
 
-      // 2. Filter active admissions by the selected ward
-      final wardAdmissions = activeAdmissions
-          .where((adm) => adm.wardNumber == selectedWardId)
-          .toList();
+      final wardAdmissions = effectiveWardId != null
+          ? allActiveAdmissions
+              .where((adm) => adm.wardNumber == effectiveWardId)
+              .toList()
+          : <ClinicalService>[];
 
       return SingleChildScrollView(
         padding: const EdgeInsets.all(24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Title Header
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Inpatient Portal',
-                      style: theme.textTheme.headlineMedium,
-                    ),
-                    const SizedBox(height: 8),
-                    const Text(
-                      'Track ward occupancy, bed configurations, and admitted inpatient status.',
-                      style: TextStyle(color: Colors.grey),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-            const Divider(height: 48),
+            // Top Header: Title, Description, Role Access Badge & Search Bar
+            _buildTopHeader(theme, isDark, canViewAll, accessibleWards.length),
+            const SizedBox(height: 24),
 
-            if (wards.isEmpty) ...[
-              // Empty State Wards
+            // Ward Scope Bar (Team Leader All-Wards switch vs Assigned Ward Tabs)
+            _buildWardScopeBar(
+              theme,
+              isDark,
+              canViewAll,
+              accessibleWards,
+              effectiveAllWardsMode,
+              effectiveWardId,
+            ),
+            const SizedBox(height: 24),
+
+            if (allWards.isEmpty) ...[
               _buildEmptyState(
                 theme,
                 isDark,
                 icon: LucideIcons.hotel,
                 title: 'No Wards Configured',
                 subtitle:
-                    'Admins can set up inpatient wards and bed capacities in the Settings tab.',
+                    'Admins can configure inpatient wards and bed capacities in Settings.',
               ),
-            ] else ...[
-              // Selection & Summary Grid
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final isWide = constraints.maxWidth > 800;
-                  return Flex(
-                    direction: isWide ? Axis.horizontal : Axis.vertical,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // Ward Selector Selector
-                      Expanded(
-                        flex: isWide ? 4 : 0,
-                        child: Container(
-                          padding: const EdgeInsets.all(20),
-                          decoration: BoxDecoration(
-                            color: isDark
-                                ? const Color(0xFF1E293B)
-                                : Colors.white,
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(
-                              color: isDark
-                                  ? const Color(0xFF334155)
-                                  : const Color(0xFFE2E8F0),
-                            ),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Select Hospital Ward',
-                                style: theme.textTheme.titleMedium?.copyWith(
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              const SizedBox(height: 16),
-                              DropdownButtonFormField<String>(
-                                initialValue: selectedWardId,
-                                isExpanded: true,
-                                decoration: const InputDecoration(
-                                  labelText: 'Select Ward',
-                                  border: OutlineInputBorder(),
-                                  prefixIcon: Icon(LucideIcons.hotel),
-                                ),
-                                items: wards.map((ward) {
-                                  return DropdownMenuItem<String>(
-                                    value: ward.id,
-                                    child: Text('${ward.name} (${ward.code})'),
-                                  );
-                                }).toList(),
-                                onChanged: (val) {
-                                  setState(() {
-                                    selectedWardId = val;
-                                  });
-                                  _updateUrl();
-                                },
-                              ),
-                              const SizedBox(height: 16),
-                              // Display simple ward code list for quick switching
-                              Wrap(
-                                spacing: 8,
-                                runSpacing: 8,
-                                children: wards.map((w) {
-                                  final isCurrent = w.id == selectedWardId;
-                                  return ChoiceChip(
-                                    label: Text(w.code),
-                                    selected: isCurrent,
-                                    selectedColor: const Color(
-                                      0xFF14B8A6,
-                                    ).withValues(alpha: 0.15),
-                                    labelStyle: TextStyle(
-                                      color: isCurrent
-                                          ? const Color(0xFF14B8A6)
-                                          : (isDark
-                                                ? Colors.white70
-                                                : Colors.black87),
-                                      fontWeight: isCurrent
-                                          ? FontWeight.bold
-                                          : FontWeight.normal,
-                                    ),
-                                    onSelected: (selected) {
-                                      if (selected) {
-                                        setState(() {
-                                          selectedWardId = w.id;
-                                        });
-                                        _updateUrl();
-                                      }
-                                    },
-                                  );
-                                }).toList(),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      if (isWide)
-                        const SizedBox(width: 24)
-                      else
-                        const SizedBox(height: 16),
-
-                      // Selected Ward occupancy summary card
-                      Expanded(
-                        flex: isWide ? 8 : 0,
-                        child: selectedWard == null
-                            ? const SizedBox.shrink()
-                            : _buildWardSummaryCard(
-                                theme,
-                                isDark,
-                                selectedWard,
-                                wardAdmissions.length,
-                              ),
-                      ),
-                    ],
-                  );
-                },
+            ] else if (!canViewAll && accessibleWards.isEmpty) ...[
+              _buildEmptyState(
+                theme,
+                isDark,
+                icon: LucideIcons.shieldAlert,
+                title: 'No Ward Assigned',
+                subtitle:
+                    'You are not currently assigned to an active inpatient ward. Please contact your Nursing Supervisor or Field Hospital Admin to assign your ward station.',
               ),
-
-              const SizedBox(height: 32),
-
-              // Admitted Patients List Section
-              Text(
-                'Currently Admitted Patients',
-                style: theme.textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
+            ] else if (effectiveAllWardsMode) ...[
+              // Team Leader / Supervisor Hospital Census View
+              _buildHospitalCensusView(
+                theme,
+                isDark,
+                allWards,
+                allActiveAdmissions,
               ),
-              const SizedBox(height: 16),
-
-              if (wardAdmissions.isEmpty) ...[
-                _buildEmptyState(
-                  theme,
-                  isDark,
-                  icon: LucideIcons.userMinus,
-                  title: 'No Admitted Patients',
-                  subtitle:
-                      'There are no active patient admissions logged in this ward currently.',
-                ),
-              ] else ...[
-                Column(
-                  children: List.generate(wardAdmissions.length, (index) {
-                    final admission = wardAdmissions[index];
-                    final patient = patientCtrl.patients.firstWhereOrNull(
-                      (p) => p.id == admission.patientId,
-                    );
-
-                    if (patient == null) return const SizedBox.shrink();
-
-                    return _buildAdmittedPatientCard(
-                      context,
-                      theme,
-                      isDark,
-                      patient,
-                      admission,
-                    );
-                  }),
-                ),
-              ],
+            ] else if (selectedWard != null) ...[
+              // Isolated Ward Station (Bed Grid Board + Patient List + Stock)
+              _buildWardStation(
+                theme,
+                isDark,
+                selectedWard,
+                wardAdmissions,
+              ),
             ],
           ],
         ),
@@ -313,27 +246,485 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
     });
   }
 
-  Widget _buildWardSummaryCard(
+  Widget _buildTopHeader(
     ThemeData theme,
     bool isDark,
-    Ward ward,
-    int occupiedBeds,
+    bool canViewAll,
+    int accessibleCount,
   ) {
-    final occupancyRate = ward.capacity > 0
-        ? (occupiedBeds / ward.capacity)
-        : 0.0;
-    final isOverloaded = occupancyRate >= 0.85;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isWide = constraints.maxWidth > 700;
+        return Flex(
+          direction: isWide ? Axis.horizontal : Axis.vertical,
+          crossAxisAlignment:
+              isWide ? CrossAxisAlignment.center : CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Inpatient Portal',
+                      style: theme.textTheme.headlineMedium?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    // Scope Security Pill
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: canViewAll
+                            ? const Color(0xFF0D9488).withValues(alpha: 0.12)
+                            : const Color(0xFF3B82F6).withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: canViewAll
+                              ? const Color(0xFF0D9488).withValues(alpha: 0.3)
+                              : const Color(0xFF3B82F6).withValues(alpha: 0.3),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            canViewAll
+                                ? LucideIcons.shieldCheck
+                                : LucideIcons.lock,
+                            size: 13,
+                            color: canViewAll
+                                ? const Color(0xFF0D9488)
+                                : const Color(0xFF3B82F6),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            canViewAll
+                                ? 'Supervisor Access'
+                                : 'Assigned Ward ($accessibleCount)',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                              color: canViewAll
+                                  ? const Color(0xFF0D9488)
+                                  : const Color(0xFF3B82F6),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  canViewAll
+                      ? 'Hospital-wide census, capacity tracking, and ward station oversight.'
+                      : 'Clinical bedside station for assigned inpatient ward(s).',
+                  style: const TextStyle(color: Colors.grey, fontSize: 13),
+                ),
+              ],
+            ),
+            if (!isWide) const SizedBox(height: 16),
+            // Search Box
+            SizedBox(
+              width: isWide ? 300 : double.infinity,
+              height: 42,
+              child: TextField(
+                controller: _searchCtrl,
+                decoration: InputDecoration(
+                  hintText: 'Search inpatient or ICRC ID...',
+                  prefixIcon: const Icon(LucideIcons.search, size: 18),
+                  suffixIcon: _searchQuery.isNotEmpty
+                      ? IconButton(
+                          icon: const Icon(LucideIcons.x, size: 16),
+                          onPressed: () {
+                            setState(() {
+                              _searchQuery = '';
+                              _searchCtrl.clear();
+                            });
+                            _updateUrl();
+                          },
+                        )
+                      : null,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                onChanged: (val) {
+                  setState(() {
+                    _searchQuery = val.trim();
+                  });
+                  _updateUrl();
+                },
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
 
-    Color progressColor = const Color(0xFF0D9488); // Teal
-    if (isOverloaded) {
-      progressColor = Colors.orange;
-    }
-    if (occupancyRate >= 1.0) {
-      progressColor = Colors.red;
-    }
-
+  Widget _buildWardScopeBar(
+    ThemeData theme,
+    bool isDark,
+    bool canViewAll,
+    List<Ward> accessibleWards,
+    bool inAllWardsMode,
+    String? currentWardId,
+  ) {
     return Container(
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF1E293B) : Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+        ),
+      ),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          if (canViewAll) ...[
+            ChoiceChip(
+              avatar: Icon(
+                LucideIcons.layoutGrid,
+                size: 15,
+                color: inAllWardsMode
+                    ? Colors.white
+                    : (isDark ? Colors.white70 : Colors.black87),
+              ),
+              label: const Text('All Wards (Hospital Census)'),
+              selected: inAllWardsMode,
+              selectedColor: const Color(0xFF0D9488),
+              labelStyle: TextStyle(
+                color: inAllWardsMode
+                    ? Colors.white
+                    : (isDark ? Colors.white70 : Colors.black87),
+                fontWeight:
+                    inAllWardsMode ? FontWeight.bold : FontWeight.normal,
+              ),
+              onSelected: (selected) {
+                if (selected) {
+                  setState(() {
+                    isAllWardsMode = true;
+                  });
+                  _updateUrl();
+                }
+              },
+            ),
+            const SizedBox(
+              height: 24,
+              child: VerticalDivider(thickness: 1, width: 16),
+            ),
+          ],
+          ...accessibleWards.map((w) {
+            final isSelected = !inAllWardsMode && w.id == currentWardId;
+            return ChoiceChip(
+              avatar: Icon(
+                LucideIcons.hotel,
+                size: 15,
+                color: isSelected
+                    ? Colors.white
+                    : (isDark ? Colors.white70 : Colors.black87),
+              ),
+              label: Text('${w.name} (${w.code})'),
+              selected: isSelected,
+              selectedColor: const Color(0xFF0D9488),
+              labelStyle: TextStyle(
+                color: isSelected
+                    ? Colors.white
+                    : (isDark ? Colors.white70 : Colors.black87),
+                fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+              ),
+              onSelected: (selected) {
+                if (selected) {
+                  setState(() {
+                    isAllWardsMode = false;
+                    selectedWardId = w.id;
+                  });
+                  _updateUrl();
+                }
+              },
+            );
+          }),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHospitalCensusView(
+    ThemeData theme,
+    bool isDark,
+    List<Ward> wards,
+    List<ClinicalService> admissions,
+  ) {
+    final totalCapacity = wards.fold<int>(0, (sum, w) => sum + w.capacity);
+    final totalAdmitted = admissions.length;
+    final overallOccupancyRate = totalCapacity > 0
+        ? (totalAdmitted / totalCapacity).clamp(0.0, 1.0)
+        : 0.0;
+    final highOccupancyCount = wards.where((w) {
+      final count = admissions.where((a) => a.wardNumber == w.id).length;
+      return w.capacity > 0 && (count / w.capacity) >= 0.85;
+    }).length;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // 4 KPI Summary Cards
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final isWide = constraints.maxWidth > 900;
+            return GridView.count(
+              crossAxisCount: isWide ? 4 : 2,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              crossAxisSpacing: 16,
+              mainAxisSpacing: 16,
+              childAspectRatio: isWide ? 2.0 : 1.6,
+              children: [
+                _buildKpiCard(
+                  title: 'Total Inpatients',
+                  value: '$totalAdmitted',
+                  subtitle: 'Currently admitted patients',
+                  icon: LucideIcons.users,
+                  accentColor: const Color(0xFF0D9488),
+                  isDark: isDark,
+                ),
+                _buildKpiCard(
+                  title: 'Hospital Capacity',
+                  value: '$totalCapacity Beds',
+                  subtitle: '${wards.length} Active wards configured',
+                  icon: LucideIcons.bedDouble,
+                  accentColor: const Color(0xFF3B82F6),
+                  isDark: isDark,
+                ),
+                _buildKpiCard(
+                  title: 'Overall Occupancy',
+                  value: '${(overallOccupancyRate * 100).toStringAsFixed(0)}%',
+                  subtitle:
+                      '${totalCapacity - totalAdmitted} Available beds hospital-wide',
+                  icon: LucideIcons.pieChart,
+                  accentColor: overallOccupancyRate >= 0.85
+                      ? Colors.orange
+                      : const Color(0xFF10B981),
+                  isDark: isDark,
+                ),
+                _buildKpiCard(
+                  title: 'High Load Wards',
+                  value: '$highOccupancyCount',
+                  subtitle: 'Wards at ≥ 85% bed capacity',
+                  icon: LucideIcons.alertTriangle,
+                  accentColor: highOccupancyCount > 0
+                      ? Colors.red
+                      : const Color(0xFF64748B),
+                  isDark: isDark,
+                ),
+              ],
+            );
+          },
+        ),
+        const SizedBox(height: 32),
+
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              'Ward Capacity & Occupancy Matrix',
+              style: theme.textTheme.titleLarge?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            Text(
+              '${wards.length} Wards Listed',
+              style: const TextStyle(color: Colors.grey, fontSize: 13),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+
+        // Grid of Ward Overview Cards
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final isDesktop = constraints.maxWidth > 1000;
+            final isTablet = constraints.maxWidth > 650;
+            final columns = isDesktop ? 3 : (isTablet ? 2 : 1);
+
+            return GridView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: columns,
+                crossAxisSpacing: 16,
+                mainAxisSpacing: 16,
+                mainAxisExtent: 250,
+              ),
+              itemCount: wards.length,
+              itemBuilder: (context, index) {
+                final ward = wards[index];
+                final wardAdms =
+                    admissions.where((a) => a.wardNumber == ward.id).toList();
+                final occupied = wardAdms.length;
+                final occRate = ward.capacity > 0
+                    ? (occupied / ward.capacity).clamp(0.0, 1.0)
+                    : 0.0;
+                final isOverloaded = occRate >= 0.85;
+
+                Color barColor = const Color(0xFF0D9488);
+                if (isOverloaded) barColor = Colors.orange;
+                if (occRate >= 1.0) barColor = Colors.red;
+
+                return Container(
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    color: isDark ? const Color(0xFF1E293B) : Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: isDark
+                          ? const Color(0xFF334155)
+                          : const Color(0xFFE2E8F0),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  ward.name,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 16,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  'Code: ${ward.code} • Capacity: ${ward.capacity}',
+                                  style: const TextStyle(
+                                    color: Colors.grey,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: barColor.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              '${(occRate * 100).toStringAsFixed(0)}%',
+                              style: TextStyle(
+                                color: barColor,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                '$occupied Occupied / ${ward.capacity} Beds',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              Text(
+                                '${ward.capacity - occupied} Avail',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: isDark
+                                      ? Colors.white60
+                                      : Colors.grey[600],
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(6),
+                            child: LinearProgressIndicator(
+                              value: occRate,
+                              minHeight: 8,
+                              backgroundColor: isDark
+                                  ? const Color(0xFF334155)
+                                  : const Color(0xFFF1F5F9),
+                              valueColor: AlwaysStoppedAnimation<Color>(barColor),
+                            ),
+                          ),
+                        ],
+                      ),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: () {
+                            setState(() {
+                              isAllWardsMode = false;
+                              selectedWardId = ward.id;
+                            });
+                            _updateUrl();
+                          },
+                          icon: const Icon(LucideIcons.arrowRight, size: 14),
+                          label: const Text('Open Ward Station'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: const Color(0xFF0D9488),
+                            side: const BorderSide(color: Color(0xFF0D9488)),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            );
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _buildKpiCard({
+    required String title,
+    required String value,
+    required String subtitle,
+    required IconData icon,
+    required Color accentColor,
+    required bool isDark,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF1E293B) : Colors.white,
         borderRadius: BorderRadius.circular(16),
@@ -343,90 +734,1590 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    ward.name,
-                    style: theme.textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Ward Code: ${ward.code} • Capacity: ${ward.capacity} Beds',
-                    style: const TextStyle(fontSize: 13, color: Colors.grey),
-                  ),
-                ],
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: accentColor.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(icon, size: 18, color: accentColor),
               ),
-              if (isOverloaded)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 6,
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.grey,
                   ),
-                  decoration: BoxDecoration(
-                    color: Colors.red.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: const Row(
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            value,
+            style: const TextStyle(
+              fontSize: 22,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            subtitle,
+            style: const TextStyle(
+              fontSize: 11,
+              color: Colors.grey,
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildWardStation(
+    ThemeData theme,
+    bool isDark,
+    Ward ward,
+    List<ClinicalService> admissions,
+  ) {
+    // Calculate overdue vitals count across this ward's admissions
+    final now = DateTime.now();
+    int overdueVitalsCount = 0;
+    for (final adm in admissions) {
+      final vitals = patientCtrl.allVitals
+          .where((v) => v.encounterId == adm.id)
+          .toList()
+        ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+      final latest = vitals.firstOrNull;
+      if (latest == null || now.difference(latest.timestamp).inHours >= 4) {
+        overdueVitalsCount++;
+      }
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // 1. Ward Station Header Card
+        Container(
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF1E293B) : Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+            ),
+          ),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final isWide = constraints.maxWidth > 700;
+              final occRate = ward.capacity > 0
+                  ? (admissions.length / ward.capacity).clamp(0.0, 1.0)
+                  : 0.0;
+              final isHighOccupancy = occRate >= 0.85;
+
+              return Flex(
+                direction: isWide ? Axis.horizontal : Axis.vertical,
+                crossAxisAlignment: isWide
+                    ? CrossAxisAlignment.center
+                    : CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(
-                        LucideIcons.alertTriangle,
-                        size: 14,
-                        color: Colors.red,
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            ward.name,
+                            style: theme.textTheme.titleLarge?.copyWith(
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF0D9488)
+                                  .withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              ward.code,
+                              style: const TextStyle(
+                                color: Color(0xFF0D9488),
+                                fontWeight: FontWeight.bold,
+                                fontSize: 11,
+                              ),
+                            ),
+                          ),
+                          if (isHighOccupancy) ...[
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.red.withValues(alpha: 0.1),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: const Text(
+                                'High Occupancy',
+                                style: TextStyle(
+                                  color: Colors.red,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 11,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
-                      SizedBox(width: 6),
+                      const SizedBox(height: 6),
                       Text(
-                        'High Occupancy',
-                        style: TextStyle(
-                          color: Colors.red,
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
+                        '${admissions.length} Occupied of ${ward.capacity} Beds (${(occRate * 100).toStringAsFixed(0)}% Occupancy) • ${ward.capacity - admissions.length} Available',
+                        style:
+                            const TextStyle(color: Colors.grey, fontSize: 13),
+                      ),
+                    ],
+                  ),
+                  if (!isWide) const SizedBox(height: 16),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isDark
+                              ? const Color(0xFF334155)
+                              : const Color(0xFFF1F5F9),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              LucideIcons.activity,
+                              size: 14,
+                              color: Color(0xFF0D9488),
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              overdueVitalsCount > 0
+                                  ? '$overdueVitalsCount Vitals Overdue'
+                                  : 'All Vitals Current',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                color: overdueVitalsCount > 0
+                                    ? Colors.orange
+                                    : const Color(0xFF10B981),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ],
                   ),
+                ],
+              );
+            },
+          ),
+        ),
+
+        const SizedBox(height: 20),
+
+        // 2. The 4 Dedicated Ward Tabs Navigation Bar
+        Container(
+          padding: const EdgeInsets.all(6),
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF1E293B) : Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+            ),
+          ),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              return Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  _buildWardTabButton(
+                    tab: WardStationTab.bedMatrix,
+                    label: '1. Bed Matrix',
+                    icon: LucideIcons.layoutGrid,
+                    badgeText: '${admissions.length}/${ward.capacity}',
+                    isSelected: _currentWardTab == WardStationTab.bedMatrix,
+                    isDark: isDark,
+                  ),
+                  _buildWardTabButton(
+                    tab: WardStationTab.tasksAndMar,
+                    label: '2. Nursing Tasks & MAR',
+                    icon: LucideIcons.checkSquare,
+                    badgeText: overdueVitalsCount > 0
+                        ? '$overdueVitalsCount Due'
+                        : null,
+                    badgeColor: Colors.orange,
+                    isSelected: _currentWardTab == WardStationTab.tasksAndMar,
+                    isDark: isDark,
+                  ),
+                  _buildWardTabButton(
+                    tab: WardStationTab.wardStock,
+                    label: '3. Ward Stock',
+                    icon: LucideIcons.package,
+                    isSelected: _currentWardTab == WardStationTab.wardStock,
+                    isDark: isDark,
+                  ),
+                  _buildWardTabButton(
+                    tab: WardStationTab.handover,
+                    label: '4. Shift Handover',
+                    icon: LucideIcons.clipboardList,
+                    isSelected: _currentWardTab == WardStationTab.handover,
+                    isDark: isDark,
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+
+        const SizedBox(height: 24),
+
+        // 3. Render Active Tab View
+        switch (_currentWardTab) {
+          WardStationTab.bedMatrix =>
+            _buildBedMatrixTab(theme, isDark, ward, admissions),
+          WardStationTab.tasksAndMar =>
+            _buildWardTasksAndMarTab(theme, isDark, ward, admissions),
+          WardStationTab.wardStock => _buildWardStockTab(theme, isDark, ward),
+          WardStationTab.handover =>
+            _buildShiftHandoverTab(theme, isDark, ward, admissions),
+        },
+      ],
+    );
+  }
+
+  Widget _buildWardTabButton({
+    required WardStationTab tab,
+    required String label,
+    required IconData icon,
+    String? badgeText,
+    Color? badgeColor,
+    required bool isSelected,
+    required bool isDark,
+  }) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: () {
+        setState(() {
+          _currentWardTab = tab;
+        });
+        _updateUrl();
+      },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(
+          color: isSelected
+              ? const Color(0xFF0D9488)
+              : (isDark ? Colors.transparent : Colors.grey.withValues(alpha: 0.05)),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              icon,
+              size: 16,
+              color: isSelected
+                  ? Colors.white
+                  : (isDark ? Colors.white70 : Colors.black87),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                color: isSelected
+                    ? Colors.white
+                    : (isDark ? Colors.white70 : Colors.black87),
+              ),
+            ),
+            if (badgeText != null) ...[
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: isSelected
+                      ? Colors.white.withValues(alpha: 0.25)
+                      : (badgeColor ?? const Color(0xFF0D9488))
+                          .withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(8),
                 ),
+                child: Text(
+                  badgeText,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                    color: isSelected
+                        ? Colors.white
+                        : (badgeColor ?? const Color(0xFF0D9488)),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  // -------------------------------------------------------------
+  // TAB 1: BED MATRIX (Visual Grid with Acuity, DNR & Diagnosis)
+  // -------------------------------------------------------------
+  Widget _buildBedMatrixTab(
+    ThemeData theme,
+    bool isDark,
+    Ward ward,
+    List<ClinicalService> admissions,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Sub-bar: View toggle (Bed Grid vs Patient List) + Legend
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Row(
+              children: [
+                _buildLegendItem('Critical (Red)', const Color(0xFFEF4444)),
+                const SizedBox(width: 12),
+                _buildLegendItem('Urgent (Yellow)', const Color(0xFFF59E0B)),
+                const SizedBox(width: 12),
+                _buildLegendItem('Stable (Green)', const Color(0xFF10B981)),
+                const SizedBox(width: 12),
+                _buildLegendItem('Available', Colors.grey),
+              ],
+            ),
+            SegmentedButton<bool>(
+              segments: const [
+                ButtonSegment<bool>(
+                  value: true,
+                  label: Text('Bed Grid'),
+                  icon: Icon(LucideIcons.layoutGrid, size: 15),
+                ),
+                ButtonSegment<bool>(
+                  value: false,
+                  label: Text('Patient List'),
+                  icon: Icon(LucideIcons.list, size: 15),
+                ),
+              ],
+              selected: {isBedGridView},
+              onSelectionChanged: (newSelection) {
+                setState(() {
+                  isBedGridView = newSelection.first;
+                });
+              },
+              style: ButtonStyle(
+                visualDensity: VisualDensity.compact,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                shape: WidgetStateProperty.all(
+                  RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        if (isBedGridView)
+          _buildBedGrid(theme, isDark, ward, admissions)
+        else
+          _buildPatientListView(theme, isDark, admissions),
+      ],
+    );
+  }
+
+  Widget _buildBedGrid(
+    ThemeData theme,
+    bool isDark,
+    Ward ward,
+    List<ClinicalService> admissions,
+  ) {
+    final capacity = ward.capacity > 0 ? ward.capacity : admissions.length;
+
+    // Map admissions to numeric bed slots (1..capacity)
+    final slotToAdmission = <int, ClinicalService>{};
+    final unassigned = <ClinicalService>[];
+
+    for (final adm in admissions) {
+      final bedStr = adm.bedNumber ?? '';
+      final match = RegExp(r'\d+').firstMatch(bedStr);
+      final slotNum = match != null ? int.tryParse(match.group(0)!) : null;
+      if (slotNum != null &&
+          slotNum >= 1 &&
+          slotNum <= capacity &&
+          !slotToAdmission.containsKey(slotNum)) {
+        slotToAdmission[slotNum] = adm;
+      } else {
+        unassigned.add(adm);
+      }
+    }
+
+    // Fill remaining empty slots with unassigned admissions
+    for (int i = 1; i <= capacity && unassigned.isNotEmpty; i++) {
+      if (!slotToAdmission.containsKey(i)) {
+        slotToAdmission[i] = unassigned.removeAt(0);
+      }
+    }
+
+    final totalSlots = capacity + unassigned.length;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        return GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+            maxCrossAxisExtent: 340,
+            mainAxisExtent: 220,
+            crossAxisSpacing: 14,
+            mainAxisSpacing: 14,
+          ),
+          itemCount: totalSlots,
+          itemBuilder: (context, index) {
+            final bedNumber = index + 1;
+            final isOverflow = bedNumber > capacity;
+            final admission = bedNumber <= capacity
+                ? slotToAdmission[bedNumber]
+                : unassigned[bedNumber - capacity - 1];
+
+            if (admission != null) {
+              return _buildOccupiedBedCard(
+                theme,
+                isDark,
+                bedNumber,
+                admission,
+                isOverflow,
+              );
+            } else {
+              return _buildAvailableBedCard(theme, isDark, bedNumber);
+            }
+          },
+        );
+      },
+    );
+  }
+
+  Widget _buildLegendItem(String label, Color color) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 9,
+          height: 9,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 5),
+        Text(
+          label,
+          style: const TextStyle(fontSize: 11, color: Colors.grey),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildOccupiedBedCard(
+    ThemeData theme,
+    bool isDark,
+    int bedNumber,
+    ClinicalService admission,
+    bool isOverflow,
+  ) {
+    final patient = patientCtrl.patients.firstWhereOrNull(
+      (p) =>
+          p.id == admission.patientId ||
+          (admission.icrcId != null &&
+              admission.icrcId!.isNotEmpty &&
+              p.nationalId.trim().toLowerCase() ==
+                  admission.icrcId!.trim().toLowerCase()),
+    );
+    final isDaycare = admission.isDaycare == true;
+    final now = DateTime.now();
+    final admissionTime = admission.admissionDateTime ?? admission.timestamp;
+    final diff = now.difference(admissionTime);
+    String stayDuration = diff.inDays > 0
+        ? '${diff.inDays}d'
+        : (diff.inHours > 0 ? '${diff.inHours}h' : '<1h');
+
+    // 1. Acuity color evaluation
+    Color acuityColor = const Color(0xFF10B981);
+    String acuityLabel = isDaycare ? 'DAYCARE' : 'STABLE';
+    if (admission.triageLevel == ErTriageLevel.immediate) {
+      acuityColor = const Color(0xFFEF4444);
+      acuityLabel = 'CRITICAL';
+    } else if (admission.triageLevel == ErTriageLevel.urgent) {
+      acuityColor = const Color(0xFFF59E0B);
+      acuityLabel = 'URGENT';
+    }
+
+    // 2. DNR / Code status evaluation
+    final allergies = patient?.allergies?.toLowerCase() ?? '';
+    final isDnr = allergies.contains('dnr') ||
+        allergies.contains('dnar') ||
+        allergies.contains('not resuscitate') ||
+        allergies.contains('and');
+
+    // 3. Primary diagnosis lookup
+    String? diagnosis;
+    if (Get.isRegistered<SurgeryController>()) {
+      final surgery = Get.find<SurgeryController>()
+          .surgeries
+          .firstWhereOrNull((s) => s.encounterId == admission.id);
+      diagnosis = surgery?.preOpDiagnosis ?? surgery?.operationName;
+    }
+    if (diagnosis == null || diagnosis.isEmpty) {
+      diagnosis = admission.referredHospitalName;
+    }
+    if (diagnosis == null || diagnosis.isEmpty) {
+      diagnosis = admission.clinicName;
+    }
+    final displayDiagnosis =
+        (diagnosis != null && diagnosis.isNotEmpty) ? diagnosis : 'Under Evaluation';
+
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF1E293B) : Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.03),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Stack(
+        children: [
+          Positioned(
+            left: 0,
+            top: 0,
+            bottom: 0,
+            width: 4,
+            child: Container(color: acuityColor),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                // Header: Bed #, Acuity Pill, DNR pill, stay duration
+                Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    LucideIcons.bedDouble,
+                    size: 15,
+                    color: acuityColor,
+                  ),
+                  const SizedBox(width: 5),
+                  Text(
+                    isOverflow ? 'Overflow' : 'Bed $bedNumber',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: acuityColor.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      acuityLabel,
+                      style: TextStyle(
+                        fontSize: 9,
+                        fontWeight: FontWeight.bold,
+                        color: acuityColor,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // DNR / Full Code pill
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: isDnr
+                          ? const Color(0xFF8B5CF6).withValues(alpha: 0.15)
+                          : const Color(0xFF10B981).withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(4),
+                      border: Border.all(
+                        color: isDnr
+                            ? const Color(0xFF8B5CF6)
+                            : Colors.transparent,
+                        width: 0.8,
+                      ),
+                    ),
+                    child: Text(
+                      isDnr ? 'DNR' : 'FULL CODE',
+                      style: TextStyle(
+                        fontSize: 9,
+                        fontWeight: FontWeight.bold,
+                        color: isDnr
+                            ? const Color(0xFF8B5CF6)
+                            : const Color(0xFF10B981),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    stayDuration,
+                    style: const TextStyle(
+                      fontSize: 10,
+                      color: Colors.grey,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
             ],
           ),
-          const SizedBox(height: 24),
+
+          // Patient Name & Demographics
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                patient?.name ?? 'Unknown Patient',
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 14,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              const SizedBox(height: 2),
+              Text(
+                'ICRC: ${patient?.nationalId ?? admission.icrcId ?? "N/A"} • ${patient?.age ?? "-"}y ${patient?.gender != null ? patient!.gender.name.capitalizeFirst : ""}',
+                style: const TextStyle(color: Colors.grey, fontSize: 11),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              const SizedBox(height: 3),
+              // Primary Diagnosis
+              Row(
+                children: [
+                  const Icon(
+                    LucideIcons.stethoscope,
+                    size: 12,
+                    color: Color(0xFF0D9488),
+                  ),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    child: Text(
+                      'Dx: $displayDiagnosis',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: Color(0xFF0D9488),
+                        fontWeight: FontWeight.w600,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+
+          // Actions: Chart, Encounter, and Quick Vitals link
+          Row(
+            children: [
+              Expanded(
+                child: SizedBox(
+                  height: 32,
+                  child: ElevatedButton.icon(
+                    onPressed: patient != null
+                        ? () => context.go(AppLinks.patient(patient.id))
+                        : null,
+                    icon: const Icon(LucideIcons.fileSpreadsheet, size: 12),
+                    label: const Text(
+                      'Chart',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF0D9488),
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      padding: EdgeInsets.zero,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              SizedBox(
+                height: 32,
+                width: 36,
+                child: IconButton(
+                  padding: EdgeInsets.zero,
+                  icon: const Icon(LucideIcons.arrowRight, size: 15),
+                  tooltip: 'Encounter Details',
+                  style: IconButton.styleFrom(
+                    backgroundColor: isDark
+                        ? const Color(0xFF334155)
+                        : const Color(0xFFF1F5F9),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+                  onPressed: () {
+                    context.go(
+                      AppLinks.encounter(admission.id),
+                      extra: {
+                        'patient': patient,
+                        'encounter': admission,
+                      },
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    ),
+  ],
+),
+);
+  }
+
+  Widget _buildAvailableBedCard(ThemeData theme, bool isDark, int bedNumber) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: isDark
+            ? const Color(0xFF1E293B).withValues(alpha: 0.5)
+            : const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                'Occupancy Rate',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  fontWeight: FontWeight.w600,
-                ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    LucideIcons.bed,
+                    size: 16,
+                    color: isDark ? Colors.white38 : Colors.black38,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    'Bed $bedNumber',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                      color: isDark ? Colors.white70 : Colors.black87,
+                    ),
+                  ),
+                ],
               ),
-              Text(
-                '$occupiedBeds / ${ward.capacity} Beds (${(occupancyRate * 100).toStringAsFixed(0)}%)',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                  color: progressColor,
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 6,
+                  vertical: 2,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF10B981).withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: const Text(
+                  'AVAILABLE',
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF10B981),
+                  ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 12),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: LinearProgressIndicator(
-              value: occupancyRate.clamp(0.0, 1.0),
-              minHeight: 10,
-              backgroundColor: isDark
-                  ? const Color(0xFF334155)
-                  : const Color(0xFFF1F5F9),
-              valueColor: AlwaysStoppedAnimation<Color>(progressColor),
+          Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  LucideIcons.checkCircle2,
+                  size: 24,
+                  color: const Color(0xFF10B981).withValues(alpha: 0.5),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Ready for Admission',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Colors.grey,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+        ],
+      ),
+    );
+  }
+
+  // -------------------------------------------------------------
+  // TAB 2: NURSING TASKS & MAR (Vitals Due, Running IVs, Meds)
+  // -------------------------------------------------------------
+  Widget _buildWardTasksAndMarTab(
+    ThemeData theme,
+    bool isDark,
+    Ward ward,
+    List<ClinicalService> admissions,
+  ) {
+    final now = DateTime.now();
+
+    // 1. Group admissions by vitals due status
+    final overdueList = <Map<String, dynamic>>[];
+    final currentList = <Map<String, dynamic>>[];
+
+    for (final adm in admissions) {
+      final patient =
+          patientCtrl.patients.firstWhereOrNull((p) => p.id == adm.patientId);
+      final vitals = patientCtrl.allVitals
+          .where((v) => v.encounterId == adm.id)
+          .toList()
+        ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+      final latestVital = vitals.firstOrNull;
+
+      final hoursElapsed = latestVital != null
+          ? now.difference(latestVital.timestamp).inHours
+          : 999;
+      final isOverdue = latestVital == null || hoursElapsed >= 4;
+
+      final data = {
+        'admission': adm,
+        'patient': patient,
+        'latestVital': latestVital,
+        'hoursElapsed': hoursElapsed,
+        'isOverdue': isOverdue,
+      };
+
+      if (isOverdue) {
+        overdueList.add(data);
+      } else {
+        currentList.add(data);
+      }
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // KPI summary
+        Row(
+          children: [
+            Expanded(
+              child: _buildTaskSummaryMiniCard(
+                title: 'Vitals Overdue',
+                value: '${overdueList.length}',
+                subtitle: '> 4h since last vital signs',
+                icon: LucideIcons.alertCircle,
+                color: overdueList.isNotEmpty ? Colors.red : const Color(0xFF10B981),
+                isDark: isDark,
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: _buildTaskSummaryMiniCard(
+                title: 'Vitals Current',
+                value: '${currentList.length}',
+                subtitle: 'Checked within last 4 hours',
+                icon: LucideIcons.checkCheck,
+                color: const Color(0xFF10B981),
+                isDark: isDark,
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: _buildTaskSummaryMiniCard(
+                title: 'Ward Inpatients',
+                value: '${admissions.length}',
+                subtitle: 'Active admitted patients',
+                icon: LucideIcons.users,
+                color: const Color(0xFF3B82F6),
+                isDark: isDark,
+              ),
+            ),
+          ],
+        ),
+
+        const SizedBox(height: 24),
+
+        // Section A: Vitals Due / Overdue
+        Text(
+          'Vitals Monitoring Schedule',
+          style: theme.textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        const SizedBox(height: 12),
+
+        if (overdueList.isEmpty && currentList.isEmpty) ...[
+          _buildEmptyState(
+            theme,
+            isDark,
+            icon: LucideIcons.checkCircle2,
+            title: 'No Patients Admitted',
+            subtitle: 'There are no active patients requiring nursing tasks.',
+          ),
+        ] else ...[
+          if (overdueList.isNotEmpty) ...[
+            Container(
+              padding: const EdgeInsets.all(12),
+              margin: const EdgeInsets.only(bottom: 12),
+              decoration: BoxDecoration(
+                color: Colors.red.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.red.withValues(alpha: 0.25)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(LucideIcons.alertTriangle,
+                      color: Colors.red, size: 18),
+                  const SizedBox(width: 8),
+                  Text(
+                    '${overdueList.length} Inpatient(s) require vital signs recording immediately.',
+                    style: const TextStyle(
+                      color: Colors.red,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          ...overdueList.map((item) => _buildVitalTaskRow(theme, isDark, item, true)),
+          ...currentList.map((item) => _buildVitalTaskRow(theme, isDark, item, false)),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildTaskSummaryMiniCard({
+    required String title,
+    required String value,
+    required String subtitle,
+    required IconData icon,
+    required Color color,
+    required bool isDark,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF1E293B) : Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+        ),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(icon, color: color, size: 20),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(fontSize: 11, color: Colors.grey),
+                ),
+                Text(
+                  value,
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                Text(
+                  subtitle,
+                  style: const TextStyle(fontSize: 10, color: Colors.grey),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
             ),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildVitalTaskRow(
+    ThemeData theme,
+    bool isDark,
+    Map<String, dynamic> item,
+    bool isOverdue,
+  ) {
+    final adm = item['admission'] as ClinicalService;
+    final patient = item['patient'] as Patient?;
+    final latestVital = item['latestVital'];
+    final hoursElapsed = item['hoursElapsed'] as int;
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF1E293B) : Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: isOverdue
+              ? Colors.red.withValues(alpha: 0.3)
+              : (isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0)),
+        ),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: isOverdue
+                  ? Colors.red.withValues(alpha: 0.12)
+                  : const Color(0xFF10B981).withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Center(
+              child: Text(
+                adm.bedNumber ?? 'B#',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 12,
+                  color: isOverdue ? Colors.red : const Color(0xFF10B981),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Text(
+                      patient?.name ?? 'Unknown Patient',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 14,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: isOverdue
+                            ? Colors.red.withValues(alpha: 0.1)
+                            : const Color(0xFF10B981).withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: Text(
+                        isOverdue
+                            ? (hoursElapsed == 999
+                                ? 'NEVER RECORDED'
+                                : '${hoursElapsed}h OVERDUE')
+                            : '${hoursElapsed}h AGO',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                          color:
+                              isOverdue ? Colors.red : const Color(0xFF10B981),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  latestVital != null
+                      ? 'Last: BP ${latestVital.bloodPressure ?? "-"} • HR ${latestVital.heartRate ?? "-"} bpm • Temp ${latestVital.temperature ?? "-"}°C • SpO2 ${latestVital.oxygenSaturation ?? "-"}%'
+                      : 'No vital signs logged for this active admission.',
+                  style: const TextStyle(color: Colors.grey, fontSize: 12),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          ElevatedButton.icon(
+            onPressed: () {
+              context.go(
+                AppLinks.encounter(adm.id),
+                extra: {
+                  'patient': patient,
+                  'encounter': adm,
+                },
+              );
+            },
+            icon: const Icon(LucideIcons.activity, size: 14),
+            label: Text(isOverdue ? 'Record Vitals' : 'View Vitals'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: isOverdue
+                  ? const Color(0xFFEF4444)
+                  : const Color(0xFF0D9488),
+              foregroundColor: Colors.white,
+              elevation: 0,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // -------------------------------------------------------------
+  // TAB 3: WARD STOCK (Dedicated Requisition & Inventory Card)
+  // -------------------------------------------------------------
+  Widget _buildWardStockTab(ThemeData theme, bool isDark, Ward ward) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(16),
+          margin: const EdgeInsets.only(bottom: 20),
+          decoration: BoxDecoration(
+            color: const Color(0xFF0D9488).withValues(alpha: 0.08),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: const Color(0xFF0D9488).withValues(alpha: 0.25),
+            ),
+          ),
+          child: Row(
+            children: [
+              const Icon(LucideIcons.package,
+                  color: Color(0xFF0D9488), size: 22),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Dedicated Ward Stock: ${ward.name}',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 14,
+                        color: Color(0xFF0D9488),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    const Text(
+                      'Manage emergency cupboard par levels, review available medications, and submit pharmacy stock replenishment requisitions.',
+                      style: TextStyle(fontSize: 12, color: Colors.grey),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        WardStockCard(ward: ward),
+      ],
+    );
+  }
+
+  // -------------------------------------------------------------
+  // TAB 4: SHIFT HANDOVER (SBAR Table & Shift Notes)
+  // -------------------------------------------------------------
+  Widget _buildShiftHandoverTab(
+    ThemeData theme,
+    bool isDark,
+    Ward ward,
+    List<ClinicalService> admissions,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Shift Handover Header & Actions
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Ward Shift Handover (SBAR Protocol)',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Standardized Situation, Background, Assessment & Recommendation handover.',
+                  style: TextStyle(fontSize: 12, color: Colors.grey),
+                ),
+              ],
+            ),
+            OutlinedButton.icon(
+              onPressed: () {
+                Get.snackbar(
+                  'Print Handover',
+                  'Generating SBAR census sheet for ${ward.name}...',
+                  snackPosition: SnackPosition.BOTTOM,
+                  backgroundColor: const Color(0xFF0D9488),
+                  colorText: Colors.white,
+                );
+              },
+              icon: const Icon(LucideIcons.printer, size: 15),
+              label: const Text('Print Handover Sheet'),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: const Color(0xFF0D9488),
+                side: const BorderSide(color: Color(0xFF0D9488)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+            ),
+          ],
+        ),
+
+        const SizedBox(height: 20),
+
+        // Ward Shift Log / Charge Nurse Observations
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF1E293B) : Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(LucideIcons.clipboardEdit,
+                      size: 16, color: Color(0xFF0D9488)),
+                  const SizedBox(width: 8),
+                  Text(
+                    'Shift Supervisor Observations & General Notes',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _shiftNotesCtrl,
+                maxLines: 3,
+                decoration: InputDecoration(
+                  hintText:
+                      'Enter general ward handover notes (e.g. 14 patients admitted, Bed 04 spiked fever at 02:00, Bed 08 scheduled for OR at 08:00, 2 blood units requested)...',
+                  hintStyle: const TextStyle(fontSize: 12, color: Colors.grey),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+
+        const SizedBox(height: 24),
+
+        // Patient SBAR Handover Cards
+        Text(
+          'Inpatient Handover Census (${admissions.length} Patients)',
+          style: theme.textTheme.titleSmall?.copyWith(
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        const SizedBox(height: 12),
+
+        if (admissions.isEmpty) ...[
+          _buildEmptyState(
+            theme,
+            isDark,
+            icon: LucideIcons.userMinus,
+            title: 'No Admitted Patients',
+            subtitle: 'No patients to hand over in this ward.',
+          ),
+        ] else ...[
+          ...admissions.map((adm) {
+            final patient = patientCtrl.patients
+                .firstWhereOrNull((p) => p.id == adm.patientId);
+            final latestVital = patientCtrl.allVitals
+                .where((v) => v.encounterId == adm.id)
+                .toList()
+              ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+            final vital = latestVital.firstOrNull;
+
+            // Nursing plan handover note
+            final handoverNote = (adm.referredHospitalName != null &&
+                    adm.referredHospitalName!.isNotEmpty)
+                ? 'Admitted from: ${adm.referredHospitalName}. Monitoring plan active.'
+                : 'Routine nursing care and vital signs monitoring.';
+
+            // Primary diagnosis
+            String? dx;
+            if (Get.isRegistered<SurgeryController>()) {
+              final s = Get.find<SurgeryController>()
+                  .surgeries
+                  .firstWhereOrNull((sx) => sx.encounterId == adm.id);
+              dx = s?.preOpDiagnosis ?? s?.operationName;
+            }
+            if (dx == null || dx.isEmpty) {
+              dx = adm.referredHospitalName;
+            }
+            if (dx == null || dx.isEmpty) {
+              dx = adm.clinicName;
+            }
+            final displayDx = (dx != null && dx.isNotEmpty) ? dx : 'Under Evaluation';
+
+            return Container(
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: isDark ? const Color(0xFF1E293B) : Colors.white,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: isDark
+                      ? const Color(0xFF334155)
+                      : const Color(0xFFE2E8F0),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // S (Situation)
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF0D9488)
+                                  .withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              adm.bedNumber != null &&
+                                      adm.bedNumber!.isNotEmpty
+                                  ? 'Bed ${adm.bedNumber}'
+                                  : 'Bed Unassigned',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 11,
+                                color: Color(0xFF0D9488),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            patient?.name ?? 'Unknown',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 14,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            '(${patient?.age ?? "-"}y ${patient?.gender != null ? patient!.gender.name.capitalizeFirst : ""})',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: Colors.grey,
+                            ),
+                          ),
+                        ],
+                      ),
+                      Text(
+                        'ICRC: ${patient?.nationalId ?? adm.icrcId ?? "N/A"}',
+                        style:
+                            const TextStyle(fontSize: 11, color: Colors.grey),
+                      ),
+                    ],
+                  ),
+                  const Divider(height: 18),
+                  // B (Background)
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'B (Background): ',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 12,
+                          color: Color(0xFF3B82F6),
+                        ),
+                      ),
+                      Expanded(
+                        child: Text(
+                          'Dx: $displayDx',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  // A (Assessment)
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'A (Assessment): ',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 12,
+                          color: Color(0xFFF59E0B),
+                        ),
+                      ),
+                      Expanded(
+                        child: Text(
+                          vital != null
+                              ? 'BP: ${vital.bloodPressure ?? "-"} • HR: ${vital.heartRate ?? "-"} • Temp: ${vital.temperature ?? "-"}°C • SpO2: ${vital.spo2 != null ? "${vital.spo2}%" : "-"}'
+                              : 'No vital signs charted yet.',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  // R (Recommendation)
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'R (Shift Plan): ',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 12,
+                          color: Color(0xFF10B981),
+                        ),
+                      ),
+                      Expanded(
+                        child: Text(
+                          handoverNote,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            );
+          }),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildPatientListView(
+    ThemeData theme,
+    bool isDark,
+    List<ClinicalService> admissions,
+  ) {
+    if (admissions.isEmpty) {
+      return _buildEmptyState(
+        theme,
+        isDark,
+        icon: LucideIcons.userMinus,
+        title: 'No Admitted Patients',
+        subtitle: 'There are no active patient admissions logged in this ward.',
+      );
+    }
+
+    return Column(
+      children: List.generate(admissions.length, (index) {
+        final admission = admissions[index];
+        final patient = patientCtrl.patients.firstWhereOrNull(
+          (p) => p.id == admission.patientId,
+        );
+
+        if (patient == null) return const SizedBox.shrink();
+
+        return _buildAdmittedPatientCard(
+          context,
+          theme,
+          isDark,
+          patient,
+          admission,
+        );
+      }),
     );
   }
 
@@ -891,8 +2782,9 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
                                     .firstWhereOrNull(
                                       (v) => v.encounterId == admission.id,
                                     );
-                                if (latestVital == null)
+                                if (latestVital == null) {
                                   return const SizedBox.shrink();
+                                }
                                 return Container(
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 8,

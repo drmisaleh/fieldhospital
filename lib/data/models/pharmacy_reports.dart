@@ -166,7 +166,8 @@ class ConsumptionReport {
         case StockMovementKind.returned:
         case StockMovementKind.transferIn:
         case StockMovementKind.transferOut:
-          break; // dispensing is counted from its events; transfers stay in the hospital
+        case StockMovementKind.administer:
+          break; // dispensing is counted from its events; transfers stay in the hospital; administer is ward-level
       }
     }
 

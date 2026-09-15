@@ -22,7 +22,7 @@ class TabStrip extends StatelessWidget {
   final bool showMenuButton;
   final bool showCommandPalette;
 
-  const TabStrip({super.key, this.showMenuButton = false, this.showCommandPalette = false});
+  const TabStrip({super.key, this.showMenuButton = false, this.showCommandPalette = true});
 
   static const double height = 40;
 

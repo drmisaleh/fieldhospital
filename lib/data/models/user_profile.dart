@@ -15,6 +15,7 @@ class UserProfile {
   final bool isActive;
   final DateTime? createdAt;
   final List<MasterDataAuditEvent> history;
+  final List<String> assignedWardIds;
 
   UserProfile({
     required this.uid,
@@ -27,6 +28,7 @@ class UserProfile {
     this.isActive = true,
     this.createdAt,
     this.history = const [],
+    this.assignedWardIds = const [],
   });
 
   String get displayName => name;
@@ -45,6 +47,7 @@ class UserProfile {
     bool? isActive,
     DateTime? createdAt,
     List<MasterDataAuditEvent>? history,
+    List<String>? assignedWardIds,
   }) {
     return UserProfile(
       uid: uid ?? this.uid,
@@ -57,6 +60,7 @@ class UserProfile {
       isActive: isActive ?? this.isActive,
       createdAt: createdAt ?? this.createdAt,
       history: history ?? this.history,
+      assignedWardIds: assignedWardIds ?? this.assignedWardIds,
     );
   }
 
@@ -72,6 +76,8 @@ class UserProfile {
       'isActive': isActive,
       'createdAt': AppDateTimeUtils.toUtcIso(createdAt),
       'history': history.map((e) => e.toMap()).toList(),
+      'assignedWardIds': assignedWardIds,
+      'assigned_ward_ids': assignedWardIds,
     };
   }
 
@@ -103,6 +109,12 @@ class UserProfile {
           .toList();
     }
 
+    final rawWards = map['assignedWardIds'] ?? map['assigned_ward_ids'];
+    List<String> parsedWards = [];
+    if (rawWards is List) {
+      parsedWards = rawWards.map((e) => e.toString()).toList();
+    }
+
     return UserProfile(
       uid: uidVal,
       name: nameVal,
@@ -114,6 +126,7 @@ class UserProfile {
       isActive: isActiveVal,
       createdAt: createdAtVal,
       history: parsedHistory,
+      assignedWardIds: parsedWards,
     );
   }
 

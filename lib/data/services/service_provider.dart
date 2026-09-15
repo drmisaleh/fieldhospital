@@ -31,6 +31,7 @@ import '../models/roster_board.dart';
 import '../models/fluid_calculators.dart';
 import '../models/drug_product.dart';
 import '../models/pharmacy_stock.dart';
+import '../models/stock_requisition.dart';
 
 class ServiceProvider extends GetxController {
   final RxBool isMockMode = false.obs;
@@ -631,6 +632,53 @@ class DelegatingDatabaseService implements DatabaseService {
 
   @override
   Future<List<StaffRef>> getWitnessCandidates() => _sp.db.getWitnessCandidates();
+
+  @override
+  Stream<List<StockLocation>> getStockLocationsStream() => _sp.db.getStockLocationsStream();
+
+  @override
+  Stream<List<StockRequisition>> getStockRequisitionsStream() => _sp.db.getStockRequisitionsStream();
+
+  @override
+  Future<String> createStockRequisition({
+    required String location,
+    required List<StockRequisitionLineDraft> lines,
+    RequisitionPriority priority = RequisitionPriority.routine,
+    String? note,
+  }) =>
+      _sp.db.createStockRequisition(location: location, lines: lines, priority: priority, note: note);
+
+  @override
+  Future<void> decideStockRequisition({
+    required String id,
+    required bool approve,
+    String? note,
+  }) =>
+      _sp.db.decideStockRequisition(id: id, approve: approve, note: note);
+
+  @override
+  Future<void> deliverStockRequisition({
+    required String id,
+    required List<StockRequisitionDelivery> deliveries,
+    String? witnessId,
+  }) =>
+      _sp.db.deliverStockRequisition(id: id, deliveries: deliveries, witnessId: witnessId);
+
+  @override
+  Future<void> administerMedicationStock({
+    required String encounterId,
+    required String drugProductId,
+    required double units,
+    String? referenceId,
+    String? witnessId,
+  }) =>
+      _sp.db.administerMedicationStock(
+        encounterId: encounterId,
+        drugProductId: drugProductId,
+        units: units,
+        referenceId: referenceId,
+        witnessId: witnessId,
+      );
 
   @override
   Stream<List<DispositionActionOrder>> getDispositionOrdersStream() => _sp.db.getDispositionOrdersStream();

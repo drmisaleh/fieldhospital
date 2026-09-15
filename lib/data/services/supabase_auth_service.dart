@@ -51,6 +51,10 @@ class SupabaseAuthService implements AuthService {
       'isActive': row['is_active'],
       'createdAt': row['created_at'],
       'history': row['history'],
+      'assignedWardIds': (row['assigned_ward_ids'] as List?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          const <String>[],
     };
   }
 
@@ -200,6 +204,7 @@ class SupabaseAuthService implements AuthService {
       'photo_url': user.photoUrl,
       'is_active': user.isActive,
       'history': user.history.map((e) => e.toMap()).toList(),
+      'assigned_ward_ids': user.assignedWardIds,
     });
     // The admin screen disables accounts through here (toggleUserStatus builds
     // the audit entry and calls updateUser), so the ban state has to be synced

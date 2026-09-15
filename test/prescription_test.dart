@@ -349,13 +349,23 @@ void main() {
       final paracetamol = sheet.items.last;
       expect(paracetamol.howToTake, '1 tablets by mouth, when needed, for pain, no more than 4 times a day');
       expect(paracetamol.supply, 'Fill at a pharmacy outside the hospital');
+
+      // And in Arabic, from the same fields.
+      expect(amoxicillin.howToTakeAr, '500 ملغ عن طريق الفم، كل 8 ساعات');
+      expect(amoxicillin.courseAr, 'لمدة 7 أيام (حتى 21 سبتمبر)');
+      expect(amoxicillin.supplyAr, 'صرفت من صيدلية المستشفى: 21 كبسولة');
+      expect(paracetamol.howToTakeAr, '1 قرص عن طريق الفم، عند الحاجة، بحد أقصى 4 مرات يوميا');
+      expect(paracetamol.courseAr, 'لمدة 3 أيام (حتى 17 سبتمبر)');
+      expect(paracetamol.supplyAr, 'تصرف من صيدلية خارج المستشفى');
+      expect(sheet.text, contains('Prescription / ${PrescriptionSheet.titleAr}'));
       expect(sheet.text, contains('1. Amoxicillin 500 mg capsule'));
       expect(sheet.text, contains('Printed 14 Sep 2026 12:00 by Dr Salah'));
     });
 
-    test('renders to a PDF', () async {
+    test('renders to a PDF with the bundled Arabic font, an Arabic name included', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
       final bytes = await prescriptionPdf(
-        PrescriptionSheet.build(patientName: 'Amina', prescriptions: [_order()], printedAt: at),
+        PrescriptionSheet.build(patientName: 'أمينة', prescriptions: [_order()], printedAt: at),
       );
       expect(String.fromCharCodes(bytes.take(4)), '%PDF');
     });
