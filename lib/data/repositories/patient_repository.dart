@@ -137,7 +137,7 @@ class PatientRepository {
   Future<String> addErRoom(ErRoom room) => _db.addErRoom(room);
   Future<void> updateErRoom(ErRoom room) => _db.updateErRoom(room);
 
-  Stream<List<Pregnancy>> getActivePregnanciesStream() => _db.getActivePregnanciesStream();
+  Stream<List<Pregnancy>> getCurrentPregnanciesStream() => _db.getCurrentPregnanciesStream();
 
   Stream<List<FluidProduct>> getFluidProductsStream() => _db.getFluidProductsStream();
 

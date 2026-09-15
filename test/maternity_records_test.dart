@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:icrc_fieldhospital/data/models/delivery_record.dart';
 import 'package:icrc_fieldhospital/data/models/labour_record.dart';
+import 'package:icrc_fieldhospital/data/models/patient.dart';
 import 'package:icrc_fieldhospital/data/models/partograph.dart';
 import 'package:icrc_fieldhospital/data/models/pregnancy.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/maternity/partograph_chart.dart';
@@ -195,6 +197,105 @@ void main() {
         home: Scaffold(body: PartographChart(observations: const [], startedAt: _t0)),
       ));
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('Delivery and newborns', () {
+    Delivery delivery({int? loss, PlacentaDelivery? placenta, String? uterotonic = 'Oxytocin 10 IU IM',
+            PerineumOutcome? perineum, bool? repaired}) =>
+        Delivery(
+          id: 'd1',
+          pregnancyId: 'p1',
+          encounterId: 'e1',
+          patientId: 'm1',
+          deliveredAt: _t0,
+          mode: DeliveryMode.spontaneousVaginal,
+          bloodLossMl: loss,
+          placenta: placenta,
+          uterotonic: uterotonic,
+          perineum: perineum,
+          perineumRepaired: repaired,
+          createdAt: _t0,
+        );
+    Newborn baby({int order = 1, int? weight = 3200, int? apgar5 = 9, BirthOutcome outcome = BirthOutcome.live,
+            String? patientId = 'np1'}) =>
+        Newborn(
+          id: 'n$order',
+          deliveryId: 'd1',
+          motherPatientId: 'm1',
+          birthOrder: order,
+          bornAt: _t0,
+          sex: NewbornSex.female,
+          outcome: outcome,
+          weightG: weight,
+          apgarMinuteFive: apgar5,
+          patientId: patientId,
+        );
+    List<String> msgs(Delivery d, List<Newborn> b, {Pregnancy? p}) =>
+        DeliveryRules.findings(d, b, pregnancy: p).map((f) => f.message).toList();
+
+    test('round-trips with wire values and reads snake_case', () {
+      final d = delivery(loss: 350, placenta: PlacentaDelivery.manualRemoval, perineum: PerineumOutcome.secondDegree)
+          .copyWith(mode: DeliveryMode.caesarean, complications: ['Eclampsia'], motherCondition: MotherCondition.stable);
+      final map = d.toMap();
+      expect(map['mode'], 'caesarean');
+      expect(map['placenta'], 'manual_removal');
+      expect(map['perineum'], 'second_degree');
+      final back = Delivery.fromMap({...map, 'blood_loss_ml': 350, 'created_at': '2026-09-15T08:00:00Z'});
+      expect(back.mode, DeliveryMode.caesarean);
+      expect(back.placenta, PlacentaDelivery.manualRemoval);
+      expect(back.complications, ['Eclampsia']);
+
+      final b = Newborn.fromMap({
+        ...baby().toMap(),
+        'apgar_minute_one': 7,
+        'patient_id': 'np9',
+      });
+      expect(b.apgarMinuteOne, 7);
+      expect(b.patientId, 'np9');
+      expect(baby().toMap().containsKey('patientId'), isFalse, reason: 'only register_newborn links a patient');
+    });
+
+    test('outcomes and sex', () {
+      expect(BirthOutcome.live.isLiveBorn, isTrue);
+      expect(BirthOutcome.earlyNeonatalDeath.isLiveBorn, isTrue);
+      expect(BirthOutcome.freshStillbirth.isLiveBorn, isFalse);
+      expect(NewbornSex.indeterminate.gender, Gender.other);
+      expect(NewbornSex.female.gender, Gender.female);
+    });
+
+    test('an uneventful delivery raises nothing', () {
+      expect(msgs(delivery(loss: 250), [baby()]), isEmpty);
+    });
+
+    test('postpartum haemorrhage thresholds', () {
+      expect(DeliveryRules.findings(delivery(loss: 600), [baby()]).single.severity, FindingSeverity.warning);
+      expect(DeliveryRules.findings(delivery(loss: 1200), [baby()]).single.severity, FindingSeverity.critical);
+    });
+
+    test('third stage: retained placenta and missing uterotonic', () {
+      final m = msgs(delivery(placenta: PlacentaDelivery.retained, uterotonic: null), [baby()]).join(' | ');
+      expect(m, allOf(contains('Placenta retained'), contains('No uterotonic')));
+    });
+
+    test('an unrepaired third-degree tear', () {
+      expect(msgs(delivery(perineum: PerineumOutcome.thirdDegree), [baby()]).single, contains('not yet repaired'));
+      expect(msgs(delivery(perineum: PerineumOutcome.thirdDegree, repaired: true), [baby()]), isEmpty);
+    });
+
+    test('anti-D for an Rh-negative mother of a live baby only', () {
+      final rhNeg = Pregnancy(id: 'p1', patientId: 'm1', rhesus: Rhesus.negative, createdAt: _t0);
+      expect(msgs(delivery(), [baby()], p: rhNeg).single, contains('anti-D'));
+      expect(msgs(delivery(), [baby(outcome: BirthOutcome.maceratedStillbirth, patientId: null)], p: rhNeg), isEmpty);
+    });
+
+    test('newborn weight, Apgar and registration, named per baby for twins', () {
+      final m = msgs(delivery(), [
+        baby(order: 1, weight: 1400, apgar5: 5),
+        baby(order: 2, weight: 2300, apgar5: 3, patientId: null),
+      ]).join(' | ');
+      expect(m, allOf(contains('Baby 1 1400 g: very low'), contains('Baby 2 2300 g: low'),
+          contains('Baby 1 Apgar 5'), contains('Baby 2 Apgar 3'), contains('Baby 2 not yet registered')));
     });
   });
 }

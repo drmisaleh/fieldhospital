@@ -26,6 +26,7 @@ import '../models/ward.dart';
 import '../models/service_line.dart';
 import '../models/pregnancy.dart';
 import '../models/labour_record.dart';
+import '../models/delivery_record.dart';
 import '../models/er_room.dart';
 import '../models/master_data_audit_event.dart';
 import 'auth_service.dart';
@@ -1502,10 +1503,10 @@ class SupabaseDatabaseService implements DatabaseService {
       .map(_pregnancyRows);
 
   @override
-  Stream<List<Pregnancy>> getActivePregnanciesStream() => _db
+  Stream<List<Pregnancy>> getCurrentPregnanciesStream() => _db
       .from('pregnancies')
       .stream(primaryKey: ['id'])
-      .eq('status', 'active')
+      .inFilter('status', ['active', 'delivered'])
       .map(_pregnancyRows);
 
   @override
@@ -1580,6 +1581,76 @@ class SupabaseDatabaseService implements DatabaseService {
         .from('partograph_observations')
         .update(_toRow(observation.toMap(), drop: {'id', 'labourId'}))
         .eq('id', observation.id);
+  }
+
+  // --- Deliveries and newborns (20260915800000) -----------------------------
+
+  @override
+  Stream<List<Delivery>> getDeliveriesForPatientStream(String patientId) => _db
+      .from('deliveries')
+      .stream(primaryKey: ['id'])
+      .eq('patient_id', patientId)
+      .map((rows) => rows
+          .map((r) => Delivery.fromMap(_toModelMap(r), docId: r['id'] as String))
+          .toList()
+        ..sort((a, b) => b.deliveredAt.compareTo(a.deliveredAt)));
+
+  @override
+  Future<String> addDelivery(Delivery delivery) async {
+    final inserted = await _db
+        .from('deliveries')
+        .insert(_toRow(delivery.toMap(), drop: {'id'}))
+        .select('id')
+        .single();
+    return inserted['id'] as String;
+  }
+
+  @override
+  Future<void> updateDelivery(Delivery delivery) async {
+    await _db
+        .from('deliveries')
+        .update(_toRow(delivery.toMap(), drop: {'id', 'pregnancyId', 'patientId'}))
+        .eq('id', delivery.id);
+  }
+
+  @override
+  Stream<List<Newborn>> getNewbornsForMotherStream(String motherPatientId) => _db
+      .from('newborns')
+      .stream(primaryKey: ['id'])
+      .eq('mother_patient_id', motherPatientId)
+      .map((rows) => rows
+          .map((r) => Newborn.fromMap(_toModelMap(r), docId: r['id'] as String))
+          .toList()
+        ..sort((a, b) => a.birthOrder.compareTo(b.birthOrder)));
+
+  @override
+  Future<String> addNewborn(Newborn newborn) async {
+    final inserted = await _db
+        .from('newborns')
+        .insert(_toRow(newborn.toMap(), drop: {'id'}))
+        .select('id')
+        .single();
+    return inserted['id'] as String;
+  }
+
+  @override
+  Future<void> updateNewborn(Newborn newborn) async {
+    await _db
+        .from('newborns')
+        .update(_toRow(newborn.toMap(), drop: {'id', 'deliveryId', 'motherPatientId'}))
+        .eq('id', newborn.id);
+  }
+
+  @override
+  Future<String> registerNewborn(String newbornId,
+      {required String name, String? nationalId, DateTime? dateOfBirth}) async {
+    final id = await _db.rpc('register_newborn', params: {
+      'p_newborn_id': newbornId,
+      'p_name': name,
+      'p_national_id': nationalId,
+      'p_date_of_birth': dateOfBirth == null ? null : AppDateTimeUtils.toDateOnlyIsoRequired(dateOfBirth),
+    });
+    return id as String;
   }
 
   @override

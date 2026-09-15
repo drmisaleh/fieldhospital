@@ -48,6 +48,9 @@ class Patient {
   final String? bloodGroup;
   final String? allergies;
 
+  /// A registered newborn's mother.
+  final String? motherPatientId;
+
   Patient({
     required this.id,
     required this.name,
@@ -59,6 +62,7 @@ class Patient {
     required this.updatedAt,
     this.bloodGroup,
     this.allergies,
+    this.motherPatientId,
   });
 
   String get allergiesDisplay =>
@@ -136,6 +140,7 @@ class Patient {
     DateTime? updatedAt,
     String? bloodGroup,
     String? allergies,
+    String? motherPatientId,
   }) {
     return Patient(
       id: id ?? this.id,
@@ -148,6 +153,7 @@ class Patient {
       updatedAt: updatedAt ?? this.updatedAt,
       bloodGroup: bloodGroup ?? this.bloodGroup,
       allergies: allergies ?? this.allergies,
+      motherPatientId: motherPatientId ?? this.motherPatientId,
     );
   }
 
@@ -163,6 +169,7 @@ class Patient {
       'updatedAt': AppDateTimeUtils.toUtcIsoRequired(updatedAt),
       'bloodGroup': bloodGroup,
       'allergies': allergies,
+      'motherPatientId': motherPatientId,
     };
     map.removeWhere((key, value) => value == null);
     return map;
@@ -180,6 +187,7 @@ class Patient {
       updatedAt: AppDateTimeUtils.parseToLocalRequired(map['updatedAt']),
       bloodGroup: map['bloodGroup'],
       allergies: map['allergies'],
+      motherPatientId: map['motherPatientId'] ?? map['mother_patient_id'],
     );
   }
 }

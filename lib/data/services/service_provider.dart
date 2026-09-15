@@ -22,6 +22,7 @@ import '../models/outpatient_clinic.dart';
 import '../models/service_line.dart';
 import '../models/pregnancy.dart';
 import '../models/labour_record.dart';
+import '../models/delivery_record.dart';
 import '../models/er_room.dart';
 import '../models/clinical_entry.dart';
 import '../models/diagnosis_model.dart' hide DiagnosisPriority;
@@ -730,7 +731,7 @@ class DelegatingDatabaseService implements DatabaseService {
       _sp.db.getPregnanciesForPatientStream(patientId);
 
   @override
-  Stream<List<Pregnancy>> getActivePregnanciesStream() => _sp.db.getActivePregnanciesStream();
+  Stream<List<Pregnancy>> getCurrentPregnanciesStream() => _sp.db.getCurrentPregnanciesStream();
 
   @override
   Future<String> addPregnancy(Pregnancy pregnancy) => _sp.db.addPregnancy(pregnancy);
@@ -759,6 +760,31 @@ class DelegatingDatabaseService implements DatabaseService {
   @override
   Future<void> updatePartographObservation(PartographObservation observation) =>
       _sp.db.updatePartographObservation(observation);
+
+  @override
+  Stream<List<Delivery>> getDeliveriesForPatientStream(String patientId) =>
+      _sp.db.getDeliveriesForPatientStream(patientId);
+
+  @override
+  Future<String> addDelivery(Delivery delivery) => _sp.db.addDelivery(delivery);
+
+  @override
+  Future<void> updateDelivery(Delivery delivery) => _sp.db.updateDelivery(delivery);
+
+  @override
+  Stream<List<Newborn>> getNewbornsForMotherStream(String motherPatientId) =>
+      _sp.db.getNewbornsForMotherStream(motherPatientId);
+
+  @override
+  Future<String> addNewborn(Newborn newborn) => _sp.db.addNewborn(newborn);
+
+  @override
+  Future<void> updateNewborn(Newborn newborn) => _sp.db.updateNewborn(newborn);
+
+  @override
+  Future<String> registerNewborn(String newbornId,
+          {required String name, String? nationalId, DateTime? dateOfBirth}) =>
+      _sp.db.registerNewborn(newbornId, name: name, nationalId: nationalId, dateOfBirth: dateOfBirth);
 
   @override
   Stream<List<AnthropometricMeasurement>> getAnthropometricsStream(

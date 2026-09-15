@@ -241,11 +241,11 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
   }
 
   /// Maternity records show for a woman whose encounter is on a service line
-  /// that uses them, or who has an active pregnancy.
+  /// that uses them, or who has an active pregnancy or a recent delivery.
   bool _showsMaternity(Patient? patient, ClinicalService encounter, PatientController ctrl) {
     if (patient == null || patient.gender != Gender.female) return false;
     return ctrl.serviceLineById(encounter.serviceLineId)?.usesMaternityRecords == true ||
-        ctrl.activePregnancyFor(patient.id) != null;
+        ctrl.hasCurrentPregnancy(patient.id);
   }
 
   void _ensureTabController(List<EncounterTab> tabs) {

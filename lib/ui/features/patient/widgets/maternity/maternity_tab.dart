@@ -2,12 +2,15 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 
 import '../../../../../data/models/app_permissions.dart';
+import '../../../../../app/routes/app_links.dart';
 import '../../../../../data/models/clinical_service.dart';
+import '../../../../../data/models/delivery_record.dart';
 import '../../../../../data/models/labour_record.dart';
 import '../../../../../data/models/partograph.dart';
 import '../../../../../data/models/patient.dart';
@@ -15,6 +18,8 @@ import '../../../../../data/models/pregnancy.dart';
 import '../../../../../data/services/database_service.dart';
 import '../../../auth/controllers/auth_controller.dart';
 import 'partograph_chart.dart';
+
+part 'delivery_card.dart';
 
 /// The maternity records of an encounter: the patient's pregnancy and, once
 /// she is in labour, the partograph. Shown for a woman whose encounter is on
@@ -37,11 +42,15 @@ class _MaternityTabState extends State<MaternityTab> {
   StreamSubscription<List<Pregnancy>>? _pregnancySub;
   StreamSubscription<List<LabourRecord>>? _labourSub;
   StreamSubscription<List<PartographObservation>>? _observationSub;
+  StreamSubscription<List<Delivery>>? _deliverySub;
+  StreamSubscription<List<Newborn>>? _newbornSub;
   Timer? _clock;
 
   List<Pregnancy> _pregnancies = const [];
   List<LabourRecord> _labours = const [];
   List<PartographObservation> _observations = const [];
+  List<Delivery> _deliveries = const [];
+  List<Newborn> _newborns = const [];
   String? _watchedLabourId;
   bool _loaded = false;
 
@@ -91,12 +100,20 @@ class _MaternityTabState extends State<MaternityTab> {
       setState(() => _labours = rows.toList()..sort((a, b) => b.createdAt.compareTo(a.createdAt)));
       _watchObservations();
     }, onError: (Object e) => _toastError('Could not load the labour record', e));
+    _deliverySub = _db.getDeliveriesForPatientStream(id).listen((rows) {
+      if (mounted) setState(() => _deliveries = rows);
+    }, onError: (Object e) => _toastError('Could not load the delivery record', e));
+    _newbornSub = _db.getNewbornsForMotherStream(id).listen((rows) {
+      if (mounted) setState(() => _newborns = rows);
+    }, onError: (Object e) => _toastError('Could not load the newborns', e));
   }
 
   void _cancel() {
     _pregnancySub?.cancel();
     _labourSub?.cancel();
     _observationSub?.cancel();
+    _deliverySub?.cancel();
+    _newbornSub?.cancel();
     _watchedLabourId = null;
     _observations = const [];
   }
@@ -106,6 +123,9 @@ class _MaternityTabState extends State<MaternityTab> {
   }
 
   Pregnancy? get _activePregnancy => _pregnancies.firstWhereOrNull((p) => p.isActive);
+
+  /// The pregnancy on show: the active one, else the latest (e.g. just delivered).
+  Pregnancy? get _shownPregnancy => _activePregnancy ?? (_pregnancies.isEmpty ? null : _pregnancies.first);
 
   /// The labour to chart: the pregnancy's open one, else its latest.
   LabourRecord? get _currentLabour {
@@ -318,7 +338,7 @@ class _MaternityTabState extends State<MaternityTab> {
       return const Center(child: Text('The patient record is still loading.'));
     }
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final pregnancy = _activePregnancy;
+    final pregnancy = _shownPregnancy;
     final labour = _currentLabour;
 
     return SingleChildScrollView(
@@ -334,6 +354,10 @@ class _MaternityTabState extends State<MaternityTab> {
               if (pregnancy != null || labour != null) ...[
                 const SizedBox(height: 16),
                 _labourCard(isDark, pregnancy, labour),
+              ],
+              if (pregnancy != null) ...[
+                const SizedBox(height: 16),
+                _deliveryCard(isDark, patient, pregnancy, labour),
               ],
             ],
           ),
@@ -435,9 +459,11 @@ class _MaternityTabState extends State<MaternityTab> {
     }
 
     final now = DateTime.now();
-    final ga = pregnancy.gestationLabelOn(now);
+    // A closed pregnancy is dated at its end (delivery), not today.
+    final gaDate = pregnancy.isActive ? now : (pregnancy.endedAt ?? now);
+    final ga = pregnancy.gestationLabelOn(gaDate);
     final edd = pregnancy.effectiveEdd;
-    final gaDays = pregnancy.gestationDaysOn(now);
+    final gaDays = pregnancy.gestationDaysOn(gaDate);
     final term = gaDays == null
         ? null
         : gaDays < 37 * 7
@@ -455,22 +481,32 @@ class _MaternityTabState extends State<MaternityTab> {
           _heading(
             LucideIcons.baby,
             'Pregnancy',
-            subtitle: 'Recorded ${DateFormat('d MMM yyyy').format(pregnancy.createdAt)}',
+            subtitle: pregnancy.isActive
+                ? 'Recorded ${DateFormat('d MMM yyyy').format(pregnancy.createdAt)}'
+                : '${pregnancy.status.displayName}'
+                    '${pregnancy.endedAt == null ? '' : ' ${DateFormat('d MMM yyyy').format(pregnancy.endedAt!)}'}',
             trailing: [
-              if (_canRecord)
+              if (!pregnancy.isActive) _chip(pregnancy.status.displayName),
+              if (_canRecord && pregnancy.isActive)
                 OutlinedButton.icon(
                   icon: const Icon(LucideIcons.edit2, size: 14),
                   label: const Text('Edit'),
                   onPressed: () => _editPregnancy(patient, pregnancy),
                 ),
-              if (_canRecord)
+              if (_canRecord && pregnancy.isActive)
                 TextButton(onPressed: () => _endPregnancy(pregnancy), child: const Text('End record')),
+              if (_canRecord && !pregnancy.isActive)
+                ElevatedButton.icon(
+                  icon: const Icon(LucideIcons.plus, size: 16),
+                  label: const Text('Record new pregnancy'),
+                  onPressed: () => _editPregnancy(patient, null),
+                ),
             ],
           ),
           const Divider(height: 28),
           Wrap(
             children: [
-              _fact('Gestation', ga ?? 'Unknown — add LMP or EDD'),
+              _fact(pregnancy.isActive ? 'Gestation' : 'Gestation at end', ga ?? 'Unknown — add LMP or EDD'),
               _fact('EDD',
                   edd == null ? '—' : '${DateFormat('d MMM yyyy').format(edd)} (${pregnancy.effectiveEddSource?.displayName})'),
               _fact('Obstetric', pregnancy.obstetricSummary),
@@ -506,7 +542,7 @@ class _MaternityTabState extends State<MaternityTab> {
           'Labour & partograph',
           subtitle: 'No labour recorded for this pregnancy.',
           trailing: [
-            if (_canRecord && pregnancy != null)
+            if (_canRecord && pregnancy != null && pregnancy.isActive)
               ElevatedButton.icon(
                 icon: const Icon(LucideIcons.play, size: 16),
                 label: const Text('Start partograph'),

@@ -10,6 +10,7 @@ import '../models/outpatient_clinic.dart';
 import '../models/service_line.dart';
 import '../models/pregnancy.dart';
 import '../models/labour_record.dart';
+import '../models/delivery_record.dart';
 import '../models/er_room.dart';
 import '../models/clinical_entry.dart';
 import '../models/diagnosis_model.dart' hide DiagnosisPriority;
@@ -153,9 +154,9 @@ abstract class DatabaseService {
 
   Stream<List<Pregnancy>> getPregnanciesForPatientStream(String patientId);
 
-  /// Every active pregnancy in the hospital: small, and what decides where
-  /// maternity records show.
-  Stream<List<Pregnancy>> getActivePregnanciesStream();
+  /// Active pregnancies, and delivered ones (for the postnatal period): what
+  /// decides where maternity records show.
+  Stream<List<Pregnancy>> getCurrentPregnanciesStream();
   Future<String> addPregnancy(Pregnancy pregnancy);
   Future<void> updatePregnancy(Pregnancy pregnancy);
 
@@ -166,6 +167,21 @@ abstract class DatabaseService {
   Stream<List<PartographObservation>> getPartographObservationsStream(String labourId);
   Future<String> addPartographObservation(PartographObservation observation);
   Future<void> updatePartographObservation(PartographObservation observation);
+
+  // --- Maternity: deliveries and newborns (20260915800000) ----------------
+
+  /// A mother's deliveries.
+  Stream<List<Delivery>> getDeliveriesForPatientStream(String patientId);
+  Future<String> addDelivery(Delivery delivery);
+  Future<void> updateDelivery(Delivery delivery);
+
+  Stream<List<Newborn>> getNewbornsForMotherStream(String motherPatientId);
+  Future<String> addNewborn(Newborn newborn);
+  Future<void> updateNewborn(Newborn newborn);
+
+  /// Registers a live-born baby as a patient of its own, linked to the
+  /// mother; returns the new patient's id (the same one if already done).
+  Future<String> registerNewborn(String newbornId, {required String name, String? nationalId, DateTime? dateOfBirth});
 
   /// The fluid formulary (docs/fluid-therapy-design.md §3.6): every fluid,
   /// archived ones included, in formulary order. A name may appear once
@@ -686,6 +702,8 @@ class MockDatabaseService implements DatabaseService {
   final RxList<Pregnancy> _pregnancies = <Pregnancy>[].obs;
   final RxList<LabourRecord> _labourRecords = <LabourRecord>[].obs;
   final RxList<PartographObservation> _partographObservations = <PartographObservation>[].obs;
+  final RxList<Delivery> _deliveries = <Delivery>[].obs;
+  final RxList<Newborn> _newborns = <Newborn>[].obs;
   final RxList<FluidProduct> _fluidProducts = <FluidProduct>[].obs;
   final RxList<DrugProduct> _drugProducts = <DrugProduct>[].obs;
   final RxList<DispenseEvent> _dispenseEvents = <DispenseEvent>[].obs;
@@ -3052,7 +3070,8 @@ class MockDatabaseService implements DatabaseService {
       _watchWhere(_pregnancies, (p) => p.patientId == patientId);
 
   @override
-  Stream<List<Pregnancy>> getActivePregnanciesStream() => _watchWhere(_pregnancies, (p) => p.isActive);
+  Stream<List<Pregnancy>> getCurrentPregnanciesStream() =>
+      _watchWhere(_pregnancies, (p) => p.status != PregnancyStatus.ended);
 
   @override
   Future<String> addPregnancy(Pregnancy pregnancy) async {
@@ -3108,6 +3127,68 @@ class MockDatabaseService implements DatabaseService {
   Future<void> updatePartographObservation(PartographObservation observation) async {
     final idx = _partographObservations.indexWhere((o) => o.id == observation.id);
     if (idx != -1) _partographObservations[idx] = observation;
+  }
+
+  @override
+  Stream<List<Delivery>> getDeliveriesForPatientStream(String patientId) =>
+      _watchWhere(_deliveries, (d) => d.patientId == patientId);
+
+  @override
+  Future<String> addDelivery(Delivery delivery) async {
+    final id = _mockId('delivery');
+    _deliveries.add(Delivery.fromMap(delivery.toMap(), docId: id));
+    // As the database does: the delivery ends the pregnancy and its labour.
+    final p = _pregnancies.indexWhere((x) => x.id == delivery.pregnancyId);
+    if (p != -1) _pregnancies[p] = _pregnancies[p].copyWith(status: PregnancyStatus.delivered);
+    for (var i = 0; i < _labourRecords.length; i++) {
+      final l = _labourRecords[i];
+      if (l.pregnancyId == delivery.pregnancyId && l.isOpen) {
+        _labourRecords[i] = l.copyWith(status: LabourStatus.delivered);
+      }
+    }
+    return id;
+  }
+
+  @override
+  Future<void> updateDelivery(Delivery delivery) async {
+    final idx = _deliveries.indexWhere((d) => d.id == delivery.id);
+    if (idx != -1) _deliveries[idx] = delivery;
+  }
+
+  @override
+  Stream<List<Newborn>> getNewbornsForMotherStream(String motherPatientId) =>
+      _watchWhere(_newborns, (n) => n.motherPatientId == motherPatientId);
+
+  @override
+  Future<String> addNewborn(Newborn newborn) async {
+    final id = _mockId('newborn');
+    _newborns.add(newborn.copyWith(id: id));
+    return id;
+  }
+
+  @override
+  Future<void> updateNewborn(Newborn newborn) async {
+    final idx = _newborns.indexWhere((n) => n.id == newborn.id);
+    if (idx != -1) _newborns[idx] = newborn.copyWith(patientId: _newborns[idx].patientId);
+  }
+
+  @override
+  Future<String> registerNewborn(String newbornId,
+      {required String name, String? nationalId, DateTime? dateOfBirth}) async {
+    final idx = _newborns.indexWhere((n) => n.id == newbornId);
+    if (idx == -1) throw StateError('Newborn $newbornId was not found.');
+    final baby = _newborns[idx];
+    if (baby.isRegistered) return baby.patientId!;
+    if (!baby.outcome.isLiveBorn) throw StateError('A stillborn baby is not registered as a patient.');
+    final patientId = await addPatient(Patient.create(
+      name: name,
+      dateOfBirth: dateOfBirth ?? baby.bornAt,
+      nationalId: nationalId ?? '',
+      gender: baby.sex.gender,
+      phoneNumbers: const [],
+    ).copyWith(motherPatientId: baby.motherPatientId));
+    _newborns[idx] = baby.copyWith(patientId: patientId);
+    return patientId;
   }
 
   @override

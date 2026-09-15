@@ -77,12 +77,23 @@ class PatientController extends GetxController {
   final RxList<ServiceLine> serviceLines = <ServiceLine>[].obs;
   final RxList<ErRoom> erRooms = <ErRoom>[].obs;
 
-  /// Every active pregnancy: decides where maternity records show, and lets
-  /// ward views show a patient's gestation without a query per bed.
-  final RxList<Pregnancy> activePregnancies = <Pregnancy>[].obs;
+  /// Active pregnancies, and delivered ones: decides where maternity records
+  /// show, and lets ward views show gestation without a query per bed.
+  final RxList<Pregnancy> currentPregnancies = <Pregnancy>[].obs;
+
+  /// The postnatal period in which a delivered mother's records stay in view.
+  static const postnatalDays = 42;
 
   Pregnancy? activePregnancyFor(String patientId) =>
-      activePregnancies.firstWhereOrNull((p) => p.patientId == patientId);
+      currentPregnancies.firstWhereOrNull((p) => p.patientId == patientId && p.isActive);
+
+  /// Whether [patientId] has an active pregnancy, or delivered within the
+  /// postnatal period.
+  bool hasCurrentPregnancy(String patientId) => currentPregnancies.any((p) =>
+      p.patientId == patientId &&
+      (p.isActive ||
+          (p.status == PregnancyStatus.delivered &&
+              (p.endedAt == null || DateTime.now().difference(p.endedAt!).inDays <= postnatalDays))));
 
   ServiceLine? serviceLineById(String? id) =>
       id == null ? null : serviceLines.firstWhereOrNull((l) => l.id == id);
@@ -164,7 +175,7 @@ class PatientController extends GetxController {
     outpatientClinics.bindStream(_patientRepo.getOutpatientClinicsStream());
     serviceLines.bindStream(_patientRepo.getServiceLinesStream());
     erRooms.bindStream(_patientRepo.getErRoomsStream());
-    activePregnancies.bindStream(_patientRepo.getActivePregnanciesStream());
+    currentPregnancies.bindStream(_patientRepo.getCurrentPregnanciesStream());
     fluidProducts.bindStream(_patientRepo.getFluidProductsStream());
     drugProducts.bindStream(_patientRepo.getDrugProductsStream());
   }
