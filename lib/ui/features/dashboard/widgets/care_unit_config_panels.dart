@@ -590,6 +590,7 @@ class ServiceLineConfigPanel extends StatelessWidget {
       isActive: line.isActive,
       badges: const [],
       subtitle: 'Code: ${line.code} • ${line.eligibilitySummary} • '
+          '${line.usesMaternityRecords ? 'maternity records • ' : ''}'
           '$clinics clinic${clinics == 1 ? '' : 's'}, '
           '$rooms ER room${rooms == 1 ? '' : 's'}, '
           '$wards ward${wards == 1 ? '' : 's'}',
@@ -626,6 +627,7 @@ class ServiceLineConfigPanel extends StatelessWidget {
     final maxAgeCtrl = TextEditingController(text: existing?.maxAge?.toString() ?? '');
     final sortCtrl = TextEditingController(text: (existing?.sortOrder ?? 0).toString());
     final genders = <Gender>{...?existing?.eligibleGenders};
+    bool usesMaternity = existing?.usesMaternityRecords ?? false;
     String? color = existing?.color;
     final formKey = GlobalKey<FormState>();
     bool isSaving = false;
@@ -720,7 +722,18 @@ class ServiceLineConfigPanel extends StatelessWidget {
                       'a clinician can still choose it outside the range.',
                       style: TextStyle(fontSize: 12, color: Colors.grey),
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 8),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Uses maternity records', style: TextStyle(fontSize: 13)),
+                      subtitle: const Text(
+                        'Its encounters show the pregnancy, partograph and delivery records.',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                      value: usesMaternity,
+                      onChanged: (v) => setState(() => usesMaternity = v),
+                    ),
+                    const SizedBox(height: 8),
                     const Text('Colour', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                     const SizedBox(height: 8),
                     _PaletteField(
@@ -763,6 +776,7 @@ class ServiceLineConfigPanel extends StatelessWidget {
                         maxAge: maxAge,
                         color: color,
                         sortOrder: int.parse(sortCtrl.text.trim()),
+                        usesMaternityRecords: usesMaternity,
                         clearMinAge: minAge == null,
                         clearMaxAge: maxAge == null,
                         clearColor: color == null,

@@ -20,6 +20,8 @@ import '../models/operation_theater.dart';
 import '../models/anthropometric_measurement.dart';
 import '../models/outpatient_clinic.dart';
 import '../models/service_line.dart';
+import '../models/pregnancy.dart';
+import '../models/labour_record.dart';
 import '../models/er_room.dart';
 import '../models/clinical_entry.dart';
 import '../models/diagnosis_model.dart' hide DiagnosisPriority;
@@ -722,6 +724,41 @@ class DelegatingDatabaseService implements DatabaseService {
 
   @override
   Future<void> updateErRoom(ErRoom room) => _sp.db.updateErRoom(room);
+
+  @override
+  Stream<List<Pregnancy>> getPregnanciesForPatientStream(String patientId) =>
+      _sp.db.getPregnanciesForPatientStream(patientId);
+
+  @override
+  Stream<List<Pregnancy>> getActivePregnanciesStream() => _sp.db.getActivePregnanciesStream();
+
+  @override
+  Future<String> addPregnancy(Pregnancy pregnancy) => _sp.db.addPregnancy(pregnancy);
+
+  @override
+  Future<void> updatePregnancy(Pregnancy pregnancy) => _sp.db.updatePregnancy(pregnancy);
+
+  @override
+  Stream<List<LabourRecord>> getLabourRecordsForPatientStream(String patientId) =>
+      _sp.db.getLabourRecordsForPatientStream(patientId);
+
+  @override
+  Future<String> addLabourRecord(LabourRecord record) => _sp.db.addLabourRecord(record);
+
+  @override
+  Future<void> updateLabourRecord(LabourRecord record) => _sp.db.updateLabourRecord(record);
+
+  @override
+  Stream<List<PartographObservation>> getPartographObservationsStream(String labourId) =>
+      _sp.db.getPartographObservationsStream(labourId);
+
+  @override
+  Future<String> addPartographObservation(PartographObservation observation) =>
+      _sp.db.addPartographObservation(observation);
+
+  @override
+  Future<void> updatePartographObservation(PartographObservation observation) =>
+      _sp.db.updatePartographObservation(observation);
 
   @override
   Stream<List<AnthropometricMeasurement>> getAnthropometricsStream(

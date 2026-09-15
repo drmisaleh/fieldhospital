@@ -24,6 +24,8 @@ import '../models/outpatient_clinic.dart';
 import '../models/patient.dart';
 import '../models/ward.dart';
 import '../models/service_line.dart';
+import '../models/pregnancy.dart';
+import '../models/labour_record.dart';
 import '../models/er_room.dart';
 import '../models/master_data_audit_event.dart';
 import 'auth_service.dart';
@@ -1481,6 +1483,103 @@ class SupabaseDatabaseService implements DatabaseService {
   @override
   Future<void> updateErRoom(ErRoom room) async {
     await _db.from('er_rooms').update(_toRow(room.toMap(), drop: {'id'})).eq('id', room.id);
+  }
+
+  // ===========================================================================
+  // Maternity: pregnancies, labour and the partograph (20260915700000)
+  // ===========================================================================
+
+  List<Pregnancy> _pregnancyRows(List<Map<String, dynamic>> rows) => rows
+      .map((r) => Pregnancy.fromMap(_toModelMap(r), docId: r['id'] as String))
+      .toList()
+    ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+
+  @override
+  Stream<List<Pregnancy>> getPregnanciesForPatientStream(String patientId) => _db
+      .from('pregnancies')
+      .stream(primaryKey: ['id'])
+      .eq('patient_id', patientId)
+      .map(_pregnancyRows);
+
+  @override
+  Stream<List<Pregnancy>> getActivePregnanciesStream() => _db
+      .from('pregnancies')
+      .stream(primaryKey: ['id'])
+      .eq('status', 'active')
+      .map(_pregnancyRows);
+
+  @override
+  Future<String> addPregnancy(Pregnancy pregnancy) async {
+    final inserted = await _db
+        .from('pregnancies')
+        .insert(_toRow(pregnancy.toMap(), drop: {'id'}))
+        .select('id')
+        .single();
+    return inserted['id'] as String;
+  }
+
+  @override
+  Future<void> updatePregnancy(Pregnancy pregnancy) async {
+    await _db
+        .from('pregnancies')
+        .update(_toRow(pregnancy.toMap(), drop: {'id', 'patientId'}))
+        .eq('id', pregnancy.id);
+  }
+
+  @override
+  Stream<List<LabourRecord>> getLabourRecordsForPatientStream(String patientId) => _db
+      .from('labour_records')
+      .stream(primaryKey: ['id'])
+      .eq('patient_id', patientId)
+      .map((rows) => rows
+          .map((r) => LabourRecord.fromMap(_toModelMap(r), docId: r['id'] as String))
+          .toList()
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt)));
+
+  @override
+  Future<String> addLabourRecord(LabourRecord record) async {
+    final inserted = await _db
+        .from('labour_records')
+        .insert(_toRow(record.toMap(), drop: {'id'}))
+        .select('id')
+        .single();
+    return inserted['id'] as String;
+  }
+
+  @override
+  Future<void> updateLabourRecord(LabourRecord record) async {
+    await _db
+        .from('labour_records')
+        .update(_toRow(record.toMap(), drop: {'id', 'pregnancyId', 'encounterId', 'patientId'}))
+        .eq('id', record.id);
+  }
+
+  @override
+  Stream<List<PartographObservation>> getPartographObservationsStream(String labourId) => _db
+      .from('partograph_observations')
+      .stream(primaryKey: ['id'])
+      .eq('labour_id', labourId)
+      .map((rows) => rows
+          .map((r) => PartographObservation.fromMap(_toModelMap(r), docId: r['id'] as String))
+          .toList()
+        ..sort((a, b) => a.observedAt.compareTo(b.observedAt)));
+
+  @override
+  Future<String> addPartographObservation(PartographObservation observation) async {
+    final inserted = await _db
+        .from('partograph_observations')
+        .insert(_toRow(observation.toMap(), drop: {'id'}))
+        .select('id')
+        .single();
+    return inserted['id'] as String;
+  }
+
+  @override
+  Future<void> updatePartographObservation(PartographObservation observation) async {
+    await _db
+        .from('partograph_observations')
+        .update(_toRow(observation.toMap(), drop: {'id', 'labourId'}))
+        .eq('id', observation.id);
   }
 
   @override

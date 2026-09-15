@@ -8,6 +8,8 @@ import '../models/operation_theater.dart';
 import '../models/anthropometric_measurement.dart';
 import '../models/outpatient_clinic.dart';
 import '../models/service_line.dart';
+import '../models/pregnancy.dart';
+import '../models/labour_record.dart';
 import '../models/er_room.dart';
 import '../models/clinical_entry.dart';
 import '../models/diagnosis_model.dart' hide DiagnosisPriority;
@@ -146,6 +148,24 @@ abstract class DatabaseService {
   Stream<List<ErRoom>> getErRoomsStream();
   Future<String> addErRoom(ErRoom room);
   Future<void> updateErRoom(ErRoom room);
+
+  // --- Maternity: pregnancies and labour (20260915700000) -----------------
+
+  Stream<List<Pregnancy>> getPregnanciesForPatientStream(String patientId);
+
+  /// Every active pregnancy in the hospital: small, and what decides where
+  /// maternity records show.
+  Stream<List<Pregnancy>> getActivePregnanciesStream();
+  Future<String> addPregnancy(Pregnancy pregnancy);
+  Future<void> updatePregnancy(Pregnancy pregnancy);
+
+  Stream<List<LabourRecord>> getLabourRecordsForPatientStream(String patientId);
+  Future<String> addLabourRecord(LabourRecord record);
+  Future<void> updateLabourRecord(LabourRecord record);
+
+  Stream<List<PartographObservation>> getPartographObservationsStream(String labourId);
+  Future<String> addPartographObservation(PartographObservation observation);
+  Future<void> updatePartographObservation(PartographObservation observation);
 
   /// The fluid formulary (docs/fluid-therapy-design.md §3.6): every fluid,
   /// archived ones included, in formulary order. A name may appear once
@@ -663,6 +683,9 @@ class MockDatabaseService implements DatabaseService {
   final RxList<OutpatientClinic> _outpatientClinics = <OutpatientClinic>[].obs;
   final RxList<ServiceLine> _serviceLines = <ServiceLine>[].obs;
   final RxList<ErRoom> _erRooms = <ErRoom>[].obs;
+  final RxList<Pregnancy> _pregnancies = <Pregnancy>[].obs;
+  final RxList<LabourRecord> _labourRecords = <LabourRecord>[].obs;
+  final RxList<PartographObservation> _partographObservations = <PartographObservation>[].obs;
   final RxList<FluidProduct> _fluidProducts = <FluidProduct>[].obs;
   final RxList<DrugProduct> _drugProducts = <DrugProduct>[].obs;
   final RxList<DispenseEvent> _dispenseEvents = <DispenseEvent>[].obs;
@@ -3014,6 +3037,78 @@ class MockDatabaseService implements DatabaseService {
   /// Puts [action] straight into the mock's store, as if a plan had placed
   /// it. For tests; the app places actions through clinical plans.
   void addClinicalActionForTest(ClinicalAction action) => _clinicalActions.add(action);
+
+  Stream<List<T>> _watchWhere<T>(RxList<T> list, bool Function(T) keep) async* {
+    yield list.where(keep).toList();
+    await for (final _ in list.stream) {
+      yield list.where(keep).toList();
+    }
+  }
+
+  String _mockId(String prefix) => '${prefix}_${DateTime.now().microsecondsSinceEpoch}';
+
+  @override
+  Stream<List<Pregnancy>> getPregnanciesForPatientStream(String patientId) =>
+      _watchWhere(_pregnancies, (p) => p.patientId == patientId);
+
+  @override
+  Stream<List<Pregnancy>> getActivePregnanciesStream() => _watchWhere(_pregnancies, (p) => p.isActive);
+
+  @override
+  Future<String> addPregnancy(Pregnancy pregnancy) async {
+    final id = pregnancy.id.isEmpty ? _mockId('preg') : pregnancy.id;
+    _pregnancies.add(pregnancy.copyWith(id: id));
+    return id;
+  }
+
+  @override
+  Future<void> updatePregnancy(Pregnancy pregnancy) async {
+    final idx = _pregnancies.indexWhere((p) => p.id == pregnancy.id);
+    if (idx != -1) _pregnancies[idx] = pregnancy;
+  }
+
+  @override
+  Stream<List<LabourRecord>> getLabourRecordsForPatientStream(String patientId) =>
+      _watchWhere(_labourRecords, (r) => r.patientId == patientId);
+
+  @override
+  Future<String> addLabourRecord(LabourRecord record) async {
+    final id = record.id.isEmpty ? _mockId('labour') : record.id;
+    _labourRecords.add(LabourRecord(
+      id: id,
+      pregnancyId: record.pregnancyId,
+      encounterId: record.encounterId,
+      patientId: record.patientId,
+      status: record.status,
+      membranesRupturedAt: record.membranesRupturedAt,
+      notes: record.notes,
+      createdAt: record.createdAt,
+    ));
+    return id;
+  }
+
+  @override
+  Future<void> updateLabourRecord(LabourRecord record) async {
+    final idx = _labourRecords.indexWhere((r) => r.id == record.id);
+    if (idx != -1) _labourRecords[idx] = record;
+  }
+
+  @override
+  Stream<List<PartographObservation>> getPartographObservationsStream(String labourId) =>
+      _watchWhere(_partographObservations, (o) => o.labourId == labourId);
+
+  @override
+  Future<String> addPartographObservation(PartographObservation observation) async {
+    final id = observation.id.isEmpty ? _mockId('obs') : observation.id;
+    _partographObservations.add(PartographObservation.fromMap(observation.toMap(), docId: id));
+    return id;
+  }
+
+  @override
+  Future<void> updatePartographObservation(PartographObservation observation) async {
+    final idx = _partographObservations.indexWhere((o) => o.id == observation.id);
+    if (idx != -1) _partographObservations[idx] = observation;
+  }
 
   @override
   Stream<List<ServiceLine>> getServiceLinesStream() async* {

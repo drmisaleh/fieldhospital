@@ -28,6 +28,10 @@ class ServiceLine {
   /// '#RRGGBB', or null for the default accent.
   final String? color;
   final int sortOrder;
+
+  /// Encounters on this line show the maternity records (pregnancy,
+  /// partograph, delivery). Configuration, so no line is named in code.
+  final bool usesMaternityRecords;
   final bool isActive;
   final DateTime createdAt;
   final List<MasterDataAuditEvent> history;
@@ -41,6 +45,7 @@ class ServiceLine {
     this.maxAge,
     this.color,
     this.sortOrder = 0,
+    this.usesMaternityRecords = false,
     this.isActive = true,
     required this.createdAt,
     this.history = const [],
@@ -87,6 +92,7 @@ class ServiceLine {
     int? maxAge,
     String? color,
     int? sortOrder,
+    bool? usesMaternityRecords,
     bool? isActive,
     DateTime? createdAt,
     List<MasterDataAuditEvent>? history,
@@ -103,6 +109,7 @@ class ServiceLine {
       maxAge: clearMaxAge ? null : (maxAge ?? this.maxAge),
       color: clearColor ? null : (color ?? this.color),
       sortOrder: sortOrder ?? this.sortOrder,
+      usesMaternityRecords: usesMaternityRecords ?? this.usesMaternityRecords,
       isActive: isActive ?? this.isActive,
       createdAt: createdAt ?? this.createdAt,
       history: history ?? this.history,
@@ -119,6 +126,7 @@ class ServiceLine {
       'maxAge': maxAge,
       'color': color,
       'sortOrder': sortOrder,
+      'usesMaternityRecords': usesMaternityRecords,
       'isActive': isActive,
       'createdAt': AppDateTimeUtils.toUtcIsoRequired(createdAt),
       'history': history.map((e) => e.toMap()).toList(),
@@ -139,6 +147,7 @@ class ServiceLine {
       maxAge: ((map['maxAge'] ?? map['max_age']) as num?)?.toInt(),
       color: map['color'],
       sortOrder: ((map['sortOrder'] ?? map['sort_order'] ?? 0) as num).toInt(),
+      usesMaternityRecords: map['usesMaternityRecords'] ?? map['uses_maternity_records'] ?? false,
       isActive: map['isActive'] ?? map['is_active'] ?? true,
       createdAt: AppDateTimeUtils.parseToLocalRequired(map['createdAt'] ?? map['created_at']),
       history: rawHistory is List

@@ -7,6 +7,7 @@ import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/ward.dart';
 import '../../../../data/models/outpatient_clinic.dart';
 import '../../../../data/models/service_line.dart';
+import '../../../../data/models/pregnancy.dart';
 import '../../../../data/models/er_room.dart';
 import '../../../../data/models/clinical_entry.dart';
 import '../../../../data/repositories/patient_repository.dart';
@@ -75,6 +76,13 @@ class PatientController extends GetxController {
   /// Every service line and ER room, archived ones included, in sort order.
   final RxList<ServiceLine> serviceLines = <ServiceLine>[].obs;
   final RxList<ErRoom> erRooms = <ErRoom>[].obs;
+
+  /// Every active pregnancy: decides where maternity records show, and lets
+  /// ward views show a patient's gestation without a query per bed.
+  final RxList<Pregnancy> activePregnancies = <Pregnancy>[].obs;
+
+  Pregnancy? activePregnancyFor(String patientId) =>
+      activePregnancies.firstWhereOrNull((p) => p.patientId == patientId);
 
   ServiceLine? serviceLineById(String? id) =>
       id == null ? null : serviceLines.firstWhereOrNull((l) => l.id == id);
@@ -156,6 +164,7 @@ class PatientController extends GetxController {
     outpatientClinics.bindStream(_patientRepo.getOutpatientClinicsStream());
     serviceLines.bindStream(_patientRepo.getServiceLinesStream());
     erRooms.bindStream(_patientRepo.getErRoomsStream());
+    activePregnancies.bindStream(_patientRepo.getActivePregnanciesStream());
     fluidProducts.bindStream(_patientRepo.getFluidProductsStream());
     drugProducts.bindStream(_patientRepo.getDrugProductsStream());
   }

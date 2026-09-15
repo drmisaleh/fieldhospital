@@ -222,7 +222,8 @@ enum EncounterTab {
   medications('medications'),
   diagnoses('diagnoses'),
   orders('orders'),
-  disposition('disposition');
+  disposition('disposition'),
+  maternity('maternity');
 
   const EncounterTab(this.slug);
 

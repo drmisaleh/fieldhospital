@@ -40,6 +40,7 @@ import '../widgets/printable_disposition_dialog.dart';
 import '../widgets/discharge_encounter_dialog.dart';
 import '../../workspace/widgets/patient_scope.dart';
 import '../../../../app/routes/app_links.dart';
+import '../widgets/maternity/maternity_tab.dart';
 
 enum TimelineEventType {
   encounterStarted,
@@ -186,20 +187,24 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
   @override
   void initState() {
     super.initState();
-    _tabController = _newTabController(6);
+    _tabController = _newTabController();
   }
 
   /// A controller on the tab the location names, or on the first tab when
   /// that one is not on screen yet: Disposition only appears once there is a
   /// disposition order, which may still be loading.
-  TabController _newTabController(int length) {
-    final requested = widget.tab.index;
+  TabController _newTabController() {
+    final requested = _visibleTabs.indexOf(widget.tab);
     return TabController(
-      length: length,
+      length: _visibleTabs.length,
       vsync: this,
-      initialIndex: requested < length ? requested : 0,
+      initialIndex: requested >= 0 ? requested : 0,
     )..addListener(_onTabSelected);
   }
+
+  /// The tabs on screen, in order. Disposition and Maternity come and go, so
+  /// a tab's position is looked up here rather than taken from its enum index.
+  List<EncounterTab> _visibleTabs = EncounterTab.values.take(6).toList();
 
   /// Writes the tab the clinician picked into the location.
   ///
@@ -208,7 +213,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
   /// chart, not replay every tab that was looked at.
   void _onTabSelected() {
     if (!mounted || _tabController.indexIsChanging) return;
-    final selected = EncounterTab.values[_tabController.index];
+    final selected = _visibleTabs[_tabController.index];
     // Also true when the move came from the location (didUpdateWidget below),
     // which is what stops the URL and the controller chasing each other.
     if (selected == widget.tab) return;
@@ -227,16 +232,27 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
   void didUpdateWidget(covariant EncounterDetailView oldWidget) {
     super.didUpdateWidget(oldWidget);
     // Back/forward, a deep link, or a workspace tab restoring its chart.
-    final index = widget.tab.index;
+    final index = _visibleTabs.indexOf(widget.tab);
     if (widget.tab != oldWidget.tab &&
-        index < _tabController.length &&
+        index >= 0 &&
         index != _tabController.index) {
       _tabController.animateTo(index);
     }
   }
 
-  void _ensureTabController(int expectedLength) {
-    if (_tabController.length != expectedLength) {
+  /// Maternity records show for a woman whose encounter is on a service line
+  /// that uses them, or who has an active pregnancy.
+  bool _showsMaternity(Patient? patient, ClinicalService encounter, PatientController ctrl) {
+    if (patient == null || patient.gender != Gender.female) return false;
+    return ctrl.serviceLineById(encounter.serviceLineId)?.usesMaternityRecords == true ||
+        ctrl.activePregnancyFor(patient.id) != null;
+  }
+
+  void _ensureTabController(List<EncounterTab> tabs) {
+    final changed = tabs.length != _visibleTabs.length ||
+        Iterable<int>.generate(tabs.length).any((i) => tabs[i] != _visibleTabs[i]);
+    if (changed) {
+      _visibleTabs = tabs;
       final old = _tabController;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         old.dispose();
@@ -244,7 +260,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
       // From the location, not the old controller: a chart opened on
       // `/disposition` starts with six tabs and should land on the seventh
       // when the disposition order that adds it arrives.
-      _tabController = _newTabController(expectedLength);
+      _tabController = _newTabController();
     }
   }
 
@@ -454,7 +470,14 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                       encounter.dischargeDateTime != null ||
                       encounter.disposition != null;
 
-                  _ensureTabController(hasDispositionAction ? 7 : 6);
+                  final showMaternity =
+                      _showsMaternity(activePatient, encounter, patientCtrl);
+
+                  _ensureTabController([
+                    ...EncounterTab.values.take(6),
+                    if (hasDispositionAction) EncounterTab.disposition,
+                    if (showMaternity) EncounterTab.maternity,
+                  ]);
 
                   return Scaffold(
                     backgroundColor: isDark
@@ -612,6 +635,11 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                                   icon: Icon(LucideIcons.share2, size: 18),
                                   text: 'Disposition / Referral',
                                 ),
+                              if (showMaternity)
+                                const Tab(
+                                  icon: Icon(LucideIcons.baby, size: 18),
+                                  text: 'Maternity',
+                                ),
                             ],
                           ),
                         ),
@@ -755,6 +783,13 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                                       ),
                                     ),
                                   ),
+                                ),
+
+                              // MATERNITY: pregnancy and labour records
+                              if (showMaternity)
+                                MaternityTab(
+                                  patient: activePatient,
+                                  encounter: encounter,
                                 ),
                             ],
                           ),
