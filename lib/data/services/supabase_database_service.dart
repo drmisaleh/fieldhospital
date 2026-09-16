@@ -1380,6 +1380,42 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
+  Future<List<String>> emergencyRelease({
+    required String patientId,
+    required BloodComponent component,
+    required int count,
+    required String reason,
+  }) async {
+    final rows = await _pharmacyRpc('emergency_release', {
+      'p_patient_id': patientId,
+      'p_component': component.name,
+      'p_count': count,
+      'p_reason': reason,
+    });
+    return [for (final r in (rows as List? ?? const [])) '$r'];
+  }
+
+  @override
+  Future<Map<BloodComponent, ({int released, int wanted})>> activateMtp({
+    required String patientId,
+    required String reason,
+  }) async {
+    final rows = await _pharmacyRpc('activate_mtp', {
+      'p_patient_id': patientId,
+      'p_reason': reason,
+    });
+    return {
+      for (final r in (rows as List? ?? const []))
+        BloodComponent.fromString(r['component'] as String?) ??
+                BloodComponent.prbc:
+            (
+              released: (r['units_released'] as num?)?.toInt() ?? 0,
+              wanted: (r['units_wanted'] as num?)?.toInt() ?? 0,
+            ),
+    };
+  }
+
+  @override
   Future<String?> transfusionStartRefusal({
     required String bloodUnitId,
     required String patientId,

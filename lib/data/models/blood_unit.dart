@@ -171,6 +171,10 @@ class BloodUnit {
   final DateTime? discardedAt;
   final String? discardReason;
 
+  /// Issued without a crossmatch under emergency release. The retrospective
+  /// crossmatch is still owed.
+  final bool releasedUncrossmatched;
+
   const BloodUnit({
     required this.id,
     required this.donationNumber,
@@ -191,6 +195,7 @@ class BloodUnit {
     this.issuedAt,
     this.discardedAt,
     this.discardReason,
+    this.releasedUncrossmatched = false,
   });
 
   /// "O−", "AB+".
@@ -298,6 +303,7 @@ class BloodUnit {
         'issuedAt': AppDateTimeUtils.toUtcIso(issuedAt),
         'discardedAt': AppDateTimeUtils.toUtcIso(discardedAt),
         'discardReason': discardReason,
+        'releasedUncrossmatched': releasedUncrossmatched,
       };
 
   factory BloodUnit.fromMap(Map<String, dynamic> map) {
@@ -330,6 +336,7 @@ class BloodUnit {
       issuedAt: AppDateTimeUtils.parseToLocal(map['issuedAt']),
       discardedAt: AppDateTimeUtils.parseToLocal(map['discardedAt']),
       discardReason: map['discardReason'],
+      releasedUncrossmatched: map['releasedUncrossmatched'] ?? false,
     );
   }
 }

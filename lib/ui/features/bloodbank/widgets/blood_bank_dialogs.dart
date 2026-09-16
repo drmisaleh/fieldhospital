@@ -645,3 +645,239 @@ class _CrossmatchAndIssueDialogState extends State<CrossmatchAndIssueDialog> {
     );
   }
 }
+
+/// Releases universal blood without a crossmatch, and activates the massive
+/// transfusion protocol. Deliberately short: this is opened by someone whose
+/// patient is bleeding, so it asks for the four things the server needs and
+/// nothing else.
+class EmergencyReleaseDialog extends StatefulWidget {
+  const EmergencyReleaseDialog({super.key});
+
+  @override
+  State<EmergencyReleaseDialog> createState() => _EmergencyReleaseDialogState();
+}
+
+class _EmergencyReleaseDialogState extends State<EmergencyReleaseDialog> {
+  final _reason = TextEditingController();
+  Patient? _patient;
+  BloodComponent _component = BloodComponent.prbc;
+  int _count = 2;
+  bool _working = false;
+  String? _error;
+  String? _outcome;
+
+  List<Patient> get _patients => Get.isRegistered<PatientController>()
+      ? Get.find<PatientController>().patients
+      : const [];
+
+  @override
+  void dispose() {
+    _reason.dispose();
+    super.dispose();
+  }
+
+  bool _validate() {
+    if (_patient == null) {
+      setState(() => _error = 'Choose the patient.');
+      return false;
+    }
+    if (_reason.text.trim().isEmpty) {
+      setState(() => _error = 'Say why blood is going out uncrossmatched.');
+      return false;
+    }
+    return true;
+  }
+
+  Future<void> _release() async {
+    if (!_validate()) return;
+    setState(() {
+      _working = true;
+      _error = null;
+    });
+    try {
+      final ids = await Get.find<DatabaseService>().emergencyRelease(
+        patientId: _patient!.id,
+        component: _component,
+        count: _count,
+        reason: _reason.text.trim(),
+      );
+      if (!mounted) return;
+      setState(() {
+        _working = false;
+        // Fewer than asked is the normal case, not an error, and the number
+        // is what the clinician actually needs to know.
+        _outcome = ids.isEmpty
+            ? 'No universal ${_component.displayName.toLowerCase()} was '
+                'available. The blood bank has been told.'
+            : '${ids.length} of $_count unit(s) released. '
+                'The retrospective crossmatch has been raised.';
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _working = false;
+          _error = _plain(e);
+        });
+      }
+    }
+  }
+
+  Future<void> _activateMtp() async {
+    if (!_validate()) return;
+    setState(() {
+      _working = true;
+      _error = null;
+    });
+    try {
+      final pack = await Get.find<DatabaseService>().activateMtp(
+        patientId: _patient!.id,
+        reason: _reason.text.trim(),
+      );
+      if (!mounted) return;
+      setState(() {
+        _working = false;
+        _outcome = 'Pack released — ${[
+          for (final e in pack.entries)
+            '${e.key.displayName}: ${e.value.released} of ${e.value.wanted}',
+        ].join(' · ')}';
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _working = false;
+          _error = _plain(e);
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Row(children: [
+        Icon(LucideIcons.triangleAlert, color: Color(0xFFDC2626), size: 20),
+        SizedBox(width: 8),
+        Text('Emergency release'),
+      ]),
+      content: SizedBox(
+        width: 480,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Universal blood, without a crossmatch. O negative red cells '
+                'or AB plasma only, and never RhD positive to a woman of '
+                'childbearing potential. The crossmatch is done afterwards.',
+                style: TextStyle(fontSize: 12, color: Colors.grey),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                key: const Key('er-patient'),
+                initialValue: _patient?.id,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                    labelText: 'Patient *',
+                    border: OutlineInputBorder(),
+                    isDense: true),
+                items: [
+                  for (final p in _patients)
+                    DropdownMenuItem(
+                        value: p.id,
+                        child: Text(p.name, overflow: TextOverflow.ellipsis)),
+                ],
+                onChanged: (v) => setState(
+                    () => _patient = _patients.firstWhere((p) => p.id == v)),
+              ),
+              const SizedBox(height: 10),
+              Row(children: [
+                Expanded(
+                  flex: 2,
+                  child: DropdownButtonFormField<BloodComponent>(
+                    key: const Key('er-component'),
+                    initialValue: _component,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                        labelText: 'Component',
+                        border: OutlineInputBorder(),
+                        isDense: true),
+                    items: [
+                      for (final c in BloodComponent.values)
+                        DropdownMenuItem(
+                            value: c,
+                            child: Text(c.displayName,
+                                overflow: TextOverflow.ellipsis)),
+                    ],
+                    onChanged: (v) => setState(() => _component = v ?? _component),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: DropdownButtonFormField<int>(
+                    key: const Key('er-count'),
+                    initialValue: _count,
+                    decoration: const InputDecoration(
+                        labelText: 'Units',
+                        border: OutlineInputBorder(),
+                        isDense: true),
+                    items: [
+                      for (final n in const [1, 2, 4, 6])
+                        DropdownMenuItem(value: n, child: Text('$n')),
+                    ],
+                    onChanged: (v) => setState(() => _count = v ?? _count),
+                  ),
+                ),
+              ]),
+              const SizedBox(height: 10),
+              TextField(
+                key: const Key('er-reason'),
+                controller: _reason,
+                decoration: const InputDecoration(
+                    labelText: 'Why *',
+                    hintText: 'e.g. class IV shock, no time to crossmatch',
+                    border: OutlineInputBorder(),
+                    isDense: true),
+              ),
+              if (_outcome != null) ...[
+                const SizedBox(height: 12),
+                Container(
+                  key: const Key('er-outcome'),
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF0D9488).withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(_outcome!, style: const TextStyle(fontSize: 12)),
+                ),
+              ],
+              if (_error != null) ...[
+                const SizedBox(height: 10),
+                Text(_error!,
+                    key: const Key('er-error'),
+                    style:
+                        const TextStyle(color: Color(0xFFDC2626), fontSize: 12)),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+            onPressed: _working ? null : () => Navigator.of(context).pop(),
+            child: const Text('Close')),
+        OutlinedButton(
+          key: const Key('er-mtp'),
+          onPressed: _working ? null : _activateMtp,
+          child: const Text('Activate MTP'),
+        ),
+        FilledButton(
+          key: const Key('er-release'),
+          style: FilledButton.styleFrom(backgroundColor: const Color(0xFFDC2626)),
+          onPressed: _working ? null : _release,
+          child: Text(_working ? 'Releasing…' : 'Release'),
+        ),
+      ],
+    );
+  }
+}

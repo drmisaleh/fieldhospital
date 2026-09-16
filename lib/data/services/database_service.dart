@@ -403,6 +403,32 @@ abstract class DatabaseService {
 
   // --- The bedside interlock (docs/blood-bank-design.md phase 4) ---
 
+  // --- Emergency release (docs/blood-bank-design.md phase 5) ---
+
+  /// Issues universal units without a crossmatch, and never blocks: a patient
+  /// bleeding out cannot wait 45 minutes, and uncrossmatched O negative is
+  /// correct practice rather than a workaround.
+  ///
+  /// Returns the units it could find, which may be fewer than [count] or
+  /// none. Red cells are O negative, falling back to O positive only for
+  /// someone who cannot be sensitised by it - never for a woman of
+  /// childbearing potential, whatever the hurry. Platelets have no universal
+  /// group, so nothing goes out blind.
+  Future<List<String>> emergencyRelease({
+    required String patientId,
+    required BloodComponent component,
+    required int count,
+    required String reason,
+  });
+
+  /// Releases one massive-transfusion pack in the configured ratio. Reports
+  /// what each component actually yielded, so a shortfall is visible rather
+  /// than silent.
+  Future<Map<BloodComponent, ({int released, int wanted})>> activateMtp({
+    required String patientId,
+    required String reason,
+  });
+
   /// Why this unit may not be hung for this patient, or null when it may.
   ///
   /// The same five checks the server runs inside record_transfusion_event, so
@@ -4138,6 +4164,95 @@ class MockDatabaseService implements DatabaseService {
       'issuedAt': null,
     }));
     return BloodUnitStatus.available;
+  }
+
+  /// Mirrors emergency_candidates(): universal for the component, and never
+  /// RhD positive to anyone who could be sensitised by it.
+  List<BloodUnit> _emergencyCandidates(
+      BloodComponent component, String patientId) {
+    final now = DateTime.now();
+    final childbearing = _childbearing(patientId);
+    final matches = [
+      for (final u in _bloodUnits)
+        if (u.status == BloodUnitStatus.available &&
+            !u.expiredAt(now) &&
+            u.screeningComplete &&
+            u.component == component &&
+            switch (component) {
+              BloodComponent.prbc || BloodComponent.wholeBlood =>
+                u.abo == AboGroup.o &&
+                    (u.rh == RhD.negative || !childbearing),
+              BloodComponent.ffp ||
+              BloodComponent.cryoprecipitate =>
+                u.abo == AboGroup.ab,
+              BloodComponent.platelets => false,
+            })
+          u,
+    ];
+    // O negative first, then soonest to expire.
+    matches.sort((a, b) {
+      if ((a.rh == RhD.negative) != (b.rh == RhD.negative)) {
+        return a.rh == RhD.negative ? -1 : 1;
+      }
+      return a.useBy.compareTo(b.useBy);
+    });
+    return matches;
+  }
+
+  @override
+  Future<List<String>> emergencyRelease({
+    required String patientId,
+    required BloodComponent component,
+    required int count,
+    required String reason,
+  }) async {
+    await Future.delayed(const Duration(milliseconds: 150));
+    if (reason.trim().isEmpty) {
+      throw StateError('Say why blood is being released uncrossmatched.');
+    }
+    if (count < 1) {
+      throw StateError('Say how many units are needed.');
+    }
+    if (!_patients.any((p) => p.id == patientId)) {
+      throw StateError('Patient $patientId was not found.');
+    }
+    final taken = _emergencyCandidates(component, patientId).take(count);
+    final ids = <String>[];
+    for (final unit in taken) {
+      _setUnit(BloodUnit.fromMap({
+        ..._held(unit, BloodUnitStatus.issued, patientId).toMap(),
+        'releasedUncrossmatched': true,
+      }));
+      ids.add(unit.id);
+    }
+    return ids;
+  }
+
+  @override
+  Future<Map<BloodComponent, ({int released, int wanted})>> activateMtp({
+    required String patientId,
+    required String reason,
+  }) async {
+    if (reason.trim().isEmpty) {
+      throw StateError('Say why the protocol is being activated.');
+    }
+    // The seeded 1:1:1 pack of blood_mtp_ratios.
+    const pack = {
+      BloodComponent.prbc: 4,
+      BloodComponent.ffp: 4,
+      BloodComponent.platelets: 4,
+    };
+    final result = <BloodComponent, ({int released, int wanted})>{};
+    for (final entry in pack.entries) {
+      final ids = await emergencyRelease(
+        patientId: patientId,
+        component: entry.key,
+        count: entry.value,
+        reason: 'MTP: $reason',
+      );
+      result[entry.key] = (released: ids.length, wanted: entry.value);
+    }
+    return result;
   }
 
   @override

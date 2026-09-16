@@ -58,6 +58,20 @@ class _BloodBankPortalTabState extends State<BloodBankPortalTab> {
                   child: Text('Blood Bank',
                       style: theme.textTheme.headlineMedium),
                 ),
+                OutlinedButton.icon(
+                  key: const Key('bb-emergency'),
+                  onPressed: () => showDialog<void>(
+                    context: context,
+                    builder: (_) => const EmergencyReleaseDialog(),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: const Color(0xFFDC2626),
+                    side: const BorderSide(color: Color(0xFFDC2626)),
+                  ),
+                  icon: const Icon(LucideIcons.triangleAlert, size: 16),
+                  label: const Text('Emergency release'),
+                ),
+                const SizedBox(width: 8),
                 FilledButton.icon(
                   key: const Key('bb-receive'),
                   onPressed: _receiveUnit,

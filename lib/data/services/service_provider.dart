@@ -660,6 +660,26 @@ class DelegatingDatabaseService implements DatabaseService {
   Future<int> expireBloodUnits() => _sp.db.expireBloodUnits();
 
   @override
+  Future<List<String>> emergencyRelease({
+    required String patientId,
+    required BloodComponent component,
+    required int count,
+    required String reason,
+  }) =>
+      _sp.db.emergencyRelease(
+          patientId: patientId,
+          component: component,
+          count: count,
+          reason: reason);
+
+  @override
+  Future<Map<BloodComponent, ({int released, int wanted})>> activateMtp({
+    required String patientId,
+    required String reason,
+  }) =>
+      _sp.db.activateMtp(patientId: patientId, reason: reason);
+
+  @override
   Future<String?> transfusionStartRefusal({
     required String bloodUnitId,
     required String patientId,
