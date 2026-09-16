@@ -36,6 +36,10 @@ import 'medication_scheduler_service.dart';
 import '../../app/utils/app_datetime_utils.dart';
 import '../models/fluid_calculators.dart';
 import '../models/clinical_module.dart';
+import '../models/stoma_pathway.dart';
+import '../models/stoma_observation.dart';
+import '../models/stump_pathway.dart';
+import '../models/stump_observation.dart';
 
 /// Supabase/Postgres implementation of [DatabaseService].
 ///
@@ -1510,6 +1514,114 @@ class SupabaseDatabaseService implements DatabaseService {
   // ===========================================================================
   // Maternity: pregnancies, labour and the partograph (20260915700000)
   // ===========================================================================
+
+// --- Longitudinal pathways -------------------------------------------
+
+  List<StomaPathway> _stomaPathwayRows(List<Map<String, dynamic>> rows) => rows
+      .map((r) => StomaPathway.fromMap(_toModelMap(r), docId: r['id'] as String))
+      .toList()
+    ..sort((a, b) => b.creationDate.compareTo(a.creationDate));
+
+  @override
+  Stream<List<StomaPathway>> getStomaPathwaysForPatientStream(String patientId) => _db
+      .from('stoma_pathways')
+      .stream(primaryKey: ['id'])
+      .eq('patient_id', patientId)
+      .map(_stomaPathwayRows);
+
+  @override
+  Stream<List<StomaPathway>> getOpenStomaPathwaysStream() => _db
+      .from('stoma_pathways')
+      .stream(primaryKey: ['id'])
+      .map((rows) => _stomaPathwayRows(rows).where((p) => p.isOpen).toList());
+
+  @override
+  Future<String> addStomaPathway(StomaPathway pathway) async {
+    final row = _toRow(pathway.toMap(), drop: {'id'});
+    final inserted =
+        await _db.from('stoma_pathways').insert(row).select('id').single();
+    return inserted['id'] as String;
+  }
+
+  @override
+  Future<void> updateStomaPathway(StomaPathway pathway) async {
+    await _db
+        .from('stoma_pathways')
+        .update(_toRow(pathway.toMap(), drop: {'id'}))
+        .eq('id', pathway.id);
+  }
+
+  @override
+  Stream<List<StomaObservation>> getStomaObservationsStream(String pathwayId) => _db
+      .from('stoma_observations')
+      .stream(primaryKey: ['id'])
+      .eq('pathway_id', pathwayId)
+      .order('observed_at')
+      .map((rows) => rows
+          .map((r) =>
+              StomaObservation.fromMap(_toModelMap(r), docId: r['id'] as String))
+          .toList());
+
+  @override
+  Future<String> addStomaObservation(StomaObservation observation) async {
+    final row = _toRow(observation.toMap(), drop: {'id'});
+    final inserted =
+        await _db.from('stoma_observations').insert(row).select('id').single();
+    return inserted['id'] as String;
+  }
+
+  List<StumpPathway> _stumpPathwayRows(List<Map<String, dynamic>> rows) => rows
+      .map((r) => StumpPathway.fromMap(_toModelMap(r), docId: r['id'] as String))
+      .toList()
+    ..sort((a, b) => b.amputationDate.compareTo(a.amputationDate));
+
+  @override
+  Stream<List<StumpPathway>> getStumpPathwaysForPatientStream(String patientId) => _db
+      .from('stump_pathways')
+      .stream(primaryKey: ['id'])
+      .eq('patient_id', patientId)
+      .map(_stumpPathwayRows);
+
+  @override
+  Stream<List<StumpPathway>> getOpenStumpPathwaysStream() => _db
+      .from('stump_pathways')
+      .stream(primaryKey: ['id'])
+      .map((rows) => _stumpPathwayRows(rows).where((p) => p.isOpen).toList());
+
+  @override
+  Future<String> addStumpPathway(StumpPathway pathway) async {
+    final row = _toRow(pathway.toMap(), drop: {'id'});
+    final inserted =
+        await _db.from('stump_pathways').insert(row).select('id').single();
+    return inserted['id'] as String;
+  }
+
+  @override
+  Future<void> updateStumpPathway(StumpPathway pathway) async {
+    await _db
+        .from('stump_pathways')
+        .update(_toRow(pathway.toMap(), drop: {'id'}))
+        .eq('id', pathway.id);
+  }
+
+  @override
+  Stream<List<StumpObservation>> getStumpObservationsStream(String pathwayId) => _db
+      .from('stump_observations')
+      .stream(primaryKey: ['id'])
+      .eq('pathway_id', pathwayId)
+      .order('observed_at')
+      .map((rows) => rows
+          .map((r) =>
+              StumpObservation.fromMap(_toModelMap(r), docId: r['id'] as String))
+          .toList());
+
+  @override
+  Future<String> addStumpObservation(StumpObservation observation) async {
+    final row = _toRow(observation.toMap(), drop: {'id'});
+    final inserted =
+        await _db.from('stump_observations').insert(row).select('id').single();
+    return inserted['id'] as String;
+  }
 
   List<Pregnancy> _pregnancyRows(List<Map<String, dynamic>> rows) => rows
       .map((r) => Pregnancy.fromMap(_toModelMap(r), docId: r['id'] as String))

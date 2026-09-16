@@ -39,6 +39,10 @@ import '../models/drug_product.dart';
 import '../models/pharmacy_stock.dart';
 import '../models/stock_requisition.dart';
 import '../models/clinical_module.dart';
+import '../models/stoma_pathway.dart';
+import '../models/stoma_observation.dart';
+import '../models/stump_pathway.dart';
+import '../models/stump_observation.dart';
 
 class ServiceProvider extends GetxController {
   final RxBool isMockMode = false.obs;
@@ -267,6 +271,46 @@ class DelegatingDatabaseService implements DatabaseService {
   Future<void> setEncounterModules(
           String encounterId, List<ClinicalModule>? modules) =>
       _sp.db.setEncounterModules(encounterId, modules);
+
+  // --- Longitudinal pathways -------------------------------------------
+
+  @override
+  Stream<List<StomaPathway>> getStomaPathwaysForPatientStream(String patientId) =>
+      _sp.db.getStomaPathwaysForPatientStream(patientId);
+  @override
+  Stream<List<StomaPathway>> getOpenStomaPathwaysStream() =>
+      _sp.db.getOpenStomaPathwaysStream();
+  @override
+  Future<String> addStomaPathway(StomaPathway pathway) =>
+      _sp.db.addStomaPathway(pathway);
+  @override
+  Future<void> updateStomaPathway(StomaPathway pathway) =>
+      _sp.db.updateStomaPathway(pathway);
+  @override
+  Stream<List<StomaObservation>> getStomaObservationsStream(String pathwayId) =>
+      _sp.db.getStomaObservationsStream(pathwayId);
+  @override
+  Future<String> addStomaObservation(StomaObservation observation) =>
+      _sp.db.addStomaObservation(observation);
+
+  @override
+  Stream<List<StumpPathway>> getStumpPathwaysForPatientStream(String patientId) =>
+      _sp.db.getStumpPathwaysForPatientStream(patientId);
+  @override
+  Stream<List<StumpPathway>> getOpenStumpPathwaysStream() =>
+      _sp.db.getOpenStumpPathwaysStream();
+  @override
+  Future<String> addStumpPathway(StumpPathway pathway) =>
+      _sp.db.addStumpPathway(pathway);
+  @override
+  Future<void> updateStumpPathway(StumpPathway pathway) =>
+      _sp.db.updateStumpPathway(pathway);
+  @override
+  Stream<List<StumpObservation>> getStumpObservationsStream(String pathwayId) =>
+      _sp.db.getStumpObservationsStream(pathwayId);
+  @override
+  Future<String> addStumpObservation(StumpObservation observation) =>
+      _sp.db.addStumpObservation(observation);
 
   @override
   Future<void> deleteEncounter(String encounterId) =>

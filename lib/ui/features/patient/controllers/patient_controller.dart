@@ -23,6 +23,8 @@ import 'patient_session_controller.dart';
 import 'patient_session_registry.dart';
 import '../../../../data/models/fluid_calculators.dart';
 import '../../../../data/models/clinical_module.dart';
+import '../../../../data/models/stoma_pathway.dart';
+import '../../../../data/models/stump_pathway.dart';
 
 class PatientController extends GetxController {
   final PatientRepository _patientRepo;
@@ -85,6 +87,14 @@ class PatientController extends GetxController {
 
   /// Every labour still open: the labour board and the "in labour" chips.
   final RxList<LabourRecord> openLabours = <LabourRecord>[].obs;
+
+  /// Every stoma still waiting to be closed, and every residual limb still
+  /// being worked on - hospital-wide, the way pregnancies and labours are.
+  ///
+  /// These two lists ARE the takedown and prosthetic waiting lists. A portal
+  /// view over them needs no new plumbing.
+  final RxList<StomaPathway> openStomaPathways = <StomaPathway>[].obs;
+  final RxList<StumpPathway> openStumpPathways = <StumpPathway>[].obs;
 
   MaternityStatus? maternityStatusFor(String patientId) =>
       MaternityStatus.of(patientId, currentPregnancies, openLabours, DateTime.now());
@@ -174,10 +184,26 @@ class PatientController extends GetxController {
       lineWindowFits: serviceLines
           .any((l) => l.hasCapability(module) && l.suggests(patient)),
       hasCurrentPregnancy: hasCurrentPregnancy(patient.id),
-      hasOpenStomaPathway: false,
-      hasOpenStumpPathway: false,
+      hasOpenStomaPathway:
+          openStomaPathways.any((p) => p.patientId == patient.id),
+      hasOpenStumpPathway:
+          openStumpPathways.any((p) => p.patientId == patient.id),
     );
   }
+
+  /// The open pathways [module] is a lens onto, most recently opened first.
+  ///
+  /// Empty when the patient has none, which is what the tab's "start a
+  /// pathway" state is for. More than one is normal rather than exceptional -
+  /// a bilateral amputee has two - so this returns a list and the tab asks
+  /// which.
+  List<StomaPathway> openStomaPathwaysFor(String patientId) =>
+      openStomaPathways.where((p) => p.patientId == patientId).toList()
+        ..sort((a, b) => b.creationDate.compareTo(a.creationDate));
+
+  List<StumpPathway> openStumpPathwaysFor(String patientId) =>
+      openStumpPathways.where((p) => p.patientId == patientId).toList()
+        ..sort((a, b) => b.amputationDate.compareTo(a.amputationDate));
 
   void dismissModuleSuggestion(String encounterId, ClinicalModule module) {
     dismissedModuleSuggestions.add(_suggestionKey(encounterId, module));
@@ -272,6 +298,8 @@ class PatientController extends GetxController {
     erRooms.bindStream(_patientRepo.getErRoomsStream());
     currentPregnancies.bindStream(_patientRepo.getCurrentPregnanciesStream());
     openLabours.bindStream(_patientRepo.getOpenLabourRecordsStream());
+    openStomaPathways.bindStream(_patientRepo.getOpenStomaPathwaysStream());
+    openStumpPathways.bindStream(_patientRepo.getOpenStumpPathwaysStream());
     fluidProducts.bindStream(_patientRepo.getFluidProductsStream());
     drugProducts.bindStream(_patientRepo.getDrugProductsStream());
   }

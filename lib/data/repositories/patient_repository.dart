@@ -14,6 +14,10 @@ import '../services/database_service.dart';
 import '../models/fluid_record.dart';
 import '../models/fluid_calculators.dart';
 import '../models/clinical_module.dart';
+import '../models/stoma_pathway.dart';
+import '../models/stoma_observation.dart';
+import '../models/stump_pathway.dart';
+import '../models/stump_observation.dart';
 
 class PatientRepository {
   final DatabaseService _db;
@@ -58,6 +62,34 @@ class PatientRepository {
       String encounterId, List<ClinicalModule>? modules) {
     return _db.setEncounterModules(encounterId, modules);
   }
+
+  // --- Longitudinal pathways -------------------------------------------
+
+  Stream<List<StomaPathway>> getStomaPathwaysForPatientStream(String patientId) =>
+      _db.getStomaPathwaysForPatientStream(patientId);
+  Stream<List<StomaPathway>> getOpenStomaPathwaysStream() =>
+      _db.getOpenStomaPathwaysStream();
+  Future<String> addStomaPathway(StomaPathway pathway) =>
+      _db.addStomaPathway(pathway);
+  Future<void> updateStomaPathway(StomaPathway pathway) =>
+      _db.updateStomaPathway(pathway);
+  Stream<List<StomaObservation>> getStomaObservationsStream(String pathwayId) =>
+      _db.getStomaObservationsStream(pathwayId);
+  Future<String> addStomaObservation(StomaObservation observation) =>
+      _db.addStomaObservation(observation);
+
+  Stream<List<StumpPathway>> getStumpPathwaysForPatientStream(String patientId) =>
+      _db.getStumpPathwaysForPatientStream(patientId);
+  Stream<List<StumpPathway>> getOpenStumpPathwaysStream() =>
+      _db.getOpenStumpPathwaysStream();
+  Future<String> addStumpPathway(StumpPathway pathway) =>
+      _db.addStumpPathway(pathway);
+  Future<void> updateStumpPathway(StumpPathway pathway) =>
+      _db.updateStumpPathway(pathway);
+  Stream<List<StumpObservation>> getStumpObservationsStream(String pathwayId) =>
+      _db.getStumpObservationsStream(pathwayId);
+  Future<String> addStumpObservation(StumpObservation observation) =>
+      _db.addStumpObservation(observation);
 
   Future<void> deleteEncounter(String encounterId) {
     return _db.deleteEncounter(encounterId);

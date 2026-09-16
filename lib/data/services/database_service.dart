@@ -35,6 +35,10 @@ import '../models/stock_requisition.dart';
 import '../../app/utils/app_datetime_utils.dart';
 import '../models/fluid_calculators.dart';
 import '../models/clinical_module.dart';
+import '../models/stoma_pathway.dart';
+import '../models/stoma_observation.dart';
+import '../models/stump_pathway.dart';
+import '../models/stump_observation.dart';
 
 abstract class DatabaseService {
   Stream<List<Patient>> getPatientsStream();
@@ -171,6 +175,27 @@ abstract class DatabaseService {
   Stream<List<Pregnancy>> getCurrentPregnanciesStream();
   Future<String> addPregnancy(Pregnancy pregnancy);
   Future<void> updatePregnancy(Pregnancy pregnancy);
+
+
+  // --- Longitudinal pathways -------------------------------------------
+  //
+  // Patient-scoped like a pregnancy: a stoma or a residual limb outlives
+  // every encounter it is seen at. The "open" streams are hospital-wide and
+  // double as the takedown and prosthetic waiting lists.
+
+  Stream<List<StomaPathway>> getStomaPathwaysForPatientStream(String patientId);
+  Stream<List<StomaPathway>> getOpenStomaPathwaysStream();
+  Future<String> addStomaPathway(StomaPathway pathway);
+  Future<void> updateStomaPathway(StomaPathway pathway);
+  Stream<List<StomaObservation>> getStomaObservationsStream(String pathwayId);
+  Future<String> addStomaObservation(StomaObservation observation);
+
+  Stream<List<StumpPathway>> getStumpPathwaysForPatientStream(String patientId);
+  Stream<List<StumpPathway>> getOpenStumpPathwaysStream();
+  Future<String> addStumpPathway(StumpPathway pathway);
+  Future<void> updateStumpPathway(StumpPathway pathway);
+  Stream<List<StumpObservation>> getStumpObservationsStream(String pathwayId);
+  Future<String> addStumpObservation(StumpObservation observation);
 
   Stream<List<LabourRecord>> getLabourRecordsForPatientStream(String patientId);
   Future<String> addLabourRecord(LabourRecord record);
@@ -3128,6 +3153,115 @@ class MockDatabaseService implements DatabaseService {
   @override
   Stream<List<Pregnancy>> getCurrentPregnanciesStream() =>
       _watchWhere(_pregnancies, (p) => p.status != PregnancyStatus.ended);
+
+  // --- Longitudinal pathways -------------------------------------------
+
+  final RxList<StomaPathway> _stomaPathways = <StomaPathway>[].obs;
+  final RxList<StomaObservation> _stomaObservations = <StomaObservation>[].obs;
+  final RxList<StumpPathway> _stumpPathways = <StumpPathway>[].obs;
+  final RxList<StumpObservation> _stumpObservations = <StumpObservation>[].obs;
+
+  @override
+  Stream<List<StomaPathway>> getStomaPathwaysForPatientStream(String patientId) async* {
+    List<StomaPathway> forPatient() =>
+        _stomaPathways.where((p) => p.patientId == patientId).toList();
+    yield forPatient();
+    await for (final _ in _stomaPathways.stream) {
+      yield forPatient();
+    }
+  }
+
+  @override
+  Stream<List<StomaPathway>> getOpenStomaPathwaysStream() async* {
+    List<StomaPathway> open() => _stomaPathways.where((p) => p.isOpen).toList();
+    yield open();
+    await for (final _ in _stomaPathways.stream) {
+      yield open();
+    }
+  }
+
+  @override
+  Future<String> addStomaPathway(StomaPathway pathway) async {
+    final id = pathway.id.isEmpty ? _mockId('stoma') : pathway.id;
+    _stomaPathways.add(pathway.copyWith(id: id));
+    return id;
+  }
+
+  @override
+  Future<void> updateStomaPathway(StomaPathway pathway) async {
+    final idx = _stomaPathways.indexWhere((p) => p.id == pathway.id);
+    if (idx != -1) _stomaPathways[idx] = pathway;
+  }
+
+  @override
+  Stream<List<StomaObservation>> getStomaObservationsStream(String pathwayId) async* {
+    List<StomaObservation> forPathway() => _stomaObservations
+        .where((o) => o.pathwayId == pathwayId)
+        .toList()
+      ..sort((a, b) => a.observedAt.compareTo(b.observedAt));
+    yield forPathway();
+    await for (final _ in _stomaObservations.stream) {
+      yield forPathway();
+    }
+  }
+
+  @override
+  Future<String> addStomaObservation(StomaObservation observation) async {
+    final id = observation.id.isEmpty ? _mockId('stoma_obs') : observation.id;
+    _stomaObservations.add(observation.copyWith(id: id));
+    return id;
+  }
+
+  @override
+  Stream<List<StumpPathway>> getStumpPathwaysForPatientStream(String patientId) async* {
+    List<StumpPathway> forPatient() =>
+        _stumpPathways.where((p) => p.patientId == patientId).toList();
+    yield forPatient();
+    await for (final _ in _stumpPathways.stream) {
+      yield forPatient();
+    }
+  }
+
+  @override
+  Stream<List<StumpPathway>> getOpenStumpPathwaysStream() async* {
+    List<StumpPathway> open() => _stumpPathways.where((p) => p.isOpen).toList();
+    yield open();
+    await for (final _ in _stumpPathways.stream) {
+      yield open();
+    }
+  }
+
+  @override
+  Future<String> addStumpPathway(StumpPathway pathway) async {
+    final id = pathway.id.isEmpty ? _mockId('stump') : pathway.id;
+    _stumpPathways.add(pathway.copyWith(id: id));
+    return id;
+  }
+
+  @override
+  Future<void> updateStumpPathway(StumpPathway pathway) async {
+    final idx = _stumpPathways.indexWhere((p) => p.id == pathway.id);
+    if (idx != -1) _stumpPathways[idx] = pathway;
+  }
+
+  @override
+  Stream<List<StumpObservation>> getStumpObservationsStream(String pathwayId) async* {
+    List<StumpObservation> forPathway() => _stumpObservations
+        .where((o) => o.pathwayId == pathwayId)
+        .toList()
+      ..sort((a, b) => a.observedAt.compareTo(b.observedAt));
+    yield forPathway();
+    await for (final _ in _stumpObservations.stream) {
+      yield forPathway();
+    }
+  }
+
+  @override
+  Future<String> addStumpObservation(StumpObservation observation) async {
+    final id = observation.id.isEmpty ? _mockId('stump_obs') : observation.id;
+    _stumpObservations.add(observation.copyWith(id: id));
+    return id;
+  }
 
   @override
   Future<String> addPregnancy(Pregnancy pregnancy) async {
