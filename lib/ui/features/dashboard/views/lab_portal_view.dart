@@ -10,6 +10,7 @@ import '../../patient/controllers/patient_controller.dart';
 import '../../../../data/models/lab_worklist.dart';
 import '../../../../data/services/database_service.dart';
 import '../../bloodbank/widgets/blood_group_dialog.dart';
+import '../widgets/lab_batch_entry.dart';
 import '../../../../app/routes/app_routes.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../../../app/routes/app_links.dart';
@@ -32,6 +33,9 @@ class _LabPortalTabState extends State<LabPortalTab> {
   PortalViewScope viewScope = PortalViewScope.allPending;
   PortalStatusFilter statusFilter = PortalStatusFilter.both;
   LabWorklistFilter worklistFilter = LabWorklistFilter.all;
+
+  /// One request at a time, or a run of them.
+  bool batchEntry = false;
   DateTime selectedDate = DateTime.now();
   final TextEditingController _searchCtrl = TextEditingController();
   String _searchQuery = '';
@@ -319,6 +323,26 @@ class _LabPortalTabState extends State<LabPortalTab> {
               ),
             ),
             const SizedBox(height: 12),
+
+            SegmentedButton<bool>(
+              key: const Key('lab-mode'),
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(value: false, label: Text('Requests')),
+                ButtonSegment(value: true, label: Text('Batch entry')),
+              ],
+              selected: {batchEntry},
+              onSelectionChanged: (v) => setState(() => batchEntry = v.first),
+            ),
+            const SizedBox(height: 16),
+
+            if (batchEntry)
+              LabBatchEntry(
+                items: displayOrders,
+                onSaid: (message, {bool isError = false}) =>
+                    _say(message, isError: isError),
+              )
+            else ...[
 
             // Filter chips. These narrow what the scope and status filters
             // have already chosen — a STAT crossmatch is found here, not by
@@ -811,6 +835,7 @@ class _LabPortalTabState extends State<LabPortalTab> {
                 );
               }),
             ),
+            ],
           ],
         ),
       );

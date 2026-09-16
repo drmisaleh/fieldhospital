@@ -1,0 +1,127 @@
+import 'clinical_action_models.dart';
+import 'lab_worklist.dart';
+
+// Entering a run of results at once.
+//
+// The portal opens one request at a time: tap, fill a form, save, go back,
+// tap the next. A bench runs twenty CBCs together on an analyser and gets
+// twenty results at once, so the technician makes twenty round trips for one
+// run of work - and does it when the laboratory is busiest, which is the
+// whole reason the run was batched.
+//
+// The stage a specimen has reached is shown but never enforced. A laboratory
+// that does not use the collected and sent steps would otherwise find batch
+// entry empty, and the technician holding the tube should not be told they
+// cannot record a result because nobody pressed a button.
+
+/// One patient's line in a batch: their request, and what is already recorded
+/// for this test.
+class LabBatchRow {
+  final LabWorklistItem item;
+  final String test;
+
+  const LabBatchRow({required this.item, required this.test});
+
+  String get patientName => item.patientName;
+  LabSpecimenStage get stage => item.stage;
+
+  /// What has already been entered for this test, if anything. A batch that
+  /// re-runs a test shows the previous value rather than hiding it.
+  String? get existing {
+    final value = item.request.testResults[test];
+    return (value == null || value.trim().isEmpty) ? null : value;
+  }
+}
+
+class LabBatch {
+  LabBatch._();
+
+  /// Every test with outstanding requests, and the requests awaiting it,
+  /// commonest first - the bench picks the biggest run.
+  ///
+  /// Within a test, the same order the worklist uses: priority, then the
+  /// longest wait, so a STAT sample does not sit at the bottom of a batch.
+  static Map<String, List<LabBatchRow>> pendingByTest(
+    Iterable<LabWorklistItem> items,
+  ) {
+    final byTest = <String, List<LabBatchRow>>{};
+    for (final item in items) {
+      if (item.isCompleted) continue;
+      for (final test in item.request.tests) {
+        final name = test.trim();
+        if (name.isEmpty) continue;
+        byTest
+            .putIfAbsent(name, () => [])
+            .add(LabBatchRow(item: item, test: name));
+      }
+    }
+    final ordered = byTest.entries.toList()
+      ..sort((a, b) {
+        final byCount = b.value.length.compareTo(a.value.length);
+        return byCount != 0 ? byCount : a.key.compareTo(b.key);
+      });
+    return {for (final e in ordered) e.key: e.value};
+  }
+
+  /// Whether every test on [order] now has a value.
+  static bool hasEveryResult(LabActionOrder order) =>
+      order.tests.isNotEmpty &&
+      order.tests.every((t) {
+        final value = order.testResults[t.trim()];
+        return value != null && value.trim().isNotEmpty;
+      });
+
+  /// [order] with [value] recorded against [test].
+  ///
+  /// A request may carry several tests and a batch fills one of them, so the
+  /// request is only completed once the last one is in. Filling the last test
+  /// of a request closes it; filling one of three leaves it on the worklist
+  /// with the others still outstanding.
+  static LabActionOrder withResult(
+    LabActionOrder order,
+    String test,
+    String value, {
+    DateTime? now,
+  }) {
+    final at = now ?? DateTime.now();
+    final trimmed = value.trim();
+    final results = Map<String, String>.from(order.testResults);
+    if (trimmed.isEmpty) {
+      results.remove(test.trim());
+    } else {
+      results[test.trim()] = trimmed;
+    }
+    final updated = order.copyWith(
+      testResults: results,
+      updatedAt: at,
+    );
+    return hasEveryResult(updated)
+        ? updated.copyWith(status: 'completed', completedAt: at)
+        : updated;
+  }
+
+  /// [entries] applied to the requests they belong to, one updated request
+  /// per request touched - a request appearing twice in a batch, because it
+  /// asked for two of the tests being run, is updated once with both.
+  ///
+  /// Blank entries are skipped rather than written as empty results.
+  static List<LabActionOrder> apply(
+    Map<LabBatchRow, String> entries, {
+    DateTime? now,
+  }) {
+    final at = now ?? DateTime.now();
+    final byRequest = <String, LabActionOrder>{};
+    for (final entry in entries.entries) {
+      final value = entry.value.trim();
+      if (value.isEmpty) continue;
+      final id = entry.key.item.request.id;
+      byRequest[id] = withResult(
+        byRequest[id] ?? entry.key.item.request,
+        entry.key.test,
+        value,
+        now: at,
+      );
+    }
+    return byRequest.values.toList();
+  }
+}
