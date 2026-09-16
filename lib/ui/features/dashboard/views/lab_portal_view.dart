@@ -7,8 +7,7 @@ import 'package:board_datetime_picker/board_datetime_picker.dart';
 
 import '../controllers/dashboard_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
-import '../../../../data/models/clinical_service.dart';
-import '../../../../data/models/clinical_action_models.dart';
+import '../../../../data/models/lab_worklist.dart';
 import '../../../../app/routes/app_routes.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../../../app/routes/app_links.dart';
@@ -30,6 +29,7 @@ class _LabPortalTabState extends State<LabPortalTab> {
 
   PortalViewScope viewScope = PortalViewScope.allPending;
   PortalStatusFilter statusFilter = PortalStatusFilter.both;
+  LabWorklistFilter worklistFilter = LabWorklistFilter.all;
   DateTime selectedDate = DateTime.now();
   final TextEditingController _searchCtrl = TextEditingController();
   String _searchQuery = '';
@@ -63,6 +63,9 @@ class _LabPortalTabState extends State<LabPortalTab> {
           final parsed = DateTime.tryParse(queryParams['date']!);
           if (parsed != null) selectedDate = parsed;
         }
+        if (queryParams.containsKey('filter')) {
+          worklistFilter = LabWorklistFilter.fromName(queryParams['filter']);
+        }
         if (queryParams.containsKey('q')) {
           _searchQuery = queryParams['q']!;
           _searchCtrl.text = _searchQuery;
@@ -78,6 +81,9 @@ class _LabPortalTabState extends State<LabPortalTab> {
         ? 'pending'
         : (statusFilter == PortalStatusFilter.completed ? 'completed' : 'both');
     params['date'] = DateFormat('yyyy-MM-dd').format(selectedDate);
+    if (worklistFilter != LabWorklistFilter.all) {
+      params['filter'] = worklistFilter.name;
+    }
     if (_searchQuery.isNotEmpty) {
       params['q'] = _searchQuery;
     }
@@ -109,7 +115,7 @@ class _LabPortalTabState extends State<LabPortalTab> {
 
   void _showSubmitResultsDialog(
     BuildContext context,
-    _LabOrderModel order,
+    LabWorklistItem order,
     dynamic patient,
   ) {
     if (patient == null) return;
@@ -130,38 +136,26 @@ class _LabPortalTabState extends State<LabPortalTab> {
     final isDark = theme.brightness == Brightness.dark;
 
     return Obx(() {
-      // 1. Gather all lab orders
-      final List<_LabOrderModel> allPendingOrders = [];
-      final List<_LabOrderModel> dateOrders = [];
-
-      for (final req in dashCtrl.allLabRequests) {
-        final enc = dashCtrl.allEncounters.firstWhereOrNull((e) => e.id == req.encounterId) ??
-            ClinicalService(
-              id: req.encounterId,
-              patientId: req.patientId,
-              type: ServiceType.opd,
-              timestamp: req.timestamp,
-            );
-        final order = _LabOrderModel(encounter: enc, request: req);
-        if (!req.isCompleted) {
-          allPendingOrders.add(order);
-        }
-
-        final reqDate = req.timestamp;
-        if (reqDate.year == selectedDate.year &&
-            reqDate.month == selectedDate.month &&
-            reqDate.day == selectedDate.day) {
-          dateOrders.add(order);
-        }
-      }
-
-      // Sort by request time descending (recent on top)
-      allPendingOrders.sort(
-        (a, b) => b.request.timestamp.compareTo(a.request.timestamp),
+      // 1. Build the worklist. Outstanding first, then by priority, and
+      // within a priority the longest wait leads: see LabWorklist.build.
+      final patientsById = {for (final p in patientCtrl.patients) p.id: p};
+      final worklist = LabWorklist.build(
+        requests: dashCtrl.allLabRequests,
+        patientNames: {for (final p in patientCtrl.patients) p.id: p.name},
+        encounters: dashCtrl.allEncounters,
       );
-      dateOrders.sort(
-        (a, b) => b.request.timestamp.compareTo(a.request.timestamp),
-      );
+
+      final allPendingOrders = [
+        for (final item in worklist)
+          if (!item.isCompleted) item,
+      ];
+      final dateOrders = [
+        for (final item in worklist)
+          if (item.request.timestamp.year == selectedDate.year &&
+              item.request.timestamp.month == selectedDate.month &&
+              item.request.timestamp.day == selectedDate.day)
+            item,
+      ];
 
       final int allPendingCount = allPendingOrders.length;
       final int dateTotalCount = dateOrders.length;
@@ -172,7 +166,7 @@ class _LabPortalTabState extends State<LabPortalTab> {
           .where((o) => o.request.isCompleted)
           .length;
 
-      final List<_LabOrderModel> displayOrders;
+      final List<LabWorklistItem> displayOrders;
       final String sectionTitle;
       final String emptySubtitle;
 
@@ -211,18 +205,14 @@ class _LabPortalTabState extends State<LabPortalTab> {
         }
       }
 
-      List<_LabOrderModel> finalOrders = displayOrders;
-      if (_searchQuery.isNotEmpty) {
-        final q = _searchQuery.toLowerCase();
-        finalOrders = displayOrders.where((o) {
-          final patient = patientCtrl.patients.firstWhereOrNull((p) => p.id == o.encounter.patientId);
-          final pName = patient?.name.toLowerCase() ?? '';
-          final icrc = o.encounter.icrcId?.toLowerCase() ?? '';
-          final tests = o.request.tests.join(' ').toLowerCase();
-
-          return pName.contains(q) || icrc.contains(q) || tests.contains(q);
-        }).toList();
-      }
+      // Chip counts are of what the scope and status filters left, so a
+      // chip says how much of the list in front of the technician it keeps.
+      final chipCounts = LabWorklist.counts(displayOrders);
+      final finalOrders = LabWorklist.apply(
+        displayOrders,
+        filter: worklistFilter,
+        query: _searchQuery,
+      );
 
       return SingleChildScrollView(
         padding: const EdgeInsets.all(24),
@@ -325,6 +315,59 @@ class _LabPortalTabState extends State<LabPortalTab> {
                   borderSide: BorderSide(color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0)),
                 ),
               ),
+            ),
+            const SizedBox(height: 12),
+
+            // Filter chips. These narrow what the scope and status filters
+            // have already chosen — a STAT crossmatch is found here, not by
+            // scrolling a list sorted only by time.
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: LabWorklistFilter.values.map((f) {
+                final count = chipCounts[f] ?? 0;
+                final isSelected = worklistFilter == f;
+                final color = switch (f) {
+                  LabWorklistFilter.urgent => const Color(0xFFEF4444),
+                  LabWorklistFilter.blood => const Color(0xFFB91C1C),
+                  LabWorklistFilter.overdue => const Color(0xFFF59E0B),
+                  LabWorklistFilter.all => const Color(0xFF0D9488),
+                };
+                return FilterChip(
+                  key: Key('lab-filter-${f.name}'),
+                  selected: isSelected,
+                  showCheckmark: false,
+                  label: Text(
+                    '${f.label} ($count)',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: isSelected
+                          ? FontWeight.bold
+                          : FontWeight.w500,
+                      color: isSelected ? color : Colors.grey,
+                    ),
+                  ),
+                  backgroundColor: isDark
+                      ? const Color(0xFF1E293B)
+                      : Colors.white,
+                  selectedColor: color.withValues(alpha: 0.12),
+                  side: BorderSide(
+                    color: isSelected
+                        ? color
+                        : (isDark
+                              ? const Color(0xFF334155)
+                              : const Color(0xFFE2E8F0)),
+                  ),
+                  onSelected: (_) {
+                    setState(() {
+                      worklistFilter = isSelected
+                          ? LabWorklistFilter.all
+                          : f;
+                    });
+                    _updateUrl();
+                  },
+                );
+              }).toList(),
             ),
             const Divider(height: 36),
 
@@ -439,10 +482,8 @@ class _LabPortalTabState extends State<LabPortalTab> {
               Column(
                 children: List.generate(finalOrders.length, (index) {
                   final order = finalOrders[index];
-                  final patient = patientCtrl.patients.firstWhereOrNull(
-                    (p) => p.id == order.encounter.patientId,
-                  );
-                  final isCompleted = order.request.isCompleted;
+                  final patient = patientsById[order.encounter.patientId];
+                  final isCompleted = order.isCompleted;
 
                   return RepaintBoundary(
                     key: ValueKey(order.request.id),
@@ -467,71 +508,63 @@ class _LabPortalTabState extends State<LabPortalTab> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Row(
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 4,
+                                  crossAxisAlignment:
+                                      WrapCrossAlignment.center,
                                   children: [
                                     Text(
-                                      patient?.name ?? 'Unknown Patient',
+                                      order.patientName,
                                       style: theme.textTheme.titleMedium
                                           ?.copyWith(
                                             fontWeight: FontWeight.bold,
                                           ),
                                     ),
-                                    const SizedBox(width: 8),
+                                    if (order.priorityLabel != null)
+                                      _buildPill(
+                                        order.priorityLabel!,
+                                        order.request.priority.color,
+                                        icon: LucideIcons.triangleAlert,
+                                      ),
+                                    if (order.isBloodBank)
+                                      _buildPill(
+                                        'Blood bank',
+                                        const Color(0xFFB91C1C),
+                                        icon: LucideIcons.droplet,
+                                      ),
                                     if (order.encounter.icrcId != null &&
                                         order.encounter.icrcId!.isNotEmpty)
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 8,
-                                          vertical: 2,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: const Color(
-                                            0xFF0D9488,
-                                          ).withValues(alpha: 0.1),
-                                          borderRadius: BorderRadius.circular(
-                                            6,
-                                          ),
-                                        ),
-                                        child: Text(
-                                          'ICRC: ${order.encounter.icrcId}',
-                                          style: const TextStyle(
-                                            color: Color(0xFF0D9488),
-                                            fontSize: 10,
-                                            fontWeight: FontWeight.bold,
-                                          ),
-                                        ),
+                                      _buildPill(
+                                        'ICRC: ${order.encounter.icrcId}',
+                                        const Color(0xFF0D9488),
                                       ),
                                   ],
                                 ),
                                 const SizedBox(height: 6),
-                                Row(
+                                Wrap(
+                                  spacing: 16,
+                                  runSpacing: 4,
+                                  crossAxisAlignment:
+                                      WrapCrossAlignment.center,
                                   children: [
-                                    const Icon(
+                                    _buildMeta(
                                       LucideIcons.clock,
-                                      size: 14,
-                                      color: Colors.grey,
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Text(
                                       'Requested: ${DateFormat(viewScope == PortalViewScope.allPending ? 'MMM dd, yyyy HH:mm' : 'HH:mm').format(order.request.timestamp)}',
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        color: Colors.grey,
-                                      ),
                                     ),
-                                    const SizedBox(width: 16),
-                                    const Icon(
+                                    if (!isCompleted)
+                                      _buildPill(
+                                        'Waiting ${order.waitedLabel}',
+                                        order.isOverdue
+                                            ? const Color(0xFFEF4444)
+                                            : const Color(0xFF64748B),
+                                        icon: order.isOverdue
+                                            ? LucideIcons.timerOff
+                                            : LucideIcons.timer,
+                                      ),
+                                    _buildMeta(
                                       LucideIcons.user,
-                                      size: 14,
-                                      color: Colors.grey,
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Text(
                                       'Created By: ${Get.isRegistered<AuthController>() ? Get.find<AuthController>().getUserName(order.encounter.createdBy) : (order.encounter.createdBy ?? "N/A")} (${order.encounter.type.displayName})',
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        color: Colors.grey,
-                                      ),
                                     ),
                                   ],
                                 ),
@@ -753,6 +786,47 @@ class _LabPortalTabState extends State<LabPortalTab> {
     });
   }
 
+  /// A small rounded label: priority, blood bank, ICRC id, the wait.
+  Widget _buildPill(String text, Color color, {IconData? icon}) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: color.withValues(alpha: 0.25)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: 11, color: color),
+            const SizedBox(width: 4),
+          ],
+          Text(
+            text,
+            style: TextStyle(
+              color: color,
+              fontSize: 10,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// One icon-and-text detail under the patient's name.
+  Widget _buildMeta(IconData icon, String text) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 14, color: Colors.grey),
+        const SizedBox(width: 6),
+        Text(text, style: const TextStyle(fontSize: 12, color: Colors.grey)),
+      ],
+    );
+  }
+
   Widget _buildMetricCard(
     ThemeData theme,
     bool isDark, {
@@ -838,11 +912,4 @@ class _LabPortalTabState extends State<LabPortalTab> {
       ),
     );
   }
-}
-
-class _LabOrderModel {
-  final ClinicalService encounter;
-  final LabActionOrder request;
-
-  _LabOrderModel({required this.encounter, required this.request});
 }
