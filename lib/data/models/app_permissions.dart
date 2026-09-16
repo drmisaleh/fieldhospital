@@ -81,6 +81,12 @@ class AppPermissions {
   /// being able to book them in or throw them away.
   static const manageBloodBank = 'manage_blood_bank';
 
+  /// Put a unit into a named patient's hands: issue, return, emergency
+  /// release, MTP. Separate from [manageBloodBank] so a facility that issues
+  /// from a ward fridge can grant it to nursing without also handing over the
+  /// power to book units in and discard them.
+  static const issueBlood = 'issue_blood';
+
   // --- Staffing & Duty Roster ---
   /// Build and edit rosters: create shifts, add departments, assign staff.
   static const manageRoster = 'manage_roster';
@@ -311,6 +317,14 @@ class AppPermissions {
       label: 'Manage Blood Bank',
       category: 'Blood Bank',
       description: 'Receive units, record screening, and discard',
+    ),
+    AppPermissionItem(
+      code: issueBlood,
+      label: 'Issue Blood',
+      category: 'Blood Bank',
+      description:
+          'Issue a crossmatched unit to a patient, take one back, and release '
+          'uncrossmatched blood in an emergency',
     ),
     AppPermissionItem(
       code: verifyMedicationOrder,
