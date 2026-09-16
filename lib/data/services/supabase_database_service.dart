@@ -1380,6 +1380,18 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
+  Future<String?> transfusionStartRefusal({
+    required String bloodUnitId,
+    required String patientId,
+  }) async {
+    final reason = await _pharmacyRpc('transfusion_start_refusal_reason', {
+      'p_blood_unit_id': bloodUnitId,
+      'p_patient_id': patientId,
+    });
+    return reason as String?;
+  }
+
+  @override
   Future<int> expireBloodUnits() async {
     final swept = await _pharmacyRpc('expire_blood_units', {});
     return (swept as num?)?.toInt() ?? 0;

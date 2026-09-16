@@ -401,6 +401,19 @@ abstract class DatabaseService {
   /// discarded outside it. Returns the status it ended in.
   Future<BloodUnitStatus> returnBloodUnit(String bloodUnitId, {String? reason});
 
+  // --- The bedside interlock (docs/blood-bank-design.md phase 4) ---
+
+  /// Why this unit may not be hung for this patient, or null when it may.
+  ///
+  /// The same five checks the server runs inside record_transfusion_event, so
+  /// the bedside can say what is wrong at the moment the unit is scanned
+  /// rather than after the nurse has filled in a form. This is a preview: the
+  /// server refuses regardless of what this returned.
+  Future<String?> transfusionStartRefusal({
+    required String bloodUnitId,
+    required String patientId,
+  });
+
   /// Receives [quantity] of a batch into [location], adding to the batch if
   /// it is already there. Returns the batch's id.
   Future<String> receiveStock({
@@ -4125,6 +4138,48 @@ class MockDatabaseService implements DatabaseService {
       'issuedAt': null,
     }));
     return BloodUnitStatus.available;
+  }
+
+  @override
+  Future<String?> transfusionStartRefusal({
+    required String bloodUnitId,
+    required String patientId,
+  }) async {
+    await Future.delayed(const Duration(milliseconds: 100));
+    final unit = _bloodUnits.firstWhereOrNull((u) => u.id == bloodUnitId);
+    if (unit == null) return 'That unit is not in the registry.';
+
+    // The same five checks as transfusion_start_refusal_reason(), in order.
+    if (unit.status != BloodUnitStatus.issued) {
+      return 'Unit ${unit.donationNumber} is '
+          '${unit.status.displayName.toLowerCase()}, not issued.';
+    }
+    if (unit.reservedForPatientId != patientId) {
+      return 'Unit ${unit.donationNumber} was issued for another patient.';
+    }
+    if (unit.expiredAt(DateTime.now())) {
+      return 'Unit ${unit.donationNumber} is past its use-by.';
+    }
+    if (!unit.screeningComplete) {
+      return 'Unit ${unit.donationNumber} has not completed screening.';
+    }
+
+    final group = _confirmedGroup(patientId);
+    if (group == null) {
+      return isUniversalFor(unit.component, unit.abo, unit.rh)
+          ? null
+          : 'This patient has no confirmed group (two agreeing samples are '
+              'needed), so only O negative red cells or AB plasma may be given.';
+    }
+    final decision = BloodCompatibility.check(
+      component: unit.component,
+      recipientAbo: group.abo,
+      recipientRh: group.rh,
+      donorAbo: unit.abo,
+      donorRh: unit.rh,
+      recipientChildbearing: _childbearing(patientId),
+    );
+    return decision.allowed ? null : decision.reason;
   }
 
   BloodUnit _copyWithScreening(

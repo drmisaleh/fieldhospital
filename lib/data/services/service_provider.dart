@@ -660,6 +660,14 @@ class DelegatingDatabaseService implements DatabaseService {
   Future<int> expireBloodUnits() => _sp.db.expireBloodUnits();
 
   @override
+  Future<String?> transfusionStartRefusal({
+    required String bloodUnitId,
+    required String patientId,
+  }) =>
+      _sp.db.transfusionStartRefusal(
+          bloodUnitId: bloodUnitId, patientId: patientId);
+
+  @override
   Stream<List<BloodGroupResult>> getBloodGroupsStream() =>
       _sp.db.getBloodGroupsStream();
 

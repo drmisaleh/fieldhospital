@@ -1691,6 +1691,10 @@ class MedicationAdministrationRecord {
   final double? bagVolumeMl;
   final String? lotNumber;
   final String? bloodUnitNumber;
+
+  /// The bag in the registry. A transfusion start is refused without it
+  /// (record_transfusion_event): a typed number is not enough.
+  final String? bloodUnitId;
   final String? lineSite;
   final String? device;
 
@@ -1724,6 +1728,7 @@ class MedicationAdministrationRecord {
     this.bagVolumeMl,
     this.lotNumber,
     this.bloodUnitNumber,
+    this.bloodUnitId,
     this.lineSite,
     this.device,
     this.isAmended = false,
@@ -1757,6 +1762,7 @@ class MedicationAdministrationRecord {
       'bagVolumeMl': bagVolumeMl,
       'lotNumber': lotNumber,
       'bloodUnitNumber': bloodUnitNumber,
+      'bloodUnitId': bloodUnitId,
       'lineSite': lineSite,
       'device': device,
       'isAmended': isAmended,
@@ -1791,6 +1797,7 @@ class MedicationAdministrationRecord {
       bagVolumeMl: (map['bagVolumeMl'] as num?)?.toDouble(),
       lotNumber: map['lotNumber']?.toString(),
       bloodUnitNumber: map['bloodUnitNumber']?.toString(),
+      bloodUnitId: map['bloodUnitId']?.toString(),
       lineSite: map['lineSite']?.toString(),
       device: map['device']?.toString(),
       isAmended: map['isAmended'] ?? false,
@@ -1839,6 +1846,7 @@ class MedicationAdministrationRecord {
       bagVolumeMl: bagVolumeMl,
       lotNumber: lotNumber,
       bloodUnitNumber: bloodUnitNumber,
+      bloodUnitId: bloodUnitId,
       lineSite: lineSite,
       device: device,
       isAmended: isAmended ?? this.isAmended,

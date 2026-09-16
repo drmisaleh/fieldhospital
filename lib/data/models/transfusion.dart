@@ -107,7 +107,12 @@ class TransfusionObservation {
   final String encounterId;
   final String medicationOrderId;
   final String? administrationId;
+  /// What was typed at the bedside. Historical: [bloodUnitId] is the
+  /// referent from 20260916700000 on.
   final String? unitNumber;
+
+  /// The bag itself. Null only on observations that predate the registry.
+  final String? bloodUnitId;
   final TransfusionTimepoint timepoint;
   final DateTime observedAt;
   final String? vitalsId;
@@ -123,6 +128,7 @@ class TransfusionObservation {
     required this.medicationOrderId,
     this.administrationId,
     this.unitNumber,
+    this.bloodUnitId,
     required this.timepoint,
     required this.observedAt,
     this.vitalsId,
@@ -139,6 +145,7 @@ class TransfusionObservation {
         'medicationOrderId': medicationOrderId,
         'administrationId': administrationId,
         'unitNumber': unitNumber,
+        'bloodUnitId': bloodUnitId,
         'timepoint': timepoint.name,
         'observedAt': AppDateTimeUtils.toUtcIsoRequired(observedAt),
         'vitalsId': vitalsId,
@@ -156,6 +163,7 @@ class TransfusionObservation {
       medicationOrderId: map['medicationOrderId']?.toString() ?? '',
       administrationId: map['administrationId']?.toString(),
       unitNumber: map['unitNumber']?.toString(),
+      bloodUnitId: map['bloodUnitId']?.toString(),
       timepoint: TransfusionTimepoint.fromString(map['timepoint']?.toString()),
       observedAt: AppDateTimeUtils.parseToLocalRequired(map['observedAt']),
       vitalsId: map['vitalsId']?.toString(),
