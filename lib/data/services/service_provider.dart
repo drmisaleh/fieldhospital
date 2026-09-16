@@ -44,6 +44,7 @@ import '../models/stoma_observation.dart';
 import '../models/stump_pathway.dart';
 import '../models/stump_observation.dart';
 import '../models/blood_unit.dart';
+import '../models/blood_compatibility.dart';
 
 class ServiceProvider extends GetxController {
   final RxBool isMockMode = false.obs;
@@ -657,6 +658,79 @@ class DelegatingDatabaseService implements DatabaseService {
 
   @override
   Future<int> expireBloodUnits() => _sp.db.expireBloodUnits();
+
+  @override
+  Stream<List<BloodGroupResult>> getBloodGroupsStream() =>
+      _sp.db.getBloodGroupsStream();
+
+  @override
+  Future<String> recordBloodGroup({
+    required String patientId,
+    required AboGroup abo,
+    required RhD rh,
+    required String specimenId,
+    bool antibodyScreenPositive = false,
+    String? antibodySpecificity,
+    String? notes,
+  }) =>
+      _sp.db.recordBloodGroup(
+        patientId: patientId,
+        abo: abo,
+        rh: rh,
+        specimenId: specimenId,
+        antibodyScreenPositive: antibodyScreenPositive,
+        antibodySpecificity: antibodySpecificity,
+        notes: notes,
+      );
+
+  @override
+  Stream<List<BloodCrossmatch>> getBloodCrossmatchesStream() =>
+      _sp.db.getBloodCrossmatchesStream();
+
+  @override
+  Future<void> reserveBloodUnit(String bloodUnitId, String patientId) =>
+      _sp.db.reserveBloodUnit(bloodUnitId, patientId);
+
+  @override
+  Future<void> releaseBloodUnit(String bloodUnitId, {String? reason}) =>
+      _sp.db.releaseBloodUnit(bloodUnitId, reason: reason);
+
+  @override
+  Future<String> recordCrossmatch({
+    required String bloodUnitId,
+    required String patientId,
+    required String specimenId,
+    required DateTime specimenCollectedAt,
+    required bool compatible,
+    String? method,
+    String? notes,
+  }) =>
+      _sp.db.recordCrossmatch(
+        bloodUnitId: bloodUnitId,
+        patientId: patientId,
+        specimenId: specimenId,
+        specimenCollectedAt: specimenCollectedAt,
+        compatible: compatible,
+        method: method,
+        notes: notes,
+      );
+
+  @override
+  Future<void> issueBloodUnit({
+    required String bloodUnitId,
+    required String patientId,
+    String? destination,
+  }) =>
+      _sp.db.issueBloodUnit(
+        bloodUnitId: bloodUnitId,
+        patientId: patientId,
+        destination: destination,
+      );
+
+  @override
+  Future<BloodUnitStatus> returnBloodUnit(String bloodUnitId,
+          {String? reason}) =>
+      _sp.db.returnBloodUnit(bloodUnitId, reason: reason);
 
   @override
   Stream<List<StockMovement>> getStockMovementsStream(List<String> stockItemIds) =>

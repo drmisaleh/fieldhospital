@@ -41,6 +41,7 @@ import '../models/stoma_observation.dart';
 import '../models/stump_pathway.dart';
 import '../models/stump_observation.dart';
 import '../models/blood_unit.dart';
+import '../models/blood_compatibility.dart';
 
 /// Supabase/Postgres implementation of [DatabaseService].
 ///
@@ -1272,6 +1273,110 @@ class SupabaseDatabaseService implements DatabaseService {
       'p_blood_unit_id': bloodUnitId,
       'p_reason': reason,
     });
+  }
+
+  @override
+  Stream<List<BloodGroupResult>> getBloodGroupsStream() {
+    return _db
+        .from('patient_blood_groups')
+        .stream(primaryKey: ['id'])
+        .map((rows) => [
+              for (final r in rows) BloodGroupResult.fromMap(_toModelMap(r)),
+            ]..sort((a, b) => b.determinedAt.compareTo(a.determinedAt)));
+  }
+
+  @override
+  Future<String> recordBloodGroup({
+    required String patientId,
+    required AboGroup abo,
+    required RhD rh,
+    required String specimenId,
+    bool antibodyScreenPositive = false,
+    String? antibodySpecificity,
+    String? notes,
+  }) async {
+    final id = await _pharmacyRpc('record_blood_group', {
+      'p_patient_id': patientId,
+      'p_abo': abo.name,
+      'p_rh': rh.name,
+      'p_specimen_id': specimenId,
+      'p_antibody_screen_positive': antibodyScreenPositive,
+      'p_antibody_specificity': antibodySpecificity,
+      'p_notes': notes,
+    });
+    return id as String;
+  }
+
+  @override
+  Stream<List<BloodCrossmatch>> getBloodCrossmatchesStream() {
+    return _db
+        .from('blood_crossmatches')
+        .stream(primaryKey: ['id'])
+        .map((rows) => [
+              for (final r in rows) BloodCrossmatch.fromMap(_toModelMap(r)),
+            ]..sort((a, b) => b.performedAt.compareTo(a.performedAt)));
+  }
+
+  @override
+  Future<void> reserveBloodUnit(String bloodUnitId, String patientId) async {
+    await _pharmacyRpc('reserve_blood_unit', {
+      'p_blood_unit_id': bloodUnitId,
+      'p_patient_id': patientId,
+    });
+  }
+
+  @override
+  Future<void> releaseBloodUnit(String bloodUnitId, {String? reason}) async {
+    await _pharmacyRpc('release_blood_unit', {
+      'p_blood_unit_id': bloodUnitId,
+      'p_reason': reason,
+    });
+  }
+
+  @override
+  Future<String> recordCrossmatch({
+    required String bloodUnitId,
+    required String patientId,
+    required String specimenId,
+    required DateTime specimenCollectedAt,
+    required bool compatible,
+    String? method,
+    String? notes,
+  }) async {
+    final id = await _pharmacyRpc('record_crossmatch', {
+      'p_blood_unit_id': bloodUnitId,
+      'p_patient_id': patientId,
+      'p_specimen_id': specimenId,
+      'p_specimen_collected_at':
+          AppDateTimeUtils.toUtcIsoRequired(specimenCollectedAt),
+      'p_compatible': compatible,
+      'p_method': method,
+      'p_notes': notes,
+    });
+    return id as String;
+  }
+
+  @override
+  Future<void> issueBloodUnit({
+    required String bloodUnitId,
+    required String patientId,
+    String? destination,
+  }) async {
+    await _pharmacyRpc('issue_blood_unit', {
+      'p_blood_unit_id': bloodUnitId,
+      'p_patient_id': patientId,
+      'p_destination': destination,
+    });
+  }
+
+  @override
+  Future<BloodUnitStatus> returnBloodUnit(String bloodUnitId,
+      {String? reason}) async {
+    final status = await _pharmacyRpc('return_blood_unit', {
+      'p_blood_unit_id': bloodUnitId,
+      'p_reason': reason,
+    });
+    return BloodUnitStatus.fromName(status as String?);
   }
 
   @override

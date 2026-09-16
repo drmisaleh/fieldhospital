@@ -24,6 +24,7 @@ import '../models/fluid_integration.dart';
 import '../models/fluid_mar.dart';
 import '../models/transfusion.dart';
 import '../models/blood_unit.dart';
+import '../models/blood_compatibility.dart';
 import '../models/roster_models.dart';
 import '../models/user_profile.dart';
 import '../models/roster_board.dart';
@@ -344,6 +345,61 @@ abstract class DatabaseService {
   /// runs this hourly where pg_cron is available; the portal calls it on open
   /// where it is not.
   Future<int> expireBloodUnits();
+
+  // --- Crossmatch and issue (docs/blood-bank-design.md phase 3) ---
+
+  /// Every ABO/RhD determination on file, newest first. The two-sample rule
+  /// (BloodCompatibility.confirm) is applied over these, not stored.
+  Stream<List<BloodGroupResult>> getBloodGroupsStream();
+
+  /// Records one determination, from one specimen. A second determination
+  /// from a specimen already grouped is refused: the rule needs an
+  /// independent draw, not a re-read of the same tube.
+  Future<String> recordBloodGroup({
+    required String patientId,
+    required AboGroup abo,
+    required RhD rh,
+    required String specimenId,
+    bool antibodyScreenPositive = false,
+    String? antibodySpecificity,
+    String? notes,
+  });
+
+  /// Every crossmatch, newest first.
+  Stream<List<BloodCrossmatch>> getBloodCrossmatchesStream();
+
+  /// Holds an available unit for a patient, before it is crossmatched.
+  Future<void> reserveBloodUnit(String bloodUnitId, String patientId);
+
+  /// Puts a held unit back on the shelf.
+  Future<void> releaseBloodUnit(String bloodUnitId, {String? reason});
+
+  /// Records a crossmatch. A compatible result holds the unit for the
+  /// patient; an incompatible one returns it to the shelf, because it is not
+  /// this patient's unit. Returns the crossmatch id.
+  Future<String> recordCrossmatch({
+    required String bloodUnitId,
+    required String patientId,
+    required String specimenId,
+    required DateTime specimenCollectedAt,
+    required bool compatible,
+    String? method,
+    String? notes,
+  });
+
+  /// Issues a crossmatched unit to the patient it is held for. Throws, with a
+  /// reason the blood bank can act on, unless all five checks pass: held for
+  /// this patient and crossmatched, in date, screened, on a specimen that is
+  /// still valid, and compatible with the patient's confirmed group.
+  Future<void> issueBloodUnit({
+    required String bloodUnitId,
+    required String patientId,
+    String? destination,
+  });
+
+  /// Returns an issued unit. Back on the shelf inside the 30-minute window,
+  /// discarded outside it. Returns the status it ended in.
+  Future<BloodUnitStatus> returnBloodUnit(String bloodUnitId, {String? reason});
 
   /// Receives [quantity] of a batch into [location], adding to the batch if
   /// it is already there. Returns the batch's id.
@@ -3776,6 +3832,299 @@ class MockDatabaseService implements DatabaseService {
     }
     if (swept > 0) _bloodUnits.refresh();
     return swept;
+  }
+
+  // --- Crossmatch and issue ---
+  final RxList<BloodGroupResult> _bloodGroups = <BloodGroupResult>[].obs;
+  final RxList<BloodCrossmatch> _crossmatches = <BloodCrossmatch>[].obs;
+
+  @override
+  Stream<List<BloodGroupResult>> getBloodGroupsStream() async* {
+    yield [..._bloodGroups];
+    await for (final _ in _bloodGroups.stream) {
+      yield [..._bloodGroups];
+    }
+  }
+
+  @override
+  Future<String> recordBloodGroup({
+    required String patientId,
+    required AboGroup abo,
+    required RhD rh,
+    required String specimenId,
+    bool antibodyScreenPositive = false,
+    String? antibodySpecificity,
+    String? notes,
+  }) async {
+    await Future.delayed(const Duration(milliseconds: 150));
+    final specimen = specimenId.trim();
+    if (specimen.isEmpty) {
+      throw StateError('Name the specimen this group came from.');
+    }
+    if (_bloodGroups.any((g) =>
+        g.patientId == patientId &&
+        g.specimenId.trim().toLowerCase() == specimen.toLowerCase())) {
+      throw StateError(
+        'Specimen $specimen has already been grouped. '
+        'The second sample must be an independent draw.',
+      );
+    }
+    final id = 'bg_${DateTime.now().microsecondsSinceEpoch}';
+    _bloodGroups.add(BloodGroupResult(
+      id: id,
+      patientId: patientId,
+      abo: abo,
+      rh: rh,
+      specimenId: specimen,
+      determinedAt: DateTime.now(),
+      antibodyScreenPositive: antibodyScreenPositive,
+      antibodySpecificity: antibodySpecificity,
+    ));
+    return id;
+  }
+
+  @override
+  Stream<List<BloodCrossmatch>> getBloodCrossmatchesStream() async* {
+    List<BloodCrossmatch> sorted() => [..._crossmatches]
+      ..sort((a, b) => b.performedAt.compareTo(a.performedAt));
+    yield sorted();
+    await for (final _ in _crossmatches.stream) {
+      yield sorted();
+    }
+  }
+
+  BloodUnit _requireUnit(String id) {
+    final idx = _bloodUnits.indexWhere((u) => u.id == id);
+    if (idx == -1) throw StateError('Unit $id was not found.');
+    return _bloodUnits[idx];
+  }
+
+  void _setUnit(BloodUnit updated) {
+    final idx = _bloodUnits.indexWhere((u) => u.id == updated.id);
+    if (idx != -1) _bloodUnits[idx] = updated;
+  }
+
+  BloodUnit _held(BloodUnit unit, BloodUnitStatus status, String? patientId) =>
+      BloodUnit.fromMap({
+        ...unit.toMap(),
+        'status': status.name,
+        'reservedForPatientId': patientId,
+        if (status == BloodUnitStatus.issued)
+          'issuedAt': DateTime.now().toUtc().toIso8601String(),
+      });
+
+  @override
+  Future<void> reserveBloodUnit(String bloodUnitId, String patientId) async {
+    await Future.delayed(const Duration(milliseconds: 150));
+    final unit = _requireUnit(bloodUnitId);
+    if (unit.status != BloodUnitStatus.available) {
+      throw StateError(
+        'Unit ${unit.donationNumber} is '
+        '${unit.status.displayName.toLowerCase()}, so it cannot be reserved.',
+      );
+    }
+    if (unit.expiredAt(DateTime.now())) {
+      throw StateError('Unit ${unit.donationNumber} is past its use-by.');
+    }
+    _setUnit(_held(unit, BloodUnitStatus.reserved, patientId));
+  }
+
+  @override
+  Future<void> releaseBloodUnit(String bloodUnitId, {String? reason}) async {
+    await Future.delayed(const Duration(milliseconds: 150));
+    final unit = _requireUnit(bloodUnitId);
+    if (unit.status != BloodUnitStatus.reserved &&
+        unit.status != BloodUnitStatus.crossmatched) {
+      throw StateError(
+        'Unit ${unit.donationNumber} is '
+        '${unit.status.displayName.toLowerCase()}, so there is nothing to release.',
+      );
+    }
+    _setUnit(_held(unit, BloodUnitStatus.available, null));
+  }
+
+  @override
+  Future<String> recordCrossmatch({
+    required String bloodUnitId,
+    required String patientId,
+    required String specimenId,
+    required DateTime specimenCollectedAt,
+    required bool compatible,
+    String? method,
+    String? notes,
+  }) async {
+    await Future.delayed(const Duration(milliseconds: 200));
+    final specimen = specimenId.trim();
+    if (specimen.isEmpty) {
+      throw StateError('Name the specimen this crossmatch used.');
+    }
+    if (!DateTime.now()
+        .isBefore(specimenCollectedAt.add(bloodSpecimenValidity))) {
+      throw StateError(
+        'Specimen $specimen is older than ${bloodSpecimenValidity.inHours} '
+        'hours; draw a fresh one.',
+      );
+    }
+    final unit = _requireUnit(bloodUnitId);
+    const crossmatchable = {
+      BloodUnitStatus.available,
+      BloodUnitStatus.reserved,
+      BloodUnitStatus.crossmatched,
+    };
+    if (!crossmatchable.contains(unit.status)) {
+      throw StateError(
+        'Unit ${unit.donationNumber} is '
+        '${unit.status.displayName.toLowerCase()}, so it cannot be crossmatched.',
+      );
+    }
+    if (unit.reservedForPatientId != null &&
+        unit.reservedForPatientId != patientId) {
+      throw StateError(
+        'Unit ${unit.donationNumber} is already held for another patient.',
+      );
+    }
+
+    final id = 'xm_${DateTime.now().microsecondsSinceEpoch}';
+    _crossmatches.add(BloodCrossmatch(
+      id: id,
+      bloodUnitId: bloodUnitId,
+      patientId: patientId,
+      specimenId: specimen,
+      specimenCollectedAt: specimenCollectedAt,
+      compatible: compatible,
+      method: method,
+      performedAt: DateTime.now(),
+    ));
+    _setUnit(compatible
+        ? _held(unit, BloodUnitStatus.crossmatched, patientId)
+        : _held(unit, BloodUnitStatus.available, null));
+    return id;
+  }
+
+  /// The patient's group, by the two-sample rule, or null.
+  ConfirmedGroup? _confirmedGroup(String patientId) =>
+      BloodCompatibility.confirm(
+        _bloodGroups.where((g) => g.patientId == patientId),
+      );
+
+  @override
+  Future<void> issueBloodUnit({
+    required String bloodUnitId,
+    required String patientId,
+    String? destination,
+  }) async {
+    await Future.delayed(const Duration(milliseconds: 200));
+    final now = DateTime.now();
+    final unit = _requireUnit(bloodUnitId);
+    if (!_patients.any((p) => p.id == patientId)) {
+      throw StateError('Patient $patientId was not found.');
+    }
+
+    // The same five checks as issue_blood_unit(), in the same order, so the
+    // offline mock refuses exactly what the server refuses.
+    if (unit.status != BloodUnitStatus.crossmatched) {
+      throw StateError(
+        'Unit ${unit.donationNumber} is '
+        '${unit.status.displayName.toLowerCase()}, not crossmatched.',
+      );
+    }
+    if (unit.reservedForPatientId != patientId) {
+      throw StateError(
+        'Unit ${unit.donationNumber} is held for another patient.',
+      );
+    }
+    if (unit.expiredAt(now)) {
+      throw StateError('Unit ${unit.donationNumber} is past its use-by.');
+    }
+    if (!unit.screeningComplete) {
+      throw StateError(
+        'Unit ${unit.donationNumber} has not completed screening.',
+      );
+    }
+
+    final crossmatch = _crossmatches
+        .where((x) => x.bloodUnitId == bloodUnitId && x.compatible)
+        .fold<BloodCrossmatch?>(
+            null,
+            (latest, x) => latest == null || x.performedAt.isAfter(latest.performedAt)
+                ? x
+                : latest);
+    if (crossmatch == null || crossmatch.patientId != patientId) {
+      throw StateError(
+        'Unit ${unit.donationNumber} has no compatible crossmatch for this patient.',
+      );
+    }
+    if (!crossmatch.specimenValidAt(now)) {
+      throw StateError(
+        'The crossmatch specimen for unit ${unit.donationNumber} has expired; '
+        'draw a fresh one.',
+      );
+    }
+
+    final group = _confirmedGroup(patientId);
+    if (group == null) {
+      if (!isUniversalFor(unit.component, unit.abo, unit.rh)) {
+        throw StateError(
+          'This patient has no confirmed group (two agreeing samples are '
+          'needed), so only O negative red cells or AB plasma may be issued.',
+        );
+      }
+    } else {
+      final decision = BloodCompatibility.check(
+        component: unit.component,
+        recipientAbo: group.abo,
+        recipientRh: group.rh,
+        donorAbo: unit.abo,
+        donorRh: unit.rh,
+        recipientChildbearing: _childbearing(patientId),
+      );
+      if (!decision.allowed) {
+        throw StateError(decision.reason ?? 'Incompatible unit.');
+      }
+    }
+
+    _setUnit(_held(unit, BloodUnitStatus.issued, patientId));
+  }
+
+  /// Mirrors patient_childbearing_potential(): female, under 50.
+  ///
+  /// An unknown patient reads as childbearing, which is the stricter branch.
+  /// The server cannot reach this case - reserved_for_patient_id is a foreign
+  /// key - but here the safe default is the one that refuses, not the one
+  /// that lets an RhD positive unit through.
+  bool _childbearing(String patientId) {
+    final patient = _patients.firstWhereOrNull((p) => p.id == patientId);
+    if (patient == null) return true;
+    final age = DateTime.now().difference(patient.dateOfBirth).inDays ~/ 365;
+    return patient.gender == Gender.female &&
+        age < BloodCompatibility.childbearingUpperAge;
+  }
+
+  @override
+  Future<BloodUnitStatus> returnBloodUnit(String bloodUnitId,
+      {String? reason}) async {
+    await Future.delayed(const Duration(milliseconds: 150));
+    final now = DateTime.now();
+    final unit = _requireUnit(bloodUnitId);
+    if (unit.status != BloodUnitStatus.issued) {
+      throw StateError(
+        'Unit ${unit.donationNumber} is '
+        '${unit.status.displayName.toLowerCase()}, so it cannot be returned.',
+      );
+    }
+    final out = now.difference(unit.issuedAt ?? now);
+    if (out > bloodIssueWindow || unit.expiredAt(now)) {
+      _setUnit(_copyWithStatus(unit, BloodUnitStatus.discarded,
+          discardReason: 'coldChainExcursion'));
+      return BloodUnitStatus.discarded;
+    }
+    _setUnit(BloodUnit.fromMap({
+      ...unit.toMap(),
+      'status': BloodUnitStatus.available.name,
+      'reservedForPatientId': null,
+      'issuedAt': null,
+    }));
+    return BloodUnitStatus.available;
   }
 
   BloodUnit _copyWithScreening(

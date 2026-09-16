@@ -259,3 +259,88 @@ class BloodCompatibility {
     return matches;
   }
 }
+
+/// How long a crossmatch specimen stays valid. Mirrors
+/// blood_specimen_validity(). A patient transfused or pregnant within three
+/// months can form new antibodies quickly, and in a field hospital that is
+/// most of them, so the short window is the default rather than the
+/// exception.
+const Duration bloodSpecimenValidity = Duration(hours: 72);
+
+/// How long an issued unit may be out of controlled storage before it can no
+/// longer go back on the shelf. Mirrors blood_issue_window().
+const Duration bloodIssueWindow = Duration(minutes: 30);
+
+/// One unit tested against one patient's specimen.
+class BloodCrossmatch {
+  final String id;
+  final String bloodUnitId;
+  final String patientId;
+  final String specimenId;
+  final DateTime specimenCollectedAt;
+  final bool compatible;
+  final String? method;
+  final DateTime performedAt;
+  final String performedBy;
+
+  const BloodCrossmatch({
+    required this.id,
+    required this.bloodUnitId,
+    required this.patientId,
+    required this.specimenId,
+    required this.specimenCollectedAt,
+    required this.compatible,
+    required this.performedAt,
+    this.method,
+    this.performedBy = 'Laboratory',
+  });
+
+  /// When the specimen stops being usable.
+  DateTime get specimenValidUntil =>
+      specimenCollectedAt.add(bloodSpecimenValidity);
+
+  bool specimenValidAt(DateTime now) => now.isBefore(specimenValidUntil);
+
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'bloodUnitId': bloodUnitId,
+        'patientId': patientId,
+        'specimenId': specimenId,
+        'specimenCollectedAt':
+            AppDateTimeUtils.toUtcIsoRequired(specimenCollectedAt),
+        'compatible': compatible,
+        'method': method,
+        'performedAt': AppDateTimeUtils.toUtcIsoRequired(performedAt),
+        'performedBy': performedBy,
+      };
+
+  factory BloodCrossmatch.fromMap(Map<String, dynamic> map) => BloodCrossmatch(
+        id: map['id'] ?? '',
+        bloodUnitId: map['bloodUnitId'] ?? '',
+        patientId: map['patientId'] ?? '',
+        specimenId: map['specimenId'] ?? '',
+        specimenCollectedAt:
+            AppDateTimeUtils.parseToLocalRequired(map['specimenCollectedAt']),
+        compatible: map['compatible'] ?? false,
+        method: map['method'],
+        performedAt: AppDateTimeUtils.parseToLocalRequired(map['performedAt']),
+        performedBy: map['performedBy'] ?? 'Laboratory',
+      );
+}
+
+/// What a patient without a confirmed group may still be given: the universal
+/// options, and nothing else. Mirrors the branch in issue_blood_unit().
+///
+/// This is the two-sample rule doing its work rather than being waived - an
+/// ungrouped patient is not stuck, but they only get blood that cannot be the
+/// wrong group.
+bool isUniversalFor(BloodComponent component, AboGroup abo, RhD rh) =>
+    switch (component) {
+      BloodComponent.prbc ||
+      BloodComponent.wholeBlood =>
+        abo == AboGroup.o && rh == RhD.negative,
+      BloodComponent.ffp || BloodComponent.cryoprecipitate => abo == AboGroup.ab,
+      // Platelets take any group, so there is no universal option to fall back
+      // on; an ungrouped patient needs a group before they get platelets.
+      BloodComponent.platelets => false,
+    };
