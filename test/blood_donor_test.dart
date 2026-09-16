@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
@@ -35,6 +37,32 @@ BloodDonor donor(
     );
 
 void main() {
+  group('the donation interval', () {
+    // 90 days, settled deliberately and the same for every donor. The number
+    // lives in two places because the server decides eligibility and the
+    // panel has to show the same answer before asking; if they drift, the
+    // screen offers a donor the server will refuse, or hides one it would
+    // accept. Nothing else in the suite would notice.
+    test('is the same number the server works to', () {
+      final sql = File(
+        'supabase/migrations/20260916900000_blood_donors_and_traceability.sql',
+      ).readAsStringSync().replaceAll(RegExp(r'\s+'), ' ');
+
+      final match = RegExp(
+        r"function public\.blood_donation_interval\(\).*?interval '(\d+) days'",
+      ).firstMatch(sql);
+
+      expect(match, isNotNull,
+          reason: 'blood_donation_interval() is no longer where this looks, '
+              'or no longer states a day count');
+      expect(int.parse(match!.group(1)!), bloodDonationInterval.inDays);
+    });
+
+    test('is 90 days, for every donor', () {
+      expect(bloodDonationInterval, const Duration(days: 90));
+    });
+  });
+
   group('eligibility', () {
     test('someone who has never given can give', () {
       expect(donor('New').eligibleAt(now), isTrue);
