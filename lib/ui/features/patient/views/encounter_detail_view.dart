@@ -43,6 +43,8 @@ import '../../../../app/routes/app_links.dart';
 import '../widgets/maternity/maternity_tab.dart';
 import '../../../../data/models/clinical_module.dart';
 import '../../dashboard/widgets/care_unit_config_panels.dart';
+import '../widgets/pathways/stoma_pathway_tab.dart';
+import '../widgets/pathways/stump_pathway_tab.dart';
 
 enum TimelineEventType {
   encounterStarted,
@@ -256,7 +258,9 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
       case ClinicalModule.maternity:
         return MaternityTab(patient: patient, encounter: encounter);
       case ClinicalModule.stomaClosure:
+        return StomaPathwayTab(patient: patient, encounter: encounter);
       case ClinicalModule.stumpRevision:
+        return StumpPathwayTab(patient: patient, encounter: encounter);
       case ClinicalModule.burns:
       case ClinicalModule.pediatrics:
       case ClinicalModule.trauma:
