@@ -43,3 +43,12 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Claude Code
+# launch.json is deliberately NOT ignored: it names how to start this app's
+# dev server, which is the same for everyone. The rest is per-machine - a
+# permission allowlist, scratch worktrees an agent checked out - and belongs
+# to whoever is sitting at the keyboard.
+.claude/settings.local.json
+.claude/worktrees/
+.claude/.cc-writes/
