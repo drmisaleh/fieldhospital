@@ -68,6 +68,11 @@ class AppPermissions {
   static const viewAllWards = 'view_all_wards';
   static const accessLabPortal = 'access_lab_portal';
   static const enterLabResults = 'enter_lab_results';
+
+  /// Draw a specimen and send it. Ward work, and deliberately not
+  /// [enterLabResults]: the person holding the tube is rarely the person who
+  /// will run it, and receiving it stays the laboratory's to record.
+  static const collectSpecimen = 'collect_specimen';
   static const accessRadiologyPortal = 'access_radiology_portal';
   static const uploadImaging = 'upload_imaging';
   static const accessPharmacyPortal = 'access_pharmacy_portal';
@@ -287,6 +292,12 @@ class AppPermissions {
       label: 'Enter Lab Results',
       category: 'Portals & Diagnostics',
       description: 'Input test values, flags, and publish verified lab reports',
+    ),
+    AppPermissionItem(
+      code: collectSpecimen,
+      label: 'Collect Specimens',
+      category: 'Portals & Diagnostics',
+      description: 'Mark a laboratory specimen drawn and sent to the lab',
     ),
     AppPermissionItem(
       code: accessRadiologyPortal,

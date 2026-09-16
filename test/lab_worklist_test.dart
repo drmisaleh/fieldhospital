@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
@@ -120,6 +122,91 @@ void main() {
       final reverse = ids(build([request('a', at: at), request('b', at: at)]));
       expect(forward, ['a', 'b']);
       expect(reverse, forward);
+    });
+  });
+
+  group('where the specimen is', () {
+    LabWorklistItem at(String status) =>
+        build([request('x', status: status)]).single;
+
+    test('reads the stage off the status', () {
+      expect(at('requested').stage, LabSpecimenStage.requested);
+      expect(at('collected').stage, LabSpecimenStage.collected);
+      expect(at('sent').stage, LabSpecimenStage.sent);
+      expect(at('received').stage, LabSpecimenStage.received);
+      expect(at('completed').stage, LabSpecimenStage.resulted);
+      expect(at('reported').stage, LabSpecimenStage.resulted);
+    });
+
+    test('a status nobody recognises is not assumed to be further along', () {
+      // Guessing forwards would tell a clinician the lab has the sample when
+      // nobody has drawn it.
+      expect(at('somethingElse').stage, LabSpecimenStage.requested);
+    });
+
+    test('the wait says what it is waiting for', () {
+      final waiting = build([
+        request('x', at: now.subtract(const Duration(hours: 3))),
+      ]).single;
+      expect(waiting.waitingLabel, '3h, waiting to be drawn');
+
+      final onBench = build([
+        request('y',
+            status: 'received', at: now.subtract(const Duration(hours: 3))),
+      ]).single;
+      expect(onBench.waitingLabel, '3h, with the laboratory');
+    });
+
+    test('a resulted order says how long it took, not what it is waiting for',
+        () {
+      final done = build([
+        request('x',
+            status: 'completed', at: now.subtract(const Duration(hours: 3))),
+      ]).single;
+      expect(done.waitingLabel, '3h');
+    });
+
+    test('each stage knows whose move is next, and the last one does not', () {
+      expect(LabSpecimenStage.requested.next, LabSpecimenStage.collected);
+      expect(LabSpecimenStage.collected.next, LabSpecimenStage.sent);
+      expect(LabSpecimenStage.sent.next, LabSpecimenStage.received);
+      expect(LabSpecimenStage.received.next, isNull);
+      expect(LabSpecimenStage.resulted.next, isNull);
+    });
+
+    test('the terminal stage is not a state the server will write', () {
+      expect(LabSpecimenStage.resulted.serverName, isNull);
+      for (final s in LabSpecimenStage.values) {
+        if (s != LabSpecimenStage.resulted) {
+          expect(s.serverName, s.name);
+        }
+      }
+    });
+
+    test('a specimen still in transit is still pending work', () {
+      for (final status in ['requested', 'collected', 'sent', 'received']) {
+        expect(at(status).isCompleted, isFalse, reason: status);
+      }
+    });
+
+    test('the stages match the ones the server moves through', () {
+      final sql = File('supabase/migrations/20260917300000_lab_specimen_states.sql')
+          .readAsStringSync()
+          .replaceAll(RegExp(r'\s+'), ' ');
+      final match =
+          RegExp(r"select array\[([^\]]*)\]").firstMatch(sql);
+      expect(match, isNotNull,
+          reason: 'lab_specimen_states() no longer lists them');
+      final states = RegExp(r"'([a-z]+)'")
+          .allMatches(match!.group(1)!)
+          .map((m) => m.group(1)!);
+      expect(
+        states,
+        [
+          for (final s in LabSpecimenStage.values)
+            if (s != LabSpecimenStage.resulted) s.name,
+        ],
+      );
     });
   });
 

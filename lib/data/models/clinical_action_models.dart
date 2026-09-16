@@ -285,6 +285,12 @@ class LabActionOrder extends ClinicalAction {
   final String? result;
   final List<String> attachments;
 
+  /// Where the specimen got to, and when. A lab that draws its own samples
+  /// never sets [sentAt]; the step is optional, not out of order.
+  final DateTime? collectedAt;
+  final DateTime? sentAt;
+  final DateTime? receivedAt;
+
   LabActionOrder({
     required super.id,
     required super.patientId,
@@ -305,6 +311,9 @@ class LabActionOrder extends ClinicalAction {
     this.completedAt,
     this.result,
     this.attachments = const [],
+    this.collectedAt,
+    this.sentAt,
+    this.receivedAt,
   }) : super(
          actionCategory: ActionCategory.laboratory,
          title: tests.isEmpty ? 'Laboratory Test' : tests.join(', '),
@@ -341,6 +350,9 @@ class LabActionOrder extends ClinicalAction {
       'completedAt': AppDateTimeUtils.toUtcIso(completedAt),
       'result': result,
       'attachments': attachments,
+      'collectedAt': AppDateTimeUtils.toUtcIso(collectedAt),
+      'sentAt': AppDateTimeUtils.toUtcIso(sentAt),
+      'receivedAt': AppDateTimeUtils.toUtcIso(receivedAt),
     };
   }
 
@@ -364,6 +376,9 @@ class LabActionOrder extends ClinicalAction {
     DateTime? completedAt,
     String? result,
     List<String>? attachments,
+    DateTime? collectedAt,
+    DateTime? sentAt,
+    DateTime? receivedAt,
   }) {
     return LabActionOrder(
       id: id ?? this.id,
@@ -385,6 +400,9 @@ class LabActionOrder extends ClinicalAction {
       completedAt: completedAt ?? this.completedAt,
       result: result ?? this.result,
       attachments: attachments ?? this.attachments,
+      collectedAt: collectedAt ?? this.collectedAt,
+      sentAt: sentAt ?? this.sentAt,
+      receivedAt: receivedAt ?? this.receivedAt,
     );
   }
 
@@ -409,6 +427,9 @@ class LabActionOrder extends ClinicalAction {
       completedAt: AppDateTimeUtils.parseToLocal(map['completedAt']),
       result: map['result'],
       attachments: List<String>.from(map['attachments'] ?? []),
+      collectedAt: AppDateTimeUtils.parseToLocal(map['collectedAt']),
+      sentAt: AppDateTimeUtils.parseToLocal(map['sentAt']),
+      receivedAt: AppDateTimeUtils.parseToLocal(map['receivedAt']),
     );
   }
 }

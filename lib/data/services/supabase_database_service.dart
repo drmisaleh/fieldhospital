@@ -43,6 +43,7 @@ import '../models/stump_observation.dart';
 import '../models/blood_unit.dart';
 import '../models/blood_compatibility.dart';
 import '../models/blood_donor.dart';
+import '../models/lab_worklist.dart';
 
 /// Supabase/Postgres implementation of [DatabaseService].
 ///
@@ -1384,6 +1385,19 @@ class SupabaseDatabaseService implements DatabaseService {
       'p_reason': reason,
     });
     return BloodUnitStatus.fromName(status as String?);
+  }
+
+  @override
+  Future<void> advanceLabSpecimen({
+    required String labRequestId,
+    required LabSpecimenStage to,
+    String? notes,
+  }) async {
+    await _pharmacyRpc('advance_lab_specimen', {
+      'p_action_id': labRequestId,
+      'p_to_state': to.serverName,
+      'p_notes': notes,
+    });
   }
 
   @override

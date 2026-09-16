@@ -26,6 +26,7 @@ import '../models/transfusion.dart';
 import '../models/blood_unit.dart';
 import '../models/blood_compatibility.dart';
 import '../models/blood_donor.dart';
+import '../models/lab_worklist.dart';
 import '../models/roster_models.dart';
 import '../models/user_profile.dart';
 import '../models/roster_board.dart';
@@ -734,6 +735,18 @@ abstract class DatabaseService {
     MedicationAdministrationRecord? administration,
     VitalEntry? vitals,
     String? holdReason,
+  });
+
+  /// Moves a lab request forward through collected, sent and received.
+  ///
+  /// Forward only: a specimen marked collected by mistake is not
+  /// un-collected, because the tube is real and somebody drew it. Receiving
+  /// is the laboratory's to record and needs enter_lab_results; drawing and
+  /// sending need collect_specimen.
+  Future<void> advanceLabSpecimen({
+    required String labRequestId,
+    required LabSpecimenStage to,
+    String? notes,
   });
 
   /// Every transfusion observation of [patientId], across encounters - so a
@@ -3765,6 +3778,37 @@ class MockDatabaseService implements DatabaseService {
         : request.id;
     _radiologyRequests.add(request.copyWith(id: id));
     return id;
+  }
+
+  @override
+  Future<void> advanceLabSpecimen({
+    required String labRequestId,
+    required LabSpecimenStage to,
+    String? notes,
+  }) async {
+    await Future.delayed(const Duration(milliseconds: 120));
+    final idx = _labRequests.indexWhere((r) => r.id == labRequestId);
+    if (idx == -1) throw StateError('That request no longer exists.');
+    final request = _labRequests[idx];
+
+    // The same order and the same refusals as advance_lab_specimen().
+    if (request.isCompleted) {
+      throw StateError(
+        'That request is already ${request.status}, so its specimen cannot be moved.',
+      );
+    }
+    final from = LabSpecimenStage.of(request);
+    if (to.index <= from.index) {
+      throw StateError('That specimen is already ${from.label.toLowerCase()}.');
+    }
+    final now = DateTime.now();
+    _labRequests[idx] = request.copyWith(
+      status: to.name,
+      updatedAt: now,
+      collectedAt: to == LabSpecimenStage.collected ? now : null,
+      sentAt: to == LabSpecimenStage.sent ? now : null,
+      receivedAt: to == LabSpecimenStage.received ? now : null,
+    );
   }
 
   // --- Blood bank ---

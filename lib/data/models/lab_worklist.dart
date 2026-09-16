@@ -30,6 +30,49 @@ enum LabWorklistFilter {
   }
 }
 
+/// Where a request's specimen has got to.
+///
+/// The portal could say a request had been waiting three hours but not
+/// whether anybody had drawn the blood yet, and those are different telephone
+/// calls. Mirrors lab_specimen_states() plus the terminal one.
+enum LabSpecimenStage {
+  requested('Not drawn', 'waiting to be drawn'),
+  collected('Drawn', 'drawn, waiting to go to the lab'),
+  sent('In transit', 'on its way to the lab'),
+  received('On the bench', 'with the laboratory'),
+  resulted('Resulted', 'resulted');
+
+  /// For a badge.
+  final String label;
+
+  /// For a sentence: "waiting 3h, <waitingFor>".
+  final String waitingFor;
+
+  const LabSpecimenStage(this.label, this.waitingFor);
+
+  /// Whose move it is next, or null when there is nothing left to do.
+  LabSpecimenStage? get next => switch (this) {
+        LabSpecimenStage.requested => LabSpecimenStage.collected,
+        LabSpecimenStage.collected => LabSpecimenStage.sent,
+        LabSpecimenStage.sent => LabSpecimenStage.received,
+        LabSpecimenStage.received || LabSpecimenStage.resulted => null,
+      };
+
+  /// The name advance_lab_specimen takes. Null for the terminal stage, which
+  /// that function will not write.
+  String? get serverName =>
+      this == LabSpecimenStage.resulted ? null : name;
+
+  static LabSpecimenStage of(LabActionOrder request) {
+    if (request.isCompleted) return LabSpecimenStage.resulted;
+    for (final stage in LabSpecimenStage.values) {
+      if (stage.name == request.status) return stage;
+    }
+    // An unknown status is not assumed to be further along than it is.
+    return LabSpecimenStage.requested;
+  }
+}
+
 /// How long an order of each priority may wait before the portal calls it
 /// overdue. These are a field hospital's working expectations, not a reference
 /// laboratory's contracted turnaround.
@@ -70,6 +113,13 @@ class LabWorklistItem {
   });
 
   bool get isCompleted => request.isCompleted;
+
+  /// Where the specimen has got to.
+  LabSpecimenStage get stage => LabSpecimenStage.of(request);
+
+  /// "2h 15m, waiting to be drawn" — the wait, and what it is waiting for.
+  String get waitingLabel =>
+      isCompleted ? waitedLabel : '$waitedLabel, ${stage.waitingFor}';
 
   /// 0 emergency, 1 STAT, 2 urgent, 3 routine.
   int get priorityRank => switch (request.priority) {

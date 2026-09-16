@@ -8,6 +8,7 @@ import 'package:board_datetime_picker/board_datetime_picker.dart';
 import '../controllers/dashboard_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../../../../data/models/lab_worklist.dart';
+import '../../../../data/services/database_service.dart';
 import '../../bloodbank/widgets/blood_group_dialog.dart';
 import '../../../../app/routes/app_routes.dart';
 import '../../auth/controllers/auth_controller.dart';
@@ -555,7 +556,7 @@ class _LabPortalTabState extends State<LabPortalTab> {
                                     ),
                                     if (!isCompleted)
                                       _buildPill(
-                                        'Waiting ${order.waitedLabel}',
+                                        'Waiting ${order.waitingLabel}',
                                         order.isOverdue
                                             ? const Color(0xFFEF4444)
                                             : const Color(0xFF64748B),
@@ -653,7 +654,7 @@ class _LabPortalTabState extends State<LabPortalTab> {
                                                 Text(
                                                   isCompleted
                                                       ? 'Completed'
-                                                      : 'Pending',
+                                                      : order.stage.label,
                                                   style: TextStyle(
                                                     fontSize: 11,
                                                     fontWeight: FontWeight.bold,
@@ -761,6 +762,15 @@ class _LabPortalTabState extends State<LabPortalTab> {
                             ),
                           ),
                           const SizedBox(width: 16),
+                          // Whoever is looking at the order is usually the
+                          // person who can move it on, so the next step is
+                          // one tap rather than a form.
+                          if (order.stage.next != null)
+                            TextButton(
+                              key: Key('lab-advance-${order.request.id}'),
+                              onPressed: () => _advance(order),
+                              child: Text(_advanceLabel(order.stage.next!)),
+                            ),
                           // Grouping is the blood bank's work but the bench's
                           // specimen, so it is reachable from the order that
                           // asked for it rather than only from the registry.
@@ -805,6 +815,38 @@ class _LabPortalTabState extends State<LabPortalTab> {
         ),
       );
     });
+  }
+
+  /// What the next step is called to the person doing it.
+  static String _advanceLabel(LabSpecimenStage next) => switch (next) {
+        LabSpecimenStage.collected => 'Mark drawn',
+        LabSpecimenStage.sent => 'Mark sent',
+        LabSpecimenStage.received => 'Mark received',
+        _ => 'Advance',
+      };
+
+  Future<void> _advance(LabWorklistItem order) async {
+    final next = order.stage.next;
+    if (next == null) return;
+    try {
+      await Get.find<DatabaseService>().advanceLabSpecimen(
+        labRequestId: order.request.id,
+        to: next,
+      );
+      if (!mounted) return;
+      _say('${order.patientName}: specimen ${next.label.toLowerCase()}.');
+    } catch (e) {
+      if (!mounted) return;
+      // The server's words: it knows whose job this was.
+      _say('$e'.replaceFirst('Bad state: ', ''), isError: true);
+    }
+  }
+
+  void _say(String message, {bool isError = false}) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(message),
+      backgroundColor: isError ? const Color(0xFFDC2626) : null,
+    ));
   }
 
   /// A small rounded label: priority, blood bank, ICRC id, the wait.

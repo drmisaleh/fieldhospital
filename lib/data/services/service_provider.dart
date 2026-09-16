@@ -46,6 +46,7 @@ import '../models/stump_observation.dart';
 import '../models/blood_unit.dart';
 import '../models/blood_compatibility.dart';
 import '../models/blood_donor.dart';
+import '../models/lab_worklist.dart';
 
 class ServiceProvider extends GetxController {
   final RxBool isMockMode = false.obs;
@@ -663,6 +664,15 @@ class DelegatingDatabaseService implements DatabaseService {
 
   @override
   Future<int> expireBloodUnits() => _sp.db.expireBloodUnits();
+
+  @override
+  Future<void> advanceLabSpecimen({
+    required String labRequestId,
+    required LabSpecimenStage to,
+    String? notes,
+  }) =>
+      _sp.db.advanceLabSpecimen(
+          labRequestId: labRequestId, to: to, notes: notes);
 
   @override
   Stream<List<BloodDonor>> getBloodDonorsStream() =>
