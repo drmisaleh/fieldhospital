@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icrc_fieldhospital/data/models/blood_unit.dart';
+import 'package:icrc_fieldhospital/data/models/fluid_therapy.dart';
 
 /// The migration these enums must agree with. The database is the authority:
 /// if a value is added there and not here, a unit the server accepts would be
@@ -35,6 +36,20 @@ void main() {
         constraintValues('blood_units_component_check'),
         BloodComponent.values.map((c) => c.name),
       );
+    });
+
+    test('and match the formulary the prescribing side orders from', () {
+      // One vocabulary: a unit can only be a component someone can order.
+      final formulary = File(
+        'supabase/migrations/20260911180000_fluid_products.sql',
+      ).readAsStringSync().replaceAll(RegExp(r'\s+'), ' ');
+      final match =
+          RegExp(r"component in \(([^)]*)\)").firstMatch(formulary);
+      expect(match, isNotNull);
+      final values = RegExp(r"'([a-zA-Z]+)'")
+          .allMatches(match!.group(1)!)
+          .map((m) => m.group(1)!);
+      expect(values, constraintValues('blood_units_component_check'));
     });
 
     test('ABO groups match the check constraint', () {
@@ -164,7 +179,7 @@ void main() {
     test('labels its group with a minus sign, not a hyphen', () {
       expect(unit().groupLabel, 'O−');
       expect(unit(abo: AboGroup.ab, rh: RhD.positive).groupLabel, 'AB+');
-      expect(unit().displayName, 'Packed red cells O−');
+      expect(unit().displayName, 'Packed Red Blood Cells O−');
     });
 
     test('is screened only when every assay is non-reactive', () {
@@ -256,14 +271,14 @@ void main() {
     test('an unknown value from the server reads as a safe default', () {
       final back = BloodUnit.fromMap({
         'id': 'u9',
-        'donation_number': 'D-9',
+        'donationNumber': 'D-9',
         'component': 'unheardOf',
         'abo': 'z',
         'rh': 'maybe',
         'status': 'inTransit',
-        'volume_ml': 280,
-        'collected_at': '2026-09-01T00:00:00Z',
-        'expires_at': '2026-10-01T00:00:00Z',
+        'volumeMl': 280,
+        'collectedAt': '2026-09-01T00:00:00Z',
+        'expiresAt': '2026-10-01T00:00:00Z',
       });
       // Never silently "available", and never RhD positive.
       expect(back.status, BloodUnitStatus.quarantine);

@@ -43,6 +43,7 @@ import '../models/stoma_pathway.dart';
 import '../models/stoma_observation.dart';
 import '../models/stump_pathway.dart';
 import '../models/stump_observation.dart';
+import '../models/blood_unit.dart';
 
 class ServiceProvider extends GetxController {
   final RxBool isMockMode = false.obs;
@@ -611,6 +612,51 @@ class DelegatingDatabaseService implements DatabaseService {
 
   @override
   Stream<List<StockItem>> getStockItemsStream() => _sp.db.getStockItemsStream();
+
+  @override
+  Stream<List<BloodUnit>> getBloodUnitsStream() => _sp.db.getBloodUnitsStream();
+
+  @override
+  Future<String> receiveBloodUnit({
+    required String donationNumber,
+    required BloodComponent component,
+    required AboGroup abo,
+    required RhD rh,
+    required double volumeMl,
+    DateTime? collectedAt,
+    DateTime? expiresAt,
+    bool isFresh = false,
+    String locationCode = bloodBankLocation,
+    String? donorId,
+    String? supplierRef,
+  }) =>
+      _sp.db.receiveBloodUnit(
+        donationNumber: donationNumber,
+        component: component,
+        abo: abo,
+        rh: rh,
+        volumeMl: volumeMl,
+        collectedAt: collectedAt,
+        expiresAt: expiresAt,
+        isFresh: isFresh,
+        locationCode: locationCode,
+        donorId: donorId,
+        supplierRef: supplierRef,
+      );
+
+  @override
+  Future<BloodUnitStatus> recordBloodUnitScreening(
+    String bloodUnitId,
+    Map<BloodScreeningAssay, BloodScreening> screening,
+  ) =>
+      _sp.db.recordBloodUnitScreening(bloodUnitId, screening);
+
+  @override
+  Future<void> discardBloodUnit(String bloodUnitId, String reason) =>
+      _sp.db.discardBloodUnit(bloodUnitId, reason);
+
+  @override
+  Future<int> expireBloodUnits() => _sp.db.expireBloodUnits();
 
   @override
   Stream<List<StockMovement>> getStockMovementsStream(List<String> stockItemIds) =>

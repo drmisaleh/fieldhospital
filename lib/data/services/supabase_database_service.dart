@@ -40,6 +40,7 @@ import '../models/stoma_pathway.dart';
 import '../models/stoma_observation.dart';
 import '../models/stump_pathway.dart';
 import '../models/stump_observation.dart';
+import '../models/blood_unit.dart';
 
 /// Supabase/Postgres implementation of [DatabaseService].
 ///
@@ -1208,6 +1209,75 @@ class SupabaseDatabaseService implements DatabaseService {
         .map((rows) => [
               for (final r in rows) StockMovement.fromMap(_toModelMap(r), docId: r['id'] as String),
             ]..sort((a, b) => a.performedAt.compareTo(b.performedAt)));
+  }
+
+  // --- Blood bank (docs/blood-bank-design.md phase 1) ---
+
+  @override
+  Stream<List<BloodUnit>> getBloodUnitsStream() {
+    return _db.from('blood_units').stream(primaryKey: ['id']).map((rows) => [
+          for (final r in rows) BloodUnit.fromMap(_toModelMap(r)),
+        ]..sort((a, b) => a.useBy.compareTo(b.useBy)));
+  }
+
+  @override
+  Future<String> receiveBloodUnit({
+    required String donationNumber,
+    required BloodComponent component,
+    required AboGroup abo,
+    required RhD rh,
+    required double volumeMl,
+    DateTime? collectedAt,
+    DateTime? expiresAt,
+    bool isFresh = false,
+    String locationCode = bloodBankLocation,
+    String? donorId,
+    String? supplierRef,
+  }) async {
+    final id = await _pharmacyRpc('receive_blood_unit', {
+      'p_donation_number': donationNumber,
+      'p_component': component.name,
+      'p_abo': abo.name,
+      'p_rh': rh.name,
+      'p_volume_ml': volumeMl,
+      'p_collected_at':
+          AppDateTimeUtils.toUtcIsoRequired(collectedAt ?? DateTime.now()),
+      'p_expires_at': AppDateTimeUtils.toUtcIso(expiresAt),
+      'p_is_fresh': isFresh,
+      'p_location_code': locationCode,
+      'p_donor_id': donorId,
+      'p_supplier_ref': supplierRef,
+    });
+    return id as String;
+  }
+
+  @override
+  Future<BloodUnitStatus> recordBloodUnitScreening(
+    String bloodUnitId,
+    Map<BloodScreeningAssay, BloodScreening> screening,
+  ) async {
+    final status = await _pharmacyRpc('record_blood_unit_screening', {
+      'p_blood_unit_id': bloodUnitId,
+      'p_screening': {
+        for (final e in screening.entries) e.key.name: e.value.toMap(),
+      },
+    });
+    // The server decides; this only names what it decided.
+    return BloodUnitStatus.fromName(status as String?);
+  }
+
+  @override
+  Future<void> discardBloodUnit(String bloodUnitId, String reason) async {
+    await _pharmacyRpc('discard_blood_unit', {
+      'p_blood_unit_id': bloodUnitId,
+      'p_reason': reason,
+    });
+  }
+
+  @override
+  Future<int> expireBloodUnits() async {
+    final swept = await _pharmacyRpc('expire_blood_units', {});
+    return (swept as num?)?.toInt() ?? 0;
   }
 
   @override

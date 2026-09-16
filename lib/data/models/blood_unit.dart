@@ -1,4 +1,9 @@
 import '../../app/utils/app_datetime_utils.dart';
+import 'fluid_therapy.dart';
+
+/// The blood bank's own stock location, registered by
+/// 20260916400000_blood_unit_registry.sql alongside the pharmacy and wards.
+const String bloodBankLocation = 'bloodbank';
 
 // A physical bag of blood (docs/blood-bank-design.md §3.2). One identity, one
 // lifecycle, and the shelf-life rules that decide when it may no longer be
@@ -9,34 +14,21 @@ import '../../app/utils/app_datetime_utils.dart';
 // same way so the blood bank can see the answer before it asks. The parity
 // test reads the migration and fails if the two drift apart.
 
-/// The components a unit can be.
-enum BloodComponent {
-  wholeBlood('Whole blood'),
-  prbc('Packed red cells'),
-  ffp('Fresh frozen plasma'),
-  platelets('Platelets'),
-  cryoprecipitate('Cryoprecipitate');
-
-  final String displayName;
-
-  const BloodComponent(this.displayName);
-
-  /// Whether this component is issued frozen, and so has a life after thawing
-  /// that is shorter than its frozen date.
+/// The blood bank's view of the component a unit is. The enum itself is the
+/// prescribing side's (fluid_therapy.dart): one vocabulary, so a unit cannot
+/// be a component nobody can order, and the migration's check constraint
+/// lists the same five values in the same order as fluid_products'.
+extension BloodComponentStorage on BloodComponent {
+  /// Issued frozen, and so has a life after thawing that is shorter than its
+  /// frozen date.
   bool get isFrozen =>
       this == BloodComponent.ffp || this == BloodComponent.cryoprecipitate;
 
-  /// Whether this component carries red cells, and so must match on RhD.
+  /// Carries red cells, and so must match on RhD.
   bool get isCellular =>
       this == BloodComponent.wholeBlood ||
       this == BloodComponent.prbc ||
       this == BloodComponent.platelets;
-
-  static BloodComponent fromName(String? value) =>
-      BloodComponent.values.firstWhere(
-        (c) => c.name == value,
-        orElse: () => BloodComponent.prbc,
-      );
 }
 
 enum AboGroup {
@@ -135,6 +127,9 @@ class BloodScreening {
     this.testedById,
   });
 
+  /// camelCase keys, like every other model here: the Supabase layer maps
+  /// the row's snake_case columns across with _toModelMap before this sees
+  /// them.
   Map<String, dynamic> toMap() => {
         'result': result.name,
         if (method != null) 'method': method,
@@ -282,44 +277,44 @@ class BloodUnit {
 
   Map<String, dynamic> toMap() => {
         'id': id,
-        'donation_number': donationNumber,
+        'donationNumber': donationNumber,
         'component': component.name,
         'abo': abo.name,
         'rh': rh.name,
-        'is_fresh': isFresh,
-        'volume_ml': volumeMl,
-        'collected_at': AppDateTimeUtils.toUtcIsoRequired(collectedAt),
-        'expires_at': AppDateTimeUtils.toUtcIsoRequired(expiresAt),
-        'thawed_at': AppDateTimeUtils.toUtcIso(thawedAt),
+        'isFresh': isFresh,
+        'volumeMl': volumeMl,
+        'collectedAt': AppDateTimeUtils.toUtcIsoRequired(collectedAt),
+        'expiresAt': AppDateTimeUtils.toUtcIsoRequired(expiresAt),
+        'thawedAt': AppDateTimeUtils.toUtcIso(thawedAt),
         'status': status.name,
-        'location_code': locationCode,
+        'locationCode': locationCode,
         'screening': {
           for (final entry in screening.entries)
             entry.key.name: entry.value.toMap(),
         },
-        'donor_id': donorId,
-        'supplier_ref': supplierRef,
-        'reserved_for_patient_id': reservedForPatientId,
-        'issued_at': AppDateTimeUtils.toUtcIso(issuedAt),
-        'discarded_at': AppDateTimeUtils.toUtcIso(discardedAt),
-        'discard_reason': discardReason,
+        'donorId': donorId,
+        'supplierRef': supplierRef,
+        'reservedForPatientId': reservedForPatientId,
+        'issuedAt': AppDateTimeUtils.toUtcIso(issuedAt),
+        'discardedAt': AppDateTimeUtils.toUtcIso(discardedAt),
+        'discardReason': discardReason,
       };
 
   factory BloodUnit.fromMap(Map<String, dynamic> map) {
     final rawScreening = map['screening'];
     return BloodUnit(
       id: map['id'] ?? '',
-      donationNumber: map['donation_number'] ?? '',
-      component: BloodComponent.fromName(map['component']),
+      donationNumber: map['donationNumber'] ?? '',
+      component: BloodComponent.fromString(map['component']) ?? BloodComponent.prbc,
       abo: AboGroup.fromName(map['abo']),
       rh: RhD.fromName(map['rh']),
-      isFresh: map['is_fresh'] ?? false,
-      volumeMl: (map['volume_ml'] as num?)?.toDouble() ?? 0,
-      collectedAt: AppDateTimeUtils.parseToLocalRequired(map['collected_at']),
-      expiresAt: AppDateTimeUtils.parseToLocalRequired(map['expires_at']),
-      thawedAt: AppDateTimeUtils.parseToLocal(map['thawed_at']),
+      isFresh: map['isFresh'] ?? false,
+      volumeMl: (map['volumeMl'] as num?)?.toDouble() ?? 0,
+      collectedAt: AppDateTimeUtils.parseToLocalRequired(map['collectedAt']),
+      expiresAt: AppDateTimeUtils.parseToLocalRequired(map['expiresAt']),
+      thawedAt: AppDateTimeUtils.parseToLocal(map['thawedAt']),
       status: BloodUnitStatus.fromName(map['status']),
-      locationCode: map['location_code'] ?? 'bloodbank',
+      locationCode: map['locationCode'] ?? 'bloodbank',
       screening: rawScreening is Map
           ? {
               for (final assay in BloodScreeningAssay.values)
@@ -329,12 +324,12 @@ class BloodUnit {
                   ),
             }
           : const {},
-      donorId: map['donor_id'],
-      supplierRef: map['supplier_ref'],
-      reservedForPatientId: map['reserved_for_patient_id'],
-      issuedAt: AppDateTimeUtils.parseToLocal(map['issued_at']),
-      discardedAt: AppDateTimeUtils.parseToLocal(map['discarded_at']),
-      discardReason: map['discard_reason'],
+      donorId: map['donorId'],
+      supplierRef: map['supplierRef'],
+      reservedForPatientId: map['reservedForPatientId'],
+      issuedAt: AppDateTimeUtils.parseToLocal(map['issuedAt']),
+      discardedAt: AppDateTimeUtils.parseToLocal(map['discardedAt']),
+      discardReason: map['discardReason'],
     );
   }
 }

@@ -54,6 +54,7 @@ class WorkspaceShell extends StatelessWidget {
     Routes.ROSTER_CONFIG: 11,
     Routes.PHARMACY_PORTAL: 12,
     Routes.PATHWAYS_PORTAL: 13,
+    Routes.BLOOD_BANK: 14,
   };
 
   /// Sidebar index for a location, or null when the location is not a
@@ -367,7 +368,8 @@ class WorkspaceShell extends StatelessWidget {
                   // --- SECTION 2: DIAGNOSTICS & PHARMACY ---
                   if (authCtrl.can(AppPermissions.accessLabPortal) ||
                       authCtrl.can(AppPermissions.accessRadiologyPortal) ||
-                      authCtrl.can(AppPermissions.accessPharmacyPortal)) ...[
+                      authCtrl.can(AppPermissions.accessPharmacyPortal) ||
+                      authCtrl.can(AppPermissions.accessBloodBank)) ...[
                     _buildCategoryHeader('Diagnostics & Meds', isCollapsed),
                     if (authCtrl.can(AppPermissions.accessLabPortal))
                       _sidebarItem(
@@ -393,6 +395,15 @@ class WorkspaceShell extends StatelessWidget {
                         12,
                         LucideIcons.pill,
                         'Pharmacy Portal',
+                        isCollapsed,
+                        isDrawer: isDrawer,
+                      ),
+                    if (authCtrl.can(AppPermissions.accessBloodBank))
+                      _sidebarItem(
+                        context,
+                        14,
+                        LucideIcons.droplet,
+                        'Blood Bank',
                         isCollapsed,
                         isDrawer: isDrawer,
                       ),

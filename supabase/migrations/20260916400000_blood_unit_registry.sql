@@ -187,8 +187,10 @@ create table if not exists public.blood_units (
   discard_reason         text,
   created_at             timestamptz not null default now(),
   updated_at             timestamptz not null default now(),
+  -- Same five values in the same order as fluid_products' own check
+  -- (20260911180000): one vocabulary for prescribing and for stock.
   constraint blood_units_component_check
-    check (component in ('wholeBlood', 'prbc', 'ffp', 'platelets', 'cryoprecipitate')),
+    check (component in ('prbc', 'wholeBlood', 'ffp', 'platelets', 'cryoprecipitate')),
   constraint blood_units_abo_check check (abo in ('o', 'a', 'b', 'ab')),
   constraint blood_units_rh_check check (rh in ('positive', 'negative')),
   constraint blood_units_status_check

@@ -23,6 +23,7 @@ import '../models/fluid_posting.dart';
 import '../models/fluid_integration.dart';
 import '../models/fluid_mar.dart';
 import '../models/transfusion.dart';
+import '../models/blood_unit.dart';
 import '../models/roster_models.dart';
 import '../models/user_profile.dart';
 import '../models/roster_board.dart';
@@ -304,6 +305,45 @@ abstract class DatabaseService {
 
   /// The ledger for [stockItemIds], oldest first.
   Stream<List<StockMovement>> getStockMovementsStream(List<String> stockItemIds);
+
+  // --- Blood bank (docs/blood-bank-design.md phase 1) ---
+
+  /// Every unit in the registry, soonest use-by first: what the bench picks
+  /// up next is what runs out first.
+  Stream<List<BloodUnit>> getBloodUnitsStream();
+
+  /// Books a unit in. It lands in quarantine whatever screening it arrives
+  /// with - releasing it is [recordBloodUnitScreening]'s job, deliberately a
+  /// separate act. Returns its id.
+  Future<String> receiveBloodUnit({
+    required String donationNumber,
+    required BloodComponent component,
+    required AboGroup abo,
+    required RhD rh,
+    required double volumeMl,
+    DateTime? collectedAt,
+    DateTime? expiresAt,
+    bool isFresh = false,
+    String locationCode = bloodBankLocation,
+    String? donorId,
+    String? supplierRef,
+  });
+
+  /// Records the screening panel and returns the status the unit ends in:
+  /// available when every mandatory assay is non-reactive, discarded the
+  /// moment any is reactive, and quarantine while the panel is incomplete.
+  Future<BloodUnitStatus> recordBloodUnitScreening(
+    String bloodUnitId,
+    Map<BloodScreeningAssay, BloodScreening> screening,
+  );
+
+  /// Discards a unit, with a reason. Terminal.
+  Future<void> discardBloodUnit(String bloodUnitId, String reason);
+
+  /// Discards every unit past its use-by and returns how many. The server
+  /// runs this hourly where pg_cron is available; the portal calls it on open
+  /// where it is not.
+  Future<int> expireBloodUnits();
 
   /// Receives [quantity] of a batch into [location], adding to the batch if
   /// it is already there. Returns the batch's id.
@@ -3603,6 +3643,168 @@ class MockDatabaseService implements DatabaseService {
     _radiologyRequests.add(request.copyWith(id: id));
     return id;
   }
+
+  // --- Blood bank ---
+  // The server is the authority (20260916400000_blood_unit_registry.sql);
+  // this keeps the same rules so the offline mock refuses what the database
+  // would refuse, rather than letting a test pass on something production
+  // rejects.
+  final RxList<BloodUnit> _bloodUnits = <BloodUnit>[].obs;
+
+  @override
+  Stream<List<BloodUnit>> getBloodUnitsStream() async* {
+    List<BloodUnit> sorted() =>
+        [..._bloodUnits]..sort((a, b) => a.useBy.compareTo(b.useBy));
+    yield sorted();
+    await for (final _ in _bloodUnits.stream) {
+      yield sorted();
+    }
+  }
+
+  @override
+  Future<String> receiveBloodUnit({
+    required String donationNumber,
+    required BloodComponent component,
+    required AboGroup abo,
+    required RhD rh,
+    required double volumeMl,
+    DateTime? collectedAt,
+    DateTime? expiresAt,
+    bool isFresh = false,
+    String locationCode = bloodBankLocation,
+    String? donorId,
+    String? supplierRef,
+  }) async {
+    await Future.delayed(const Duration(milliseconds: 200));
+    final number = donationNumber.trim();
+    if (number.isEmpty) {
+      throw StateError('Enter the donation number.');
+    }
+    if (volumeMl <= 0) {
+      throw StateError('Enter the volume in mL.');
+    }
+    if (_bloodUnits.any(
+      (u) => u.donationNumber.trim().toLowerCase() == number.toLowerCase(),
+    )) {
+      throw StateError('Unit $number is already in the registry.');
+    }
+    final collected = collectedAt ?? DateTime.now();
+    final expiry =
+        expiresAt ?? BloodUnit.defaultExpiry(component, isFresh, collected);
+    if (!expiry.isAfter(DateTime.now())) {
+      throw StateError('Unit $number has already expired.');
+    }
+    final id = 'bu_${DateTime.now().microsecondsSinceEpoch}';
+    _bloodUnits.add(BloodUnit(
+      id: id,
+      donationNumber: number,
+      component: component,
+      abo: abo,
+      rh: rh,
+      isFresh: isFresh,
+      volumeMl: volumeMl,
+      collectedAt: collected,
+      expiresAt: expiry,
+      status: BloodUnitStatus.quarantine,
+      locationCode: locationCode,
+      donorId: donorId,
+      supplierRef: supplierRef,
+    ));
+    return id;
+  }
+
+  @override
+  Future<BloodUnitStatus> recordBloodUnitScreening(
+    String bloodUnitId,
+    Map<BloodScreeningAssay, BloodScreening> screening,
+  ) async {
+    await Future.delayed(const Duration(milliseconds: 200));
+    final idx = _bloodUnits.indexWhere((u) => u.id == bloodUnitId);
+    if (idx == -1) throw StateError('Unit $bloodUnitId was not found.');
+    final unit = _bloodUnits[idx];
+    if (unit.status != BloodUnitStatus.quarantine &&
+        unit.status != BloodUnitStatus.available) {
+      throw StateError(
+        'Unit ${unit.donationNumber} is ${unit.status.displayName.toLowerCase()}, '
+        'so its screening can no longer be set.',
+      );
+    }
+    final screened = _copyWithScreening(unit, screening);
+    final status = screened.screeningReactive
+        ? BloodUnitStatus.discarded
+        : screened.screeningComplete
+            ? BloodUnitStatus.available
+            : BloodUnitStatus.quarantine;
+    _bloodUnits[idx] = _copyWithStatus(
+      screened,
+      status,
+      discardReason: status == BloodUnitStatus.discarded ? 'reactiveScreening' : null,
+    );
+    return status;
+  }
+
+  @override
+  Future<void> discardBloodUnit(String bloodUnitId, String reason) async {
+    await Future.delayed(const Duration(milliseconds: 200));
+    final trimmed = reason.trim();
+    if (trimmed.isEmpty) {
+      throw StateError('Say why the unit is being discarded.');
+    }
+    final idx = _bloodUnits.indexWhere((u) => u.id == bloodUnitId);
+    if (idx == -1) throw StateError('Unit $bloodUnitId was not found.');
+    final unit = _bloodUnits[idx];
+    if (unit.status.isTerminal) {
+      throw StateError(
+        'Unit ${unit.donationNumber} is already ${unit.status.displayName.toLowerCase()}.',
+      );
+    }
+    _bloodUnits[idx] =
+        _copyWithStatus(unit, BloodUnitStatus.discarded, discardReason: trimmed);
+  }
+
+  @override
+  Future<int> expireBloodUnits() async {
+    await Future.delayed(const Duration(milliseconds: 100));
+    final now = DateTime.now();
+    var swept = 0;
+    for (var i = 0; i < _bloodUnits.length; i++) {
+      final unit = _bloodUnits[i];
+      if (unit.status.isTerminal || !unit.expiredAt(now)) continue;
+      _bloodUnits[i] =
+          _copyWithStatus(unit, BloodUnitStatus.discarded, discardReason: 'expired');
+      swept++;
+    }
+    if (swept > 0) _bloodUnits.refresh();
+    return swept;
+  }
+
+  BloodUnit _copyWithScreening(
+    BloodUnit unit,
+    Map<BloodScreeningAssay, BloodScreening> screening,
+  ) =>
+      BloodUnit.fromMap({...unit.toMap(), 'screening': {
+        for (final e in screening.entries) e.key.name: e.value.toMap(),
+      }});
+
+  BloodUnit _copyWithStatus(
+    BloodUnit unit,
+    BloodUnitStatus status, {
+    String? discardReason,
+  }) =>
+      BloodUnit.fromMap({
+        ...unit.toMap(),
+        'status': status.name,
+        if (status == BloodUnitStatus.discarded) ...{
+          'discardedAt': DateTime.now().toUtc().toIso8601String(),
+          'discardReason': discardReason,
+        },
+        if (status != BloodUnitStatus.discarded) ...{
+          'discardedAt': null,
+          'discardReason': null,
+        },
+        'reservedForPatientId':
+            status.isHeld ? unit.reservedForPatientId : null,
+      });
 
   @override
   Future<void> updateRadiologyRequest(RadiologyActionOrder request) async {

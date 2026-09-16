@@ -72,6 +72,15 @@ class AppPermissions {
   static const uploadImaging = 'upload_imaging';
   static const accessPharmacyPortal = 'access_pharmacy_portal';
 
+  // --- Blood Bank ---
+  /// See the unit registry and what is on the shelf.
+  static const accessBloodBank = 'access_blood_bank';
+
+  /// Receive, screen, discard. Deliberately separate from [accessBloodBank]:
+  /// a clinician needs to know whether there are two O-negatives without
+  /// being able to book them in or throw them away.
+  static const manageBloodBank = 'manage_blood_bank';
+
   // --- Staffing & Duty Roster ---
   /// Build and edit rosters: create shifts, add departments, assign staff.
   static const manageRoster = 'manage_roster';
@@ -290,6 +299,18 @@ class AppPermissions {
       label: 'Access Pharmacy Portal',
       category: 'Portals & Diagnostics',
       description: 'View the hospital-wide queue of active prescriptions',
+    ),
+    AppPermissionItem(
+      code: accessBloodBank,
+      label: 'Access Blood Bank',
+      category: 'Blood Bank',
+      description: 'See the unit registry and what is on the shelf, by component and group',
+    ),
+    AppPermissionItem(
+      code: manageBloodBank,
+      label: 'Manage Blood Bank',
+      category: 'Blood Bank',
+      description: 'Receive units, record screening, and discard',
     ),
     AppPermissionItem(
       code: verifyMedicationOrder,
