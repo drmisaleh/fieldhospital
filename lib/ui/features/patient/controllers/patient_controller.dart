@@ -102,10 +102,17 @@ class PatientController extends GetxController {
           (p.status == PregnancyStatus.delivered &&
               (p.endedAt == null || DateTime.now().difference(p.endedAt!).inDays <= postnatalDays))));
 
-  ServiceLine? serviceLineById(String? id) =>
-      id == null ? null : serviceLines.firstWhereOrNull((l) => l.id == id);
-  ErRoom? erRoomById(String? id) =>
-      id == null ? null : erRooms.firstWhereOrNull((r) => r.id == id);
+  ServiceLine? serviceLineById(String? id) {
+    final lines = serviceLines;
+    if (id == null || id.isEmpty) return null;
+    return lines.firstWhereOrNull((l) => l.id == id);
+  }
+
+  ErRoom? erRoomById(String? id) {
+    final rooms = erRooms;
+    if (id == null || id.isEmpty) return null;
+    return rooms.firstWhereOrNull((r) => r.id == id);
+  }
 
   /// The fluid formulary: every fluid, archived ones included.
   final RxList<FluidProduct> fluidProducts = <FluidProduct>[].obs;
@@ -1179,7 +1186,7 @@ class PatientController extends GetxController {
     try {
       isLoading.value = true;
       final requestId = await _patientRepo.addLabRequest(request);
-      final saved = request.copyWith(id: requestId ?? request.id);
+      final saved = request.copyWith(id: requestId);
       final allIdx = allLabRequests.indexWhere((r) => r.id == saved.id);
       if (allIdx >= 0) {
         allLabRequests[allIdx] = saved;
@@ -1262,7 +1269,7 @@ class PatientController extends GetxController {
     try {
       isLoading.value = true;
       final requestId = await _patientRepo.addRadiologyRequest(request);
-      final saved = request.copyWith(id: requestId ?? request.id);
+      final saved = request.copyWith(id: requestId);
       final allIdx = allRadiologyRequests.indexWhere((r) => r.id == saved.id);
       if (allIdx >= 0) {
         allRadiologyRequests[allIdx] = saved;

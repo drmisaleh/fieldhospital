@@ -934,79 +934,81 @@ class _SettingsTab extends StatelessWidget {
   ) {
     final authCtrl = Get.find<AuthController>();
     final patientCtrl = Get.find<PatientController>();
-    final isAdmin = authCtrl.user.value?.isAdmin == true;
 
-    return Container(
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+    return Obx(() {
+      final isAdmin = authCtrl.user.value?.isAdmin == true;
+      final wards = patientCtrl.wards;
+      final _ = patientCtrl.serviceLines.length;
+
+      return Container(
+        padding: const EdgeInsets.all(24),
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF1E293B) : Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+          ),
         ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Ward Configuration & Capacity',
-                      style: theme.textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.bold,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Ward Configuration & Capacity',
+                        style: theme.textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      const Text(
+                        'Configure inpatient wards and layout capacity parameters.',
+                        style: TextStyle(fontSize: 13, color: Colors.grey),
+                      ),
+                    ],
+                  ),
+                ),
+                if (isAdmin)
+                  ElevatedButton.icon(
+                    icon: const Icon(LucideIcons.plus, size: 16),
+                    label: const Text('Add Ward', style: TextStyle(fontSize: 12)),
+                    style: ElevatedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 8,
                       ),
                     ),
-                    const SizedBox(height: 4),
-                    const Text(
-                      'Configure inpatient wards and layout capacity parameters.',
-                      style: TextStyle(fontSize: 13, color: Colors.grey),
-                    ),
-                  ],
-                ),
-              ),
-              if (isAdmin)
-                ElevatedButton.icon(
-                  icon: const Icon(LucideIcons.plus, size: 16),
-                  label: const Text('Add Ward', style: TextStyle(fontSize: 12)),
-                  style: ElevatedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 8,
-                    ),
+                    onPressed: () => _showWardDialog(context, patientCtrl),
                   ),
-                  onPressed: () => _showWardDialog(context, patientCtrl),
-                ),
-            ],
-          ),
-          const Divider(height: 32),
-
-          if (!isAdmin) ...[
-            const Row(
-              children: [
-                Icon(LucideIcons.lock, size: 16, color: Colors.grey),
-                SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Ward configuration is locked. Contact a system administrator to manage hospital wards.',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: Colors.grey,
-                      fontStyle: FontStyle.italic,
-                    ),
-                  ),
-                ),
               ],
             ),
-          ] else ...[
-            Obx(() {
-              final wards = patientCtrl.wards;
-              if (wards.isEmpty) {
-                return const Padding(
+            const Divider(height: 32),
+
+            if (!isAdmin) ...[
+              const Row(
+                children: [
+                  Icon(LucideIcons.lock, size: 16, color: Colors.grey),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Ward configuration is locked. Contact a system administrator to manage hospital wards.',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Colors.grey,
+                        fontStyle: FontStyle.italic,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ] else ...[
+              if (wards.isEmpty)
+                const Padding(
                   padding: EdgeInsets.symmetric(vertical: 16),
                   child: Text(
                     'No wards configured. Click "Add Ward" to create one.',
@@ -1016,11 +1018,10 @@ class _SettingsTab extends StatelessWidget {
                       fontStyle: FontStyle.italic,
                     ),
                   ),
-                );
-              }
-
-              return Column(
-                children: List.generate(wards.length, (index) {
+                )
+              else
+                Column(
+                  children: List.generate(wards.length, (index) {
                   final ward = wards[index];
                   return Column(
                     children: [
@@ -1158,12 +1159,12 @@ class _SettingsTab extends StatelessWidget {
                     ],
                   );
                 }),
-              );
-            }),
+              ),
+            ],
           ],
-        ],
-      ),
-    );
+        ),
+      );
+    });
   }
 
   void _showWardDialog(
@@ -1454,79 +1455,80 @@ class _SettingsTab extends StatelessWidget {
   ) {
     final authCtrl = Get.find<AuthController>();
     final surgeryCtrl = Get.find<SurgeryController>();
-    final isAdmin = authCtrl.user.value?.isAdmin == true;
 
-    return Container(
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+    return Obx(() {
+      final isAdmin = authCtrl.user.value?.isAdmin == true;
+      final ots = surgeryCtrl.operationTheaters;
+
+      return Container(
+        padding: const EdgeInsets.all(24),
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF1E293B) : Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+          ),
         ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Operation Theater (OT) Configuration',
-                      style: theme.textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.bold,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Operation Theater (OT) Configuration',
+                        style: theme.textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      const Text(
+                        'Configure operation theaters and active surgical facilities.',
+                        style: TextStyle(fontSize: 13, color: Colors.grey),
+                      ),
+                    ],
+                  ),
+                ),
+                if (isAdmin)
+                  ElevatedButton.icon(
+                    icon: const Icon(LucideIcons.plus, size: 16),
+                    label: const Text('Add OT', style: TextStyle(fontSize: 12)),
+                    style: ElevatedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 8,
                       ),
                     ),
-                    const SizedBox(height: 4),
-                    const Text(
-                      'Configure operation theaters and active surgical facilities.',
-                      style: TextStyle(fontSize: 13, color: Colors.grey),
-                    ),
-                  ],
-                ),
-              ),
-              if (isAdmin)
-                ElevatedButton.icon(
-                  icon: const Icon(LucideIcons.plus, size: 16),
-                  label: const Text('Add OT', style: TextStyle(fontSize: 12)),
-                  style: ElevatedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 8,
-                    ),
+                    onPressed: () => _showOTDialog(context, surgeryCtrl),
                   ),
-                  onPressed: () => _showOTDialog(context, surgeryCtrl),
-                ),
-            ],
-          ),
-          const Divider(height: 32),
-
-          if (!isAdmin) ...[
-            const Row(
-              children: [
-                Icon(LucideIcons.lock, size: 16, color: Colors.grey),
-                SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Operation Theater configuration is locked. Contact a system administrator to manage hospital OTs.',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: Colors.grey,
-                      fontStyle: FontStyle.italic,
-                    ),
-                  ),
-                ),
               ],
             ),
-          ] else ...[
-            Obx(() {
-              final ots = surgeryCtrl.operationTheaters;
-              if (ots.isEmpty) {
-                return const Padding(
+            const Divider(height: 32),
+
+            if (!isAdmin) ...[
+              const Row(
+                children: [
+                  Icon(LucideIcons.lock, size: 16, color: Colors.grey),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Operation Theater configuration is locked. Contact a system administrator to manage hospital OTs.',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Colors.grey,
+                        fontStyle: FontStyle.italic,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ] else ...[
+              if (ots.isEmpty)
+                const Padding(
                   padding: EdgeInsets.symmetric(vertical: 16),
                   child: Text(
                     'No operation theaters configured. Click "Add OT" to create one.',
@@ -1536,12 +1538,11 @@ class _SettingsTab extends StatelessWidget {
                       fontStyle: FontStyle.italic,
                     ),
                   ),
-                );
-              }
-
-              return Column(
-                children: List.generate(ots.length, (index) {
-                  final ot = ots[index];
+                )
+              else
+                Column(
+                  children: List.generate(ots.length, (index) {
+                    final ot = ots[index];
                   return Column(
                     children: [
                       RepaintBoundary(
@@ -1677,12 +1678,12 @@ class _SettingsTab extends StatelessWidget {
                     ],
                   );
                 }),
-              );
-            }),
+              ),
+            ],
           ],
-        ],
-      ),
-    );
+        ),
+      );
+    });
   }
 
   void _showOTDialog(
@@ -1859,94 +1860,96 @@ class _SettingsTab extends StatelessWidget {
   ) {
     final authCtrl = Get.find<AuthController>();
     final patientCtrl = Get.find<PatientController>();
-    final isAdmin = authCtrl.user.value?.isAdmin == true;
 
-    return Container(
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        const Icon(
-                          LucideIcons.stethoscope,
-                          size: 22,
-                          color: Color(0xFF0D9488),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          'Outpatient Clinics & Schedules',
-                          style: theme.textTheme.titleLarge?.copyWith(
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    const Text(
-                      'Configure outpatient clinics, operating days, and working hours for patient scheduling.',
-                      style: TextStyle(fontSize: 13, color: Colors.grey),
-                    ),
-                  ],
-                ),
-              ),
-              if (isAdmin)
-                ElevatedButton.icon(
-                  icon: const Icon(LucideIcons.plus, size: 16),
-                  label: const Text(
-                    'Add Clinic',
-                    style: TextStyle(fontSize: 12),
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF0D9488),
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 8,
-                    ),
-                  ),
-                  onPressed: () => _showClinicDialog(context, patientCtrl),
-                ),
-            ],
+    return Obx(() {
+      final isAdmin = authCtrl.user.value?.isAdmin == true;
+      final clinics = patientCtrl.outpatientClinics;
+      final _ = patientCtrl.serviceLines.length;
+
+      return Container(
+        padding: const EdgeInsets.all(24),
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF1E293B) : Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
           ),
-          const Divider(height: 32),
-
-          if (!isAdmin) ...[
-            const Row(
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Icon(LucideIcons.lock, size: 16, color: Colors.grey),
-                SizedBox(width: 8),
                 Expanded(
-                  child: Text(
-                    'Outpatient clinic configuration is locked. Contact a system administrator to manage clinics.',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: Colors.grey,
-                      fontStyle: FontStyle.italic,
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(
+                            LucideIcons.stethoscope,
+                            size: 22,
+                            color: Color(0xFF0D9488),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            'Outpatient Clinics & Schedules',
+                            style: theme.textTheme.titleLarge?.copyWith(
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      const Text(
+                        'Configure outpatient clinics, operating days, and working hours for patient scheduling.',
+                        style: TextStyle(fontSize: 13, color: Colors.grey),
+                      ),
+                    ],
                   ),
                 ),
+                if (isAdmin)
+                  ElevatedButton.icon(
+                    icon: const Icon(LucideIcons.plus, size: 16),
+                    label: const Text(
+                      'Add Clinic',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF0D9488),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 8,
+                      ),
+                    ),
+                    onPressed: () => _showClinicDialog(context, patientCtrl),
+                  ),
               ],
             ),
-          ] else ...[
-            Obx(() {
-              final clinics = patientCtrl.outpatientClinics;
-              if (clinics.isEmpty) {
-                return const Padding(
+            const Divider(height: 32),
+
+            if (!isAdmin) ...[
+              const Row(
+                children: [
+                  Icon(LucideIcons.lock, size: 16, color: Colors.grey),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Outpatient clinic configuration is locked. Contact a system administrator to manage clinics.',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Colors.grey,
+                        fontStyle: FontStyle.italic,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ] else ...[
+              if (clinics.isEmpty)
+                const Padding(
                   padding: EdgeInsets.symmetric(vertical: 16),
                   child: Text(
                     'No outpatient clinics configured. Click "Add Clinic" to create one.',
@@ -1956,11 +1959,10 @@ class _SettingsTab extends StatelessWidget {
                       fontStyle: FontStyle.italic,
                     ),
                   ),
-                );
-              }
-
-              return Column(
-                children: List.generate(clinics.length, (index) {
+                )
+              else
+                Column(
+                  children: List.generate(clinics.length, (index) {
                   final clinic = clinics[index];
                   return Column(
                     children: [
@@ -2168,12 +2170,12 @@ class _SettingsTab extends StatelessWidget {
                     ],
                   );
                 }),
-              );
-            }),
+              ),
+            ],
           ],
-        ],
-      ),
-    );
+        ),
+      );
+    });
   }
 
   void _showClinicDialog(

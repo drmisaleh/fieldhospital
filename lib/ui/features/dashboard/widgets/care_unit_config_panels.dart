@@ -168,32 +168,30 @@ class WardCareUnitSummary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Obx(() {
-      final ctrl = Get.find<PatientController>();
-      final line = ctrl.serviceLineById(ward.serviceLineId);
-      final overflow = [
-        for (final id in ward.overflowWardIds)
-          ctrl.wards.firstWhereOrNull((w) => w.id == id)?.name ?? 'Unknown ward',
-      ];
-      final restriction = ward.genderRestriction;
-      if (line == null && restriction == null && overflow.isEmpty) {
-        return const SizedBox.shrink();
-      }
-      return Padding(
-        padding: const EdgeInsets.only(top: 6),
-        child: Wrap(
-          spacing: 6,
-          runSpacing: 4,
-          children: [
-            if (line != null) ServiceLineChip(line: line),
-            if (restriction != null)
-              _InfoChip(icon: LucideIcons.user, label: '${restriction.displayName} only'),
-            if (overflow.isNotEmpty)
-              _InfoChip(icon: LucideIcons.arrowRightLeft, label: 'Overflow → ${overflow.join(', ')}'),
-          ],
-        ),
-      );
-    });
+    final ctrl = Get.find<PatientController>();
+    final line = ctrl.serviceLineById(ward.serviceLineId);
+    final overflow = [
+      for (final id in ward.overflowWardIds)
+        ctrl.wards.firstWhereOrNull((w) => w.id == id)?.name ?? 'Unknown ward',
+    ];
+    final restriction = ward.genderRestriction;
+    if (line == null && restriction == null && overflow.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 4,
+        children: [
+          if (line != null) ServiceLineChip(line: line),
+          if (restriction != null)
+            _InfoChip(icon: LucideIcons.user, label: '${restriction.displayName} only'),
+          if (overflow.isNotEmpty)
+            _InfoChip(icon: LucideIcons.arrowRightLeft, label: 'Overflow → ${overflow.join(', ')}'),
+        ],
+      ),
+    );
   }
 }
 
@@ -307,69 +305,73 @@ class _ConfigPanelFrame extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final isAdmin = Get.find<AuthController>().user.value?.isAdmin == true;
+    final authCtrl = Get.find<AuthController>();
 
-    return Container(
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(subtitle, style: const TextStyle(fontSize: 13, color: Colors.grey)),
-                  ],
-                ),
-              ),
-              if (isAdmin)
-                ElevatedButton.icon(
-                  icon: const Icon(LucideIcons.plus, size: 16),
-                  label: Text(addLabel, style: const TextStyle(fontSize: 12)),
-                  style: ElevatedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  ),
-                  onPressed: onAdd,
-                ),
-            ],
+    return Obx(() {
+      final isAdmin = authCtrl.user.value?.isAdmin == true;
+
+      return Container(
+        padding: const EdgeInsets.all(24),
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF1E293B) : Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
           ),
-          const Divider(height: 32),
-          if (!isAdmin)
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
             Row(
               children: [
-                const Icon(LucideIcons.lock, size: 16, color: Colors.grey),
-                const SizedBox(width: 8),
                 Expanded(
-                  child: Text(
-                    lockedMessage,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: Colors.grey,
-                      fontStyle: FontStyle.italic,
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(subtitle, style: const TextStyle(fontSize: 13, color: Colors.grey)),
+                    ],
                   ),
                 ),
+                if (isAdmin)
+                  ElevatedButton.icon(
+                    icon: const Icon(LucideIcons.plus, size: 16),
+                    label: Text(addLabel, style: const TextStyle(fontSize: 12)),
+                    style: ElevatedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    ),
+                    onPressed: onAdd,
+                  ),
               ],
-            )
-          else
-            Obx(body),
-        ],
-      ),
-    );
+            ),
+            const Divider(height: 32),
+            if (!isAdmin)
+              Row(
+                children: [
+                  const Icon(LucideIcons.lock, size: 16, color: Colors.grey),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      lockedMessage,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Colors.grey,
+                        fontStyle: FontStyle.italic,
+                      ),
+                    ),
+                  ),
+                ],
+              )
+            else
+              body(),
+          ],
+        ),
+      );
+    });
   }
 }
 
