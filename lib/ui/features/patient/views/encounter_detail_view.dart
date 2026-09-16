@@ -41,6 +41,8 @@ import '../widgets/discharge_encounter_dialog.dart';
 import '../../workspace/widgets/patient_scope.dart';
 import '../../../../app/routes/app_links.dart';
 import '../widgets/maternity/maternity_tab.dart';
+import '../../../../data/models/clinical_module.dart';
+import '../../dashboard/widgets/care_unit_config_panels.dart';
 
 enum TimelineEventType {
   encounterStarted,
@@ -245,12 +247,21 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
     }
   }
 
-  /// Maternity records show for a woman whose encounter is on a service line
-  /// that uses them, or who has an active pregnancy or a recent delivery.
-  bool _showsMaternity(Patient? patient, ClinicalService encounter, PatientController ctrl) {
-    if (patient == null || patient.gender != Gender.female) return false;
-    return ctrl.serviceLineById(encounter.serviceLineId)?.usesMaternityRecords == true ||
-        ctrl.hasCurrentPregnancy(patient.id);
+  /// The page a module's tab shows. Only modules whose definition names a tab
+  /// reach here, so anything without one is a bug rather than a blank page -
+  /// but return an empty box rather than throwing in a clinician's face.
+  Widget _buildModuleTab(
+      ClinicalModule module, Patient patient, ClinicalService encounter) {
+    switch (module) {
+      case ClinicalModule.maternity:
+        return MaternityTab(patient: patient, encounter: encounter);
+      case ClinicalModule.stomaClosure:
+      case ClinicalModule.stumpRevision:
+      case ClinicalModule.burns:
+      case ClinicalModule.pediatrics:
+      case ClinicalModule.trauma:
+        return const SizedBox.shrink();
+    }
   }
 
   /// Moves to [tab] by its position on screen, not its enum index: the tabs
@@ -485,13 +496,20 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                       encounter.dischargeDateTime != null ||
                       encounter.disposition != null;
 
-                  final showMaternity =
-                      _showsMaternity(activePatient, encounter, patientCtrl);
+                  // One list, read three times below - the TabBar's tabs and
+                  // the TabBarView's children must stay in lockstep with what
+                  // the controller was built for.
+                  final modules =
+                      patientCtrl.modulesFor(encounter, activePatient);
+                  final moduleTabs = [
+                    for (final m in modules)
+                      if (m.definition.tab != null) m.definition.tab!,
+                  ];
 
                   _ensureTabController([
                     ...EncounterTab.values.take(6),
                     if (hasDispositionAction) EncounterTab.disposition,
-                    if (showMaternity) EncounterTab.maternity,
+                    ...moduleTabs,
                   ]);
 
                   return Scaffold(
@@ -586,6 +604,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                             activePatient,
                             encounter,
                             accentColor,
+                            canEdit: canEdit,
                           ),
                         ),
 
@@ -650,11 +669,12 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                                   icon: Icon(LucideIcons.share2, size: 18),
                                   text: 'Disposition / Referral',
                                 ),
-                              if (showMaternity)
-                                const Tab(
-                                  icon: Icon(LucideIcons.baby, size: 18),
-                                  text: 'Maternity',
-                                ),
+                              for (final m in modules)
+                                if (m.definition.tab != null)
+                                  Tab(
+                                    icon: Icon(m.definition.icon, size: 18),
+                                    text: m.definition.displayName,
+                                  ),
                             ],
                           ),
                         ),
@@ -800,12 +820,11 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                                   ),
                                 ),
 
-                              // MATERNITY: pregnancy and labour records
-                              if (showMaternity)
-                                MaternityTab(
-                                  patient: activePatient,
-                                  encounter: encounter,
-                                ),
+                              // MODULE TABS: one per attached module that
+                              // brings a page of its own.
+                              for (final m in modules)
+                                if (m.definition.tab != null)
+                                  _buildModuleTab(m, activePatient, encounter),
                             ],
                           ),
                         ),
@@ -2405,12 +2424,272 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
   }
 
   // --- HERO HEADER BANNER ---
+  /// The care team, the modules on this chart, and the controls that change
+  /// them. It sits with the other per-encounter chips because that is what it
+  /// is - a fact about this visit, edited by tapping it, like triage and
+  /// allergies above.
+  ///
+  /// Reads only. Every write happens in a callback below, never while this is
+  /// building.
+  Widget _buildModuleBar(
+    BuildContext context,
+    Patient patient,
+    ClinicalService encounter, {
+    required bool canEdit,
+    required bool isDark,
+  }) {
+    final ctrl = Get.find<PatientController>();
+    final modules = ctrl.modulesFor(encounter, patient);
+    final suggestions =
+        canEdit ? ctrl.suggestedModulesFor(encounter, patient) : const <ClinicalModule>[];
+    final addable = ClinicalModule.values
+        .where((m) => m.definition.availableFor(patient) && !modules.contains(m))
+        .toList();
+
+    final hasTeam = encounter.serviceLineId != null;
+    if (!hasTeam && modules.isEmpty && suggestions.isEmpty && !canEdit) {
+      return const SizedBox.shrink();
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          if (hasTeam) CareTeamChip(encounter: encounter),
+          for (final m in modules)
+            _moduleChip(
+              context,
+              module: m,
+              isDark: isDark,
+              onRemove: canEdit
+                  ? () => ctrl.setEncounterModules(
+                        encounter,
+                        modules.where((other) => other != m).toList(),
+                      )
+                  : null,
+            ),
+          for (final m in suggestions)
+            _suggestionChip(
+              context,
+              module: m,
+              isDark: isDark,
+              onAccept: () =>
+                  ctrl.setEncounterModules(encounter, [...modules, m]),
+              onDismiss: () =>
+                  ctrl.dismissModuleSuggestion(encounter.id, m),
+            ),
+          if (canEdit && (addable.isNotEmpty || encounter.modules != null))
+            _addModuleButton(
+              context,
+              isDark: isDark,
+              addable: addable,
+              canReset: encounter.modules != null,
+              onAdd: (m) => ctrl.setEncounterModules(encounter, [...modules, m]),
+              onReset: () => ctrl.setEncounterModules(encounter, null),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _moduleChip(
+    BuildContext context, {
+    required ClinicalModule module,
+    required bool isDark,
+    VoidCallback? onRemove,
+  }) {
+    final def = module.definition;
+    final chip = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: def.accent.withValues(alpha: isDark ? 0.22 : 0.12),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: def.accent.withValues(alpha: 0.5), width: 0.8),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(def.icon, size: 11, color: def.accent),
+          const SizedBox(width: 4),
+          Text(
+            def.displayName,
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.bold,
+              color: def.accent,
+            ),
+          ),
+          if (onRemove != null) ...[
+            const SizedBox(width: 4),
+            Icon(LucideIcons.x, size: 10, color: def.accent.withValues(alpha: 0.8)),
+          ],
+        ],
+      ),
+    );
+    if (onRemove == null) {
+      return Tooltip(message: def.description, child: chip);
+    }
+    return Tooltip(
+      message: '${def.description}\nRemove from this chart',
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: onRemove,
+        child: chip,
+      ),
+    );
+  }
+
+  /// An offer, not a decision: tapping it attaches, the cross says never mind.
+  /// Either way it is gone for this chart for the rest of the session.
+  Widget _suggestionChip(
+    BuildContext context, {
+    required ClinicalModule module,
+    required bool isDark,
+    required VoidCallback onAccept,
+    required VoidCallback onDismiss,
+  }) {
+    final def = module.definition;
+    final muted = isDark ? Colors.grey[400]! : const Color(0xFF64748B);
+    return Tooltip(
+      message: def.description,
+      child: Container(
+        padding: const EdgeInsets.only(left: 6, right: 2, top: 1, bottom: 1),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: def.accent.withValues(alpha: 0.4),
+            width: 0.8,
+            style: BorderStyle.solid,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            InkWell(
+              onTap: onAccept,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(def.icon, size: 11, color: def.accent),
+                  const SizedBox(width: 4),
+                  Text(
+                    'Suggested: Add ${def.displayName}',
+                    style: TextStyle(fontSize: 10, color: muted),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 2),
+            InkWell(
+              onTap: onDismiss,
+              child: Padding(
+                padding: const EdgeInsets.all(3),
+                child: Icon(LucideIcons.x, size: 10, color: muted),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _addModuleButton(
+    BuildContext context, {
+    required bool isDark,
+    required List<ClinicalModule> addable,
+    required bool canReset,
+    required ValueChanged<ClinicalModule> onAdd,
+    required VoidCallback onReset,
+  }) {
+    const resetSentinel = 'reset-to-service-line';
+    final muted = isDark ? Colors.grey[400]! : const Color(0xFF64748B);
+    return PopupMenuButton<String>(
+      tooltip: 'Add a clinical module to this chart',
+      position: PopupMenuPosition.under,
+      onSelected: (value) {
+        if (value == resetSentinel) {
+          onReset();
+          return;
+        }
+        final module = ClinicalModule.fromWire(value);
+        if (module != null) onAdd(module);
+      },
+      itemBuilder: (context) => [
+        for (final m in addable)
+          PopupMenuItem<String>(
+            value: m.wire,
+            child: Row(
+              children: [
+                Icon(m.definition.icon, size: 15, color: m.definition.accent),
+                const SizedBox(width: 10),
+                Flexible(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(m.definition.displayName,
+                          style: const TextStyle(
+                              fontSize: 13, fontWeight: FontWeight.w600)),
+                      Text(
+                        m.definition.description,
+                        style: const TextStyle(fontSize: 11, color: Colors.grey),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        if (canReset) ...[
+          if (addable.isNotEmpty) const PopupMenuDivider(),
+          const PopupMenuItem<String>(
+            value: resetSentinel,
+            child: Row(
+              children: [
+                Icon(LucideIcons.rotateCcw, size: 15, color: Colors.grey),
+                SizedBox(width: 10),
+                Flexible(
+                  child: Text(
+                    'Follow the service line again',
+                    style: TextStyle(fontSize: 13),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ],
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: isDark ? const Color(0xFF475569) : const Color(0xFFCBD5E1),
+            width: 0.8,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(LucideIcons.plus, size: 11, color: muted),
+            const SizedBox(width: 4),
+            Text('Module', style: TextStyle(fontSize: 10, color: muted)),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildHeroHeader(
     BuildContext context,
     Patient patient,
     ClinicalService encounter,
-    Color accentColor,
-  ) {
+    Color accentColor, {
+    required bool canEdit,
+  }) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final isDischarged = encounter.dischargeDateTime != null;
@@ -2647,6 +2926,8 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                         ),
                       ],
                     ),
+                    _buildModuleBar(context, patient, encounter,
+                        canEdit: canEdit, isDark: isDark),
                   ],
                 ),
               ),

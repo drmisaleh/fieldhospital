@@ -22,6 +22,7 @@ import '../../../../data/services/auth_service.dart';
 import 'patient_session_controller.dart';
 import 'patient_session_registry.dart';
 import '../../../../data/models/fluid_calculators.dart';
+import '../../../../data/models/clinical_module.dart';
 
 class PatientController extends GetxController {
   final PatientRepository _patientRepo;
@@ -101,6 +102,86 @@ class PatientController extends GetxController {
       (p.isActive ||
           (p.status == PregnancyStatus.delivered &&
               (p.endedAt == null || DateTime.now().difference(p.endedAt!).inDays <= postnatalDays))));
+
+  /// Suggestion chips the clinician waved away, keyed `<encounterId>:<wire>`.
+  ///
+  /// Deliberately not in the database. A shrug is not a clinical decision: it
+  /// should not follow the chart to another device, outlive a restart, or
+  /// appear in anyone's audit trail.
+  final RxSet<String> dismissedModuleSuggestions = <String>{}.obs;
+
+  static String _suggestionKey(String encounterId, ClinicalModule module) =>
+      '$encounterId:${module.wire}';
+
+  /// The clinical modules in force on [encounter].
+  ///
+  /// The chart's own set when it has one - that is a decision, and it wins
+  /// outright. Otherwise the service line's, plus anything the patient's own
+  /// record already implies: a woman with a pregnancy on file gets the
+  /// maternity records whether or not anyone put her on the Maternity line,
+  /// which is how the chart has always behaved.
+  ///
+  /// An open stoma or stump pathway deliberately does NOT imply its module.
+  /// A patient admitted with malaria who happens to carry a stoma should not
+  /// find a stoma tab on that chart; they get an offer instead, see
+  /// [suggestedModulesFor].
+  List<ClinicalModule> modulesFor(ClinicalService encounter, Patient? patient) {
+    final chosen = encounter.modules;
+    final effective = chosen ??
+        <ClinicalModule>{
+          ...?serviceLineById(encounter.serviceLineId)?.capabilities,
+          ..._modulesImpliedBy(patient),
+        };
+    return ClinicalModule.values
+        .where(effective.contains)
+        .where((m) => patient == null || m.definition.availableFor(patient))
+        .toList();
+  }
+
+  /// What the patient's own record says they need, regardless of any line.
+  Set<ClinicalModule> _modulesImpliedBy(Patient? patient) {
+    if (patient == null) return const {};
+    if (patient.gender == Gender.female && hasCurrentPregnancy(patient.id)) {
+      return const {ClinicalModule.maternity};
+    }
+    return const {};
+  }
+
+  /// Modules worth offering on [encounter] that it does not already carry.
+  ///
+  /// Empty once the chart has a set of its own: a decision the clinician has
+  /// already made is not re-litigated by a chip. Empty, too, for anything
+  /// waved away this session.
+  List<ClinicalModule> suggestedModulesFor(
+      ClinicalService encounter, Patient patient) {
+    if (encounter.modules != null) return const [];
+    final active = modulesFor(encounter, patient).toSet();
+    return ClinicalModule.values.where((m) {
+      if (active.contains(m)) return false;
+      if (!m.definition.availableFor(patient)) return false;
+      if (dismissedModuleSuggestions.contains(_suggestionKey(encounter.id, m))) {
+        return false;
+      }
+      return m.definition.suggestsFor(patient, _suggestionContextFor(patient, m));
+    }).toList();
+  }
+
+  ModuleSuggestionContext _suggestionContextFor(
+      Patient patient, ClinicalModule module) {
+    return ModuleSuggestionContext(
+      // The window lives in the line's row, so "a child under five" stays
+      // configuration rather than a constant in code.
+      lineWindowFits: serviceLines
+          .any((l) => l.hasCapability(module) && l.suggests(patient)),
+      hasCurrentPregnancy: hasCurrentPregnancy(patient.id),
+      hasOpenStomaPathway: false,
+      hasOpenStumpPathway: false,
+    );
+  }
+
+  void dismissModuleSuggestion(String encounterId, ClinicalModule module) {
+    dismissedModuleSuggestions.add(_suggestionKey(encounterId, module));
+  }
 
   ServiceLine? serviceLineById(String? id) {
     final lines = serviceLines;
@@ -468,6 +549,34 @@ class PatientController extends GetxController {
       );
     } finally {
       isLoading.value = false;
+    }
+  }
+
+  /// Attaches or detaches this chart's clinical modules; [modules] null puts
+  /// it back to following its service line.
+  ///
+  /// Goes through the narrow writer rather than [updateEncounter]: a whole-row
+  /// update cannot express the clear, and it would needlessly re-fire the
+  /// trigger that derives `is_outlier`.
+  Future<void> setEncounterModules(
+      ClinicalService encounter, List<ClinicalModule>? modules) async {
+    try {
+      await _patientRepo.setEncounterModules(encounter.id, modules);
+      final updated =
+          encounter.copyWith(modules: modules, clearModules: modules == null);
+      final encIdx = allEncounters.indexWhere((e) => e.id == encounter.id);
+      if (encIdx != -1) {
+        allEncounters[encIdx] = updated;
+        allEncounters.refresh();
+      }
+      final selIdx =
+          selectedPatientEncounters.indexWhere((e) => e.id == encounter.id);
+      if (selIdx != -1) {
+        selectedPatientEncounters[selIdx] = updated;
+        selectedPatientEncounters.refresh();
+      }
+    } catch (e) {
+      _showNotification('Error', 'Failed to change the modules: $e');
     }
   }
 
