@@ -13,6 +13,7 @@ import '../models/clinical_action_models.dart';
 import '../services/database_service.dart';
 import '../models/fluid_record.dart';
 import '../models/fluid_calculators.dart';
+import '../models/clinical_module.dart';
 
 class PatientRepository {
   final DatabaseService _db;
@@ -51,6 +52,11 @@ class PatientRepository {
 
   Future<void> updateEncounter(ClinicalService encounter) {
     return _db.updateEncounter(encounter);
+  }
+
+  Future<void> setEncounterModules(
+      String encounterId, List<ClinicalModule>? modules) {
+    return _db.setEncounterModules(encounterId, modules);
   }
 
   Future<void> deleteEncounter(String encounterId) {

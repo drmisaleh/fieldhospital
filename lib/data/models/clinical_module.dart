@@ -1,0 +1,236 @@
+import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+
+import '../../app/routes/app_links.dart';
+import 'patient.dart';
+
+/// A documentation layer a chart can carry: the specialised tab, order sets
+/// and flowsheet sections a module adds on top of the base encounter.
+///
+/// A module's *capability* is code — somebody has to write the tab — but
+/// which service line carries it is a row in `service_lines.capabilities`,
+/// and which chart carries it is a row in `encounters.modules`. So this enum
+/// grows only when a new specialty is actually built, and no line is ever
+/// named in code (see the same rule in `service_line.dart`).
+///
+/// Unknown wire strings are dropped rather than thrown: a newer build in the
+/// field may write a module this one has not been told about, and the older
+/// build must keep opening those charts.
+enum ClinicalModule {
+  maternity('maternity'),
+  stomaClosure('stoma_closure'),
+  stumpRevision('stump_revision'),
+  burns('burns'),
+  pediatrics('pediatrics'),
+  trauma('trauma');
+
+  const ClinicalModule(this.wire);
+
+  /// The value stored in `capabilities` / `modules`. Stable: renaming one
+  /// orphans every row that holds it.
+  final String wire;
+
+  /// The module named by [wire], or null when this build knows none.
+  static ClinicalModule? fromWire(String? wire) {
+    if (wire == null) return null;
+    final clean = wire.trim().toLowerCase();
+    for (final m in values) {
+      if (m.wire == clean || m.name.toLowerCase() == clean) return m;
+    }
+    return null;
+  }
+
+  /// Parses a `text[]` column (or any list) into modules, dropping anything
+  /// unknown, de-duplicating, and returning them in enum order so two equal
+  /// sets always compare and render the same way.
+  static List<ClinicalModule> parseList(dynamic raw) {
+    if (raw is! List) return const [];
+    final found = <ClinicalModule>{};
+    for (final entry in raw) {
+      final m = fromWire(entry?.toString());
+      if (m != null) found.add(m);
+    }
+    return values.where(found.contains).toList();
+  }
+
+  /// The same, but preserving the difference between "no override" (null) and
+  /// "an override that happens to be empty" ([]) — which is what lets a chart
+  /// drop every module its service line brings.
+  static List<ClinicalModule>? parseNullableList(dynamic raw) =>
+      raw == null ? null : parseList(raw);
+
+  static List<String> toWire(Iterable<ClinicalModule> modules) =>
+      modules.map((m) => m.wire).toList();
+
+  ClinicalModuleDefinition get definition => ClinicalModuleDefinition.of(this);
+}
+
+/// The longitudinal, patient-scoped record a module is a lens onto. A module
+/// with no pathway documents only the visit in front of you.
+enum ClinicalPathwayKind { pregnancy, stoma, stump }
+
+/// The facts a suggestion may consult. Deliberately plain booleans rather
+/// than the models they came from: it keeps this file free of service lines
+/// and pathways, and keeps the predicates pure and trivially testable.
+class ModuleSuggestionContext {
+  /// Whether some active service line that carries this module is a sensible
+  /// fit for the patient — the line's own gender and age window, evaluated by
+  /// the caller. This is what keeps "a child under five" configuration rather
+  /// than a constant in code.
+  final bool lineWindowFits;
+
+  final bool hasCurrentPregnancy;
+  final bool hasOpenStomaPathway;
+  final bool hasOpenStumpPathway;
+
+  const ModuleSuggestionContext({
+    this.lineWindowFits = false,
+    this.hasCurrentPregnancy = false,
+    this.hasOpenStomaPathway = false,
+    this.hasOpenStumpPathway = false,
+  });
+}
+
+/// What one module adds to a chart.
+@immutable
+class ClinicalModuleDefinition {
+  final ClinicalModule module;
+  final String displayName;
+
+  /// One line, shown under the name in the `+ Module` menu.
+  final String description;
+
+  final IconData icon;
+  final Color accent;
+
+  /// The chart tab this module injects, or null when none is written yet. A
+  /// tab-less module still contributes order sets and flowsheet sections, and
+  /// still shows its chip — it just has no page of its own.
+  final EncounterTab? tab;
+
+  /// The pathway this module binds today's visit to, or null when it has no
+  /// longitudinal record behind it.
+  final ClinicalPathwayKind? pathway;
+
+  /// Whether this module may ever be attached to this patient. A hard gate,
+  /// not advice: maternity records on a man's chart are a data error.
+  final bool Function(Patient patient) availableFor;
+
+  /// Whether to offer this module unprompted. Advisory only, and never asked
+  /// once the chart has made an explicit choice of its own.
+  final bool Function(Patient patient, ModuleSuggestionContext context)
+      suggestsFor;
+
+  const ClinicalModuleDefinition({
+    required this.module,
+    required this.displayName,
+    required this.description,
+    required this.icon,
+    required this.accent,
+    this.tab,
+    this.pathway,
+    required this.availableFor,
+    required this.suggestsFor,
+  });
+
+  static ClinicalModuleDefinition of(ClinicalModule module) =>
+      _registry[module]!;
+
+  /// Every module, in enum order.
+  static List<ClinicalModuleDefinition> get all =>
+      ClinicalModule.values.map(of).toList();
+}
+
+// ---------------------------------------------------------------------------
+// Predicates
+//
+// Top-level functions rather than closures so the registry below can stay a
+// const map, and so each rule can be named and read on its own.
+// ---------------------------------------------------------------------------
+
+bool _anyPatient(Patient patient) => true;
+
+bool _femaleOnly(Patient patient) => patient.gender == Gender.female;
+
+bool _never(Patient patient, ModuleSuggestionContext context) => false;
+
+/// A pregnancy already on file, or a service line that would take her: the
+/// window lives in the line's row, so a Maternity line configured 12-55 makes
+/// the offer without any age appearing in code.
+bool _suggestsMaternity(Patient patient, ModuleSuggestionContext context) =>
+    context.hasCurrentPregnancy || context.lineWindowFits;
+
+/// An open stoma is a fact, not a guess — but it is still only an offer. A
+/// patient admitted with malaria who happens to carry a stoma should not have
+/// a stoma tab appear on that chart uninvited.
+bool _suggestsStoma(Patient patient, ModuleSuggestionContext context) =>
+    context.hasOpenStomaPathway;
+
+bool _suggestsStump(Patient patient, ModuleSuggestionContext context) =>
+    context.hasOpenStumpPathway;
+
+const Map<ClinicalModule, ClinicalModuleDefinition> _registry = {
+  ClinicalModule.maternity: ClinicalModuleDefinition(
+    module: ClinicalModule.maternity,
+    displayName: 'Maternity',
+    description: 'Pregnancy, partograph, delivery and the newborn',
+    icon: LucideIcons.baby,
+    accent: Color(0xFFDB2777),
+    tab: EncounterTab.maternity,
+    pathway: ClinicalPathwayKind.pregnancy,
+    availableFor: _femaleOnly,
+    suggestsFor: _suggestsMaternity,
+  ),
+  ClinicalModule.stomaClosure: ClinicalModuleDefinition(
+    module: ClinicalModule.stomaClosure,
+    displayName: 'Stoma Closure',
+    description: 'A diverting stoma, its contrast study and its takedown',
+    icon: LucideIcons.circleDot,
+    accent: Color(0xFF0891B2),
+    tab: EncounterTab.stoma,
+    pathway: ClinicalPathwayKind.stoma,
+    availableFor: _anyPatient,
+    suggestsFor: _suggestsStoma,
+  ),
+  ClinicalModule.stumpRevision: ClinicalModuleDefinition(
+    module: ClinicalModule.stumpRevision,
+    displayName: 'Stump Revision',
+    description: 'A residual limb, its revision and prosthetic fitting',
+    icon: LucideIcons.personStanding,
+    accent: Color(0xFF7C3AED),
+    tab: EncounterTab.stump,
+    pathway: ClinicalPathwayKind.stump,
+    availableFor: _anyPatient,
+    suggestsFor: _suggestsStump,
+  ),
+  // Declared, attachable and configurable on a service line, but with no tab
+  // of their own yet. They suggest nothing until they have something to show:
+  // an offer that leads to an empty page is worse than no offer.
+  ClinicalModule.burns: ClinicalModuleDefinition(
+    module: ClinicalModule.burns,
+    displayName: 'Burns',
+    description: 'Burn surface area and fluid resuscitation',
+    icon: LucideIcons.flame,
+    accent: Color(0xFFEA580C),
+    availableFor: _anyPatient,
+    suggestsFor: _never,
+  ),
+  ClinicalModule.pediatrics: ClinicalModuleDefinition(
+    module: ClinicalModule.pediatrics,
+    displayName: 'Paediatrics',
+    description: 'Growth, feeding and nutritional status',
+    icon: LucideIcons.toyBrick,
+    accent: Color(0xFF0284C7),
+    availableFor: _anyPatient,
+    suggestsFor: _never,
+  ),
+  ClinicalModule.trauma: ClinicalModuleDefinition(
+    module: ClinicalModule.trauma,
+    displayName: 'Trauma',
+    description: 'Injury pattern, scoring and damage control',
+    icon: LucideIcons.siren,
+    accent: Color(0xFFDC2626),
+    availableFor: _anyPatient,
+    suggestsFor: _never,
+  ),
+};

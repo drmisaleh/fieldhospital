@@ -35,6 +35,7 @@ import 'database_service.dart';
 import 'medication_scheduler_service.dart';
 import '../../app/utils/app_datetime_utils.dart';
 import '../models/fluid_calculators.dart';
+import '../models/clinical_module.dart';
 
 /// Supabase/Postgres implementation of [DatabaseService].
 ///
@@ -428,6 +429,17 @@ class SupabaseDatabaseService implements DatabaseService {
   Future<void> updateEncounter(ClinicalService encounter) async {
     final row = _toRow(encounter.toMap(), drop: _encounterReadOnly);
     await _db.from('encounters').update(row).eq('id', encounter.id);
+  }
+
+  @override
+  Future<void> setEncounterModules(
+      String encounterId, List<ClinicalModule>? modules) async {
+    // Built by hand rather than from toMap, which strips nulls: sending an
+    // explicit null is the whole point, it is how a chart goes back to
+    // following its service line.
+    await _db.from('encounters').update({
+      'modules': modules == null ? null : ClinicalModule.toWire(modules),
+    }).eq('id', encounterId);
   }
 
   @override
@@ -1452,16 +1464,24 @@ class SupabaseDatabaseService implements DatabaseService {
             .toList());
   }
 
+  // What a service line row never takes from the app: its id, and
+  // uses_maternity_records, which the service_lines_sync_capabilities trigger
+  // derives from capabilities.
+  static const Set<String> _serviceLineReadOnly = {'id', 'usesMaternityRecords'};
+
   @override
   Future<String> addServiceLine(ServiceLine line) async {
-    final row = _toRow(line.toMap(), drop: {'id'});
+    final row = _toRow(line.toMap(), drop: _serviceLineReadOnly);
     final inserted = await _db.from('service_lines').insert(row).select('id').single();
     return inserted['id'] as String;
   }
 
   @override
   Future<void> updateServiceLine(ServiceLine line) async {
-    await _db.from('service_lines').update(_toRow(line.toMap(), drop: {'id'})).eq('id', line.id);
+    await _db
+        .from('service_lines')
+        .update(_toRow(line.toMap(), drop: _serviceLineReadOnly))
+        .eq('id', line.id);
   }
 
   @override

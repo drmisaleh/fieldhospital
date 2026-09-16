@@ -38,6 +38,7 @@ import '../models/fluid_calculators.dart';
 import '../models/drug_product.dart';
 import '../models/pharmacy_stock.dart';
 import '../models/stock_requisition.dart';
+import '../models/clinical_module.dart';
 
 class ServiceProvider extends GetxController {
   final RxBool isMockMode = false.obs;
@@ -261,6 +262,11 @@ class DelegatingDatabaseService implements DatabaseService {
   @override
   Future<void> updateEncounter(ClinicalService encounter) =>
       _sp.db.updateEncounter(encounter);
+
+  @override
+  Future<void> setEncounterModules(
+          String encounterId, List<ClinicalModule>? modules) =>
+      _sp.db.setEncounterModules(encounterId, modules);
 
   @override
   Future<void> deleteEncounter(String encounterId) =>

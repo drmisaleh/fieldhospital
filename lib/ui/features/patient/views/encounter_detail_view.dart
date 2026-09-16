@@ -202,8 +202,13 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
     )..addListener(_onTabSelected);
   }
 
-  /// The tabs on screen, in order. Disposition and Maternity come and go, so
-  /// a tab's position is looked up here rather than taken from its enum index.
+  /// The tabs on screen, in order. Disposition and the module tabs come and
+  /// go, so a tab's position is looked up here rather than taken from its
+  /// enum index.
+  ///
+  /// The invariant every reader depends on: the fixed six come first, and
+  /// every conditional tab after them. Break it and the enum index and the
+  /// screen index stop agreeing, which is why nothing may use the former.
   List<EncounterTab> _visibleTabs = EncounterTab.values.take(6).toList();
 
   /// Writes the tab the clinician picked into the location.
@@ -246,6 +251,16 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
     if (patient == null || patient.gender != Gender.female) return false;
     return ctrl.serviceLineById(encounter.serviceLineId)?.usesMaternityRecords == true ||
         ctrl.hasCurrentPregnancy(patient.id);
+  }
+
+  /// Moves to [tab] by its position on screen, not its enum index: the tabs
+  /// after the fixed six come and go, so the two are not the same number.
+  /// Silently does nothing when the tab is not on screen - a module tab can
+  /// be detached while something still holds a jump to it.
+  void _goToTab(EncounterTab tab) {
+    final index = _visibleTabs.indexOf(tab);
+    if (index < 0 || index == _tabController.index) return;
+    _tabController.animateTo(index);
   }
 
   void _ensureTabController(List<EncounterTab> tabs) {
@@ -10003,7 +10018,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                               color: const Color(0xFFE11D48),
                               items: activeProblems,
                               emptyText: 'No active diagnoses recorded',
-                              onTap: () => _tabController.animateTo(EncounterTab.diagnoses.index),
+                              onTap: () => _goToTab(EncounterTab.diagnoses),
                             ),
                           ),
                           const SizedBox(width: 16),
@@ -10015,7 +10030,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                               color: const Color(0xFF0284C7),
                               items: activeTreatments,
                               emptyText: 'No active medications',
-                              onTap: () => _tabController.animateTo(EncounterTab.medications.index),
+                              onTap: () => _goToTab(EncounterTab.medications),
                             ),
                           ),
                           const SizedBox(width: 16),
@@ -10027,7 +10042,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                               color: const Color(0xFFF59E0B),
                               items: pendingActions,
                               emptyText: 'No pending actions',
-                              onTap: () => _tabController.animateTo(EncounterTab.orders.index),
+                              onTap: () => _goToTab(EncounterTab.orders),
                             ),
                           ),
                         ],
@@ -10041,7 +10056,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                             color: const Color(0xFFE11D48),
                             items: activeProblems,
                             emptyText: 'No active diagnoses recorded',
-                            onTap: () => _tabController.animateTo(EncounterTab.diagnoses.index),
+                            onTap: () => _goToTab(EncounterTab.diagnoses),
                           ),
                           const SizedBox(height: 12),
                           _buildStatusColumn(
@@ -10051,7 +10066,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                             color: const Color(0xFF0284C7),
                             items: activeTreatments,
                             emptyText: 'No active medications',
-                            onTap: () => _tabController.animateTo(EncounterTab.medications.index),
+                            onTap: () => _goToTab(EncounterTab.medications),
                           ),
                           const SizedBox(height: 12),
                           _buildStatusColumn(
@@ -10061,7 +10076,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                             color: const Color(0xFFF59E0B),
                             items: pendingActions,
                             emptyText: 'No pending actions',
-                            onTap: () => _tabController.animateTo(EncounterTab.orders.index),
+                            onTap: () => _goToTab(EncounterTab.orders),
                           ),
                         ],
                       );
@@ -10340,7 +10355,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                 ],
               ),
               TextButton(
-                onPressed: () => _tabController.animateTo(EncounterTab.timeline.index),
+                onPressed: () => _goToTab(EncounterTab.timeline),
                 child: const Text(
                   'View Timeline →',
                   style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
@@ -10643,7 +10658,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                 ],
               ),
               TextButton(
-                onPressed: () => _tabController.animateTo(EncounterTab.orders.index),
+                onPressed: () => _goToTab(EncounterTab.orders),
                 child: const Text(
                   'Open Orders →',
                   style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),

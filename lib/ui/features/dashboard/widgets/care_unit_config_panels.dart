@@ -10,6 +10,7 @@ import '../../../../data/models/ward.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
 import 'master_data_audit_dialog.dart';
+import '../../../../data/models/clinical_module.dart';
 
 // Settings panels for the care-unit master data that is not a ward, clinic or
 // theatre: service lines (Maternity…) and ER rooms (Red, Yellow…). Both are
@@ -592,7 +593,7 @@ class ServiceLineConfigPanel extends StatelessWidget {
       isActive: line.isActive,
       badges: const [],
       subtitle: 'Code: ${line.code} • ${line.eligibilitySummary} • '
-          '${line.usesMaternityRecords ? 'maternity records • ' : ''}'
+          '${line.capabilities.isEmpty ? '' : '${line.capabilitySummary} • '}'
           '$clinics clinic${clinics == 1 ? '' : 's'}, '
           '$rooms ER room${rooms == 1 ? '' : 's'}, '
           '$wards ward${wards == 1 ? '' : 's'}',
@@ -629,7 +630,7 @@ class ServiceLineConfigPanel extends StatelessWidget {
     final maxAgeCtrl = TextEditingController(text: existing?.maxAge?.toString() ?? '');
     final sortCtrl = TextEditingController(text: (existing?.sortOrder ?? 0).toString());
     final genders = <Gender>{...?existing?.eligibleGenders};
-    bool usesMaternity = existing?.usesMaternityRecords ?? false;
+    final capabilities = <ClinicalModule>{...?existing?.capabilities};
     String? color = existing?.color;
     final formKey = GlobalKey<FormState>();
     bool isSaving = false;
@@ -725,15 +726,47 @@ class ServiceLineConfigPanel extends StatelessWidget {
                       style: TextStyle(fontSize: 12, color: Colors.grey),
                     ),
                     const SizedBox(height: 8),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Uses maternity records', style: TextStyle(fontSize: 13)),
-                      subtitle: const Text(
-                        'Its encounters show the pregnancy, partograph and delivery records.',
-                        style: TextStyle(fontSize: 12),
-                      ),
-                      value: usesMaternity,
-                      onChanged: (v) => setState(() => usesMaternity = v),
+                    const Text('Clinical modules',
+                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'A module adds its records, order sets and charts to every '
+                      'encounter on this line. A chart can still add or drop one '
+                      'on its own.',
+                      style: TextStyle(fontSize: 12, color: Colors.grey),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final def in ClinicalModuleDefinition.all)
+                          FilterChip(
+                            avatar: Icon(
+                              def.icon,
+                              size: 16,
+                              color: capabilities.contains(def.module)
+                                  ? def.accent
+                                  : Colors.grey,
+                            ),
+                            label: Text(def.displayName),
+                            tooltip: def.description,
+                            selected: capabilities.contains(def.module),
+                            selectedColor: def.accent.withValues(alpha: 0.18),
+                            side: BorderSide(
+                              color: capabilities.contains(def.module)
+                                  ? def.accent
+                                  : def.accent.withValues(alpha: 0.35),
+                            ),
+                            onSelected: (on) => setState(() {
+                              if (on) {
+                                capabilities.add(def.module);
+                              } else {
+                                capabilities.remove(def.module);
+                              }
+                            }),
+                          ),
+                      ],
                     ),
                     const SizedBox(height: 8),
                     const Text('Colour', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
@@ -778,7 +811,8 @@ class ServiceLineConfigPanel extends StatelessWidget {
                         maxAge: maxAge,
                         color: color,
                         sortOrder: int.parse(sortCtrl.text.trim()),
-                        usesMaternityRecords: usesMaternity,
+                        capabilities:
+                            ClinicalModule.values.where(capabilities.contains).toList(),
                         clearMinAge: minAge == null,
                         clearMaxAge: maxAge == null,
                         clearColor: color == null,

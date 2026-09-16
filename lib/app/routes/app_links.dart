@@ -213,8 +213,15 @@ abstract class AppLinks {
 /// An unknown slug redirects to the Overview rather than failing, which keeps
 /// such a break soft - but add a new slug rather than rename an old one.
 ///
-/// [index] doubles as the chart's tab index. Disposition is last because it is
-/// the one tab that is not always present.
+/// The first six are always on the chart. Everything after them comes and
+/// goes - Disposition once there is a disposition order, and one tab per
+/// clinical module attached to the encounter - so a tab's position on screen
+/// is NOT its enum index. Look it up in the chart's visible-tab list instead.
+///
+/// A slug is added here only once its tab exists. The route matches any slug
+/// this enum knows, so a slug without a tab would build the chart, fail to
+/// find its tab and quietly land the clinician on the Overview with a URL
+/// that lies - worse than no link at all.
 enum EncounterTab {
   overview('overview'),
   timeline('timeline'),
@@ -223,7 +230,9 @@ enum EncounterTab {
   diagnoses('diagnoses'),
   orders('orders'),
   disposition('disposition'),
-  maternity('maternity');
+  maternity('maternity'),
+  stoma('stoma'),
+  stump('stump');
 
   const EncounterTab(this.slug);
 

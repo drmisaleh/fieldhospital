@@ -34,6 +34,7 @@ import '../models/pharmacy_stock.dart';
 import '../models/stock_requisition.dart';
 import '../../app/utils/app_datetime_utils.dart';
 import '../models/fluid_calculators.dart';
+import '../models/clinical_module.dart';
 
 abstract class DatabaseService {
   Stream<List<Patient>> getPatientsStream();
@@ -44,6 +45,16 @@ abstract class DatabaseService {
   Stream<List<ClinicalService>> getEncountersStream(String patientId);
   Future<String> addEncounter(ClinicalService encounter);
   Future<void> updateEncounter(ClinicalService encounter);
+
+  /// Sets the chart's own clinical modules, or clears them back to the
+  /// service line's when [modules] is null.
+  ///
+  /// Narrow on purpose. A whole-encounter update cannot express the clear -
+  /// `ClinicalService.toMap` drops nulls, so the column would silently keep
+  /// its old value - and it would also re-fire `encounters_sync_unit`, which
+  /// watches the ward and service-line columns and re-derives `is_outlier`.
+  Future<void> setEncounterModules(
+      String encounterId, List<ClinicalModule>? modules);
   Future<void> deleteEncounter(String encounterId);
 
   Future<void> executeEncounterDischarge({
@@ -1570,6 +1581,15 @@ class MockDatabaseService implements DatabaseService {
     _encounters.refresh();
 
     return newId;
+  }
+
+  @override
+  Future<void> setEncounterModules(
+      String encounterId, List<ClinicalModule>? modules) async {
+    final idx = _encounters.indexWhere((e) => e.id == encounterId);
+    if (idx == -1) return;
+    _encounters[idx] = _encounters[idx]
+        .copyWith(modules: modules, clearModules: modules == null);
   }
 
   @override

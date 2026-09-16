@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
+import 'clinical_module.dart';
 import 'master_data_audit_event.dart';
 import 'patient.dart';
 import '../../app/utils/app_datetime_utils.dart';
@@ -29,9 +30,14 @@ class ServiceLine {
   final String? color;
   final int sortOrder;
 
-  /// Encounters on this line show the maternity records (pregnancy,
-  /// partograph, delivery). Configuration, so no line is named in code.
-  final bool usesMaternityRecords;
+  /// The clinical modules every encounter on this line carries: the
+  /// specialised tabs, order sets and flowsheet sections it shows. Rows, so
+  /// no line is named in code - a line is "Maternity" because somebody ticked
+  /// the maternity module on it, not because the app knows the word.
+  ///
+  /// A chart may still add or drop a module on its own; see
+  /// `ClinicalService.modules`.
+  final List<ClinicalModule> capabilities;
   final bool isActive;
   final DateTime createdAt;
   final List<MasterDataAuditEvent> history;
@@ -45,11 +51,22 @@ class ServiceLine {
     this.maxAge,
     this.color,
     this.sortOrder = 0,
-    this.usesMaternityRecords = false,
+    this.capabilities = const [],
     this.isActive = true,
     required this.createdAt,
     this.history = const [],
   });
+
+  bool hasCapability(ClinicalModule module) => capabilities.contains(module);
+
+  /// Kept for the callers that predate modules, and for the legacy
+  /// `uses_maternity_records` column the database still carries and keeps in
+  /// step with [capabilities].
+  bool get usesMaternityRecords => hasCapability(ClinicalModule.maternity);
+
+  /// e.g. 'Maternity • Stoma Closure', or '' when the line carries none.
+  String get capabilitySummary =>
+      capabilities.map((m) => m.definition.displayName).join(' • ');
 
   /// Whether a patient of [gender] may belong to this line at all.
   bool admits(Gender gender) =>
@@ -92,7 +109,7 @@ class ServiceLine {
     int? maxAge,
     String? color,
     int? sortOrder,
-    bool? usesMaternityRecords,
+    List<ClinicalModule>? capabilities,
     bool? isActive,
     DateTime? createdAt,
     List<MasterDataAuditEvent>? history,
@@ -109,7 +126,7 @@ class ServiceLine {
       maxAge: clearMaxAge ? null : (maxAge ?? this.maxAge),
       color: clearColor ? null : (color ?? this.color),
       sortOrder: sortOrder ?? this.sortOrder,
-      usesMaternityRecords: usesMaternityRecords ?? this.usesMaternityRecords,
+      capabilities: capabilities ?? this.capabilities,
       isActive: isActive ?? this.isActive,
       createdAt: createdAt ?? this.createdAt,
       history: history ?? this.history,
@@ -126,6 +143,9 @@ class ServiceLine {
       'maxAge': maxAge,
       'color': color,
       'sortOrder': sortOrder,
+      'capabilities': ClinicalModule.toWire(capabilities),
+      // Derived. Written here so an older build still reads it, but dropped
+      // on the way to Supabase, where a trigger owns it.
       'usesMaternityRecords': usesMaternityRecords,
       'isActive': isActive,
       'createdAt': AppDateTimeUtils.toUtcIsoRequired(createdAt),
@@ -147,7 +167,7 @@ class ServiceLine {
       maxAge: ((map['maxAge'] ?? map['max_age']) as num?)?.toInt(),
       color: map['color'],
       sortOrder: ((map['sortOrder'] ?? map['sort_order'] ?? 0) as num).toInt(),
-      usesMaternityRecords: map['usesMaternityRecords'] ?? map['uses_maternity_records'] ?? false,
+      capabilities: _capabilitiesFrom(map),
       isActive: map['isActive'] ?? map['is_active'] ?? true,
       createdAt: AppDateTimeUtils.parseToLocalRequired(map['createdAt'] ?? map['created_at']),
       history: rawHistory is List
@@ -162,6 +182,17 @@ class ServiceLine {
   String toJson() => json.encode(toMap());
 
   factory ServiceLine.fromJson(String source) => ServiceLine.fromMap(json.decode(source));
+}
+
+/// The line's modules, falling back to the legacy maternity flag for a row
+/// written before capabilities existed - or read from a database that has not
+/// run the clinical-modules migration yet.
+List<ClinicalModule> _capabilitiesFrom(Map<String, dynamic> map) {
+  // One word, so camelCase and snake_case spell it the same way.
+  final parsed = ClinicalModule.parseList(map['capabilities']);
+  if (parsed.isNotEmpty) return parsed;
+  final legacy = map['usesMaternityRecords'] ?? map['uses_maternity_records'];
+  return legacy == true ? const [ClinicalModule.maternity] : const [];
 }
 
 /// Parses '#RRGGBB' (or 'RRGGBB') into an opaque colour; null when absent or

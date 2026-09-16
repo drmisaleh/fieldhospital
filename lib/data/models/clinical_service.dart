@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../app/utils/app_datetime_utils.dart';
 import 'ward.dart';
+import 'clinical_module.dart';
 export 'vital_entry.dart';
 
 enum ErTriageLevel {
@@ -232,6 +233,19 @@ class ClinicalService {
   /// the owning service line's ward.
   final bool isOutlier;
 
+  /// The clinician's own choice of clinical modules for this chart.
+  ///
+  /// Null means "whatever the service line carries", which is every chart
+  /// until somebody decides otherwise. A list - the empty one included - is a
+  /// decision, and it overrides the line. That is what lets a module be put
+  /// away without taking the patient off the team, and what lets a general
+  /// patient be given one their line has never heard of.
+  ///
+  /// Separate from [serviceLineId] on purpose: a module is a lens on the
+  /// record, not a team, and detaching one hides its tab without touching a
+  /// single note, vital or order taken during the visit.
+  final List<ClinicalModule>? modules;
+
   ClinicalService({
     required this.id,
     required this.patientId,
@@ -262,6 +276,7 @@ class ClinicalService {
     this.erRoomId,
     this.serviceLineId,
     this.isOutlier = false,
+    this.modules,
   });
 
   /// Whether this encounter's bed is on [ward]. Uses [wardId] once the
@@ -304,9 +319,11 @@ class ClinicalService {
     String? erRoomId,
     String? serviceLineId,
     bool? isOutlier,
+    List<ClinicalModule>? modules,
     bool clearDisposition = false,
     bool clearErRoomId = false,
     bool clearServiceLineId = false,
+    bool clearModules = false,
     bool clearFollowUpEncounterId = false,
     bool clearReferredHospitalName = false,
   }) {
@@ -350,6 +367,7 @@ class ClinicalService {
       erRoomId: clearErRoomId ? null : (erRoomId ?? this.erRoomId),
       serviceLineId: clearServiceLineId ? null : (serviceLineId ?? this.serviceLineId),
       isOutlier: isOutlier ?? this.isOutlier,
+      modules: clearModules ? null : (modules ?? this.modules),
     );
   }
 
@@ -384,6 +402,10 @@ class ClinicalService {
       'erRoomId': erRoomId,
       'serviceLineId': serviceLineId,
       'isOutlier': isOutlier,
+      // Null is stripped below, which is correct for an insert or a whole-row
+      // update: it must not clobber an override somebody else set. Clearing
+      // one back to the service line goes through setEncounterModules.
+      'modules': modules == null ? null : ClinicalModule.toWire(modules!),
     };
     map.removeWhere((key, value) => value == null);
     return map;
@@ -422,6 +444,9 @@ class ClinicalService {
       erRoomId: map['erRoomId'],
       serviceLineId: map['serviceLineId'],
       isOutlier: map['isOutlier'] ?? false,
+      // An absent key and a null value both mean "no choice made"; an empty
+      // array is a choice, and must not collapse into null.
+      modules: ClinicalModule.parseNullableList(map['modules']),
     );
   }
 }
