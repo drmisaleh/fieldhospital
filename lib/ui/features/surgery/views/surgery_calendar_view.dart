@@ -2117,7 +2117,11 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
                                   ),
                                 ),
                                 child: Text(
-                                  patient.bloodGroup!.trim(),
+                                  // Reported, not the blood bank's confirmed
+                                  // group. Saying so costs a word and stops
+                                  // this chip being read as a compatibility
+                                  // decision someone already made.
+                                  '${patient.bloodGroup!.trim()} reported',
                                   style: TextStyle(
                                     fontSize: 9.5,
                                     fontWeight: FontWeight.w800,

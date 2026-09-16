@@ -8,6 +8,7 @@ import 'package:board_datetime_picker/board_datetime_picker.dart';
 import '../controllers/dashboard_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../../../../data/models/lab_worklist.dart';
+import '../../bloodbank/widgets/blood_group_dialog.dart';
 import '../../../../app/routes/app_routes.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../../../app/routes/app_links.dart';
@@ -760,6 +761,26 @@ class _LabPortalTabState extends State<LabPortalTab> {
                             ),
                           ),
                           const SizedBox(width: 16),
+                          // Grouping is the blood bank's work but the bench's
+                          // specimen, so it is reachable from the order that
+                          // asked for it rather than only from the registry.
+                          if (order.isBloodBank)
+                            IconButton(
+                              key: Key('lab-group-${order.request.id}'),
+                              icon: const Icon(
+                                LucideIcons.droplet,
+                                size: 18,
+                                color: Color(0xFFB91C1C),
+                              ),
+                              tooltip: 'Record blood group',
+                              onPressed: () => showDialog<bool>(
+                                context: context,
+                                builder: (_) => RecordBloodGroupDialog(
+                                  patientId: order.encounter.patientId,
+                                  patientName: order.patientName,
+                                ),
+                              ),
+                            ),
                           IconButton(
                             icon: const Icon(
                               LucideIcons.arrowRight,

@@ -404,7 +404,11 @@ class _LabFormViewState extends State<LabFormView> {
 
       setState(() => _isSaving = true);
       try {
-        // Automatically update global patient blood group if detected
+        // The reported group on the patient record, kept for continuity with
+        // what this field has always meant. It is NOT what the blood bank
+        // issues on: that is patient_blood_groups, where a group needs two
+        // agreeing samples from separate draws (record_blood_group). Recording
+        // one here confirms nothing.
         if (detectedBloodGroup != null && detectedBloodGroup != patient.bloodGroup) {
           final updatedPatient = patient.copyWith(bloodGroup: detectedBloodGroup);
           await patientCtrl.updatePatient(updatedPatient);
@@ -529,8 +533,15 @@ class _LabFormViewState extends State<LabFormView> {
                                         children: [
                                           const Icon(LucideIcons.droplet, size: 11, color: Color(0xFFEF4444)),
                                           const SizedBox(width: 3),
+                                          // Reported, not confirmed: this is a
+                                          // free-text field parsed from one
+                                          // result. The blood bank issues on
+                                          // patient_blood_groups and the
+                                          // two-sample rule, which this has
+                                          // never been through, so it must not
+                                          // read as though it settles anything.
                                           Text(
-                                            'Blood Group: ${patient.bloodGroup}',
+                                            'Reported group: ${patient.bloodGroup} · not confirmed',
                                             style: const TextStyle(
                                               color: Color(0xFFEF4444),
                                               fontSize: 11,

@@ -9,6 +9,7 @@ import '../../../../data/models/fluid_therapy.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/services/database_service.dart';
 import '../../patient/controllers/patient_controller.dart';
+import 'blood_group_dialog.dart';
 
 // The blood bank's own actions: booking a unit in, recording its screening,
 // and putting it in a named patient's hands. Every rule these enforce is the
@@ -525,6 +526,25 @@ class _CrossmatchAndIssueDialogState extends State<CrossmatchAndIssueDialog> {
                     Expanded(
                         child:
                             Text(_preview!, style: const TextStyle(fontSize: 12))),
+                    // A group can be recorded from here, because this is
+                    // where its absence actually stops someone.
+                    if (_preview!.contains('No confirmed group'))
+                      TextButton(
+                        key: const Key('bb-record-group'),
+                        onPressed: () async {
+                          await showDialog<bool>(
+                            context: context,
+                            builder: (_) => RecordBloodGroupDialog(
+                              patientId: _patient!.id,
+                              patientName: _patient!.name,
+                            ),
+                          );
+                          if (mounted && _patient != null) {
+                            await _previewFor(_patient!);
+                          }
+                        },
+                        child: const Text('Record a group'),
+                      ),
                   ]),
                 ),
               ],
