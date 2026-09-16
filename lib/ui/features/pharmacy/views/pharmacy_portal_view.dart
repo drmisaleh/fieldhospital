@@ -153,8 +153,11 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> with TickerProvid
     super.dispose();
   }
 
-  void _toast(String message) =>
-      AppToast.info('Pharmacy Notice', message);
+  /// Shows the outcome. A failure is the message the database gave, so the
+  /// caller says which it is rather than the text being read for it.
+  void _toast(String message, {bool failed = false}) => failed
+      ? AppToast.error('Pharmacy Error', message)
+      : AppToast.info('Pharmacy Notice', message);
 
   Future<void> _query(BuildContext context, MedicationOrder order) async {
     final note = await showDialog<String>(
@@ -170,10 +173,13 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> with TickerProvid
     final error = await _ctrl.verify(order, status, note: note);
     if (!mounted) return;
     setState(() => _busy.remove(order.id));
-    _toast(error ??
-        (status == VerificationStatus.verified
-            ? '${order.medicationName} verified.'
-            : 'Query sent to the prescriber.'));
+    _toast(
+      error ??
+          (status == VerificationStatus.verified
+              ? '${order.medicationName} verified.'
+              : 'Query sent to the prescriber.'),
+      failed: error != null,
+    );
   }
 
   Future<void> _dispense(BuildContext context, PharmacyQueueItem item, {required bool returning}) =>
@@ -226,12 +232,15 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> with TickerProvid
     final error = await _ctrl.dispense(order, request);
     if (!mounted) return;
     setState(() => _busy.remove(order.id));
-    _toast(error ??
-        (returning
-            ? 'Return recorded for ${order.medicationName}.'
-            : takeHome
-                ? '${_qty(request.quantity)} ${request.unit} of ${order.medicationName} given to take home.'
-                : '${_qty(request.quantity)} ${request.unit} of ${order.medicationName} dispensed.'));
+    _toast(
+      error ??
+          (returning
+              ? 'Return recorded for ${order.medicationName}.'
+              : takeHome
+                  ? '${_qty(request.quantity)} ${request.unit} of ${order.medicationName} given to take home.'
+                  : '${_qty(request.quantity)} ${request.unit} of ${order.medicationName} dispensed.'),
+      failed: error != null,
+    );
   }
 
   Widget _metricPill({

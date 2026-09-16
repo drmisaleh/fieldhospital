@@ -62,8 +62,11 @@ class _PharmacyStockViewState extends State<PharmacyStockView> {
     super.dispose();
   }
 
-  void _toast(String message) {
-    if (message.toLowerCase().contains('error') || message.toLowerCase().contains('fail')) {
+  /// Shows the outcome. A failure is the message the database gave, which
+  /// never says "error" or "fail", so the caller says which it is rather
+  /// than the text being read for it.
+  void _toast(String message, {required bool failed}) {
+    if (failed) {
       AppToast.error('Pharmacy Error', message);
     } else {
       AppToast.info('Pharmacy Stock', message);
@@ -72,7 +75,7 @@ class _PharmacyStockViewState extends State<PharmacyStockView> {
 
   Future<void> _report(Future<String?> action, String done) async {
     final error = await action;
-    if (mounted) _toast(error ?? done);
+    if (mounted) _toast(error ?? done, failed: error != null);
   }
 
   bool _passes(ProductStock s, StockFilter f) {

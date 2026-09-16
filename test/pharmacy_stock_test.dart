@@ -8,6 +8,7 @@ import 'package:icrc_fieldhospital/data/models/drug_product.dart';
 import 'package:icrc_fieldhospital/data/models/pharmacy_stock.dart';
 import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
+import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/pharmacy/controllers/pharmacy_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/pharmacy/views/pharmacy_portal_view.dart';
@@ -307,6 +308,36 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('In the pharmacy: 90 tablet'), findsOneWidget);
 
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('a refused change is shown as an error, not as a notice', (tester) async {
+      await pumpView(tester);
+      AppToast.clearAll();
+      await tester.tap(find.byKey(const ValueKey('stock-receive-dp_2')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('stock-batch')), 'PCM-001');
+      await tester.enterText(find.byKey(const Key('stock-expiry')), stockDate(nextYear));
+      await tester.enterText(find.byKey(const Key('stock-quantity')), '100');
+      await tester.tap(find.byKey(const Key('stock-submit')));
+      await tester.pumpAndSettle();
+      expect(AppToast.toasts.last.type, ToastType.info);
+
+      // The same batch under a different expiry is refused, and only the
+      // database can know that. Its message never contains the word
+      // "error", so the severity has to come from the call, not the text.
+      await tester.tap(find.byKey(const ValueKey('stock-receive-dp_2')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('stock-batch')), 'PCM-001');
+      await tester.enterText(find.byKey(const Key('stock-expiry')), stockDate(DateTime(nextYear.year + 1, 1, 31)));
+      await tester.enterText(find.byKey(const Key('stock-quantity')), '50');
+      await tester.tap(find.byKey(const Key('stock-submit')));
+      await tester.pumpAndSettle();
+      expect(AppToast.toasts.last.type, ToastType.error);
+      expect(AppToast.toasts.last.message, contains('already recorded with expiry'));
+
+      AppToast.clearAll();
       await tester.pump(const Duration(seconds: 10));
       await tester.pumpAndSettle();
     });
