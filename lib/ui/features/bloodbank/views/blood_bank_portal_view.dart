@@ -5,7 +5,9 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../data/models/blood_stock.dart';
 import '../../../../data/models/blood_unit.dart';
+import '../../../../data/services/database_service.dart';
 import '../controllers/blood_bank_controller.dart';
+import '../widgets/blood_bank_dialogs.dart';
 
 /// The blood bank's shelf (docs/blood-bank-design.md phase 1): what is in the
 /// fridge, by component and group, and every unit behind those numbers.
@@ -49,7 +51,21 @@ class _BloodBankPortalTabState extends State<BloodBankPortalTab> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('Blood Bank', style: theme.textTheme.headlineMedium),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Text('Blood Bank',
+                      style: theme.textTheme.headlineMedium),
+                ),
+                FilledButton.icon(
+                  key: const Key('bb-receive'),
+                  onPressed: _receiveUnit,
+                  icon: const Icon(LucideIcons.plus, size: 16),
+                  label: const Text('Receive a unit'),
+                ),
+              ],
+            ),
             const SizedBox(height: 8),
             const Text(
               'What is in the fridge, by component and group. A unit is not '
@@ -296,9 +312,145 @@ class _BloodBankPortalTabState extends State<BloodBankPortalTab> {
               unit.discardReason!,
               style: const TextStyle(fontSize: 12, color: Colors.grey),
             ),
+          _actionsFor(unit),
         ],
       ),
     );
+  }
+
+  /// What can be done to a unit depends on where it is in its life, so the
+  /// menu only offers what the server would accept.
+  Widget _actionsFor(BloodUnit unit) {
+    final actions = <String, String>{
+      if (unit.status == BloodUnitStatus.quarantine ||
+          unit.status == BloodUnitStatus.available)
+        'screen': unit.screening.isEmpty ? 'Record screening' : 'Update screening',
+      if (unit.status == BloodUnitStatus.available)
+        'issue': 'Crossmatch & issue',
+      if (unit.status == BloodUnitStatus.reserved ||
+          unit.status == BloodUnitStatus.crossmatched)
+        'release': 'Release to the shelf',
+      if (unit.status == BloodUnitStatus.issued) 'return': 'Return',
+      if (!unit.status.isTerminal) 'discard': 'Discard',
+    };
+    if (actions.isEmpty) return const SizedBox.shrink();
+    return PopupMenuButton<String>(
+      key: Key('bb-actions-${unit.id}'),
+      icon: const Icon(LucideIcons.ellipsisVertical, size: 16),
+      tooltip: 'Actions',
+      itemBuilder: (_) => [
+        for (final e in actions.entries)
+          PopupMenuItem(value: e.key, child: Text(e.value)),
+      ],
+      onSelected: (action) => _run(action, unit),
+    );
+  }
+
+  Future<void> _receiveUnit() async {
+    final received = await showDialog<bool>(
+      context: context,
+      builder: (_) => const ReceiveBloodUnitDialog(),
+    );
+    if (received == true && mounted) {
+      _say('Unit received. It is in quarantine until screening is complete.');
+    }
+  }
+
+  Future<void> _run(String action, BloodUnit unit) async {
+    final db = Get.find<DatabaseService>();
+    switch (action) {
+      case 'screen':
+        final status = await showDialog<BloodUnitStatus>(
+          context: context,
+          builder: (_) => BloodScreeningDialog(unit: unit),
+        );
+        if (status != null && mounted) {
+          _say(switch (status) {
+            BloodUnitStatus.available =>
+              '${unit.donationNumber} is screened and on the shelf.',
+            BloodUnitStatus.discarded =>
+              '${unit.donationNumber} was discarded: a reactive assay.',
+            _ => '${unit.donationNumber} stays in quarantine.',
+          });
+        }
+      case 'issue':
+        final outcome = await showDialog<String>(
+          context: context,
+          builder: (_) => CrossmatchAndIssueDialog(unit: unit),
+        );
+        if (outcome != null && mounted) {
+          _say(outcome == 'issued'
+              ? '${unit.donationNumber} is issued. The 30-minute clock has started.'
+              : '${unit.donationNumber} was incompatible and is back on the shelf.');
+        }
+      case 'release':
+        await _guard(() => db.releaseBloodUnit(unit.id),
+            '${unit.donationNumber} is back on the shelf.');
+      case 'return':
+        await _guard(() async {
+          final status = await db.returnBloodUnit(unit.id);
+          return status == BloodUnitStatus.discarded
+              ? '${unit.donationNumber} was out too long and is discarded.'
+              : '${unit.donationNumber} is back on the shelf.';
+        }, null);
+      case 'discard':
+        final reason = await _askReason(unit);
+        if (reason == null) return;
+        await _guard(() => db.discardBloodUnit(unit.id, reason),
+            '${unit.donationNumber} is discarded.');
+    }
+  }
+
+  Future<String?> _askReason(BloodUnit unit) async {
+    final controller = TextEditingController();
+    final reason = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Discard ${unit.donationNumber}'),
+        content: TextField(
+          key: const Key('bb-discard-reason'),
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(
+            labelText: 'Why *',
+            helperText: 'Recorded against the unit for good',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Cancel')),
+          FilledButton(
+            key: const Key('bb-discard-confirm'),
+            onPressed: () => Navigator.of(context).pop(controller.text.trim()),
+            child: const Text('Discard'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    return (reason == null || reason.isEmpty) ? null : reason;
+  }
+
+  /// Runs a server action and reports what it said, success or refusal. The
+  /// server's message is the one shown: it knows why.
+  Future<void> _guard(Future<Object?> Function() action, String? onSuccess) async {
+    try {
+      final result = await action();
+      if (!mounted) return;
+      _say(onSuccess ?? (result is String ? result : 'Done.'));
+    } catch (e) {
+      if (!mounted) return;
+      _say('$e'.replaceFirst('Bad state: ', ''), isError: true);
+    }
+  }
+
+  void _say(String message, {bool isError = false}) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(message),
+      backgroundColor: isError ? const Color(0xFFDC2626) : null,
+    ));
   }
 
   Widget _pill(String text, Color colour) => Container(

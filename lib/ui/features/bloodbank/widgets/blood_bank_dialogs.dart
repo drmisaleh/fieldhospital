@@ -1,0 +1,601 @@
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+import 'package:intl/intl.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+
+import '../../../../data/models/blood_compatibility.dart';
+import '../../../../data/models/blood_unit.dart';
+import '../../../../data/models/fluid_therapy.dart';
+import '../../../../data/models/patient.dart';
+import '../../../../data/services/database_service.dart';
+import '../../patient/controllers/patient_controller.dart';
+
+// The blood bank's own actions: booking a unit in, recording its screening,
+// and putting it in a named patient's hands. Every rule these enforce is the
+// server's; these dialogs only make them reachable, and say what the server
+// said when it refuses.
+
+String _plain(Object e) => '$e'.replaceFirst('Bad state: ', '');
+
+/// Books a unit into the registry. It lands in quarantine whatever screening
+/// it arrives with - releasing it is a separate, deliberate act.
+class ReceiveBloodUnitDialog extends StatefulWidget {
+  const ReceiveBloodUnitDialog({super.key});
+
+  @override
+  State<ReceiveBloodUnitDialog> createState() => _ReceiveBloodUnitDialogState();
+}
+
+class _ReceiveBloodUnitDialogState extends State<ReceiveBloodUnitDialog> {
+  final _donation = TextEditingController();
+  final _volume = TextEditingController(text: '280');
+  final _supplier = TextEditingController();
+  BloodComponent _component = BloodComponent.prbc;
+  AboGroup _abo = AboGroup.o;
+  RhD _rh = RhD.negative;
+  bool _isFresh = false;
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _donation.dispose();
+    _volume.dispose();
+    _supplier.dispose();
+    super.dispose();
+  }
+
+  /// The shelf life this unit will get, shown before it is booked in rather
+  /// than discovered afterwards.
+  DateTime get _expiry =>
+      BloodUnit.defaultExpiry(_component, _isFresh, DateTime.now());
+
+  Future<void> _save() async {
+    final number = _donation.text.trim();
+    final volume = double.tryParse(_volume.text.trim());
+    if (number.isEmpty) {
+      setState(() => _error = 'Enter the donation number.');
+      return;
+    }
+    if (volume == null || volume <= 0) {
+      setState(() => _error = 'Enter the volume in mL.');
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await Get.find<DatabaseService>().receiveBloodUnit(
+        donationNumber: number,
+        component: _component,
+        abo: _abo,
+        rh: _rh,
+        volumeMl: volume,
+        isFresh: _isFresh,
+        supplierRef:
+            _supplier.text.trim().isEmpty ? null : _supplier.text.trim(),
+      );
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _error = _plain(e);
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Receive a unit'),
+      content: SizedBox(
+        width: 460,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                key: const Key('bb-donation'),
+                controller: _donation,
+                decoration: const InputDecoration(
+                  labelText: 'Donation number *',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 10),
+              DropdownButtonFormField<BloodComponent>(
+                key: const Key('bb-component'),
+                initialValue: _component,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                    labelText: 'Component',
+                    border: OutlineInputBorder(),
+                    isDense: true),
+                items: [
+                  for (final c in BloodComponent.values)
+                    DropdownMenuItem(value: c, child: Text(c.displayName)),
+                ],
+                onChanged: (v) => setState(() {
+                  _component = v ?? _component;
+                  if (_component != BloodComponent.wholeBlood) _isFresh = false;
+                }),
+              ),
+              const SizedBox(height: 10),
+              Row(children: [
+                Expanded(
+                  child: DropdownButtonFormField<AboGroup>(
+                    key: const Key('bb-abo'),
+                    initialValue: _abo,
+                    decoration: const InputDecoration(
+                        labelText: 'ABO',
+                        border: OutlineInputBorder(),
+                        isDense: true),
+                    items: [
+                      for (final g in AboGroup.values)
+                        DropdownMenuItem(value: g, child: Text(g.label)),
+                    ],
+                    onChanged: (v) => setState(() => _abo = v ?? _abo),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: DropdownButtonFormField<RhD>(
+                    key: const Key('bb-rh'),
+                    initialValue: _rh,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                        labelText: 'RhD',
+                        border: OutlineInputBorder(),
+                        isDense: true),
+                    items: [
+                      for (final r in RhD.values)
+                        DropdownMenuItem(
+                            value: r,
+                            child: Text(r.displayName,
+                                overflow: TextOverflow.ellipsis)),
+                    ],
+                    onChanged: (v) => setState(() => _rh = v ?? _rh),
+                  ),
+                ),
+              ]),
+              const SizedBox(height: 10),
+              TextField(
+                key: const Key('bb-volume'),
+                controller: _volume,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                    labelText: 'Volume (mL) *',
+                    border: OutlineInputBorder(),
+                    isDense: true),
+              ),
+              if (_component == BloodComponent.wholeBlood)
+                CheckboxListTile(
+                  key: const Key('bb-fresh'),
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: const Text(
+                    'Fresh, from the walking donor panel (24 hours, not 35 days)',
+                    style: TextStyle(fontSize: 13),
+                  ),
+                  value: _isFresh,
+                  onChanged: (v) => setState(() => _isFresh = v ?? false),
+                ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _supplier,
+                decoration: const InputDecoration(
+                    labelText: 'Supplier reference',
+                    border: OutlineInputBorder(),
+                    isDense: true),
+              ),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF0D9488).withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  'Expires ${DateFormat('dd MMM yyyy HH:mm').format(_expiry)} · '
+                  'lands in quarantine until screening is complete',
+                  style: const TextStyle(fontSize: 12, color: Color(0xFF0F766E)),
+                ),
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 10),
+                Text(_error!,
+                    key: const Key('bb-receive-error'),
+                    style:
+                        const TextStyle(color: Color(0xFFDC2626), fontSize: 12)),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+            onPressed: _saving ? null : () => Navigator.of(context).pop(false),
+            child: const Text('Cancel')),
+        FilledButton(
+          key: const Key('bb-receive-save'),
+          onPressed: _saving ? null : _save,
+          child: Text(_saving ? 'Receiving…' : 'Receive'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Records the screening panel. Every assay non-reactive releases the unit;
+/// any reactive one discards it outright.
+class BloodScreeningDialog extends StatefulWidget {
+  final BloodUnit unit;
+
+  const BloodScreeningDialog({super.key, required this.unit});
+
+  @override
+  State<BloodScreeningDialog> createState() => _BloodScreeningDialogState();
+}
+
+class _BloodScreeningDialogState extends State<BloodScreeningDialog> {
+  late final Map<BloodScreeningAssay, ScreeningResult> _results = {
+    for (final a in BloodScreeningAssay.values)
+      a: widget.unit.screening[a]?.result ?? ScreeningResult.pending,
+  };
+  bool _saving = false;
+  String? _error;
+
+  bool get _anyReactive =>
+      _results.values.any((r) => r == ScreeningResult.reactive);
+
+  bool get _allClear =>
+      _results.values.every((r) => r == ScreeningResult.nonReactive);
+
+  Future<void> _save() async {
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      final status = await Get.find<DatabaseService>().recordBloodUnitScreening(
+        widget.unit.id,
+        {
+          for (final e in _results.entries)
+            if (e.value != ScreeningResult.pending)
+              e.key: BloodScreening(result: e.value, testedAt: DateTime.now()),
+        },
+      );
+      if (mounted) Navigator.of(context).pop(status);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _error = _plain(e);
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text('Screening — ${widget.unit.donationNumber}'),
+      content: SizedBox(
+        width: 480,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final assay in BloodScreeningAssay.values) ...[
+                Text(assay.displayName,
+                    style: const TextStyle(
+                        fontSize: 12, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 4),
+                SegmentedButton<ScreeningResult>(
+                  key: Key('bb-assay-${assay.name}'),
+                  showSelectedIcon: false,
+                  segments: const [
+                    ButtonSegment(
+                        value: ScreeningResult.pending, label: Text('Pending')),
+                    ButtonSegment(
+                        value: ScreeningResult.nonReactive,
+                        label: Text('Non-reactive')),
+                    ButtonSegment(
+                        value: ScreeningResult.reactive,
+                        label: Text('Reactive')),
+                  ],
+                  selected: {_results[assay]!},
+                  onSelectionChanged: (v) =>
+                      setState(() => _results[assay] = v.first),
+                ),
+                const SizedBox(height: 10),
+              ],
+              Container(
+                key: const Key('bb-screening-verdict'),
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: (_anyReactive
+                          ? const Color(0xFFDC2626)
+                          : _allClear
+                              ? const Color(0xFF059669)
+                              : const Color(0xFFF59E0B))
+                      .withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  _anyReactive
+                      ? 'A reactive assay discards this unit outright. It does '
+                          'not return to stock.'
+                      : _allClear
+                          ? 'All five non-reactive: the unit is released to the shelf.'
+                          : 'The unit stays in quarantine until every assay is recorded.',
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 10),
+                Text(_error!,
+                    style:
+                        const TextStyle(color: Color(0xFFDC2626), fontSize: 12)),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+            onPressed: _saving ? null : () => Navigator.of(context).pop(),
+            child: const Text('Cancel')),
+        FilledButton(
+          key: const Key('bb-screening-save'),
+          onPressed: _saving ? null : _save,
+          child: Text(_saving ? 'Saving…' : 'Record'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Crossmatches a unit against a patient's specimen and, when compatible,
+/// issues it. The server decides both; this shows what it decided.
+class CrossmatchAndIssueDialog extends StatefulWidget {
+  final BloodUnit unit;
+
+  const CrossmatchAndIssueDialog({super.key, required this.unit});
+
+  @override
+  State<CrossmatchAndIssueDialog> createState() =>
+      _CrossmatchAndIssueDialogState();
+}
+
+class _CrossmatchAndIssueDialogState extends State<CrossmatchAndIssueDialog> {
+  final _specimen = TextEditingController();
+  final _destination = TextEditingController();
+  Patient? _patient;
+  bool _compatible = true;
+  bool _saving = false;
+  String? _error;
+  String? _preview;
+
+  List<Patient> get _patients => Get.isRegistered<PatientController>()
+      ? Get.find<PatientController>().patients
+      : const [];
+
+  @override
+  void dispose() {
+    _specimen.dispose();
+    _destination.dispose();
+    super.dispose();
+  }
+
+  /// What the group rule says before anything is written, so the technician
+  /// is not told after crossmatching that it could never have gone out.
+  Future<void> _previewFor(Patient patient) async {
+    setState(() {
+      _patient = patient;
+      _preview = null;
+    });
+    final groups =
+        await Get.find<DatabaseService>().getBloodGroupsStream().first;
+    final confirmed = BloodCompatibility.confirm(
+        groups.where((g) => g.patientId == patient.id));
+    if (!mounted) return;
+    setState(() {
+      if (confirmed == null) {
+        _preview = isUniversalFor(
+                widget.unit.component, widget.unit.abo, widget.unit.rh)
+            ? 'No confirmed group. This is a universal unit, so it may still go out.'
+            : 'No confirmed group (two agreeing samples are needed). Only O '
+                'negative red cells or AB plasma may be issued.';
+      } else {
+        final decision = BloodCompatibility.check(
+          component: widget.unit.component,
+          recipientAbo: confirmed.abo,
+          recipientRh: confirmed.rh,
+          donorAbo: widget.unit.abo,
+          donorRh: widget.unit.rh,
+        );
+        _preview = decision.allowed
+            ? 'Patient is ${confirmed.groupLabel}. '
+                '${decision.requiresOverride ? decision.reason : "Compatible."}'
+            : decision.reason;
+      }
+    });
+  }
+
+  Future<void> _save() async {
+    if (_patient == null) {
+      setState(() => _error = 'Choose the patient this unit is for.');
+      return;
+    }
+    if (_specimen.text.trim().isEmpty) {
+      setState(() => _error = 'Name the specimen this crossmatch used.');
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    final db = Get.find<DatabaseService>();
+    try {
+      await db.recordCrossmatch(
+        bloodUnitId: widget.unit.id,
+        patientId: _patient!.id,
+        specimenId: _specimen.text.trim(),
+        specimenCollectedAt: DateTime.now(),
+        compatible: _compatible,
+      );
+      if (!_compatible) {
+        if (mounted) Navigator.of(context).pop('incompatible');
+        return;
+      }
+      await db.issueBloodUnit(
+        bloodUnitId: widget.unit.id,
+        patientId: _patient!.id,
+        destination:
+            _destination.text.trim().isEmpty ? null : _destination.text.trim(),
+      );
+      if (mounted) Navigator.of(context).pop('issued');
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _error = _plain(e);
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text('Crossmatch & issue — ${widget.unit.donationNumber}'),
+      content: SizedBox(
+        width: 480,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                '${widget.unit.component.displayName} · ${widget.unit.groupLabel} · '
+                'use by ${DateFormat('dd MMM HH:mm').format(widget.unit.useBy)}',
+                style: const TextStyle(fontSize: 12, color: Colors.grey),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                key: const Key('bb-patient'),
+                initialValue: _patient?.id,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                    labelText: 'Patient *',
+                    border: OutlineInputBorder(),
+                    isDense: true),
+                items: [
+                  for (final p in _patients)
+                    DropdownMenuItem(
+                        value: p.id,
+                        child: Text(p.name, overflow: TextOverflow.ellipsis)),
+                ],
+                onChanged: (v) {
+                  final patient = _patients.firstWhere((p) => p.id == v);
+                  _previewFor(patient);
+                },
+              ),
+              if (_preview != null) ...[
+                const SizedBox(height: 8),
+                Container(
+                  key: const Key('bb-group-preview'),
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF6366F1).withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Row(children: [
+                    const Icon(LucideIcons.info,
+                        size: 14, color: Color(0xFF4F46E5)),
+                    const SizedBox(width: 8),
+                    Expanded(
+                        child:
+                            Text(_preview!, style: const TextStyle(fontSize: 12))),
+                  ]),
+                ),
+              ],
+              const SizedBox(height: 10),
+              TextField(
+                key: const Key('bb-specimen'),
+                controller: _specimen,
+                decoration: const InputDecoration(
+                  labelText: 'Crossmatch specimen *',
+                  helperText: 'Valid 72 hours from the draw',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 10),
+              SwitchListTile(
+                key: const Key('bb-compatible'),
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                title: Text(_compatible ? 'Compatible' : 'Incompatible',
+                    style: const TextStyle(fontSize: 13)),
+                subtitle: Text(
+                  _compatible
+                      ? 'The unit is held for this patient and issued.'
+                      : 'The unit goes back on the shelf: it is not this patient\'s.',
+                  style: const TextStyle(fontSize: 11),
+                ),
+                value: _compatible,
+                onChanged: (v) => setState(() => _compatible = v),
+              ),
+              if (_compatible) ...[
+                const SizedBox(height: 6),
+                TextField(
+                  controller: _destination,
+                  decoration: const InputDecoration(
+                      labelText: 'Where it is going',
+                      border: OutlineInputBorder(),
+                      isDense: true),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Issuing starts the 30-minute clock: outside that window the '
+                  'unit cannot go back on the shelf.',
+                  style: TextStyle(fontSize: 11, color: Colors.grey),
+                ),
+              ],
+              if (_error != null) ...[
+                const SizedBox(height: 10),
+                Text(_error!,
+                    key: const Key('bb-issue-error'),
+                    style:
+                        const TextStyle(color: Color(0xFFDC2626), fontSize: 12)),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+            onPressed: _saving ? null : () => Navigator.of(context).pop(),
+            child: const Text('Cancel')),
+        FilledButton(
+          key: const Key('bb-issue-save'),
+          onPressed: _saving ? null : _save,
+          child: Text(_saving
+              ? 'Working…'
+              : _compatible
+                  ? 'Crossmatch & issue'
+                  : 'Record incompatible'),
+        ),
+      ],
+    );
+  }
+}

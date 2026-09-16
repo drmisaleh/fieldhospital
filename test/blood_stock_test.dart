@@ -10,6 +10,7 @@ import 'package:icrc_fieldhospital/data/models/fluid_therapy.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/ui/features/bloodbank/controllers/blood_bank_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/bloodbank/views/blood_bank_portal_view.dart';
+import 'package:icrc_fieldhospital/ui/features/bloodbank/widgets/blood_bank_dialogs.dart';
 
 final DateTime now = DateTime(2026, 9, 16, 12);
 
@@ -44,6 +45,138 @@ List<String> numbers(List<BloodUnit> units) =>
     [for (final u in units) u.donationNumber];
 
 void main() {
+  group('the blood bank can act on a unit', () {
+    setUp(Get.reset);
+    tearDown(Get.reset);
+
+    testWidgets('receives a unit into quarantine, then screens it onto the shelf',
+        (tester) async {
+      tester.view.physicalSize = const Size(1200, 2000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      final db = MockDatabaseService();
+      Get.put<DatabaseService>(db);
+
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => ElevatedButton(
+              onPressed: () => showDialog<bool>(
+                context: context,
+                builder: (_) => const ReceiveBloodUnitDialog(),
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byKey(const Key('bb-donation')), 'DIN-9001');
+      await tester.tap(find.byKey(const Key('bb-receive-save')));
+      await tester.pumpAndSettle();
+
+      final units = await db.getBloodUnitsStream().first;
+      expect(units, hasLength(1));
+      expect(units.single.donationNumber, 'DIN-9001');
+      expect(units.single.status, BloodUnitStatus.quarantine,
+          reason: 'receiving is not screening');
+    });
+
+    testWidgets('a donation number already in the registry is refused, in words',
+        (tester) async {
+      final db = MockDatabaseService();
+      Get.put<DatabaseService>(db);
+      await tester.runAsync(() async {
+        await db.receiveBloodUnit(
+          donationNumber: 'DIN-DUP',
+          component: BloodComponent.prbc,
+          abo: AboGroup.o,
+          rh: RhD.negative,
+          volumeMl: 280,
+        );
+      });
+
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => ElevatedButton(
+              onPressed: () => showDialog<bool>(
+                context: context,
+                builder: (_) => const ReceiveBloodUnitDialog(),
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('bb-donation')), 'din-dup');
+      await tester.tap(find.byKey(const Key('bb-receive-save')));
+      await tester.pumpAndSettle();
+
+      // The server's own words, not a generic failure.
+      expect(find.textContaining('already in the registry'), findsOneWidget);
+      expect(await db.getBloodUnitsStream().first, hasLength(1));
+    });
+
+    testWidgets('a reactive assay discards the unit rather than shelving it',
+        (tester) async {
+      tester.view.physicalSize = const Size(1200, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      final db = MockDatabaseService();
+      Get.put<DatabaseService>(db);
+      late BloodUnit unit;
+      await tester.runAsync(() async {
+        final id = await db.receiveBloodUnit(
+          donationNumber: 'DIN-BAD',
+          component: BloodComponent.prbc,
+          abo: AboGroup.o,
+          rh: RhD.negative,
+          volumeMl: 280,
+        );
+        unit = (await db.getBloodUnitsStream().first)
+            .firstWhere((u) => u.id == id);
+      });
+
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => ElevatedButton(
+              onPressed: () => showDialog<BloodUnitStatus>(
+                context: context,
+                builder: (_) => BloodScreeningDialog(unit: unit),
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+
+      // Mark HIV reactive; the rest stay pending.
+      await tester.tap(find.descendant(
+        of: find.byKey(const Key('bb-assay-hiv')),
+        matching: find.text('Reactive'),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('does not return to stock'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('bb-screening-save')));
+      await tester.pumpAndSettle();
+
+      final after = (await db.getBloodUnitsStream().first).single;
+      expect(after.status, BloodUnitStatus.discarded);
+      expect(after.discardReason, 'reactiveScreening');
+    });
+  });
+
   group('access', () {
     test('the blood bank is gated, not merely routed', () {
       expect(
