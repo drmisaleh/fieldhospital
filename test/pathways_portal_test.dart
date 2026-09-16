@@ -1,0 +1,226 @@
+// The waiting lists a longitudinal pathway (20260916300000) makes possible.
+//
+// Every other portal answers "who is in front of me now". This one answers
+// the question an encounter-scoped record cannot: who is the hospital still
+// carrying between visits. A stoma formed at a laparotomy in January belongs
+// to no ward until somebody books its takedown.
+//
+// The ordering is what these tests defend. A surgeon reads the top of this
+// list and stops, so bookable patients must be there, and after them whoever
+// has waited longest.
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart';
+import 'package:icrc_fieldhospital/app/routes/app_router.dart';
+import 'package:icrc_fieldhospital/app/routes/app_routes.dart';
+import 'package:icrc_fieldhospital/data/models/patient.dart';
+import 'package:icrc_fieldhospital/data/models/stoma_pathway.dart';
+import 'package:icrc_fieldhospital/data/models/stump_pathway.dart';
+import 'package:icrc_fieldhospital/data/models/surgical_procedure.dart'
+    show Laterality;
+import 'package:icrc_fieldhospital/data/models/user_profile.dart';
+import 'package:icrc_fieldhospital/data/repositories/auth_repository.dart';
+import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
+import 'package:icrc_fieldhospital/data/services/auth_service.dart';
+import 'package:icrc_fieldhospital/data/services/database_service.dart';
+import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
+import 'package:icrc_fieldhospital/ui/features/dashboard/views/pathways_portal_view.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
+import 'package:icrc_fieldhospital/ui/features/workspace/views/workspace_shell.dart';
+
+final _now = DateTime(2026, 9, 16);
+
+Patient _patient(String id, String name) => Patient(
+      id: id,
+      name: name,
+      dateOfBirth: DateTime(1990, 1, 1),
+      nationalId: 'N-$id',
+      gender: Gender.male,
+      phoneNumbers: const [],
+      createdAt: _now,
+      updatedAt: _now,
+    );
+
+StomaPathway _stoma(
+  String id,
+  String patientId, {
+  required int daysAgo,
+  StomaStatus status = StomaStatus.diverted,
+  DistalClearance clearance = DistalClearance.notDone,
+}) =>
+    StomaPathway(
+      id: id,
+      patientId: patientId,
+      status: status,
+      clearanceStatus: clearance,
+      creationDate: DateTime.now().subtract(Duration(days: daysAgo)),
+      createdAt: _now,
+    );
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('The portal is reachable and gated', () {
+    test('it has a route of its own', () {
+      expect(Routes.PATHWAYS_PORTAL, '/pathways-portal');
+    });
+
+    test('it carries the workspace chrome like every other portal', () {
+      expect(
+        WorkspaceShell.sectionIndexForLocation(Routes.PATHWAYS_PORTAL),
+        isNotNull,
+        reason: 'without a section index it would render without a sidebar',
+      );
+    });
+
+    test('it is gated, not open to anyone signed in', () {
+      expect(AppRouter.sectionPermissionFor(Routes.PATHWAYS_PORTAL), isNotNull);
+    });
+  });
+
+  group('The takedown list', () {
+    late MockDatabaseService db;
+
+    Future<void> pump(WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1280, 2000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      db = MockDatabaseService();
+      Get.put<DatabaseService>(db);
+      final auth = Get.put(AuthController(AuthRepository(MockAuthService())));
+      auth.user.value = UserProfile(
+        uid: 'u1',
+        name: 'Test Surgeon',
+        email: 't@x.org',
+        role: 'surgeon',
+      );
+      Get.put(PatientController(PatientRepository(db)));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      await tester.pumpWidget(
+        const MaterialApp(home: Scaffold(body: PathwaysPortalTab())),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump();
+    }
+
+    /// The mock's addPatient sleeps 200ms and mints its own id. A real delay
+    /// never completes under testWidgets' fake clock, so seeding runs in the
+    /// real zone, and the pathway has to use the id the mock gives back.
+    Future<String> seedPatient(WidgetTester tester, String name) async {
+      late String id;
+      await tester.runAsync(() async {
+        id = await db.addPatient(_patient('seed', name));
+      });
+      return id;
+    }
+
+    Future<void> seed(WidgetTester tester, Future<void> Function() body) async {
+      await tester.runAsync(body);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump();
+    }
+
+    setUp(Get.reset);
+    tearDown(Get.reset);
+
+    testWidgets('says so plainly when nothing is waiting', (tester) async {
+      await pump(tester);
+      expect(find.text('No stoma is waiting to be closed.'), findsOneWidget);
+    });
+
+    testWidgets('lists a stoma nobody is currently admitting', (tester) async {
+      await pump(tester);
+      final p1 = await seedPatient(tester, 'Amir Hassan');
+      await seed(tester, () => db.addStomaPathway(
+          _stoma('st1', p1, daysAgo: 90)));
+
+      expect(find.text('Amir Hassan'), findsOneWidget,
+          reason: 'this patient has no open encounter at all - that is the '
+              'entire point of a waiting list');
+      expect(find.text('90'), findsOneWidget);
+    });
+
+    testWidgets('puts the bookable patient above the one who waited longer',
+        (tester) async {
+      await pump(tester);
+      final p1 = await seedPatient(tester, 'Waited Longest');
+      final p2 = await seedPatient(tester, 'Ready To Book');
+      await seed(tester, () async {
+        // Waiting nearly two years, but the study has not been done.
+        await db.addStomaPathway(_stoma('st1', p1, daysAgo: 700));
+        // Waiting three months, and cleared.
+        await db.addStomaPathway(_stoma('st2', p2,
+            daysAgo: 90,
+            status: StomaStatus.readyForTakedown,
+            clearance: DistalClearance.clear));
+      });
+
+      final ready = tester.getTopLeft(find.text('Ready To Book')).dy;
+      final longest = tester.getTopLeft(find.text('Waited Longest')).dy;
+      expect(ready, lessThan(longest),
+          reason: 'a surgeon reads the top of this list and stops, so the '
+              'patient who can actually be booked has to be there');
+      expect(find.text('Ready to book'), findsOneWidget);
+    });
+
+    testWidgets('a stricture is flagged, not buried', (tester) async {
+      await pump(tester);
+      final p1 = await seedPatient(tester, 'Needs Restudy');
+      await seed(tester, () => db.addStomaPathway(_stoma('st1', p1,
+          daysAgo: 120,
+          status: StomaStatus.awaitingContrastStudy,
+          clearance: DistalClearance.strictured)));
+
+      expect(find.text('Study: stricture'), findsOneWidget);
+    });
+
+    testWidgets('a closed stoma drops off the list', (tester) async {
+      await pump(tester);
+      final p1 = await seedPatient(tester, 'Already Closed');
+      await seed(tester, () => db.addStomaPathway(_stoma('st1', p1,
+          daysAgo: 200, status: StomaStatus.closed)));
+
+      expect(find.text('Already Closed'), findsNothing);
+      expect(find.text('No stoma is waiting to be closed.'), findsOneWidget);
+    });
+
+    testWidgets('the prosthetic list puts a limb needing revision first',
+        (tester) async {
+      await pump(tester);
+      final p1 = await seedPatient(tester, 'Slow Progress');
+      final p2 = await seedPatient(tester, 'Needs Revision');
+      await seed(tester, () async {
+        await db.addStumpPathway(StumpPathway(
+          id: 'sp1',
+          patientId: p1,
+          status: StumpStatus.scarMaturation,
+          laterality: Laterality.left,
+          amputationDate: DateTime.now().subtract(const Duration(days: 400)),
+          createdAt: _now,
+        ));
+        await db.addStumpPathway(StumpPathway(
+          id: 'sp2',
+          patientId: p2,
+          status: StumpStatus.revisionRequired,
+          laterality: Laterality.right,
+          amputationLevel: AmputationLevel.transfemoral,
+          amputationDate: DateTime.now().subtract(const Duration(days: 60)),
+          createdAt: _now,
+        ));
+      });
+
+      await tester.tap(find.textContaining('Prosthetic fitting ('));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      final revision = tester.getTopLeft(find.text('Needs Revision')).dy;
+      final slow = tester.getTopLeft(find.text('Slow Progress')).dy;
+      expect(revision, lessThan(slow),
+          reason: 'a limb needing revision blocks everything downstream');
+    });
+  });
+}

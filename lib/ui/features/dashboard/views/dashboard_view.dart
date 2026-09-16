@@ -25,6 +25,7 @@ import '../../admin/views/user_management_view.dart';
 import '../widgets/master_data_audit_dialog.dart';
 import '../widgets/fluid_formulary_panel.dart';
 import '../widgets/care_unit_config_panels.dart';
+import 'pathways_portal_view.dart';
 
 /// Names the body widget for each dashboard section.
 ///
@@ -54,6 +55,9 @@ class DashboardView extends StatelessWidget {
 
   factory DashboardView.inpatientPortal() =>
       const DashboardView(body: InpatientPortalTab());
+
+  factory DashboardView.pathwaysPortal() =>
+      const DashboardView(body: PathwaysPortalTab());
 
   factory DashboardView.settings() =>
       const DashboardView(body: _SettingsTab());

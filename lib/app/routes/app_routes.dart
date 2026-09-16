@@ -17,6 +17,7 @@ abstract class Routes {
   static const LAB_PORTAL = '/lab-portal';
   static const RADIOLOGY_PORTAL = '/radiology-portal';
   static const PHARMACY_PORTAL = '/pharmacy-portal';
+  static const PATHWAYS_PORTAL = '/pathways-portal';
   static const USER_MANAGEMENT = '/user-management';
   static const ANTHROPOMETRIC = '/anthropometric';
   static const CLINICAL_ENTRY_FORM = '/clinical-entry-form';

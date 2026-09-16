@@ -185,6 +185,9 @@ class DashboardController extends GetxController {
       case 12:
         route = Routes.PHARMACY_PORTAL;
         break;
+      case 13:
+        route = Routes.PATHWAYS_PORTAL;
+        break;
     }
 
     if (context != null) {

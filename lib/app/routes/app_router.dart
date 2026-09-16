@@ -65,8 +65,18 @@ class AppRouter {
     Routes.ER_PORTAL: AppPermissions.accessErPortal,
     Routes.OPD_PORTAL: AppPermissions.accessOpdPortal,
     Routes.INPATIENT_PORTAL: AppPermissions.accessInpatientPortal,
+    // The waiting lists are the patients the hospital is carrying between
+    // visits, so they ride the permission that already means "see who we are
+    // carrying" rather than inventing one the role matrix has never heard of.
+    Routes.PATHWAYS_PORTAL: AppPermissions.accessInpatientPortal,
     Routes.SETTINGS: AppPermissions.configureFacility,
   };
+
+  /// The permission a dashboard section needs, or null when it is open to
+  /// anyone signed in. Public so a test can assert a new portal was actually
+  /// gated rather than merely routed.
+  static String? sectionPermissionFor(String location) =>
+      _sectionPermissions[location];
 
   /// Wraps a form/action screen in a permission gate. Unlike a redirect this
   /// tells the user which permission they are missing instead of silently
@@ -295,6 +305,13 @@ class AppRouter {
           pageBuilder: (context, state) => NoTransitionPage<void>(
             key: ValueKey('${state.pageKey.value}${_lineSuffix(state)}'),
             child: DashboardView.inpatientPortal(),
+          ),
+        ),
+        GoRoute(
+          path: Routes.PATHWAYS_PORTAL,
+          pageBuilder: (context, state) => NoTransitionPage<void>(
+            key: state.pageKey,
+            child: DashboardView.pathwaysPortal(),
           ),
         ),
         GoRoute(
