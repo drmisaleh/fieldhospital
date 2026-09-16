@@ -105,7 +105,7 @@ class _PharmacyStockViewState extends State<PharmacyStockView> {
         products: products,
         initialProduct: product,
         witnesses: witnesses,
-        locations: _ctrl.activeLocations,
+        locations: _ctrl.locations,
       ),
     );
     if (request == null || !mounted) return;
@@ -120,7 +120,13 @@ class _PharmacyStockViewState extends State<PharmacyStockView> {
     if (!mounted) return;
     final request = await showDialog<AdjustStockRequest>(
       context: context,
-      builder: (_) => AdjustStockDialog(item: item, product: s.product, initialKind: kind, witnesses: witnesses),
+      builder: (_) => AdjustStockDialog(
+        item: item,
+        product: s.product,
+        initialKind: kind,
+        witnesses: witnesses,
+        locations: _ctrl.locations,
+      ),
     );
     if (request == null || !mounted) return;
     await _report(
@@ -138,7 +144,7 @@ class _PharmacyStockViewState extends State<PharmacyStockView> {
         item: item,
         product: s.product,
         witnesses: witnesses,
-        locations: _ctrl.activeLocations,
+        locations: _ctrl.locations,
       ),
     );
     if (request == null || !mounted) return;
@@ -168,6 +174,7 @@ class _PharmacyStockViewState extends State<PharmacyStockView> {
         product: product,
         items: items,
         movements: _ctrl.movementsFor([for (final i in items) i.id]),
+        locations: _ctrl.locations,
       ),
     );
   }
@@ -391,7 +398,7 @@ class _PharmacyStockViewState extends State<PharmacyStockView> {
       'Batch ${b.batchNumber}',
       'exp ${_day(b.expiryDate)}${expired ? ' (expired)' : ''}',
       b.quantityLabel,
-      if (!b.isPharmacy) b.location,
+      if (!b.isPharmacy) _ctrl.locationName(b.location),
     ].join('  ·  ');
     return Padding(
       key: ValueKey('stock-batch-${b.id}'),
@@ -533,7 +540,7 @@ class ReceiveStockDialog extends StatefulWidget {
   final DrugProduct? initialProduct;
   final List<StaffRef> witnesses;
 
-  /// Where the delivery can be put. The pharmacy is first.
+  /// Every registered location. Only the ones still in use are offered.
   final List<StockLocation> locations;
 
   const ReceiveStockDialog({
@@ -567,9 +574,10 @@ class _ReceiveStockDialogState extends State<ReceiveStockDialog> {
     _productId = widget.initialProduct?.id;
     _unit = TextEditingController(text: widget.initialProduct?.dispensingUnit ?? '');
     // A delivery arrives at the pharmacy unless it is said to go elsewhere.
-    _location = widget.locations.any((l) => l.code == pharmacyLocation)
+    final open = widget.locations.where((l) => l.isActive).toList();
+    _location = open.any((l) => l.code == pharmacyLocation)
         ? pharmacyLocation
-        : (widget.locations.isEmpty ? null : widget.locations.first.code);
+        : (open.isEmpty ? null : open.first.code);
   }
 
   @override
@@ -671,7 +679,7 @@ class _ReceiveStockDialogState extends State<ReceiveStockDialog> {
               const SizedBox(height: 12),
               LocationField(
                 key: const Key('stock-location'),
-                locations: widget.locations,
+                locations: widget.locations.where((l) => l.isActive).toList(),
                 value: _location,
                 onChanged: (v) => setState(() => _location = v),
               ),
@@ -706,12 +714,16 @@ class AdjustStockDialog extends StatefulWidget {
   final StockMovementKind initialKind;
   final List<StaffRef> witnesses;
 
+  /// Every registered location, to name where the batch is.
+  final List<StockLocation> locations;
+
   const AdjustStockDialog({
     super.key,
     required this.item,
     required this.product,
     this.initialKind = StockMovementKind.adjustment,
     this.witnesses = const [],
+    this.locations = const [],
   });
 
   @override
@@ -795,7 +807,7 @@ class _AdjustStockDialogState extends State<AdjustStockDialog> {
               const SizedBox(height: 12),
               Text(
                 'On record: ${item.quantityLabel} · exp ${_day(item.expiryDate)}'
-                '${item.isPharmacy ? '' : ' · ${item.location}'}',
+                '${item.isPharmacy ? '' : ' · ${StockLocation.nameOf(widget.locations, item.location)}'}',
                 style: const TextStyle(fontSize: 13, color: Colors.grey),
               ),
               const SizedBox(height: 12),
@@ -844,7 +856,8 @@ class TransferStockDialog extends StatefulWidget {
   final DrugProduct product;
   final List<StaffRef> witnesses;
 
-  /// Where the batch can go. The batch's own location is not offered.
+  /// Every registered location. Where the batch already is, and anywhere
+  /// retired, is not offered as a destination.
   final List<StockLocation> locations;
 
   const TransferStockDialog({
@@ -869,7 +882,7 @@ class _TransferStockDialogState extends State<TransferStockDialog> {
   /// Everywhere but where the batch already is.
   List<StockLocation> get _destinations {
     final here = widget.item.location.trim().toLowerCase();
-    return widget.locations.where((l) => l.code.trim().toLowerCase() != here).toList();
+    return widget.locations.where((l) => l.isActive && l.code.trim().toLowerCase() != here).toList();
   }
 
   @override
@@ -917,7 +930,8 @@ class _TransferStockDialogState extends State<TransferStockDialog> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                'Batch ${item.batchNumber} · ${item.quantityLabel} in ${item.location}',
+                'Batch ${item.batchNumber} · ${item.quantityLabel} in '
+                '${StockLocation.nameOf(widget.locations, item.location)}',
                 style: const TextStyle(fontSize: 13, color: Colors.grey),
               ),
               const SizedBox(height: 12),
@@ -1038,11 +1052,21 @@ class StockHistoryDialog extends StatelessWidget {
   final List<StockItem> items;
   final Stream<List<StockMovement>> movements;
 
-  const StockHistoryDialog({super.key, required this.product, required this.items, required this.movements});
+  /// Every registered location, to name where each batch was.
+  final List<StockLocation> locations;
+
+  const StockHistoryDialog({
+    super.key,
+    required this.product,
+    required this.items,
+    required this.movements,
+    this.locations = const [],
+  });
 
   String _line(StockMovement m, StockItem? batch) => [
         DateFormat('d MMM yyyy HH:mm').format(m.performedAt),
-        'batch ${batch?.batchNumber ?? '?'}${batch != null && !batch.isPharmacy ? ' (${batch.location})' : ''}',
+        'batch ${batch?.batchNumber ?? '?'}'
+            '${batch != null && !batch.isPharmacy ? ' (${StockLocation.nameOf(locations, batch.location)})' : ''}',
         m.kind.label,
         m.signedQuantity,
         'balance ${m.balanceLabel}',

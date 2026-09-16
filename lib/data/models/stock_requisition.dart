@@ -218,6 +218,18 @@ class StockLocation {
 
   bool get isPharmacy => kind == 'pharmacy';
 
+  /// What to call [code] in the portals: a stock location code means
+  /// nothing to anyone reading it, and a ward's is `ward:<ward id>`. Falls
+  /// back to the code itself when nothing in [locations] matches, so a
+  /// batch somewhere the registry has forgotten still says where it is.
+  static String nameOf(Iterable<StockLocation> locations, String code) {
+    final match = code.trim().toLowerCase();
+    for (final l in locations) {
+      if (l.code.trim().toLowerCase() == match) return l.name;
+    }
+    return code;
+  }
+
   factory StockLocation.fromMap(Map<String, dynamic> map) => StockLocation(
         code: map['code']?.toString() ?? '',
         name: map['name']?.toString() ?? '',

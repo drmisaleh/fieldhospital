@@ -6,6 +6,7 @@ import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
 import 'package:icrc_fieldhospital/data/models/drug_product.dart';
 import 'package:icrc_fieldhospital/data/models/pharmacy_stock.dart';
+import 'package:icrc_fieldhospital/data/models/stock_requisition.dart';
 import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
@@ -280,6 +281,25 @@ void main() {
     });
   });
 
+  group('StockLocation', () {
+    const registry = [
+      StockLocation(code: pharmacyLocation, name: 'Pharmacy', kind: 'pharmacy'),
+      StockLocation(code: 'ward:ward_1', name: 'Ward Male Medical Ward'),
+      StockLocation(code: 'Theatre', name: 'Theatre', isActive: false),
+    ];
+
+    test('a location code is read back as the name it was registered under', () {
+      expect(StockLocation.nameOf(registry, 'ward:ward_1'), 'Ward Male Medical Ward');
+      expect(StockLocation.nameOf(registry, 'WARD:WARD_1'), 'Ward Male Medical Ward');
+      expect(StockLocation.nameOf(registry, ' pharmacy '), 'Pharmacy');
+      // Stock left somewhere retired still has to say where it is.
+      expect(StockLocation.nameOf(registry, 'Theatre'), 'Theatre');
+      // And somewhere the registry never knew, the code is all there is.
+      expect(StockLocation.nameOf(registry, 'ward:gone'), 'ward:gone');
+      expect(StockLocation.nameOf(const [], 'pharmacy'), 'pharmacy');
+    });
+  });
+
   group('PharmacyStockView', () {
     const witnesses = [StaffRef(id: 'nurse9', name: 'Nurse Amal', role: 'Nurse')];
 
@@ -330,6 +350,35 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('In the pharmacy: 90 tablet'), findsOneWidget);
 
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('a batch on a ward says which ward, not its location code', (tester) async {
+      await pumpView(tester);
+      await tester.tap(find.byKey(const ValueKey('stock-receive-dp_2')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('stock-batch')), 'PCM-001');
+      await tester.enterText(find.byKey(const Key('stock-expiry')), stockDate(nextYear));
+      await tester.enterText(find.byKey(const Key('stock-quantity')), '100');
+      await tester.tap(find.byKey(const Key('stock-submit')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(byKeyPrefix('stock-transfer-').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Choose a location'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Ward Male Medical Ward').last);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('stock-quantity')), '30');
+      await tester.tap(find.byKey(const Key('stock-submit')));
+      await tester.pumpAndSettle();
+
+      // The batch row for the ward's share names the ward.
+      expect(find.textContaining('Ward Male Medical Ward'), findsWidgets);
+      expect(find.textContaining(wardLocation('ward_1')), findsNothing);
+
+      AppToast.clearAll();
       await tester.pump(const Duration(seconds: 10));
       await tester.pumpAndSettle();
     });

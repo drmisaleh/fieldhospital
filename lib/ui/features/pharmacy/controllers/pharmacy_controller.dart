@@ -121,13 +121,7 @@ class PharmacyController extends GetxController {
 
   /// What to call [code] in the portals; the code itself when it is not a
   /// registered location.
-  String locationName(String code) {
-    final match = code.trim().toLowerCase();
-    for (final l in locations) {
-      if (l.code.trim().toLowerCase() == match) return l.name;
-    }
-    return code;
-  }
+  String locationName(String code) => StockLocation.nameOf(locations, code);
 
   /// Requisitions with their lines, newest first: the wards' asks.
   final RxList<StockRequisition> requisitions = <StockRequisition>[].obs;
