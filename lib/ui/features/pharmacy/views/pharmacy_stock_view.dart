@@ -7,6 +7,7 @@ import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 
 import '../../../../data/models/drug_product.dart';
 import '../../../../data/models/pharmacy_stock.dart';
+import '../../../../data/models/stock_requisition.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../controllers/pharmacy_controller.dart';
 
@@ -100,7 +101,12 @@ class _PharmacyStockViewState extends State<PharmacyStockView> {
     if (!mounted) return;
     final request = await showDialog<ReceiveStockRequest>(
       context: context,
-      builder: (_) => ReceiveStockDialog(products: products, initialProduct: product, witnesses: witnesses),
+      builder: (_) => ReceiveStockDialog(
+        products: products,
+        initialProduct: product,
+        witnesses: witnesses,
+        locations: _ctrl.activeLocations,
+      ),
     );
     if (request == null || !mounted) return;
     await _report(
@@ -128,12 +134,17 @@ class _PharmacyStockViewState extends State<PharmacyStockView> {
     if (!mounted) return;
     final request = await showDialog<TransferStockRequest>(
       context: context,
-      builder: (_) => TransferStockDialog(item: item, product: s.product, witnesses: witnesses),
+      builder: (_) => TransferStockDialog(
+        item: item,
+        product: s.product,
+        witnesses: witnesses,
+        locations: _ctrl.activeLocations,
+      ),
     );
     if (request == null || !mounted) return;
     await _report(
       _ctrl.transfer(item, request),
-      'Moved ${_qty(request.quantity)} ${item.unit} to ${request.toLocation}.',
+      'Moved ${_qty(request.quantity)} ${item.unit} to ${_ctrl.locationName(request.toLocation)}.',
     );
   }
 
@@ -475,6 +486,45 @@ String? _text(TextEditingController c) {
   return s.isEmpty ? null : s;
 }
 
+/// Picks one of the registered stock locations. Stock may only be received
+/// into, or moved to, a place the registry knows (20260916100000): a ward's
+/// shelf is `ward:<ward id>`, which nobody could be expected to type, and
+/// anything else is stock nothing can find again.
+class LocationField extends StatelessWidget {
+  final List<StockLocation> locations;
+  final String? value;
+  final String label;
+  final ValueChanged<String?> onChanged;
+
+  const LocationField({
+    super.key,
+    required this.locations,
+    required this.value,
+    required this.onChanged,
+    this.label = 'Location *',
+  });
+
+  @override
+  Widget build(BuildContext context) => InputDecorator(
+        decoration: InputDecoration(
+          labelText: label,
+          border: const OutlineInputBorder(),
+          isDense: true,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+          helperText: locations.isEmpty ? 'No stock locations are set up.' : null,
+        ),
+        child: DropdownButtonHideUnderline(
+          child: DropdownButton<String>(
+            isExpanded: true,
+            value: locations.any((l) => l.code == value) ? value : null,
+            hint: const Text('Choose a location'),
+            items: [for (final l in locations) DropdownMenuItem(value: l.code, child: Text(l.name))],
+            onChanged: onChanged,
+          ),
+        ),
+      );
+}
+
 // --- Dialogs ----------------------------------------------------------------
 
 /// Receives a delivery of one batch. Returns what to receive, or null.
@@ -483,7 +533,16 @@ class ReceiveStockDialog extends StatefulWidget {
   final DrugProduct? initialProduct;
   final List<StaffRef> witnesses;
 
-  const ReceiveStockDialog({super.key, required this.products, this.initialProduct, this.witnesses = const []});
+  /// Where the delivery can be put. The pharmacy is first.
+  final List<StockLocation> locations;
+
+  const ReceiveStockDialog({
+    super.key,
+    required this.products,
+    this.initialProduct,
+    this.witnesses = const [],
+    this.locations = const [],
+  });
 
   @override
   State<ReceiveStockDialog> createState() => _ReceiveStockDialogState();
@@ -494,9 +553,9 @@ class _ReceiveStockDialogState extends State<ReceiveStockDialog> {
   final _expiry = TextEditingController();
   final _quantity = TextEditingController();
   late final TextEditingController _unit;
-  final _location = TextEditingController(text: pharmacyLocation);
   final _reference = TextEditingController();
   String? _productId;
+  String? _location;
   String? _witnessId;
   String? _error;
 
@@ -507,11 +566,15 @@ class _ReceiveStockDialogState extends State<ReceiveStockDialog> {
     super.initState();
     _productId = widget.initialProduct?.id;
     _unit = TextEditingController(text: widget.initialProduct?.dispensingUnit ?? '');
+    // A delivery arrives at the pharmacy unless it is said to go elsewhere.
+    _location = widget.locations.any((l) => l.code == pharmacyLocation)
+        ? pharmacyLocation
+        : (widget.locations.isEmpty ? null : widget.locations.first.code);
   }
 
   @override
   void dispose() {
-    for (final c in [_batch, _expiry, _quantity, _unit, _location, _reference]) {
+    for (final c in [_batch, _expiry, _quantity, _unit, _reference]) {
       c.dispose();
     }
     super.dispose();
@@ -536,6 +599,8 @@ class _ReceiveStockDialogState extends State<ReceiveStockDialog> {
       error = 'Enter a quantity above zero.';
     } else if (_unit.text.trim().isEmpty) {
       error = 'Enter the unit, e.g. tablet or vial.';
+    } else if (_location == null) {
+      error = 'Choose where the stock is going.';
     } else if (product.isControlled && _witnessId == null) {
       error = 'A controlled drug needs a witness.';
     }
@@ -549,7 +614,7 @@ class _ReceiveStockDialogState extends State<ReceiveStockDialog> {
       expiryDate: expiry!,
       quantity: quantity!,
       unit: _unit.text.trim(),
-      location: _text(_location) ?? pharmacyLocation,
+      location: _location!,
       reason: _text(_reference),
       witnessId: _witnessId,
     ));
@@ -604,8 +669,12 @@ class _ReceiveStockDialogState extends State<ReceiveStockDialog> {
                 _field(_unit, 'Unit *', key: const Key('stock-unit')),
               ),
               const SizedBox(height: 12),
-              _field(_location, 'Location', key: const Key('stock-location'),
-                  helper: "'pharmacy', or a ward's own stock"),
+              LocationField(
+                key: const Key('stock-location'),
+                locations: widget.locations,
+                value: _location,
+                onChanged: (v) => setState(() => _location = v),
+              ),
               const SizedBox(height: 12),
               _field(_reference, 'Supplier or delivery note', key: const Key('stock-reference')),
               if (product?.isControlled ?? false) ...[
@@ -775,35 +844,47 @@ class TransferStockDialog extends StatefulWidget {
   final DrugProduct product;
   final List<StaffRef> witnesses;
 
-  const TransferStockDialog({super.key, required this.item, required this.product, this.witnesses = const []});
+  /// Where the batch can go. The batch's own location is not offered.
+  final List<StockLocation> locations;
+
+  const TransferStockDialog({
+    super.key,
+    required this.item,
+    required this.product,
+    this.witnesses = const [],
+    this.locations = const [],
+  });
 
   @override
   State<TransferStockDialog> createState() => _TransferStockDialogState();
 }
 
 class _TransferStockDialogState extends State<TransferStockDialog> {
-  final _to = TextEditingController();
   final _quantity = TextEditingController();
   final _reason = TextEditingController();
+  String? _to;
   String? _witnessId;
   String? _error;
 
+  /// Everywhere but where the batch already is.
+  List<StockLocation> get _destinations {
+    final here = widget.item.location.trim().toLowerCase();
+    return widget.locations.where((l) => l.code.trim().toLowerCase() != here).toList();
+  }
+
   @override
   void dispose() {
-    _to.dispose();
     _quantity.dispose();
     _reason.dispose();
     super.dispose();
   }
 
   void _submit() {
-    final to = _to.text.trim();
+    final to = _to;
     final quantity = double.tryParse(_quantity.text.trim());
     String? error;
-    if (to.isEmpty) {
-      error = 'Enter where the stock is going.';
-    } else if (to.toLowerCase() == widget.item.location.trim().toLowerCase()) {
-      error = 'The stock is already there.';
+    if (to == null) {
+      error = 'Choose where the stock is going.';
     } else if (quantity == null || quantity <= 0) {
       error = 'Enter a quantity above zero.';
     } else if (quantity > widget.item.quantityOnHand) {
@@ -816,7 +897,7 @@ class _TransferStockDialogState extends State<TransferStockDialog> {
       return;
     }
     Navigator.of(context).pop(TransferStockRequest(
-      toLocation: to,
+      toLocation: to!,
       quantity: quantity!,
       reason: _text(_reason),
       witnessId: _witnessId,
@@ -840,7 +921,13 @@ class _TransferStockDialogState extends State<TransferStockDialog> {
                 style: const TextStyle(fontSize: 13, color: Colors.grey),
               ),
               const SizedBox(height: 12),
-              _field(_to, 'To *', key: const Key('stock-location'), helper: "e.g. Ward 3, Theatre, or 'pharmacy'"),
+              LocationField(
+                key: const Key('stock-location'),
+                locations: _destinations,
+                value: _to,
+                label: 'To *',
+                onChanged: (v) => setState(() => _to = v),
+              ),
               const SizedBox(height: 12),
               _field(_quantity, 'Quantity *', key: const Key('stock-quantity'), number: true),
               const SizedBox(height: 12),

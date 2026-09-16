@@ -2647,7 +2647,7 @@ class MockDatabaseService implements DatabaseService {
     }
     if (product == null) throw StateError('Product $drugProductId was not found.');
     if (!product.isActive) throw StateError('${product.label} is archived; reactivate it before receiving stock.');
-    final loc = location.trim().isEmpty ? pharmacyLocation : location.trim();
+    final loc = _stockLocationCode(location.trim().isEmpty ? pharmacyLocation : location);
     final cleanUnit = unit == null || unit.trim().isEmpty ? product.dispensingUnit : unit.trim();
     final witnessName = _checkWitness(product.id, witnessId, performedById);
 
@@ -2712,8 +2712,7 @@ class MockDatabaseService implements DatabaseService {
     String? performedById,
   }) async {
     await Future.delayed(const Duration(milliseconds: 50));
-    final to = toLocation.trim();
-    if (to.isEmpty) throw StateError('Enter where the stock is going.');
+    final to = _stockLocationCode(toLocation);
     if (quantity <= 0) throw StateError('Enter a quantity above zero.');
     final idx = _stockItems.indexWhere((i) => i.id == stockItemId);
     if (idx == -1) throw StateError('Stock batch $stockItemId was not found.');
@@ -2761,6 +2760,26 @@ class MockDatabaseService implements DatabaseService {
       ];
 
   // --- Ward stock and requisitions (20260915100000) -----------------------
+
+  /// The places stock can be, as getStockLocationsStream lists them.
+  List<StockLocation> get _stockLocations => [
+        const StockLocation(code: pharmacyLocation, name: 'Pharmacy', kind: 'pharmacy'),
+        for (final w in _wards) StockLocation(code: wardLocation(w.id), name: 'Ward ${w.name}'),
+      ];
+
+  /// The registered code for [location], matched case-insensitively
+  /// (20260916100000). Stock may only be put where the registry knows.
+  String _stockLocationCode(String? location) {
+    final given = (location ?? '').trim();
+    if (given.isEmpty) throw StateError('Choose where the stock is.');
+    for (final l in _stockLocations) {
+      if (l.code.trim().toLowerCase() == given.toLowerCase()) {
+        if (!l.isActive) throw StateError('${l.name} is no longer in use; choose another location.');
+        return l.code;
+      }
+    }
+    throw StateError('There is no stock location called $given. Choose one from the list.');
+  }
 
   @override
   Stream<List<StockLocation>> getStockLocationsStream() {

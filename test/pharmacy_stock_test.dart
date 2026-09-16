@@ -175,11 +175,12 @@ void main() {
     test('a transfer moves stock to another location, both sides sharing a reference', () async {
       final db = MockDatabaseService();
       final id = await db.receiveStock(drugProductId: 'dp_2', batchNumber: 'PCM-001', expiryDate: nextYear, quantity: 100);
-      final wardId = await db.transferStock(stockItemId: id, toLocation: 'Ward 3', quantity: 30);
+      final shelf = wardLocation('ward_1');
+      final wardId = await db.transferStock(stockItemId: id, toLocation: shelf, quantity: 30);
       final items = await db.getStockItemsStream().first;
       expect(items.firstWhere((i) => i.id == id).quantityOnHand, 70);
       final ward = items.firstWhere((i) => i.id == wardId);
-      expect(ward.location, 'Ward 3');
+      expect(ward.location, shelf);
       expect(ward.quantityOnHand, 30);
       expect(ward.batchNumber, 'PCM-001');
       final ledger = await db.getStockMovementsStream([id, wardId]).first;
@@ -187,6 +188,27 @@ void main() {
       final into = ledger.firstWhere((m) => m.kind == StockMovementKind.transferIn);
       expect(out.referenceId, into.referenceId);
       await expectLater(db.transferStock(stockItemId: id, toLocation: 'Pharmacy', quantity: 1), throwsStateError);
+    });
+
+    test('stock can only go somewhere the registry knows', () async {
+      final db = MockDatabaseService();
+      final id = await db.receiveStock(drugProductId: 'dp_2', batchNumber: 'PCM-001', expiryDate: nextYear, quantity: 100);
+      // A ward's shelf is 'ward:<ward id>'. Typing the ward's name used to
+      // make a batch nothing could find again (20260916100000).
+      await expectLater(db.transferStock(stockItemId: id, toLocation: 'Ward 3', quantity: 30), throwsStateError);
+      await expectLater(
+        db.receiveStock(
+            drugProductId: 'dp_2', batchNumber: 'PCM-009', expiryDate: nextYear, quantity: 10, location: 'Theatre'),
+        throwsStateError,
+      );
+    });
+
+    test('a location is matched whatever case it is given in', () async {
+      final db = MockDatabaseService();
+      final id = await db.receiveStock(
+          drugProductId: 'dp_2', batchNumber: 'PCM-001', expiryDate: nextYear, quantity: 100, location: 'PHARMACY');
+      final items = await db.getStockItemsStream().first;
+      expect(items.firstWhere((i) => i.id == id).location, pharmacyLocation);
     });
 
     test('a controlled drug needs a witness who is someone else', () async {
@@ -308,6 +330,44 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('In the pharmacy: 90 tablet'), findsOneWidget);
 
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('a batch is transferred to a ward chosen from the registry', (tester) async {
+      final db = await pumpView(tester);
+      await tester.tap(find.byKey(const ValueKey('stock-receive-dp_2')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('stock-batch')), 'PCM-001');
+      await tester.enterText(find.byKey(const Key('stock-expiry')), stockDate(nextYear));
+      await tester.enterText(find.byKey(const Key('stock-quantity')), '100');
+      await tester.tap(find.byKey(const Key('stock-submit')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(byKeyPrefix('stock-transfer-').first);
+      await tester.pumpAndSettle();
+      // Where the stock is going is chosen, not typed: a typed ward name is
+      // a location no ward's shelf and no portal can find (20260916100000).
+      expect(
+        find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField)),
+        findsNWidgets(2),
+        reason: 'quantity and reason are typed; the destination is not',
+      );
+      expect(find.byType(LocationField), findsOneWidget);
+      await tester.tap(find.text('Choose a location'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Ward Male Medical Ward').last);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('stock-quantity')), '30');
+      await tester.tap(find.byKey(const Key('stock-submit')));
+      await tester.pumpAndSettle();
+
+      final items = await db.getStockItemsStream().first;
+      final moved = items.firstWhere((i) => i.location == wardLocation('ward_1'));
+      expect(moved.quantityOnHand, 30);
+      expect(moved.batchNumber, 'PCM-001');
+
+      AppToast.clearAll();
       await tester.pump(const Duration(seconds: 10));
       await tester.pumpAndSettle();
     });

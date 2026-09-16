@@ -110,6 +110,25 @@ class PharmacyController extends GetxController {
   /// Every batch, in every location.
   final RxList<StockItem> stockItems = <StockItem>[].obs;
 
+  /// The places stock can be: the pharmacy and each ward's shelf. Stock may
+  /// only be received into, or moved to, one of these, so the dialogs offer
+  /// them rather than asking for a location to be typed.
+  final RxList<StockLocation> locations = <StockLocation>[].obs;
+
+  /// The locations stock can be put somewhere today, the pharmacy first.
+  List<StockLocation> get activeLocations => locations.where((l) => l.isActive).toList()
+    ..sort((a, b) => a.isPharmacy != b.isPharmacy ? (a.isPharmacy ? -1 : 1) : a.name.compareTo(b.name));
+
+  /// What to call [code] in the portals; the code itself when it is not a
+  /// registered location.
+  String locationName(String code) {
+    final match = code.trim().toLowerCase();
+    for (final l in locations) {
+      if (l.code.trim().toLowerCase() == match) return l.name;
+    }
+    return code;
+  }
+
   /// Requisitions with their lines, newest first: the wards' asks.
   final RxList<StockRequisition> requisitions = <StockRequisition>[].obs;
 
@@ -132,6 +151,7 @@ class PharmacyController extends GetxController {
   StreamSubscription<List<MedicationOrder>>? _sub;
   StreamSubscription<List<DispenseEvent>>? _eventsSub;
   StreamSubscription<List<StockItem>>? _stockSub;
+  StreamSubscription<List<StockLocation>>? _locationSub;
   StreamSubscription<List<StockRequisition>>? _requisitionSub;
   StreamSubscription<List<DispositionActionOrder>>? _dispositionSub;
   StreamSubscription<List<DispenseEvent>>? _recentSub;
@@ -160,6 +180,7 @@ class PharmacyController extends GetxController {
       },
     );
     _stockSub = _db.getStockItemsStream().listen(stockItems.assignAll, onError: (Object _) {});
+    _locationSub = _db.getStockLocationsStream().listen(locations.assignAll, onError: (Object _) {});
     _requisitionSub = _db.getStockRequisitionsStream().listen(requisitions.assignAll, onError: (Object _) {});
     _dispositionSub = _db.getDispositionOrdersStream().listen(dispositions.assignAll, onError: (Object _) {});
     _recentSub = _db
@@ -319,6 +340,7 @@ class PharmacyController extends GetxController {
     _sub?.cancel();
     _eventsSub?.cancel();
     _stockSub?.cancel();
+    _locationSub?.cancel();
     _requisitionSub?.cancel();
     _dispositionSub?.cancel();
     _recentSub?.cancel();
