@@ -177,6 +177,91 @@ void main() {
     });
   });
 
+  group('receiving blood that was already tested', () {
+    late MockDatabaseService db;
+
+    setUp(() => db = MockDatabaseService());
+
+    Map<BloodScreeningAssay, BloodScreening> panel({
+      ScreeningResult all = ScreeningResult.nonReactive,
+      Map<BloodScreeningAssay, ScreeningResult> except = const {},
+    }) =>
+        {
+          for (final a in BloodScreeningAssay.values)
+            if ((except[a] ?? all) != ScreeningResult.pending)
+              a: BloodScreening(result: except[a] ?? all),
+        };
+
+    Future<BloodUnit> receive({
+      String number = 'D-1',
+      Map<BloodScreeningAssay, BloodScreening> screening = const {},
+    }) async {
+      final id = await db.receiveBloodUnit(
+        donationNumber: number,
+        component: BloodComponent.prbc,
+        abo: AboGroup.o,
+        rh: RhD.negative,
+        volumeMl: 280,
+        screening: screening,
+      );
+      return (await db.getBloodUnitsStream().first)
+          .firstWhere((u) => u.id == id);
+    }
+
+    test('blood collected here still goes to quarantine', () async {
+      final unit = await receive();
+      expect(unit.status, BloodUnitStatus.quarantine);
+      expect(unit.screeningSource, isNull);
+    });
+
+    test('a complete clean panel lands it on the shelf, marked as theirs',
+        () async {
+      final unit = await receive(screening: panel());
+      expect(unit.status, BloodUnitStatus.available);
+      expect(unit.screeningSource, ScreeningSource.supplier,
+          reason: 'never indistinguishable from what we tested ourselves');
+    });
+
+    test('three of five is the same as none', () async {
+      final unit = await receive(screening: panel(except: {
+        BloodScreeningAssay.syphilis: ScreeningResult.pending,
+        BloodScreeningAssay.malaria: ScreeningResult.pending,
+      }));
+      expect(unit.status, BloodUnitStatus.quarantine);
+      expect(unit.screeningSource, isNull);
+    });
+
+    test('a reactive result is turned away at the door, not received then '
+        'discarded', () async {
+      await expectLater(
+        db.receiveBloodUnit(
+          donationNumber: 'D-BAD',
+          component: BloodComponent.prbc,
+          abo: AboGroup.o,
+          rh: RhD.negative,
+          volumeMl: 280,
+          screening: panel(
+              except: {BloodScreeningAssay.hbsag: ScreeningResult.reactive}),
+        ),
+        throwsA(isA<StateError>()),
+      );
+      expect(await db.getBloodUnitsStream().first, isEmpty,
+          reason: 'it never enters the registry at all');
+    });
+
+    test('finishing a partial panel here makes it our own work', () async {
+      final unit = await receive(screening: panel(except: {
+        BloodScreeningAssay.malaria: ScreeningResult.pending,
+      }));
+      expect(unit.screeningSource, isNull);
+
+      await db.recordBloodUnitScreening(unit.id, panel());
+      final after = (await db.getBloodUnitsStream().first).single;
+      expect(after.status, BloodUnitStatus.available);
+      expect(after.screeningSource, ScreeningSource.onSite);
+    });
+  });
+
   group('access', () {
     test('the blood bank is gated, not merely routed', () {
       expect(

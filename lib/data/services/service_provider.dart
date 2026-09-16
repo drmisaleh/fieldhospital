@@ -631,6 +631,8 @@ class DelegatingDatabaseService implements DatabaseService {
     String locationCode = bloodBankLocation,
     String? donorId,
     String? supplierRef,
+    Map<BloodScreeningAssay, BloodScreening> screening = const {},
+    ScreeningSource screeningSource = ScreeningSource.supplier,
   }) =>
       _sp.db.receiveBloodUnit(
         donationNumber: donationNumber,
@@ -644,6 +646,8 @@ class DelegatingDatabaseService implements DatabaseService {
         locationCode: locationCode,
         donorId: donorId,
         supplierRef: supplierRef,
+        screening: screening,
+        screeningSource: screeningSource,
       );
 
   @override

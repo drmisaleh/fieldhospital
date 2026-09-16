@@ -329,6 +329,8 @@ abstract class DatabaseService {
     String locationCode = bloodBankLocation,
     String? donorId,
     String? supplierRef,
+    Map<BloodScreeningAssay, BloodScreening> screening = const {},
+    ScreeningSource screeningSource = ScreeningSource.supplier,
   });
 
   /// Records the screening panel and returns the status the unit ends in:
@@ -3795,6 +3797,8 @@ class MockDatabaseService implements DatabaseService {
     String locationCode = bloodBankLocation,
     String? donorId,
     String? supplierRef,
+    Map<BloodScreeningAssay, BloodScreening> screening = const {},
+    ScreeningSource screeningSource = ScreeningSource.supplier,
   }) async {
     await Future.delayed(const Duration(milliseconds: 200));
     final number = donationNumber.trim();
@@ -3809,12 +3813,23 @@ class MockDatabaseService implements DatabaseService {
     )) {
       throw StateError('Unit $number is already in the registry.');
     }
+    // A bag known to be positive is turned away at the door rather than
+    // received and then discarded.
+    if (screening.values.any((s) => s.result == ScreeningResult.reactive)) {
+      throw StateError(
+        'Unit $number arrived with a reactive screening result and cannot be '
+        'received.',
+      );
+    }
     final collected = collectedAt ?? DateTime.now();
     final expiry =
         expiresAt ?? BloodUnit.defaultExpiry(component, isFresh, collected);
     if (!expiry.isAfter(DateTime.now())) {
       throw StateError('Unit $number has already expired.');
     }
+    // Complete and clean means the shelf; three of five is the same as none.
+    final complete = BloodScreeningAssay.values.every(
+        (a) => screening[a]?.result == ScreeningResult.nonReactive);
     final id = 'bu_${DateTime.now().microsecondsSinceEpoch}';
     _bloodUnits.add(BloodUnit(
       id: id,
@@ -3826,10 +3841,12 @@ class MockDatabaseService implements DatabaseService {
       volumeMl: volumeMl,
       collectedAt: collected,
       expiresAt: expiry,
-      status: BloodUnitStatus.quarantine,
+      status: complete ? BloodUnitStatus.available : BloodUnitStatus.quarantine,
       locationCode: locationCode,
       donorId: donorId,
       supplierRef: supplierRef,
+      screening: screening,
+      screeningSource: complete ? screeningSource : null,
     ));
     return id;
   }
@@ -3856,11 +3873,18 @@ class MockDatabaseService implements DatabaseService {
         : screened.screeningComplete
             ? BloodUnitStatus.available
             : BloodUnitStatus.quarantine;
-    _bloodUnits[idx] = _copyWithStatus(
-      screened,
-      status,
-      discardReason: status == BloodUnitStatus.discarded ? 'reactiveScreening' : null,
-    );
+    // Whatever it arrived with, a panel finished here is this laboratory's.
+    _bloodUnits[idx] = BloodUnit.fromMap({
+      ..._copyWithStatus(
+        screened,
+        status,
+        discardReason:
+            status == BloodUnitStatus.discarded ? 'reactiveScreening' : null,
+      ).toMap(),
+      'screeningSource': status == BloodUnitStatus.quarantine
+          ? null
+          : ScreeningSource.onSite.name,
+    });
     return status;
   }
 

@@ -1235,6 +1235,8 @@ class SupabaseDatabaseService implements DatabaseService {
     String locationCode = bloodBankLocation,
     String? donorId,
     String? supplierRef,
+    Map<BloodScreeningAssay, BloodScreening> screening = const {},
+    ScreeningSource screeningSource = ScreeningSource.supplier,
   }) async {
     final id = await _pharmacyRpc('receive_blood_unit', {
       'p_donation_number': donationNumber,
@@ -1249,6 +1251,10 @@ class SupabaseDatabaseService implements DatabaseService {
       'p_location_code': locationCode,
       'p_donor_id': donorId,
       'p_supplier_ref': supplierRef,
+      'p_screening': {
+        for (final e in screening.entries) e.key.name: e.value.toMap(),
+      },
+      'p_screening_source': screeningSource.name,
     });
     return id as String;
   }

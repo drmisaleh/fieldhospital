@@ -113,6 +113,25 @@ enum BloodScreeningAssay {
 
 enum ScreeningResult { pending, nonReactive, reactive }
 
+/// Who ran the screening a unit was released on. A bag released on someone
+/// else's certificate must never be indistinguishable from one this
+/// laboratory tested itself.
+enum ScreeningSource {
+  onSite('Screened here'),
+  supplier('Screened by the supplier');
+
+  final String displayName;
+
+  const ScreeningSource(this.displayName);
+
+  static ScreeningSource? fromName(String? value) {
+    for (final s in ScreeningSource.values) {
+      if (s.name == value) return s;
+    }
+    return null;
+  }
+}
+
 /// One assay's result.
 class BloodScreening {
   final ScreeningResult result;
@@ -175,6 +194,9 @@ class BloodUnit {
   /// crossmatch is still owed.
   final bool releasedUncrossmatched;
 
+  /// Who ran the screening. Null until the unit has a complete panel.
+  final ScreeningSource? screeningSource;
+
   const BloodUnit({
     required this.id,
     required this.donationNumber,
@@ -196,6 +218,7 @@ class BloodUnit {
     this.discardedAt,
     this.discardReason,
     this.releasedUncrossmatched = false,
+    this.screeningSource,
   });
 
   /// "O−", "AB+".
@@ -304,6 +327,7 @@ class BloodUnit {
         'discardedAt': AppDateTimeUtils.toUtcIso(discardedAt),
         'discardReason': discardReason,
         'releasedUncrossmatched': releasedUncrossmatched,
+        'screeningSource': screeningSource?.name,
       };
 
   factory BloodUnit.fromMap(Map<String, dynamic> map) {
@@ -337,6 +361,7 @@ class BloodUnit {
       discardedAt: AppDateTimeUtils.parseToLocal(map['discardedAt']),
       discardReason: map['discardReason'],
       releasedUncrossmatched: map['releasedUncrossmatched'] ?? false,
+      screeningSource: ScreeningSource.fromName(map['screeningSource']),
     );
   }
 }

@@ -40,6 +40,13 @@ class _ReceiveBloodUnitDialogState extends State<ReceiveBloodUnitDialog> {
   bool _saving = false;
   String? _error;
 
+  /// Whether the bag came with its results. Untested blood still goes to
+  /// quarantine; this only saves retyping results someone was handed.
+  bool _arrivedScreened = false;
+  final Map<BloodScreeningAssay, ScreeningResult> _arrived = {
+    for (final a in BloodScreeningAssay.values) a: ScreeningResult.nonReactive,
+  };
+
   @override
   void dispose() {
     _donation.dispose();
@@ -52,6 +59,19 @@ class _ReceiveBloodUnitDialogState extends State<ReceiveBloodUnitDialog> {
   /// than discovered afterwards.
   DateTime get _expiry =>
       BloodUnit.defaultExpiry(_component, _isFresh, DateTime.now());
+
+  /// What will happen when Receive is pressed, said before it is pressed.
+  String _receivedAs() {
+    if (!_arrivedScreened) {
+      return 'lands in quarantine until screening is complete';
+    }
+    if (_arrived.values.any((r) => r == ScreeningResult.reactive)) {
+      return 'a reactive result means this bag cannot be received at all';
+    }
+    return _arrived.values.every((r) => r == ScreeningResult.nonReactive)
+        ? 'goes straight onto the shelf, marked as screened by the supplier'
+        : 'lands in quarantine: a partial panel is the same as none';
+  }
 
   Future<void> _save() async {
     final number = Isbt128.canonical(_donation.text) ?? '';
@@ -78,6 +98,14 @@ class _ReceiveBloodUnitDialogState extends State<ReceiveBloodUnitDialog> {
         isFresh: _isFresh,
         supplierRef:
             _supplier.text.trim().isEmpty ? null : _supplier.text.trim(),
+        screening: _arrivedScreened
+            ? {
+                for (final e in _arrived.entries)
+                  if (e.value != ScreeningResult.pending)
+                    e.key: BloodScreening(
+                        result: e.value, testedAt: DateTime.now()),
+              }
+            : const {},
       );
       if (mounted) Navigator.of(context).pop(true);
     } catch (e) {
@@ -233,8 +261,58 @@ class _ReceiveBloodUnitDialogState extends State<ReceiveBloodUnitDialog> {
                     border: OutlineInputBorder(),
                     isDense: true),
               ),
+              const SizedBox(height: 4),
+              CheckboxListTile(
+                key: const Key('bb-arrived-screened'),
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                title: const Text('Arrived already screened',
+                    style: TextStyle(fontSize: 13)),
+                subtitle: const Text(
+                  'The supplier tested it and the results are on the paperwork',
+                  style: TextStyle(fontSize: 11),
+                ),
+                value: _arrivedScreened,
+                onChanged: (v) => setState(() => _arrivedScreened = v ?? false),
+              ),
+              if (_arrivedScreened)
+                for (final assay in BloodScreeningAssay.values)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Row(children: [
+                      SizedBox(
+                        width: 84,
+                        child: Text(assay.displayName,
+                            style: const TextStyle(fontSize: 12)),
+                      ),
+                      Expanded(
+                        child: SegmentedButton<ScreeningResult>(
+                          key: Key('bb-arrived-${assay.name}'),
+                          showSelectedIcon: false,
+                          style: const ButtonStyle(
+                              visualDensity: VisualDensity.compact),
+                          segments: const [
+                            ButtonSegment(
+                                value: ScreeningResult.nonReactive,
+                                label: Text('Non-reactive')),
+                            ButtonSegment(
+                                value: ScreeningResult.reactive,
+                                label: Text('Reactive')),
+                            ButtonSegment(
+                                value: ScreeningResult.pending,
+                                label: Text('Not stated')),
+                          ],
+                          selected: {_arrived[assay]!},
+                          onSelectionChanged: (v) =>
+                              setState(() => _arrived[assay] = v.first),
+                        ),
+                      ),
+                    ]),
+                  ),
               const SizedBox(height: 12),
               Container(
+                key: const Key('bb-receive-outcome'),
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
                   color: const Color(0xFF0D9488).withValues(alpha: 0.08),
@@ -242,7 +320,7 @@ class _ReceiveBloodUnitDialogState extends State<ReceiveBloodUnitDialog> {
                 ),
                 child: Text(
                   'Expires ${DateFormat('dd MMM yyyy HH:mm').format(_expiry)} · '
-                  'lands in quarantine until screening is complete',
+                  '${_receivedAs()}',
                   style: const TextStyle(fontSize: 12, color: Color(0xFF0F766E)),
                 ),
               ),

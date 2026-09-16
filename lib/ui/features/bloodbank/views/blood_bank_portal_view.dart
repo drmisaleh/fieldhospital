@@ -327,6 +327,10 @@ class _BloodBankPortalTabState extends State<BloodBankPortalTab> {
             style: const TextStyle(fontSize: 12, color: Colors.grey),
           ),
           if (unit.isFresh) _pill('Fresh', const Color(0xFF0D9488)),
+          // A bag released on someone else's certificate should never look
+          // the same as one this laboratory tested.
+          if (unit.screeningSource == ScreeningSource.supplier)
+            _pill('Supplier screened', const Color(0xFF6366F1)),
           _pill(
             unit.status.displayName,
             _filterColour(
