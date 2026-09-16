@@ -9,6 +9,7 @@ import '../../../../data/models/fluid_therapy.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/services/database_service.dart';
 import '../../patient/controllers/patient_controller.dart';
+import '../../common/widgets/scan_field.dart';
 import 'blood_group_dialog.dart';
 
 // The blood bank's own actions: booking a unit in, recording its screening,
@@ -99,15 +100,40 @@ class _ReceiveBloodUnitDialogState extends State<ReceiveBloodUnitDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              TextField(
-                key: const Key('bb-donation'),
-                controller: _donation,
-                decoration: const InputDecoration(
-                  labelText: 'Donation number *',
-                  border: OutlineInputBorder(),
-                  isDense: true,
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(
+                  child: TextField(
+                    key: const Key('bb-donation'),
+                    controller: _donation,
+                    decoration: const InputDecoration(
+                      labelText: 'Donation number *',
+                      helperText: 'Everything downstream keys on this',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
                 ),
-              ),
+                const SizedBox(width: 8),
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: IconButton.filledTonal(
+                    key: const Key('bb-scan-donation'),
+                    tooltip: 'Scan the bag',
+                    onPressed: () async {
+                      final scanned = await showModalBottomSheet<String>(
+                        context: context,
+                        isScrollControlled: true,
+                        builder: (_) =>
+                            const ScanSheet(title: 'the donation number'),
+                      );
+                      if (scanned != null && mounted) {
+                        setState(() => _donation.text = scanned);
+                      }
+                    },
+                    icon: const Icon(LucideIcons.scanLine, size: 18),
+                  ),
+                ),
+              ]),
               const SizedBox(height: 10),
               DropdownButtonFormField<BloodComponent>(
                 key: const Key('bb-component'),

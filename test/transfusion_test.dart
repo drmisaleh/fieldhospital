@@ -9,6 +9,8 @@ import 'package:icrc_fieldhospital/data/models/blood_unit.dart';
 import 'package:icrc_fieldhospital/data/models/patient.dart';
 import 'package:icrc_fieldhospital/data/models/transfusion.dart';
 import 'package:icrc_fieldhospital/data/models/vital_entry.dart';
+import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/data/services/medication_scheduler_service.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/medication_controller.dart';
@@ -359,6 +361,105 @@ void main() {
       await tester.tap(find.text('Start unit'));
       await tester.pumpAndSettle();
       expect(find.text('Select the unit that was issued for this patient.'), findsOneWidget);
+    });
+
+    testWidgets('scanning the band and the bag is checked, not just accepted',
+        (tester) async {
+      tester.view.physicalSize = const Size(1400, 2000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      addTearDown(Get.reset);
+
+      final db = MockDatabaseService();
+      Get.put<DatabaseService>(db);
+      Get.put(PatientController(PatientRepository(db)));
+
+      late String patientId;
+      await tester.runAsync(() async {
+        patientId = await db.addPatient(Patient(
+          id: 'seed',
+          name: 'Amal Haddad',
+          dateOfBirth: DateTime(1970, 1, 1),
+          nationalId: 'NAT-77',
+          gender: Gender.male,
+          phoneNumbers: const [],
+          createdAt: DateTime(2026, 1, 1),
+          updatedAt: DateTime(2026, 1, 1),
+        ));
+        final unitId = await db.receiveBloodUnit(
+          donationNumber: 'DIN-5500',
+          component: BloodComponent.prbc,
+          abo: AboGroup.o,
+          rh: RhD.negative,
+          volumeMl: 280,
+        );
+        await db.recordBloodUnitScreening(unitId, {
+          for (final a in BloodScreeningAssay.values)
+            a: const BloodScreening(result: ScreeningResult.nonReactive),
+        });
+        await db.recordCrossmatch(
+          bloodUnitId: unitId,
+          patientId: patientId,
+          specimenId: 'XM-1',
+          specimenCollectedAt: DateTime.now(),
+          compatible: true,
+        );
+        await db.issueBloodUnit(bloodUnitId: unitId, patientId: patientId);
+      });
+      await tester.pump();
+
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => ElevatedButton(
+              onPressed: () => showDialog<TransfusionStart>(
+                context: context,
+                builder: (_) => TransfusionStartDialog(
+                    order: _prbc(patientId: patientId),
+                    witnesses: const {'n2': 'Nurse Two'}),
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+
+      // A band belonging to somebody else is refused, not shrugged off.
+      await tester.enterText(
+          find.byKey(const Key('scan-input-Patient wristband')), 'NAT-99');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('not this patient'), findsOneWidget);
+
+      // The right band names who it matched, and ticks the identity check the
+      // nurse would otherwise be asserting by hand.
+      await tester.enterText(
+          find.byKey(const Key('scan-input-Patient wristband')), 'nat-77');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(find.text('Wristband matches Amal Haddad'), findsOneWidget);
+      final identityCheck = tester.widget<CheckboxListTile>(
+          find.byKey(const Key('tx-check-0')));
+      expect(identityCheck.value, isTrue);
+
+      // A bag that was not issued for this patient is refused, and the
+      // message says which one was.
+      await tester.enterText(
+          find.byKey(const Key('scan-input-Unit')), 'DIN-0000');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('not a unit issued for this patient'),
+          findsOneWidget);
+      expect(find.textContaining('DIN-5500'), findsWidgets);
+
+      // The right bag selects and verifies.
+      await tester.enterText(
+          find.byKey(const Key('scan-input-Unit')), 'din-5500');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('tx-unit-verified')), findsOneWidget);
     });
 
     testWidgets('the start dialog verifies the issued unit, then takes the checks, a second nurse and vitals',

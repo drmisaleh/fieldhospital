@@ -5,6 +5,8 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:get/get.dart';
 import '../../../../data/models/blood_unit.dart';
 import '../../../../data/services/database_service.dart';
+import '../../common/widgets/scan_field.dart';
+import '../controllers/patient_controller.dart';
 import '../../../../data/models/fluid_mar.dart';
 import '../../../../data/models/fluid_record.dart';
 import '../../../../data/models/medication_models.dart';
@@ -1042,6 +1044,11 @@ class _TransfusionStartDialogState extends State<TransfusionStartDialog> {
   String? _refusal;
   bool _checking = false;
 
+  /// Set once a scanned wristband matches this order's patient. The identity
+  /// check is ticked by the scan rather than by hand, because a tick a nurse
+  /// makes is a claim and a scan is a fact.
+  String? _wristbandConfirmed;
+
   @override
   void initState() {
     super.initState();
@@ -1075,6 +1082,45 @@ class _TransfusionStartDialogState extends State<TransfusionStartDialog> {
     } catch (_) {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  /// Accepts a wristband that identifies this order's patient. Matched on the
+  /// patient's own id or national id: a field hospital's wristband carries
+  /// whichever the printer had.
+  String? _scanWristband(String value) {
+    final needle = value.trim().toLowerCase();
+    final patient = Get.isRegistered<PatientController>()
+        ? Get.find<PatientController>()
+            .patients
+            .firstWhereOrNull((p) => p.id == widget.order.patientId)
+        : null;
+    final accepted = needle == widget.order.patientId.toLowerCase() ||
+        (patient != null && needle == patient.nationalId.trim().toLowerCase());
+    if (!accepted) {
+      return 'That wristband is not this patient. Check the band against the '
+          'chart before going any further.';
+    }
+    setState(() {
+      _wristbandConfirmed = patient?.name ?? 'this patient';
+      _checked[0] = true;
+    });
+    return null;
+  }
+
+  /// Accepts a code that names one of the units issued for this patient.
+  /// Anything else is refused by name rather than silently ignored.
+  String? _scanUnit(String value) {
+    final needle = value.trim().toLowerCase();
+    final match = _issued.firstWhereOrNull(
+        (u) => u.donationNumber.trim().toLowerCase() == needle);
+    if (match == null) {
+      return _issued.isEmpty
+          ? 'No unit has been issued for this patient.'
+          : 'That is not a unit issued for this patient. Issued: '
+              '${_issued.map((u) => u.donationNumber).join(', ')}.';
+    }
+    _select(match);
+    return null;
   }
 
   Future<void> _select(BloodUnit unit) async {
@@ -1268,6 +1314,24 @@ class _TransfusionStartDialogState extends State<TransfusionStartDialog> {
                   style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
                 ),
               const SizedBox(height: 12),
+              ScanField(
+                key: const Key('tx-scan-wristband'),
+                label: 'Patient wristband',
+                helperText: 'Scan the band, or type the patient or national id',
+                confirmation: _wristbandConfirmed == null
+                    ? null
+                    : 'Wristband matches $_wristbandConfirmed',
+                onSubmitted: _scanWristband,
+              ),
+              const SizedBox(height: 10),
+              if (_issued.isNotEmpty)
+                ScanField(
+                  key: const Key('tx-scan-unit'),
+                  label: 'Unit',
+                  helperText: 'Scan the bag, or pick it below',
+                  onSubmitted: _scanUnit,
+                ),
+              if (_issued.isNotEmpty) const SizedBox(height: 10),
               _unitPicker(),
               const SizedBox(height: 8),
               for (var i = 0; i < _checks.length; i++)
