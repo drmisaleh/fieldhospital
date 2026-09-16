@@ -151,7 +151,7 @@ class _PharmacyRequisitionsViewState extends State<PharmacyRequisitionsView> {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  r.location,
+                  _ctrl.locationName(r.location),
                   style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
                 ),
               ),
@@ -296,7 +296,12 @@ class _PharmacyRequisitionsViewState extends State<PharmacyRequisitionsView> {
     if (!mounted) return;
     final result = await showDialog<(List<StockRequisitionDelivery>, String?)>(
       context: context,
-      builder: (dialog) => _DeliverDialog(requisition: r, pending: pending, witnesses: witnesses),
+      builder: (dialog) => _DeliverDialog(
+        requisition: r,
+        pending: pending,
+        witnesses: witnesses,
+        locationName: _ctrl.locationName(r.location),
+      ),
     );
     if (result == null) return;
     final error = await _ctrl.deliver(r, result.$1, witnessId: result.$2);
@@ -315,7 +320,15 @@ class _DeliverDialog extends StatefulWidget {
   final List<StockRequisitionLine> pending;
   final List<StaffRef> witnesses;
 
-  const _DeliverDialog({required this.requisition, required this.pending, required this.witnesses});
+  /// What to call the ward this is going to.
+  final String locationName;
+
+  const _DeliverDialog({
+    required this.requisition,
+    required this.pending,
+    required this.witnesses,
+    required this.locationName,
+  });
 
   @override
   State<_DeliverDialog> createState() => _DeliverDialogState();
@@ -346,7 +359,7 @@ class _DeliverDialogState extends State<_DeliverDialog> {
   Widget build(BuildContext context) {
     final witnessNeeded = widget.witnesses.isNotEmpty;
     return AlertDialog(
-      title: Text('Deliver to ${widget.requisition.location}'),
+      title: Text('Deliver to ${widget.locationName}'),
       content: SizedBox(
         width: 420,
         child: Column(

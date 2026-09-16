@@ -2820,15 +2820,11 @@ class MockDatabaseService implements DatabaseService {
     if (location.trim().isEmpty) throw StateError('Enter the ward the stock is for.');
     if (lines.isEmpty) throw StateError('A requisition needs at least one product.');
     final id = 'sr_${DateTime.now().microsecondsSinceEpoch}';
-    _stockRequisitions.add(StockRequisition(
-      id: id,
-      location: location.trim(),
-      priority: priority,
-      note: note == null || note.trim().isEmpty ? null : note.trim(),
-      requestedBy: 'Ward',
-      requestedAt: DateTime.now(),
-      lines: const [],
-    ));
+    // Every line is checked and built before anything is kept, so a bad one
+    // leaves no requisition behind, and the lines land before the
+    // requisition they belong to: _stockRequisitions is what the stream
+    // watches, so whatever is there when it changes is what the portal sees.
+    final built = <StockRequisitionLine>[];
     for (final l in lines) {
       DrugProduct? product;
       for (final p in _drugProducts) {
@@ -2839,8 +2835,8 @@ class MockDatabaseService implements DatabaseService {
         throw StateError('${product.label} is archived; reactivate it before requesting it.');
       }
       if (l.quantity <= 0) throw StateError('Enter a quantity above zero for ${product.label}.');
-      _stockRequisitionLines.add(StockRequisitionLine(
-        id: 'srl_${DateTime.now().microsecondsSinceEpoch}_${_stockRequisitionLines.length}',
+      built.add(StockRequisitionLine(
+        id: 'srl_${DateTime.now().microsecondsSinceEpoch}_${_stockRequisitionLines.length + built.length}',
         requisitionId: id,
         drugProductId: l.drugProductId,
         quantity: l.quantity,
@@ -2848,6 +2844,16 @@ class MockDatabaseService implements DatabaseService {
         note: l.note,
       ));
     }
+    _stockRequisitionLines.addAll(built);
+    _stockRequisitions.add(StockRequisition(
+      id: id,
+      location: location.trim(),
+      priority: priority,
+      note: note == null || note.trim().isEmpty ? null : note.trim(),
+      requestedBy: 'Ward',
+      requestedAt: DateTime.now(),
+      lines: const [],
+    ));
     return id;
   }
 
