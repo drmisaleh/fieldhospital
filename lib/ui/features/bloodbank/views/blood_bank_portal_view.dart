@@ -8,6 +8,7 @@ import '../../../../data/models/blood_unit.dart';
 import '../../../../data/services/database_service.dart';
 import '../controllers/blood_bank_controller.dart';
 import '../widgets/blood_bank_dialogs.dart';
+import '../widgets/donor_panel.dart';
 
 /// The blood bank's shelf (docs/blood-bank-design.md phase 1): what is in the
 /// fridge, by component and group, and every unit behind those numbers.
@@ -24,6 +25,9 @@ class _BloodBankPortalTabState extends State<BloodBankPortalTab> {
       : Get.put(BloodBankController());
 
   BloodStockFilter filter = BloodStockFilter.available;
+
+  /// The shelf, or the people who can refill it.
+  bool showingPanel = false;
   final TextEditingController _searchCtrl = TextEditingController();
   String _query = '';
 
@@ -86,8 +90,31 @@ class _BloodBankPortalTabState extends State<BloodBankPortalTab> {
               'available until every screening assay is non-reactive.',
               style: TextStyle(color: Colors.grey),
             ),
+            const SizedBox(height: 16),
+
+            SegmentedButton<bool>(
+              key: const Key('bb-view'),
+              showSelectedIcon: false,
+              segments: [
+                const ButtonSegment(value: false, label: Text('Stock')),
+                ButtonSegment(
+                  value: true,
+                  label: Text('Donor panel (${ctrl.donors.length})'),
+                ),
+              ],
+              selected: {showingPanel},
+              onSelectionChanged: (v) =>
+                  setState(() => showingPanel = v.first),
+            ),
             const SizedBox(height: 20),
 
+            if (showingPanel)
+              DonorPanel(
+                donors: ctrl.donors,
+                onSaid: (message, {bool isError = false}) =>
+                    _say(message, isError: isError),
+              )
+            else ...[
             if (shelves.isEmpty)
               _emptyState(
                 isDark,
@@ -167,6 +194,7 @@ class _BloodBankPortalTabState extends State<BloodBankPortalTab> {
                   for (final unit in listed) _unitRow(theme, isDark, unit, now),
                 ],
               ),
+            ],
           ],
         ),
       );

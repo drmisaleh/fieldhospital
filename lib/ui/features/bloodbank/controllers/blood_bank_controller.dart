@@ -1,5 +1,6 @@
 import 'package:get/get.dart';
 
+import '../../../../data/models/blood_donor.dart';
 import '../../../../data/models/blood_unit.dart';
 import '../../../../data/services/database_service.dart';
 
@@ -17,6 +18,10 @@ class BloodBankController extends GetxController {
   final DatabaseService _db;
 
   final RxList<BloodUnit> units = <BloodUnit>[].obs;
+
+  /// The walking panel. Served only to manage_blood_bank, so this stays empty
+  /// for a clinician - which is the intended outcome, not a failure to load.
+  final RxList<BloodDonor> donors = <BloodDonor>[].obs;
   final RxBool isSweeping = false.obs;
 
   /// How many units the last sweep discarded. Shown once, so the blood bank
@@ -27,6 +32,7 @@ class BloodBankController extends GetxController {
   void onInit() {
     super.onInit();
     units.bindStream(_db.getBloodUnitsStream());
+    donors.bindStream(_db.getBloodDonorsStream());
     sweepExpired();
   }
 

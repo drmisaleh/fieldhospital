@@ -1,9 +1,12 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart';
 import 'package:icrc_fieldhospital/data/models/blood_donor.dart';
 import 'package:icrc_fieldhospital/data/models/blood_unit.dart';
 import 'package:icrc_fieldhospital/data/models/fluid_therapy.dart';
 import 'package:icrc_fieldhospital/data/models/patient.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
+import 'package:icrc_fieldhospital/ui/features/bloodbank/widgets/donor_panel.dart';
 
 // The walking panel. Eligibility is derived rather than stored, because a
 // flag saying "eligible" is wrong the moment a clock ticks past it - so these
@@ -203,6 +206,114 @@ void main() {
       expect(hits, hasLength(1));
       expect(hits.single.patientName, 'Recipient');
       expect(hits.single.donationNumber, 'D-1');
+    });
+  });
+
+  group('the panel on screen', () {
+    setUp(Get.reset);
+    tearDown(Get.reset);
+
+    Future<void> show(WidgetTester tester, List<BloodDonor> panel) async {
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: DonorPanel(donors: panel, onSaid: (_, {bool isError = false}) {}),
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('says who is available and who is not, and why', (tester) async {
+      tester.view.physicalSize = const Size(1200, 2000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      Get.put<DatabaseService>(MockDatabaseService());
+
+      await show(tester, [
+        donor('Ready'),
+        donor('Resting',
+            lastDonated: DateTime.now().subtract(const Duration(days: 10))),
+        donor('Barred', deferred: true, reason: 'Hepatitis B'),
+      ]);
+
+      expect(find.textContaining('has not given before'), findsOneWidget);
+      expect(find.textContaining('eligible from'), findsOneWidget);
+      expect(find.textContaining('Hepatitis B (permanent)'), findsOneWidget);
+
+      // Only the available donor is offered for a collection.
+      expect(find.byKey(const Key('dp-collect-Ready')), findsOneWidget);
+      expect(find.byKey(const Key('dp-collect-Resting')), findsNothing);
+      expect(find.byKey(const Key('dp-collect-Barred')), findsNothing);
+    });
+
+    testWidgets('a call-out narrows to who could actually give', (tester) async {
+      tester.view.physicalSize = const Size(1200, 2000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      Get.put<DatabaseService>(MockDatabaseService());
+
+      await show(tester, [
+        donor('Oneg'),
+        donor('Apos', abo: AboGroup.a, rh: RhD.positive),
+      ]);
+      expect(find.byKey(const Key('dp-donor-Oneg')), findsOneWidget);
+      expect(find.byKey(const Key('dp-donor-Apos')), findsOneWidget);
+
+      // Calling for O negative: the A positive donor is no use.
+      await tester.tap(find.byKey(const Key('dp-need-o-negative')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('dp-donor-Oneg')), findsOneWidget);
+      expect(find.byKey(const Key('dp-donor-Apos')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('dp-clear-need')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('dp-donor-Apos')), findsOneWidget);
+    });
+
+    testWidgets('a call-out nobody can answer says so plainly', (tester) async {
+      tester.view.physicalSize = const Size(1200, 2000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      Get.put<DatabaseService>(MockDatabaseService());
+
+      await show(tester, [donor('Apos', abo: AboGroup.a, rh: RhD.positive)]);
+      await tester.tap(find.byKey(const Key('dp-need-o-negative')));
+      await tester.pumpAndSettle();
+      expect(find.text('Nobody can be called for that group'), findsOneWidget);
+      expect(find.textContaining('resting or deferred'), findsOneWidget);
+    });
+
+    testWidgets('a deferral without a reason is refused before it is saved',
+        (tester) async {
+      tester.view.physicalSize = const Size(1200, 2000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final db = MockDatabaseService();
+      Get.put<DatabaseService>(db);
+
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => ElevatedButton(
+              onPressed: () => showDialog<bool>(
+                  context: context, builder: (_) => const DonorDialog()),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byKey(const Key('dp-name')), 'New Donor');
+      await tester.tap(find.byKey(const Key('dp-deferred')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('dp-save')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Say why the donor is deferred.'), findsOneWidget);
+      expect(await db.getBloodDonorsStream().first, isEmpty);
     });
   });
 }
