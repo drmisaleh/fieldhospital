@@ -3,9 +3,12 @@ import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../data/models/clinical_action_models.dart';
+import '../../../../data/models/drug_product.dart';
+import '../../../../data/models/pharmacy_stock.dart';
 import '../../../../data/models/user_profile.dart';
 import '../../../../data/services/database_service.dart';
 import '../../auth/controllers/auth_controller.dart';
+import '../controllers/patient_controller.dart';
 
 class AdministerMedicationDialog extends StatefulWidget {
   final MedicationOrder order;
@@ -92,6 +95,10 @@ class _AdministerMedicationDialogState
   String? _administeredById;
   String? _selectedWitnessId;
 
+  /// Who may witness: the active staff other than whoever is giving the
+  /// dose, as the database itself judges it. Null until they have loaded.
+  List<StaffRef>? _witnessCandidates;
+
   late AdminMode _adminMode;
   NotGivenReasonCategory? _selectedNotGivenCategory;
   DateTime _actualTime = DateTime.now();
@@ -125,7 +132,44 @@ class _AdministerMedicationDialogState
         ? Get.find<AuthController>().user.value
         : null;
     _administeredById = currentUser?.uid;
+    _loadWitnessCandidates();
   }
+
+  /// A controlled drug's every movement needs a witness: someone else, on
+  /// the active staff (pharmacy_check_witness, 20260912300000). The
+  /// database decides who that can be; the signed-in users it already
+  /// knows about stand in when they cannot be reached.
+  Future<void> _loadWitnessCandidates() async {
+    List<StaffRef> candidates;
+    try {
+      candidates = await Get.find<DatabaseService>().getWitnessCandidates();
+    } catch (_) {
+      final authCtrl =
+          Get.isRegistered<AuthController>() ? Get.find<AuthController>() : null;
+      candidates = [
+        for (final u in authCtrl?.userCache.values ?? const <UserProfile>[])
+          StaffRef(id: u.uid, name: u.name, role: u.role.displayName),
+      ];
+    }
+    final me = _administeredById;
+    candidates = candidates.where((c) => c.id != me).toList()
+      ..sort((a, b) => a.name.compareTo(b.name));
+    if (mounted) setState(() => _witnessCandidates = candidates);
+  }
+
+  /// The formulary product this order is for, when it names one.
+  DrugProduct? get _product {
+    final id = widget.order.drugProductId;
+    if (id == null || id.isEmpty || !Get.isRegistered<PatientController>()) {
+      return null;
+    }
+    return Get.find<PatientController>().drugProducts.firstWhereOrNull((p) => p.id == id);
+  }
+
+  /// Whether this dose needs a witness. A controlled drug does, and without
+  /// one the ward's stock is left holding a dose it no longer has.
+  bool get _needsWitness =>
+      _adminMode == AdminMode.given && (_product?.isControlled ?? false);
 
   @override
   void dispose() {
@@ -1060,21 +1104,24 @@ class _AdministerMedicationDialogState
                     Expanded(
                       child: Builder(
                         builder: (context) {
-                          final authCtrl = Get.isRegistered<AuthController>()
-                              ? Get.find<AuthController>()
-                              : null;
-                          final List<UserProfile> users =
-                              authCtrl?.userCache.values.toList() ??
-                              <UserProfile>[];
-                          users.sort((a, b) => a.name.compareTo(b.name));
+                          final candidates =
+                              _witnessCandidates ?? const <StaffRef>[];
+                          final required = _needsWitness;
 
                           return DropdownButtonFormField<String?>(
+                            key: const Key('administer-witness'),
                             initialValue: _selectedWitnessId,
                             isExpanded: true,
-                            decoration: const InputDecoration(
-                              labelText: 'Witness / Co-Signer',
-                              border: OutlineInputBorder(),
-                              prefixIcon: Icon(
+                            decoration: InputDecoration(
+                              labelText: required
+                                  ? 'Witness / Co-Signer *'
+                                  : 'Witness / Co-Signer',
+                              helperText: required
+                                  ? 'A controlled drug needs a witness.'
+                                  : null,
+                              helperMaxLines: 2,
+                              border: const OutlineInputBorder(),
+                              prefixIcon: const Icon(
                                 LucideIcons.shieldCheck,
                                 size: 18,
                                 color: Color(0xFF059669),
@@ -1082,23 +1129,33 @@ class _AdministerMedicationDialogState
                               isDense: true,
                             ),
                             items: [
-                              const DropdownMenuItem<String?>(
-                                value: null,
-                                child: Text(
-                                  'None / Optional',
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                              ...users.map(
-                                (u) => DropdownMenuItem<String?>(
-                                  value: u.uid,
+                              if (!required)
+                                const DropdownMenuItem<String?>(
+                                  value: null,
                                   child: Text(
-                                    '${u.name} (${u.role.displayName})',
+                                    'None / Optional',
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ...candidates.map(
+                                (c) => DropdownMenuItem<String?>(
+                                  value: c.id,
+                                  child: Text(
+                                    c.label,
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
                               ),
                             ],
+                            validator: (value) {
+                              if (!required) return null;
+                              if (candidates.isEmpty) {
+                                return 'Nobody else is on the active staff to witness this.';
+                              }
+                              return value == null
+                                  ? 'Choose who witnessed this dose.'
+                                  : null;
+                            },
                             onChanged: (val) {
                               setState(() {
                                 _selectedWitnessId = val;
