@@ -16,6 +16,7 @@ import 'package:icrc_fieldhospital/data/models/patient.dart';
 import 'package:icrc_fieldhospital/data/models/pregnancy.dart';
 import 'package:icrc_fieldhospital/data/models/service_line.dart';
 import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
+import 'package:icrc_fieldhospital/data/services/clinical_plan_templates.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
 
@@ -346,6 +347,64 @@ void main() {
           reason: 'and it must really go back to following the line');
 
       Get.reset();
+    });
+  });
+
+  group('Order sets a module brings', () {
+    test('a chart with no modules is offered none of them', () {
+      expect(ClinicalPlanTemplates.getModuleOrderSets(const []), isEmpty);
+    });
+
+    test('the maternity module brings the labour bundle', () {
+      final sets =
+          ClinicalPlanTemplates.getModuleOrderSets([ClinicalModule.maternity]);
+      expect(sets.map((s) => s.title), ['Active Labour Admission Bundle']);
+    });
+
+    test('the stoma module brings the loopogram workup', () {
+      final sets = ClinicalPlanTemplates.getModuleOrderSets(
+          [ClinicalModule.stomaClosure]);
+      expect(sets.map((s) => s.title), ['Distal Contrast Loopogram Workup']);
+    });
+
+    test('a module set never joins the diagnosis fallback pool', () {
+      // getSuggestedOrderSets returns everything when nothing matches, so a
+      // labour bundle reaching that list would be offered to a man with a
+      // fracture.
+      final fallback = ClinicalPlanTemplates.getSuggestedOrderSets(const []);
+      expect(fallback.map((s) => s.title),
+          isNot(contains('Active Labour Admission Bundle')));
+      expect(fallback.map((s) => s.title),
+          isNot(contains('Stump Wrapping & Desensitization Protocol')));
+    });
+
+    test('two modules bring both, in module order', () {
+      final sets = ClinicalPlanTemplates.getModuleOrderSets(
+          [ClinicalModule.stumpRevision, ClinicalModule.maternity]);
+      expect(sets.map((s) => s.title), [
+        'Active Labour Admission Bundle',
+        'Stump Wrapping & Desensitization Protocol',
+      ]);
+    });
+
+    test('a bundle builds real orders, stamped at apply time', () {
+      final before = DateTime.now();
+      final built = ClinicalPlanTemplates.getModuleOrderSets(
+              [ClinicalModule.maternity])
+          .single
+          .actionBuilder(
+            patientId: 'p1',
+            encounterId: 'e1',
+            planId: 'pl1',
+            clinicianName: 'Dr Test',
+          );
+      expect(built, isNotEmpty);
+      expect(built.every((a) => a.patientId == 'p1'), isTrue);
+      expect(
+        built.every((a) => !a.createdAt.isBefore(before)),
+        isTrue,
+        reason: 'the catalogue-build clock would backdate every order',
+      );
     });
   });
 }

@@ -35,6 +35,7 @@ import 'medication_action_dialogs.dart';
 import 'unified_medication_form_dialog.dart';
 import 'medication_action_trail_widget.dart';
 import '../../workspace/widgets/patient_scope.dart';
+import '../../../../data/models/clinical_module.dart';
 
 /// How the clinician left the plan form.
 enum PlanFormExit {
@@ -2198,6 +2199,21 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     }
   }
 
+  /// Groups a module's order sets under the module that brought them, so each
+  /// group can carry that module's own name and colour.
+  Map<ClinicalModule, List<OrderSetTemplate>> _templatesByModule(
+      List<OrderSetTemplate> templates) {
+    final grouped = <ClinicalModule, List<OrderSetTemplate>>{};
+    for (final module in ClinicalModule.values) {
+      final mine = ClinicalPlanTemplates.getModuleOrderSets([module]);
+      final titles = mine.map((t) => t.title).toSet();
+      final matching =
+          templates.where((t) => titles.contains(t.title)).toList();
+      if (matching.isNotEmpty) grouped[module] = matching;
+    }
+    return grouped;
+  }
+
   void _applyOrderSet(OrderSetTemplate template) {
     final authCtrl = Get.find<AuthController>();
     final clinicianName = authCtrl.user.value?.name ?? 'Clinician';
@@ -2966,6 +2982,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
   Widget _buildPlanMetadataCard(
     bool isDark,
     List<OrderSetTemplate> suggestedTemplates,
+    List<OrderSetTemplate> moduleTemplates,
   ) {
     final availablePlanTypes = PlanType.values.where((t) {
       if (_hasInitialManagementPlan && t == PlanType.initialManagement) {
@@ -3062,6 +3079,44 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
               );
             },
           ),
+          // A module's own bundles head the list: the specialty this chart is
+          // carrying is a stronger statement about the patient than any
+          // diagnosis match, so it should be the first thing offered.
+          for (final entry in _templatesByModule(moduleTemplates).entries) ...[
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Icon(entry.key.definition.icon,
+                    size: 15, color: entry.key.definition.accent),
+                const SizedBox(width: 6),
+                Text(
+                  '${entry.key.definition.displayName} Order Sets',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: entry.key.definition.accent,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: entry.value.map((tmpl) {
+                return ActionChip(
+                  avatar: Icon(LucideIcons.plus,
+                      size: 14, color: entry.key.definition.accent),
+                  label: Text(tmpl.title),
+                  tooltip: tmpl.description,
+                  backgroundColor:
+                      entry.key.definition.accent.withValues(alpha: 0.1),
+                  side: BorderSide(color: entry.key.definition.accent),
+                  onPressed: () => _applyOrderSet(tmpl),
+                );
+              }).toList(),
+            ),
+          ],
           if (suggestedTemplates.isNotEmpty) ...[
             const SizedBox(height: 14),
             Row(
@@ -3730,6 +3785,15 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     final suggestedTemplates = ClinicalPlanTemplates.getSuggestedOrderSets(
       widget.activeDiagnoses,
     );
+    // The modules attached to this chart, if there is a chart and a
+    // controller: a plain read, no mutation, and the isRegistered guard keeps
+    // widget tests that pump this form bare working.
+    final moduleTemplates = ClinicalPlanTemplates.getModuleOrderSets(
+      widget.encounter == null || !Get.isRegistered<PatientController>()
+          ? const <ClinicalModule>[]
+          : Get.find<PatientController>()
+              .modulesFor(widget.encounter!, widget.patient),
+    );
 
     return Column(
       children: [
@@ -3857,6 +3921,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
               final metadataCard = _buildPlanMetadataCard(
                 isDark,
                 suggestedTemplates,
+                moduleTemplates,
               );
               final actionSelector = _buildActionCategorySelector(isDark);
               final categoryForm = _buildCategoryFormContainer(isDark);

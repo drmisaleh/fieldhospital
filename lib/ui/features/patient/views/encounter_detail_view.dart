@@ -740,6 +740,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                                 encounter: encounter,
                                 canEdit: canEdit,
                                 patientCtrl: patientCtrl,
+                                modules: modules,
                               ),
 
                               // TAB 3: MEDICATIONS TAB

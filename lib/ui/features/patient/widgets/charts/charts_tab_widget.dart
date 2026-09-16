@@ -1,57 +1,17 @@
 import 'package:flutter/material.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
+
+import '../../../../../data/models/clinical_module.dart';
 import '../../../../../data/models/clinical_service.dart';
 import '../../../../../data/models/patient.dart';
 import '../../controllers/patient_controller.dart';
-import 'quick_look_widget.dart';
-import 'vitals_chart_widget.dart';
-import 'anthropometric_chart_widget.dart';
-import 'fluid_balance_widget.dart';
-import 'blood_glucose_chart_widget.dart';
-
-// ---------------------------------------------------------------------------
-// Sub-tab index
-// ---------------------------------------------------------------------------
-enum _ChartSubTab {
-  quickLook,
-  vitals,
-  anthropometric,
-  fluidBalance,
-  bloodGlucose;
-
-  String get label {
-    switch (this) {
-      case _ChartSubTab.quickLook:
-        return 'Quick Look';
-      case _ChartSubTab.vitals:
-        return 'Vitals';
-      case _ChartSubTab.anthropometric:
-        return 'Anthropometric';
-      case _ChartSubTab.fluidBalance:
-        return 'Fluid Balance';
-      case _ChartSubTab.bloodGlucose:
-        return 'Blood Glucose';
-    }
-  }
-
-  IconData get icon {
-    switch (this) {
-      case _ChartSubTab.quickLook:
-        return LucideIcons.zap;
-      case _ChartSubTab.vitals:
-        return LucideIcons.activity;
-      case _ChartSubTab.anthropometric:
-        return LucideIcons.scale;
-      case _ChartSubTab.fluidBalance:
-        return LucideIcons.droplets;
-      case _ChartSubTab.bloodGlucose:
-        return LucideIcons.testTube;
-    }
-  }
-}
+import 'chart_sections.dart';
 
 // ---------------------------------------------------------------------------
 // Main Charts Tab Widget
+//
+// The sections used to be a private enum and two switch statements, which
+// meant a module could not add one without editing this file. They come from
+// ChartSections now: the core five, then whatever the chart's modules bring.
 // ---------------------------------------------------------------------------
 
 class ChartsTabWidget extends StatefulWidget {
@@ -60,12 +20,17 @@ class ChartsTabWidget extends StatefulWidget {
   final bool canEdit;
   final PatientController patientCtrl;
 
+  /// The modules attached to this chart, computed once by the chart and
+  /// handed down rather than recomputed here.
+  final List<ClinicalModule> modules;
+
   const ChartsTabWidget({
     super.key,
     required this.patient,
     required this.encounter,
     required this.canEdit,
     required this.patientCtrl,
+    this.modules = const [],
   });
 
   @override
@@ -73,86 +38,67 @@ class ChartsTabWidget extends StatefulWidget {
 }
 
 class _ChartsTabWidgetState extends State<ChartsTabWidget> {
-  _ChartSubTab _activeTab = _ChartSubTab.quickLook;
+  String _activeSectionId = ChartSections.core.first.id;
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final sections = ChartSections.forModules(widget.modules);
+
+    // Detaching a module must not leave the tab on a section that no longer
+    // exists. Fall back here rather than correcting the field from build -
+    // the next tap sets it properly.
+    final active = sections.firstWhere(
+      (s) => s.id == _activeSectionId,
+      orElse: () => sections.first,
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Secondary nav bar — horizontally scrollable
-        _buildSecondaryNav(context, isDark),
-
-        // Active sub-section
+        _buildSecondaryNav(context, isDark, sections, active),
         Expanded(
-          child: _buildActiveSection(context),
+          child: active.build(ChartSectionArgs(
+            patient: widget.patient,
+            encounter: widget.encounter,
+            canEdit: widget.canEdit,
+            patientCtrl: widget.patientCtrl,
+          )),
         ),
       ],
     );
   }
 
-  Widget _buildSecondaryNav(BuildContext context, bool isDark) {
+  Widget _buildSecondaryNav(
+    BuildContext context,
+    bool isDark,
+    List<ChartSection> sections,
+    ChartSection active,
+  ) {
     return Container(
       color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9),
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         child: Row(
-          children: _ChartSubTab.values.map((tab) {
-            final isActive = _activeTab == tab;
+          children: sections.map((section) {
             return Padding(
               padding: const EdgeInsets.only(right: 8),
               child: _SubTabChip(
-                tab: tab,
-                isActive: isActive,
+                label: section.label,
+                icon: section.icon,
+                // A module's section carries its module's colour, so it reads
+                // as belonging to the specialty rather than to the chart.
+                accent: section.module?.definition.accent,
+                isActive: section.id == active.id,
                 isDark: isDark,
-                onTap: () => setState(() => _activeTab = tab),
+                onTap: () => setState(() => _activeSectionId = section.id),
               ),
             );
           }).toList(),
         ),
       ),
     );
-  }
-
-  Widget _buildActiveSection(BuildContext context) {
-    switch (_activeTab) {
-      case _ChartSubTab.quickLook:
-        return QuickLookWidget(
-          patient: widget.patient,
-          encounter: widget.encounter,
-          patientCtrl: widget.patientCtrl,
-        );
-      case _ChartSubTab.vitals:
-        return VitalsChartWidget(
-          patient: widget.patient,
-          encounter: widget.encounter,
-          canEdit: widget.canEdit,
-          patientCtrl: widget.patientCtrl,
-        );
-      case _ChartSubTab.anthropometric:
-        return AnthropometricChartWidget(
-          patient: widget.patient,
-          encounter: widget.encounter,
-          canEdit: widget.canEdit,
-          patientCtrl: widget.patientCtrl,
-        );
-      case _ChartSubTab.fluidBalance:
-        return FluidBalanceWidget(
-          patient: widget.patient,
-          encounter: widget.encounter,
-          canEdit: widget.canEdit,
-          patientCtrl: widget.patientCtrl,
-        );
-      case _ChartSubTab.bloodGlucose:
-        return BloodGlucoseChartWidget(
-          patient: widget.patient,
-          encounter: widget.encounter,
-          patientCtrl: widget.patientCtrl,
-        );
-    }
   }
 }
 
@@ -161,19 +107,23 @@ class _ChartsTabWidgetState extends State<ChartsTabWidget> {
 // ---------------------------------------------------------------------------
 
 class _SubTabChip extends StatelessWidget {
-  final _ChartSubTab tab;
+  final String label;
+  final IconData icon;
+  final Color? accent;
   final bool isActive;
   final bool isDark;
   final VoidCallback onTap;
 
   const _SubTabChip({
-    required this.tab,
+    required this.label,
+    required this.icon,
+    required this.accent,
     required this.isActive,
     required this.isDark,
     required this.onTap,
   });
 
-  Color get _activeColor => const Color(0xFF0EA5E9); // sky-500
+  Color get _activeColor => accent ?? const Color(0xFF0EA5E9); // sky-500
 
   @override
   Widget build(BuildContext context) {
@@ -198,7 +148,7 @@ class _SubTabChip extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
-              tab.icon,
+              icon,
               size: 14,
               color: isActive
                   ? _activeColor
@@ -206,7 +156,7 @@ class _SubTabChip extends StatelessWidget {
             ),
             const SizedBox(width: 6),
             Text(
-              tab.label,
+              label,
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: isActive ? FontWeight.bold : FontWeight.normal,

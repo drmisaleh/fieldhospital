@@ -1,6 +1,7 @@
 import '../models/clinical_action_models.dart';
 import '../models/clinical_plan_model.dart';
 import '../models/staged_medication_change.dart';
+import '../models/clinical_module.dart';
 
 class OrderSetTemplate {
   final String title;
@@ -203,6 +204,247 @@ class ClinicalPlanTemplates {
 
     return 'Plan: Medication orders: $medList.';
   }
+
+  /// Order sets a clinical module brings to a chart.
+  ///
+  /// Kept out of [getAvailableOrderSets] on purpose. That one falls back to
+  /// returning everything when no diagnosis matches, which would put a labour
+  /// bundle in front of a man with a fracture. A module set is offered only
+  /// when its module is actually attached, so it is gated here instead.
+  ///
+  /// [matchingDiagnoses] is empty throughout: the module IS the statement
+  /// about what this patient is, so there is nothing for a diagnosis to add.
+  static List<OrderSetTemplate> getModuleOrderSets(
+      Iterable<ClinicalModule> modules) {
+    final wanted = modules.toSet();
+    return [
+      for (final module in ClinicalModule.values)
+        if (wanted.contains(module)) ...?_moduleOrderSets[module],
+    ];
+  }
+
+  static Map<ClinicalModule, List<OrderSetTemplate>> get _moduleOrderSets => {
+        ClinicalModule.maternity: [_activeLabourBundle()],
+        ClinicalModule.stomaClosure: [_loopogramWorkup()],
+        ClinicalModule.stumpRevision: [_stumpWrappingProtocol()],
+      };
+
+  static OrderSetTemplate _activeLabourBundle() => OrderSetTemplate(
+        title: 'Active Labour Admission Bundle',
+        description:
+            'Admission bloods and the observations the partograph is plotted from',
+        planType: PlanType.initialManagement,
+        matchingDiagnoses: const [],
+        actionBuilder: ({
+          required patientId,
+          required encounterId,
+          required planId,
+          required clinicianName,
+        }) {
+          // Taken at apply time, not when the catalogue was built.
+          final now = DateTime.now();
+          LabActionOrder lab(List<String> tests, ActionPriority priority) =>
+              LabActionOrder(
+                id: '',
+                patientId: patientId,
+                encounterId: encounterId,
+                planId: planId,
+                requestedBy: clinicianName,
+                createdAt: now,
+                updatedAt: now,
+                priority: priority,
+                tests: tests,
+              );
+          MonitoringActionOrder watch(
+                  String parameter, String frequency, String? instructions) =>
+              MonitoringActionOrder(
+                id: '',
+                patientId: patientId,
+                encounterId: encounterId,
+                planId: planId,
+                requestedBy: clinicianName,
+                createdAt: now,
+                updatedAt: now,
+                priority: ActionPriority.urgent,
+                parameter: parameter,
+                frequency: frequency,
+                instructions: instructions,
+              );
+          NursingInstructionActionOrder nurse(String instruction) =>
+              NursingInstructionActionOrder(
+                id: '',
+                patientId: patientId,
+                encounterId: encounterId,
+                planId: planId,
+                requestedBy: clinicianName,
+                createdAt: now,
+                updatedAt: now,
+                instruction: instruction,
+              );
+
+          return [
+            lab([
+              'CBC',
+              'Blood Group & Rh',
+              'HIV Rapid Test',
+              'Syphilis Rapid Test',
+              'Urinalysis (Dipstick)',
+            ], ActionPriority.urgent),
+            // Every 30 minutes matches the partograph's own interval.
+            watch('Fetal heart rate', 'Every 30 minutes',
+                'Auscultate for a full minute immediately after a contraction. '
+                'Escalate outside 110-160/min.'),
+            watch('Maternal pulse', 'Every 30 minutes', null),
+            watch('Blood pressure and temperature', 'Every 4 hours', null),
+            watch('Cervical dilatation (vaginal examination)', 'Every 4 hours',
+                'Plot on the partograph and review against the alert and '
+                'action lines.'),
+            nurse('Start the partograph and record every observation on it'),
+            nurse('Prepare the delivery pack and the newborn resuscitation area'),
+            nurse('Encourage upright position, oral fluids and bladder '
+                'emptying every 2 hours'),
+          ];
+        },
+      );
+
+  static OrderSetTemplate _loopogramWorkup() => OrderSetTemplate(
+        title: 'Distal Contrast Loopogram Workup',
+        description:
+            'The study and bloods a stoma needs before its takedown can be booked',
+        planType: PlanType.initialManagement,
+        matchingDiagnoses: const [],
+        actionBuilder: ({
+          required patientId,
+          required encounterId,
+          required planId,
+          required clinicianName,
+        }) {
+          final now = DateTime.now();
+          return [
+            RadiologyActionOrder(
+              id: '',
+              patientId: patientId,
+              encounterId: encounterId,
+              planId: planId,
+              requestedBy: clinicianName,
+              createdAt: now,
+              updatedAt: now,
+              priority: ActionPriority.routine,
+              modality: 'Fluoroscopy',
+              bodySite: 'Distal loop / rectum',
+              clinicalIndication:
+                  'Water-soluble contrast study of the distal loop before '
+                  'takedown: assess for stricture, leak and distal patency.',
+              contrast: true,
+            ),
+            LabActionOrder(
+              id: '',
+              patientId: patientId,
+              encounterId: encounterId,
+              planId: planId,
+              requestedBy: clinicianName,
+              createdAt: now,
+              updatedAt: now,
+              priority: ActionPriority.routine,
+              tests: const [
+                'CBC',
+                'Albumin',
+                'Electrolytes (Na, K, Cl)',
+                'Blood Group & Crossmatch',
+              ],
+            ),
+            NursingInstructionActionOrder(
+              id: '',
+              patientId: patientId,
+              encounterId: encounterId,
+              planId: planId,
+              requestedBy: clinicianName,
+              createdAt: now,
+              updatedAt: now,
+              instruction:
+                  'Check the appliance fit and peristomal skin, and record '
+                  'output and consistency each shift',
+            ),
+            ConsultationActionOrder(
+              id: '',
+              patientId: patientId,
+              encounterId: encounterId,
+              planId: planId,
+              requestedBy: clinicianName,
+              createdAt: now,
+              updatedAt: now,
+              specialty: 'Surgery',
+              reason:
+                  'Review for takedown once the contrast study is reported',
+            ),
+          ];
+        },
+      );
+
+  static OrderSetTemplate _stumpWrappingProtocol() => OrderSetTemplate(
+        title: 'Stump Wrapping & Desensitization Protocol',
+        description:
+            'Shaping, desensitisation and the measurements a socket is cast from',
+        planType: PlanType.initialManagement,
+        matchingDiagnoses: const [],
+        actionBuilder: ({
+          required patientId,
+          required encounterId,
+          required planId,
+          required clinicianName,
+        }) {
+          final now = DateTime.now();
+          NursingInstructionActionOrder nurse(String instruction) =>
+              NursingInstructionActionOrder(
+                id: '',
+                patientId: patientId,
+                encounterId: encounterId,
+                planId: planId,
+                requestedBy: clinicianName,
+                createdAt: now,
+                updatedAt: now,
+                instruction: instruction,
+              );
+          MonitoringActionOrder watch(
+                  String parameter, String frequency, String? instructions) =>
+              MonitoringActionOrder(
+                id: '',
+                patientId: patientId,
+                encounterId: encounterId,
+                planId: planId,
+                requestedBy: clinicianName,
+                createdAt: now,
+                updatedAt: now,
+                priority: ActionPriority.routine,
+                parameter: parameter,
+                frequency: frequency,
+                instructions: instructions,
+              );
+
+          return [
+            nurse('Figure-of-eight elastic stump wrapping, reapplied '
+                '4-hourly and overnight'),
+            nurse('Desensitisation - tapping, textures and massage - three '
+                'times daily'),
+            watch('Stump circumference', 'Weekly',
+                'Measure at a fixed distance from the scar and record that '
+                'distance: a trend means nothing without it.'),
+            watch('Phantom pain score', 'Daily', 'Record 0-10.'),
+            ConsultationActionOrder(
+              id: '',
+              patientId: patientId,
+              encounterId: encounterId,
+              planId: planId,
+              requestedBy: clinicianName,
+              createdAt: now,
+              updatedAt: now,
+              specialty: 'Physiotherapy',
+              reason:
+                  'Contracture prevention and pre-prosthetic conditioning',
+            ),
+          ];
+        },
+      );
 
   /// Diagnosis-aware order sets and templates
   static List<OrderSetTemplate> getAvailableOrderSets() {
