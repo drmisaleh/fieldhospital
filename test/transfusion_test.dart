@@ -5,6 +5,8 @@ import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
 import 'package:icrc_fieldhospital/data/models/fluid_calculators.dart';
 import 'package:icrc_fieldhospital/data/models/fluid_posting.dart';
 import 'package:icrc_fieldhospital/data/models/fluid_record.dart';
+import 'package:icrc_fieldhospital/data/models/blood_unit.dart';
+import 'package:icrc_fieldhospital/data/models/patient.dart';
 import 'package:icrc_fieldhospital/data/models/transfusion.dart';
 import 'package:icrc_fieldhospital/data/models/vital_entry.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
@@ -14,7 +16,7 @@ import 'package:icrc_fieldhospital/ui/features/patient/widgets/fluid_mar_section
 
 final _t0 = DateTime(2026, 9, 11, 8);
 
-MedicationOrder _prbc({String id = 'b1', int units = 2, int maxMinutes = 180}) {
+MedicationOrder _prbc({String id = 'b1', int units = 2, int maxMinutes = 180, String patientId = 'p'}) {
   return FluidOrderDraft(
     purpose: FluidPurpose.transfusion,
     blood: BloodProductDetails(
@@ -26,7 +28,7 @@ MedicationOrder _prbc({String id = 'b1', int units = 2, int maxMinutes = 180}) {
       consentRecorded: true,
     ),
   )
-      .toOrder(id: id, patientId: 'p', encounterId: 'e', planId: 'plan', startAt: _t0)
+      .toOrder(id: id, patientId: patientId, encounterId: 'e', planId: 'plan', startAt: _t0)
       .copyWith(status: MedicationOrderStatus.active);
 }
 
@@ -35,6 +37,7 @@ MedicationAdministrationRecord _mar(
   DateTime at,
   String event, {
   String? unit,
+  String? bloodUnitId,
   double? volume,
   String? witness,
   String? by,
@@ -47,6 +50,7 @@ MedicationAdministrationRecord _mar(
     administeredTime: at,
     administeredById: by,
     witnessId: witness,
+    bloodUnitId: bloodUnitId,
     doseGiven: volume != null ? '$volume' : 'Unit started',
     administeredDoseUnit: volume != null ? 'mL' : '',
     routeUsed: 'IV',
@@ -176,21 +180,32 @@ void main() {
         timepoint: TransfusionTimepoint.baseline,
         observedAt: DateTime.now(),
       );
-      MedicationAdministrationRecord start({String? witness, String? by, String? unit}) =>
-          _mar(id, DateTime.now(), TransfusionEvent.start, unit: unit, witness: witness, by: by);
+      MedicationAdministrationRecord start(
+              {String? witness, String? by, String? unit, String? bloodUnitId}) =>
+          _mar(id, DateTime.now(), TransfusionEvent.start,
+              unit: unit, bloodUnitId: bloodUnitId, witness: witness, by: by);
 
+      // The bag is checked before the people: a typed number names nothing,
+      // so there is nothing for two nurses to check against.
       await expectLater(
-        db.recordTransfusionEvent(medicationOrderId: id, observation: baseline, administration: start(unit: 'A')),
+        db.recordTransfusionEvent(
+            medicationOrderId: id, observation: baseline, administration: start(unit: 'A')),
+        throwsA(isA<StateError>()
+            .having((e) => e.message, 'message', contains('Scan or select the unit'))),
+      );
+      await expectLater(
+        db.recordTransfusionEvent(
+            medicationOrderId: id,
+            observation: baseline,
+            administration: start(unit: 'A', bloodUnitId: 'bu-1')),
         throwsA(isA<StateError>().having((e) => e.message, 'message', contains('second nurse'))),
       );
       await expectLater(
         db.recordTransfusionEvent(
-            medicationOrderId: id, observation: baseline, administration: start(witness: 'n1', by: 'n1', unit: 'A')),
+            medicationOrderId: id,
+            observation: baseline,
+            administration: start(unit: 'A', bloodUnitId: 'bu-1', witness: 'n1', by: 'n1')),
         throwsA(isA<StateError>().having((e) => e.message, 'message', contains('another nurse'))),
-      );
-      await expectLater(
-        db.recordTransfusionEvent(medicationOrderId: id, observation: baseline, administration: start(witness: 'n2')),
-        throwsA(isA<StateError>().having((e) => e.message, 'message', contains('unit'))),
       );
     });
 
@@ -199,7 +214,8 @@ void main() {
       final id = await medCtrl.prescribeMedication(_prbc(id: '', units: 1));
       var order = await reload(db, id);
 
-      await medCtrl.startTransfusionUnit(order: order, unitNumber: 'U-1', witnessId: 'n2', baseline: _vitals());
+      await medCtrl.startTransfusionUnit(
+          order: order, unitNumber: 'U-1', bloodUnitId: 'bu-1', witnessId: 'n2', baseline: _vitals());
       await settle();
       expect(await db.getFluidRecordsForEncounterStream('e').first, isEmpty, reason: 'a start posts nothing');
       final unit = medCtrl.transfusionProgress(order).running!;
@@ -234,7 +250,8 @@ void main() {
       final (db, medCtrl) = await setUpController();
       final id = await medCtrl.prescribeMedication(_prbc(id: ''));
       final order = await reload(db, id);
-      await medCtrl.startTransfusionUnit(order: order, unitNumber: 'U-1', witnessId: 'n2', baseline: _vitals());
+      await medCtrl.startTransfusionUnit(
+          order: order, unitNumber: 'U-1', bloodUnitId: 'bu-1', witnessId: 'n2', baseline: _vitals());
       await settle();
 
       await medCtrl.stopTransfusionForReaction(
@@ -253,7 +270,8 @@ void main() {
       expect(reaction.timepoint, TransfusionTimepoint.reaction);
       expect(reaction.reaction!.type, TransfusionReactionType.febrile);
       await expectLater(
-        medCtrl.startTransfusionUnit(order: held, unitNumber: 'U-2', witnessId: 'n2', baseline: _vitals()),
+        medCtrl.startTransfusionUnit(
+            order: held, unitNumber: 'U-2', bloodUnitId: 'bu-2', witnessId: 'n2', baseline: _vitals()),
         throwsStateError,
       );
     });
@@ -309,10 +327,87 @@ void main() {
       expect(reacted?.unitNumber, 'U-1');
     });
 
-    testWidgets('the start dialog needs the unit, every check, a second nurse and vitals', (tester) async {
+    testWidgets('the start dialog will not start a unit the blood bank has not issued',
+        (tester) async {
       tester.view.physicalSize = const Size(1400, 1800);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
+      addTearDown(Get.reset);
+      Get.put<DatabaseService>(MockDatabaseService());
+
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => ElevatedButton(
+              onPressed: () async => showDialog<TransfusionStart>(
+                context: context,
+                builder: (_) =>
+                    TransfusionStartDialog(order: _prbc(), witnesses: const {'n2': 'Nurse Two'}),
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+
+      // Nothing has been issued for this patient, so there is nothing to
+      // pick and nothing to start.
+      expect(find.byKey(const Key('tx-no-units')), findsOneWidget);
+      expect(find.byKey(const Key('tx-unit')), findsNothing);
+      await tester.tap(find.text('Start unit'));
+      await tester.pumpAndSettle();
+      expect(find.text('Select the unit that was issued for this patient.'), findsOneWidget);
+    });
+
+    testWidgets('the start dialog verifies the issued unit, then takes the checks, a second nurse and vitals',
+        (tester) async {
+      tester.view.physicalSize = const Size(1400, 1800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      addTearDown(Get.reset);
+
+      final db = MockDatabaseService();
+      Get.put<DatabaseService>(db);
+
+      late String patientId;
+      late String donation;
+      await tester.runAsync(() async {
+        patientId = await db.addPatient(Patient(
+          id: 'seed',
+          name: 'Transfusion Patient',
+          dateOfBirth: DateTime(1970, 1, 1),
+          nationalId: 'TX-1',
+          gender: Gender.male,
+          phoneNumbers: const [],
+          createdAt: DateTime(2026, 1, 1),
+          updatedAt: DateTime(2026, 1, 1),
+        ));
+        // O negative: giveable without a confirmed group, so this test is
+        // about the dialog rather than about grouping.
+        final unitId = await db.receiveBloodUnit(
+          donationNumber: 'DIN-4471',
+          component: BloodComponent.prbc,
+          abo: AboGroup.o,
+          rh: RhD.negative,
+          volumeMl: 280,
+        );
+        await db.recordBloodUnitScreening(unitId, {
+          for (final a in BloodScreeningAssay.values)
+            a: const BloodScreening(result: ScreeningResult.nonReactive),
+        });
+        await db.recordCrossmatch(
+          bloodUnitId: unitId,
+          patientId: patientId,
+          specimenId: 'XM-1',
+          specimenCollectedAt: DateTime.now(),
+          compatible: true,
+        );
+        await db.issueBloodUnit(bloodUnitId: unitId, patientId: patientId);
+        donation = 'DIN-4471';
+      });
+
       final results = <TransfusionStart?>[];
       await tester.pumpWidget(MaterialApp(
         home: Scaffold(
@@ -320,7 +415,9 @@ void main() {
             builder: (context) => ElevatedButton(
               onPressed: () async => results.add(await showDialog<TransfusionStart>(
                 context: context,
-                builder: (_) => TransfusionStartDialog(order: _prbc(), witnesses: const {'n2': 'Nurse Two'}),
+                builder: (_) => TransfusionStartDialog(
+                    order: _prbc(patientId: patientId),
+                    witnesses: const {'n2': 'Nurse Two'}),
               )),
               child: const Text('open'),
             ),
@@ -330,14 +427,16 @@ void main() {
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
 
+      // The one issued unit is selected for the nurse, and verified.
+      expect(find.byKey(const Key('tx-unit')), findsOneWidget);
+      expect(find.byKey(const Key('tx-unit-verified')), findsOneWidget);
+      expect(find.textContaining(donation), findsWidgets);
+
       Future<void> start() async {
         await tester.tap(find.text('Start unit'));
         await tester.pumpAndSettle();
       }
 
-      await start();
-      expect(find.text('Enter the unit number.'), findsOneWidget);
-      await tester.enterText(find.byKey(const Key('tx-unit')), 'DIN-4471');
       await start();
       expect(find.text('Both nurses must confirm every check.'), findsOneWidget);
       for (var i = 0; i < 4; i++) {
@@ -357,7 +456,9 @@ void main() {
       await start();
 
       final result = results.single!;
-      expect(result.unitNumber, 'DIN-4471');
+      expect(result.unitNumber, donation);
+      expect(result.bloodUnitId, isNotEmpty,
+          reason: 'the bag, not just what was typed');
       expect(result.witnessId, 'n2');
       expect(result.baseline.heartRate, 84);
       expect(result.baseline.bloodPressure, '118/76');

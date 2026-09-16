@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:get/get.dart';
+import '../../../../data/models/blood_unit.dart';
+import '../../../../data/services/database_service.dart';
 import '../../../../data/models/fluid_mar.dart';
 import '../../../../data/models/fluid_record.dart';
 import '../../../../data/models/medication_models.dart';
@@ -995,11 +998,16 @@ Widget _errorText(String? error) => error == null
 /// What [TransfusionStartDialog] records.
 class TransfusionStart {
   final String unitNumber;
+
+  /// The bag in the registry. Required: the server refuses a start without
+  /// it, because a typed number cannot be checked against anything.
+  final String bloodUnitId;
   final String witnessId;
   final VitalEntry baseline;
   final String? notes;
 
-  const TransfusionStart(this.unitNumber, this.witnessId, this.baseline, this.notes);
+  const TransfusionStart(
+      this.unitNumber, this.bloodUnitId, this.witnessId, this.baseline, this.notes);
 }
 
 /// The two-nurse bedside check and baseline vitals before a blood unit
@@ -1015,7 +1023,6 @@ class TransfusionStartDialog extends StatefulWidget {
 }
 
 class _TransfusionStartDialogState extends State<TransfusionStartDialog> {
-  final _unit = TextEditingController();
   final _notes = TextEditingController();
   final _vitals = _UnitVitals();
   late final List<String> _checks;
@@ -1023,9 +1030,22 @@ class _TransfusionStartDialogState extends State<TransfusionStartDialog> {
   String? _witness;
   String? _error;
 
+  /// The units the blood bank has issued for this patient. Nothing else can
+  /// be hung, so nothing else is offered.
+  List<BloodUnit> _issued = const [];
+  BloodUnit? _selected;
+  bool _loading = true;
+
+  /// What the server says about the selected unit: null when it may be hung,
+  /// otherwise why not. Checked again on the server when Start is pressed;
+  /// this is so the nurse finds out at the fridge, not after filling a form.
+  String? _refusal;
+  bool _checking = false;
+
   @override
   void initState() {
     super.initState();
+    _loadIssuedUnits();
     final abo = widget.order.fluidProfile?.blood?.aboRhRequirement;
     _checks = [
       'Patient identity (name, date of birth, ID band) matches the unit and the request',
@@ -1036,9 +1056,51 @@ class _TransfusionStartDialogState extends State<TransfusionStartDialog> {
     _checked = List.filled(_checks.length, false);
   }
 
+  Future<void> _loadIssuedUnits() async {
+    try {
+      final units = await Get.find<DatabaseService>().getBloodUnitsStream().first;
+      if (!mounted) return;
+      setState(() {
+        _issued = [
+          for (final u in units)
+            if (u.status == BloodUnitStatus.issued &&
+                u.reservedForPatientId == widget.order.patientId)
+              u,
+        ];
+        _loading = false;
+        // One unit out for this patient is the usual case; select it so the
+        // nurse confirms rather than chooses.
+        if (_issued.length == 1) _select(_issued.single);
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _select(BloodUnit unit) async {
+    setState(() {
+      _selected = unit;
+      _refusal = null;
+      _checking = true;
+    });
+    String? refusal;
+    try {
+      refusal = await Get.find<DatabaseService>().transfusionStartRefusal(
+        bloodUnitId: unit.id,
+        patientId: widget.order.patientId,
+      );
+    } catch (e) {
+      refusal = 'Could not verify this unit: $e';
+    }
+    if (!mounted) return;
+    setState(() {
+      _refusal = refusal;
+      _checking = false;
+    });
+  }
+
   @override
   void dispose() {
-    _unit.dispose();
     _notes.dispose();
     _vitals.dispose();
     super.dispose();
@@ -1046,8 +1108,12 @@ class _TransfusionStartDialogState extends State<TransfusionStartDialog> {
 
   void _save() {
     final String? error;
-    if (_unit.text.trim().isEmpty) {
-      error = 'Enter the unit number.';
+    if (_selected == null) {
+      error = 'Select the unit that was issued for this patient.';
+    } else if (_checking) {
+      error = 'Still verifying the unit.';
+    } else if (_refusal != null) {
+      error = _refusal;
     } else if (_checked.contains(false)) {
       error = 'Both nurses must confirm every check.';
     } else if (_witness == null) {
@@ -1060,7 +1126,123 @@ class _TransfusionStartDialogState extends State<TransfusionStartDialog> {
       return;
     }
     final notes = _notes.text.trim();
-    Navigator.of(context).pop(TransfusionStart(_unit.text.trim(), _witness!, _vitals.entry, notes.isEmpty ? null : notes));
+    Navigator.of(context).pop(TransfusionStart(_selected!.donationNumber,
+        _selected!.id, _witness!, _vitals.entry, notes.isEmpty ? null : notes));
+  }
+
+  /// The unit, chosen from what the blood bank issued for this patient, and
+  /// the server's verdict on it. A free-text box used to sit here; it could
+  /// not be checked against anything, which is exactly how the wrong bag gets
+  /// hung.
+  Widget _unitPicker() {
+    if (_loading) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 12),
+        child: Row(children: [
+          SizedBox(
+              width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+          SizedBox(width: 10),
+          Text('Looking up the units issued for this patient…',
+              style: TextStyle(fontSize: 13)),
+        ]),
+      );
+    }
+    if (_issued.isEmpty) {
+      return Container(
+        key: const Key('tx-no-units'),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF59E0B).withValues(alpha: 0.1),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: const Color(0xFFF59E0B).withValues(alpha: 0.4)),
+        ),
+        child: const Row(children: [
+          Icon(LucideIcons.triangleAlert, size: 16, color: Color(0xFFB45309)),
+          SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'No unit has been issued for this patient. The blood bank must '
+              'crossmatch and issue one before it can be started.',
+              style: TextStyle(fontSize: 13),
+            ),
+          ),
+        ]),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        DropdownButtonFormField<String>(
+          key: const Key('tx-unit'),
+          initialValue: _selected?.id,
+          isExpanded: true,
+          decoration: const InputDecoration(
+            labelText: 'Unit issued for this patient *',
+            border: OutlineInputBorder(),
+            isDense: true,
+          ),
+          items: [
+            for (final u in _issued)
+              DropdownMenuItem(
+                value: u.id,
+                child: Text(
+                  '${u.donationNumber} · ${u.groupLabel} · ${u.component.displayName}',
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+          ],
+          onChanged: (v) {
+            final unit = _issued.firstWhere((u) => u.id == v);
+            _select(unit);
+          },
+        ),
+        if (_selected != null) ...[
+          const SizedBox(height: 8),
+          _verdict(),
+        ],
+      ],
+    );
+  }
+
+  Widget _verdict() {
+    if (_checking) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 6),
+        child: Row(children: [
+          SizedBox(
+              width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+          SizedBox(width: 8),
+          Text('Verifying the unit…', style: TextStyle(fontSize: 12)),
+        ]),
+      );
+    }
+    final failed = _refusal != null;
+    final colour = failed ? const Color(0xFFDC2626) : const Color(0xFF059669);
+    return Container(
+      key: Key(failed ? 'tx-unit-refused' : 'tx-unit-verified'),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: colour.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: colour.withValues(alpha: 0.4)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(failed ? LucideIcons.circleX : LucideIcons.circleCheck,
+              size: 16, color: colour),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              _refusal ??
+                  'Issued for this patient, in date, screened, and compatible.',
+              style: TextStyle(
+                  fontSize: 12, color: colour, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -1086,15 +1268,7 @@ class _TransfusionStartDialogState extends State<TransfusionStartDialog> {
                   style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
                 ),
               const SizedBox(height: 12),
-              TextField(
-                key: const Key('tx-unit'),
-                controller: _unit,
-                decoration: const InputDecoration(
-                  labelText: 'Unit number *',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-              ),
+              _unitPicker(),
               const SizedBox(height: 8),
               for (var i = 0; i < _checks.length; i++)
                 CheckboxListTile(

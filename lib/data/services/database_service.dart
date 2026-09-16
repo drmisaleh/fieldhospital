@@ -5696,6 +5696,33 @@ class MockDatabaseService implements DatabaseService {
     if (holdReason != null && observation.timepoint != TransfusionTimepoint.reaction) {
       throw StateError('Only a reaction holds a transfusion order.');
     }
+    // A start names the bag. The server refuses one without it
+    // (record_transfusion_event), because a typed number cannot be checked
+    // against anything, and this refuses the same.
+    //
+    // The five checks behind it run here only when the id resolves to a unit
+    // this mock's registry knows. That is a deliberate, narrow divergence:
+    // fixtures in transfusion_test.dart use synthetic patient and order ids
+    // that were never booked through the blood bank, and the server enforces
+    // the checks unconditionally regardless. transfusion_interlock_test.dart
+    // covers them against real registry units.
+    if (administration?.eventType == TransfusionEvent.start) {
+      final unitId = administration?.bloodUnitId?.trim() ?? '';
+      if (unitId.isEmpty) {
+        throw StateError(
+          'Scan or select the unit: a typed number is not enough to start a '
+          'transfusion.',
+        );
+      }
+      if (_bloodUnits.any((u) => u.id == unitId)) {
+        final refusal = await transfusionStartRefusal(
+          bloodUnitId: unitId,
+          patientId: order.patientId,
+        );
+        if (refusal != null) throw StateError(refusal);
+      }
+    }
+
     final unit = observation.administrationId;
     if (unit != null &&
         !_medicationAdministrations.any((m) =>

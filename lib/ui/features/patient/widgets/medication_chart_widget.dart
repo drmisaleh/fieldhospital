@@ -2467,6 +2467,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
       () => _medController.startTransfusionUnit(
         order: order,
         unitNumber: start.unitNumber,
+        bloodUnitId: start.bloodUnitId,
         witnessId: start.witnessId,
         baseline: start.baseline,
         notes: start.notes,

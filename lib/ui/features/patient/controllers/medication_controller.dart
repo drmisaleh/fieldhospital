@@ -1383,9 +1383,13 @@ class MedicationController extends GetxController {
   /// bedside check: [witnessId] is the second nurse who checked the
   /// patient's identity, ABO/Rh, the unit number and expiry, and [baseline]
   /// the vitals before it starts. No volume is posted until it ends.
+  /// [bloodUnitId] is the bag in the registry. It is required: the server
+  /// refuses a start without it (record_transfusion_event), because a typed
+  /// number cannot be checked against anything.
   Future<String> startTransfusionUnit({
     required MedicationOrder order,
     required String unitNumber,
+    required String bloodUnitId,
     required String witnessId,
     required VitalEntry baseline,
     DateTime? at,
@@ -1403,6 +1407,7 @@ class MedicationController extends GetxController {
         at: start,
         eventType: TransfusionEvent.start,
         unitNumber: unit,
+        bloodUnitId: bloodUnitId,
         doseGiven: 'Unit started',
         witnessId: witnessId,
         notes: [
@@ -1410,7 +1415,8 @@ class MedicationController extends GetxController {
           if (notes != null && notes.isNotEmpty) notes,
         ].join(' • '),
       ),
-      observation: _transfusionObservation(order, TransfusionTimepoint.baseline, at: start, unitNumber: unit),
+      observation: _transfusionObservation(order, TransfusionTimepoint.baseline,
+          at: start, unitNumber: unit, bloodUnitId: bloodUnitId),
       vitals: baseline.copyWith(timestamp: start),
     );
     _scheduleProjectionUpdate();
@@ -1522,6 +1528,7 @@ class MedicationController extends GetxController {
     required String eventType,
     required String unitNumber,
     required String doseGiven,
+    String? bloodUnitId,
     double? volumeMl,
     String? witnessId,
     String? notes,
@@ -1536,6 +1543,7 @@ class MedicationController extends GetxController {
       administeredTime: at,
       administeredById: _currentUserId,
       witnessId: witnessId,
+      bloodUnitId: bloodUnitId,
       doseGiven: doseGiven,
       administeredDoseUnit: volumeMl != null ? 'mL' : '',
       routeUsed: order.route,
@@ -1554,6 +1562,7 @@ class MedicationController extends GetxController {
     required DateTime at,
     TransfusionUnit? unit,
     String? unitNumber,
+    String? bloodUnitId,
     TransfusionReaction? reaction,
     String? notes,
   }) {
@@ -1564,6 +1573,7 @@ class MedicationController extends GetxController {
       medicationOrderId: order.id,
       administrationId: unit?.start.id,
       unitNumber: unit?.unitNumber ?? unitNumber,
+      bloodUnitId: bloodUnitId ?? unit?.start.bloodUnitId,
       timepoint: timepoint,
       observedAt: at,
       recordedById: _currentUserId,
