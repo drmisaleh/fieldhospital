@@ -3537,7 +3537,10 @@ class MockDatabaseService implements DatabaseService {
     final id = request.id.isEmpty
         ? 'lab_${DateTime.now().millisecondsSinceEpoch}'
         : request.id;
-    _labRequests.add(request);
+    // Store the request under the id we hand back, as addEncounter does:
+    // returning an id that matches nothing stored left the caller unable to
+    // find what it had just written.
+    _labRequests.add(request.copyWith(id: id));
     return id;
   }
 
@@ -3597,7 +3600,7 @@ class MockDatabaseService implements DatabaseService {
     final id = request.id.isEmpty
         ? 'rad_${DateTime.now().millisecondsSinceEpoch}'
         : request.id;
-    _radiologyRequests.add(request);
+    _radiologyRequests.add(request.copyWith(id: id));
     return id;
   }
 
