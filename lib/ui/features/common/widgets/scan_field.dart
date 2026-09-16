@@ -16,8 +16,10 @@ class ScanField extends StatefulWidget {
   final String? helperText;
 
   /// Called with what was scanned or typed, trimmed. Return a message to show
-  /// as an error, or null when it was accepted.
-  final String? Function(String value) onSubmitted;
+  /// as an error, or null when it was accepted. Async because deciding what a
+  /// code means can mean asking the server - a badge, for one, is only a
+  /// number and a token until badge-auth turns it into a person.
+  final Future<String?> Function(String value) onSubmitted;
 
   /// Shown under the field once something has been accepted.
   final String? confirmation;
@@ -44,13 +46,24 @@ class _ScanFieldState extends State<ScanField> {
     super.dispose();
   }
 
-  void _submit(String raw) {
+  bool _busy = false;
+
+  Future<void> _submit(String raw) async {
     final value = raw.trim();
     if (value.isEmpty) {
       setState(() => _error = 'Scan or type ${widget.label.toLowerCase()}.');
       return;
     }
-    setState(() => _error = widget.onSubmitted(value));
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final error = await widget.onSubmitted(value);
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _error = error;
+    });
   }
 
   Future<void> _scan() async {
@@ -61,7 +74,7 @@ class _ScanFieldState extends State<ScanField> {
     );
     if (scanned == null || !mounted) return;
     _controller.text = scanned;
-    _submit(scanned);
+    await _submit(scanned);
   }
 
   @override
@@ -95,8 +108,13 @@ class _ScanFieldState extends State<ScanField> {
               child: IconButton.filledTonal(
                 key: Key('scan-button-${widget.label}'),
                 tooltip: 'Scan',
-                onPressed: _scan,
-                icon: const Icon(LucideIcons.scanLine, size: 18),
+                onPressed: _busy ? null : _scan,
+                icon: _busy
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(LucideIcons.scanLine, size: 18),
               ),
             ),
           ],

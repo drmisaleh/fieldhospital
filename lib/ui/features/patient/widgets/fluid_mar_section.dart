@@ -5,6 +5,11 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:get/get.dart';
 import '../../../../data/models/blood_unit.dart';
 import '../../../../data/services/database_service.dart';
+import '../../../../data/models/staff_credentials.dart';
+import '../../../../data/services/auth_service.dart';
+import '../../../../data/services/badge_auth_client.dart';
+import '../../../../data/services/device_settings.dart';
+import '../../auth/controllers/auth_controller.dart';
 import '../../common/widgets/scan_field.dart';
 import '../controllers/patient_controller.dart';
 import '../../../../data/models/fluid_mar.dart';
@@ -1049,6 +1054,11 @@ class _TransfusionStartDialogState extends State<TransfusionStartDialog> {
   /// makes is a claim and a scan is a fact.
   String? _wristbandConfirmed;
 
+  /// The second nurse, established by their badge rather than chosen from a
+  /// list. Takes precedence over the dropdown, and may be someone the staff
+  /// cache has never loaded - which is the realistic case at 03:00.
+  BadgeIdentity? _scannedWitness;
+
   @override
   void initState() {
     super.initState();
@@ -1087,7 +1097,7 @@ class _TransfusionStartDialogState extends State<TransfusionStartDialog> {
   /// Accepts a wristband that identifies this order's patient. Matched on the
   /// patient's own id or national id: a field hospital's wristband carries
   /// whichever the printer had.
-  String? _scanWristband(String value) {
+  Future<String?> _scanWristband(String value) async {
     final needle = value.trim().toLowerCase();
     final patient = Get.isRegistered<PatientController>()
         ? Get.find<PatientController>()
@@ -1109,7 +1119,7 @@ class _TransfusionStartDialogState extends State<TransfusionStartDialog> {
 
   /// Accepts a code that names one of the units issued for this patient.
   /// Anything else is refused by name rather than silently ignored.
-  String? _scanUnit(String value) {
+  Future<String?> _scanUnit(String value) async {
     final needle = value.trim().toLowerCase();
     final match = _issued.firstWhereOrNull(
         (u) => u.donationNumber.trim().toLowerCase() == needle);
@@ -1121,6 +1131,46 @@ class _TransfusionStartDialogState extends State<TransfusionStartDialog> {
     }
     _select(match);
     return null;
+  }
+
+  /// Resolves a scanned badge to a person. A badge is only a number and a
+  /// token until badge-auth says whose it is, so this asks - and refuses the
+  /// nurse's own badge, because a second check by the same pair of hands is
+  /// not a second check.
+  Future<String?> _scanWitness(String value) async {
+    final credential = BadgeCredential.tryParseScan(value);
+    if (credential == null) {
+      return 'That is not a staff badge.';
+    }
+    // Who is giving it. The controller is the usual source; the service is
+    // the fallback, because failing to identify the nurse must not quietly
+    // turn off the check that their own badge is not a second check.
+    final me = (Get.isRegistered<AuthController>()
+            ? Get.find<AuthController>().user.value?.uid
+            : null) ??
+        (Get.isRegistered<AuthService>()
+            ? Get.find<AuthService>().currentUser?.uid
+            : null);
+    try {
+      final who = await Get.find<BadgeAuthClient>().resolve(
+        credential,
+        deviceId: Get.isRegistered<DeviceSettings>()
+            ? Get.find<DeviceSettings>().deviceId.value
+            : '',
+      );
+      if (me != null && who.userId == me) {
+        return 'That is your own badge. The second check must be by another nurse.';
+      }
+      setState(() {
+        _scannedWitness = who;
+        _witness = null;
+      });
+      return null;
+    } on BadgeAuthException catch (e) {
+      return e.message;
+    } catch (e) {
+      return 'That badge could not be checked: $e';
+    }
   }
 
   Future<void> _select(BloodUnit unit) async {
@@ -1162,8 +1212,8 @@ class _TransfusionStartDialogState extends State<TransfusionStartDialog> {
       error = _refusal;
     } else if (_checked.contains(false)) {
       error = 'Both nurses must confirm every check.';
-    } else if (_witness == null) {
-      error = 'Choose the second nurse who checked the unit.';
+    } else if (_scannedWitness == null && _witness == null) {
+      error = 'Scan the second nurse\'s badge, or choose them from the list.';
     } else {
       error = _vitals.missing;
     }
@@ -1172,8 +1222,12 @@ class _TransfusionStartDialogState extends State<TransfusionStartDialog> {
       return;
     }
     final notes = _notes.text.trim();
-    Navigator.of(context).pop(TransfusionStart(_selected!.donationNumber,
-        _selected!.id, _witness!, _vitals.entry, notes.isEmpty ? null : notes));
+    Navigator.of(context).pop(TransfusionStart(
+        _selected!.donationNumber,
+        _selected!.id,
+        _scannedWitness?.userId ?? _witness!,
+        _vitals.entry,
+        notes.isEmpty ? null : notes));
   }
 
   /// The unit, chosen from what the blood bank issued for this patient, and
@@ -1345,21 +1399,45 @@ class _TransfusionStartDialogState extends State<TransfusionStartDialog> {
                   onChanged: (v) => setState(() => _checked[i] = v ?? false),
                 ),
               const SizedBox(height: 8),
-              DropdownButtonFormField<String>(
-                key: const Key('tx-witness'),
-                initialValue: _witness,
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Second nurse who checked *',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-                items: [
-                  for (final e in widget.witnesses.entries)
-                    DropdownMenuItem(value: e.key, child: Text(e.value, overflow: TextOverflow.ellipsis)),
-                ],
-                onChanged: (v) => setState(() => _witness = v),
+              ScanField(
+                key: const Key('tx-scan-witness'),
+                label: "Second nurse's badge",
+                helperText: 'Scan their badge, or choose them below',
+                confirmation: _scannedWitness == null
+                    ? null
+                    : 'Checked by ${_scannedWitness!.name}'
+                        '${_scannedWitness!.roleName == null ? "" : " · ${_scannedWitness!.roleName}"}',
+                onSubmitted: _scanWitness,
               ),
+              if (_scannedWitness != null)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton(
+                    key: const Key('tx-clear-witness'),
+                    onPressed: () => setState(() => _scannedWitness = null),
+                    child: const Text('Use the list instead'),
+                  ),
+                ),
+              if (_scannedWitness == null) ...[
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  key: const Key('tx-witness'),
+                  initialValue: _witness,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Second nurse who checked *',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  items: [
+                    for (final e in widget.witnesses.entries)
+                      DropdownMenuItem(
+                          value: e.key,
+                          child: Text(e.value, overflow: TextOverflow.ellipsis)),
+                  ],
+                  onChanged: (v) => setState(() => _witness = v),
+                ),
+              ],
               const SizedBox(height: 16),
               _vitals.fields('Baseline vitals'),
               const SizedBox(height: 12),

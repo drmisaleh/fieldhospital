@@ -9,7 +9,7 @@ import 'package:icrc_fieldhospital/ui/features/common/widgets/scan_field.dart';
 void main() {
   Future<void> pump(
     WidgetTester tester, {
-    required String? Function(String) onSubmitted,
+    required Future<String?> Function(String) onSubmitted,
     String? confirmation,
   }) async {
     await tester.pumpWidget(MaterialApp(
@@ -26,7 +26,7 @@ void main() {
 
   testWidgets('a typed value reaches the caller', (tester) async {
     final seen = <String>[];
-    await pump(tester, onSubmitted: (v) {
+    await pump(tester, onSubmitted: (v) async {
       seen.add(v);
       return null;
     });
@@ -38,7 +38,7 @@ void main() {
 
   testWidgets('the caller refuses it in its own words', (tester) async {
     await pump(tester,
-        onSubmitted: (v) => 'That is not a unit issued for this patient.');
+        onSubmitted: (v) async => 'That is not a unit issued for this patient.');
     await tester.enterText(find.byKey(const Key('scan-input-Unit')), 'WRONG');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
@@ -48,7 +48,7 @@ void main() {
 
   testWidgets('an empty entry is refused rather than passed on', (tester) async {
     var called = false;
-    await pump(tester, onSubmitted: (v) {
+    await pump(tester, onSubmitted: (v) async {
       called = true;
       return null;
     });
@@ -62,12 +62,13 @@ void main() {
   testWidgets('an accepted value can be confirmed back to the nurse',
       (tester) async {
     await pump(tester,
-        onSubmitted: (v) => null, confirmation: 'Wristband matches Amal Haddad');
+        onSubmitted: (v) async => null,
+        confirmation: 'Wristband matches Amal Haddad');
     expect(find.text('Wristband matches Amal Haddad'), findsOneWidget);
   });
 
   testWidgets('the keyboard is always there, camera or not', (tester) async {
-    await pump(tester, onSubmitted: (v) => null);
+    await pump(tester, onSubmitted: (v) async => null);
     expect(find.byKey(const Key('scan-input-Unit')), findsOneWidget);
     expect(find.byKey(const Key('scan-button-Unit')), findsOneWidget);
   });
