@@ -375,6 +375,7 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
               patient: _selectedPatient!,
               value: _serviceLineId,
               onChanged: _onServiceLineChanged,
+              collapsible: true,
             ),
           if (lines.isNotEmpty && rooms.isNotEmpty) const SizedBox(height: 16),
           if (rooms.isNotEmpty)
@@ -2582,6 +2583,7 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
                   patient: _selectedPatient!,
                   value: _serviceLineId,
                   onChanged: _onServiceLineChanged,
+                  collapsible: true,
                 ),
               );
             }),

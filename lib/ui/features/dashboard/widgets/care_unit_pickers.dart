@@ -26,11 +26,20 @@ Widget _dot(Color color) => Container(
     );
 
 /// General, or one of the service lines [patient] may join.
-class ServiceLinePicker extends StatelessWidget {
+class ServiceLinePicker extends StatefulWidget {
   final List<ServiceLine> lines;
   final Patient patient;
   final String? value;
   final ValueChanged<String?> onChanged;
+
+  /// Starts collapsed to a one-line summary with a Change button.
+  ///
+  /// Most patients are general, and asking which team owns them is not the
+  /// first question worth asking at the desk. The line still decides which ER
+  /// rooms and clinics are offered below, so it stays on the form - it is
+  /// just no longer the thing the eye lands on. Already-chosen lines start
+  /// expanded, so a choice is never hidden.
+  final bool collapsible;
 
   const ServiceLinePicker({
     super.key,
@@ -38,11 +47,72 @@ class ServiceLinePicker extends StatelessWidget {
     required this.patient,
     required this.value,
     required this.onChanged,
+    this.collapsible = false,
   });
+
+  @override
+  State<ServiceLinePicker> createState() => _ServiceLinePickerState();
+}
+
+class _ServiceLinePickerState extends State<ServiceLinePicker> {
+  late bool _expanded = !widget.collapsible || widget.value != null;
+
+  List<ServiceLine> get lines => widget.lines;
+  Patient get patient => widget.patient;
+  String? get value => widget.value;
+  ValueChanged<String?> get onChanged => widget.onChanged;
+
+  @override
+  void didUpdateWidget(covariant ServiceLinePicker oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // A line arriving from elsewhere - a re-suggestion, or a different
+    // patient being picked - should not stay hidden behind the summary.
+    if (widget.value != null && !_expanded) {
+      _expanded = true;
+    }
+  }
+
+  ServiceLine? get _chosen {
+    for (final line in lines) {
+      if (line.id == value) return line;
+    }
+    return null;
+  }
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    if (!_expanded) {
+      final chosen = _chosen;
+      final color = chosen?.displayColor ?? const Color(0xFF64748B);
+      return Row(
+        children: [
+          Text('Service Line', style: _labelStyle(isDark)),
+          const SizedBox(width: 8),
+          if (chosen != null) _dot(color),
+          if (chosen != null) const SizedBox(width: 6),
+          Text(
+            chosen?.name ?? 'General',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: isDark ? Colors.grey[300] : const Color(0xFF475569),
+            ),
+          ),
+          TextButton(
+            onPressed: () => setState(() => _expanded = true),
+            style: TextButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            child: const Text('Change', style: TextStyle(fontSize: 12)),
+          ),
+        ],
+      );
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
