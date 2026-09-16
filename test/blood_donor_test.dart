@@ -37,6 +37,49 @@ BloodDonor donor(
     );
 
 void main() {
+  group('retention', () {
+    // A unit's history is only answerable while every link survives, so
+    // nothing in the chain is deletable and the period is stated once rather
+    // than assumed. This reads the migration because the rule lives there -
+    // Dart has no delete path to test.
+    final sql = File(
+      'supabase/migrations/20260917200000_blood_traceability_retention.sql',
+    ).readAsStringSync().replaceAll(RegExp(r'\s+'), ' ');
+
+    test('is thirty years, said once', () {
+      final match = RegExp(
+        r"function public\.blood_traceability_retention\(\).*?interval '(\d+) years'",
+      ).firstMatch(sql);
+      expect(match, isNotNull,
+          reason: 'blood_traceability_retention() no longer states a period');
+      expect(int.parse(match!.group(1)!), 30);
+    });
+
+    test('every link of the chain refuses to be deleted', () {
+      // Donors and donations were deletable until this migration; the ledger
+      // and the crossmatches already were not.
+      for (final table in ['blood_donors', 'blood_donations', 'blood_units']) {
+        expect(sql, contains('before delete on public.$table'),
+            reason: '$table can still be deleted, and the lookback chain '
+                'breaks silently when it is');
+      }
+    });
+
+    test('and a delete is refused by policy before it reaches the trigger', () {
+      // `for all` covered delete too. It is dropped and replaced by an
+      // insert policy and an update policy, with no delete policy at all.
+      for (final table in ['blood_donors', 'blood_donations']) {
+        expect(sql, contains('drop policy if exists ${table}_write'));
+        expect(sql, contains('create policy ${table}_insert on public.$table'));
+        expect(sql, contains('create policy ${table}_update on public.$table'));
+        expect(sql, isNot(contains('create policy ${table}_write')),
+            reason: 'the catch-all policy must not come back');
+        expect(sql, isNot(contains('create policy ${table}_delete')),
+            reason: 'there is no legitimate delete');
+      }
+    });
+  });
+
   group('the donation interval', () {
     // 90 days, settled deliberately and the same for every donor. The number
     // lives in two places because the server decides eligibility and the
