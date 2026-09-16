@@ -45,6 +45,7 @@ import '../models/stump_pathway.dart';
 import '../models/stump_observation.dart';
 import '../models/blood_unit.dart';
 import '../models/blood_compatibility.dart';
+import '../models/blood_donor.dart';
 
 class ServiceProvider extends GetxController {
   final RxBool isMockMode = false.obs;
@@ -658,6 +659,33 @@ class DelegatingDatabaseService implements DatabaseService {
 
   @override
   Future<int> expireBloodUnits() => _sp.db.expireBloodUnits();
+
+  @override
+  Stream<List<BloodDonor>> getBloodDonorsStream() =>
+      _sp.db.getBloodDonorsStream();
+
+  @override
+  Future<String> saveBloodDonor(BloodDonor donor) => _sp.db.saveBloodDonor(donor);
+
+  @override
+  Future<String> recordBloodDonation({
+    required String donorId,
+    double? volumeMl,
+    DateTime? collectedAt,
+    List<String> bloodUnitIds = const [],
+    String? notes,
+  }) =>
+      _sp.db.recordBloodDonation(
+          donorId: donorId,
+          volumeMl: volumeMl,
+          collectedAt: collectedAt,
+          bloodUnitIds: bloodUnitIds,
+          notes: notes);
+
+  @override
+  Future<List<({String patientId, String patientName, String donationNumber})>>
+      bloodLookbackRecipients(String donorId) =>
+          _sp.db.bloodLookbackRecipients(donorId);
 
   @override
   Future<List<String>> emergencyRelease({

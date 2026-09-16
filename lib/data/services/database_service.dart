@@ -25,6 +25,7 @@ import '../models/fluid_mar.dart';
 import '../models/transfusion.dart';
 import '../models/blood_unit.dart';
 import '../models/blood_compatibility.dart';
+import '../models/blood_donor.dart';
 import '../models/roster_models.dart';
 import '../models/user_profile.dart';
 import '../models/roster_board.dart';
@@ -402,6 +403,31 @@ abstract class DatabaseService {
   Future<BloodUnitStatus> returnBloodUnit(String bloodUnitId, {String? reason});
 
   // --- The bedside interlock (docs/blood-bank-design.md phase 4) ---
+
+  // --- Donors and traceability (docs/blood-bank-design.md phase 6) ---
+
+  /// The walking panel, with each donor's last donation folded in so
+  /// eligibility can be worked out. Personal data: the server serves this
+  /// only to manage_blood_bank.
+  Stream<List<BloodDonor>> getBloodDonorsStream();
+
+  /// Adds or updates a panel member. Returns the donor's id.
+  Future<String> saveBloodDonor(BloodDonor donor);
+
+  /// Records a collection, and returns its id. [bloodUnitIds] are the units
+  /// it yielded, linked so a lookback reaches all of them.
+  Future<String> recordBloodDonation({
+    required String donorId,
+    double? volumeMl,
+    DateTime? collectedAt,
+    List<String> bloodUnitIds = const [],
+    String? notes,
+  });
+
+  /// Every patient who received blood from this donor: the query a positive
+  /// donor result turns into.
+  Future<List<({String patientId, String patientName, String donationNumber})>>
+      bloodLookbackRecipients(String donorId);
 
   // --- Emergency release (docs/blood-bank-design.md phase 5) ---
 
@@ -4164,6 +4190,105 @@ class MockDatabaseService implements DatabaseService {
       'issuedAt': null,
     }));
     return BloodUnitStatus.available;
+  }
+
+  final RxList<BloodDonor> _donors = <BloodDonor>[].obs;
+  final Map<String, String> _unitDonor = {};
+
+  @override
+  Stream<List<BloodDonor>> getBloodDonorsStream() async* {
+    List<BloodDonor> sorted() =>
+        [..._donors]..sort((a, b) => a.name.compareTo(b.name));
+    yield sorted();
+    await for (final _ in _donors.stream) {
+      yield sorted();
+    }
+  }
+
+  @override
+  Future<String> saveBloodDonor(BloodDonor donor) async {
+    await Future.delayed(const Duration(milliseconds: 120));
+    if (donor.name.trim().isEmpty) {
+      throw StateError('Enter the donor\'s name.');
+    }
+    if (donor.isDeferred &&
+        (donor.deferralReason == null || donor.deferralReason!.trim().isEmpty)) {
+      throw StateError('Say why the donor is deferred.');
+    }
+    final idx = _donors.indexWhere((d) => d.id == donor.id);
+    if (idx != -1) {
+      _donors[idx] = donor;
+      return donor.id;
+    }
+    final id = donor.id.isEmpty
+        ? 'dn_${DateTime.now().microsecondsSinceEpoch}'
+        : donor.id;
+    _donors.add(BloodDonor(
+      id: id,
+      name: donor.name,
+      abo: donor.abo,
+      rh: donor.rh,
+      contact: donor.contact,
+      isDeferred: donor.isDeferred,
+      deferralReason: donor.deferralReason,
+      deferredUntil: donor.deferredUntil,
+      lastDonatedAt: donor.lastDonatedAt,
+      notes: donor.notes,
+    ));
+    return id;
+  }
+
+  @override
+  Future<String> recordBloodDonation({
+    required String donorId,
+    double? volumeMl,
+    DateTime? collectedAt,
+    List<String> bloodUnitIds = const [],
+    String? notes,
+  }) async {
+    await Future.delayed(const Duration(milliseconds: 120));
+    final idx = _donors.indexWhere((d) => d.id == donorId);
+    if (idx == -1) throw StateError('Donor $donorId was not found.');
+    final at = collectedAt ?? DateTime.now();
+    final donor = _donors[idx];
+    _donors[idx] = BloodDonor(
+      id: donor.id,
+      name: donor.name,
+      abo: donor.abo,
+      rh: donor.rh,
+      contact: donor.contact,
+      isDeferred: donor.isDeferred,
+      deferralReason: donor.deferralReason,
+      deferredUntil: donor.deferredUntil,
+      lastDonatedAt: at,
+      notes: donor.notes,
+    );
+    final id = 'dnt_${DateTime.now().microsecondsSinceEpoch}';
+    for (final unitId in bloodUnitIds) {
+      _unitDonor[unitId] = donorId;
+    }
+    return id;
+  }
+
+  @override
+  Future<List<({String patientId, String patientName, String donationNumber})>>
+      bloodLookbackRecipients(String donorId) async {
+    await Future.delayed(const Duration(milliseconds: 120));
+    return [
+      for (final u in _bloodUnits)
+        if (_unitDonor[u.id] == donorId &&
+            (u.status == BloodUnitStatus.issued ||
+                u.status == BloodUnitStatus.transfused) &&
+            u.reservedForPatientId != null)
+          (
+            patientId: u.reservedForPatientId!,
+            patientName: _patients
+                    .firstWhereOrNull((p) => p.id == u.reservedForPatientId)
+                    ?.name ??
+                'Unknown patient',
+            donationNumber: u.donationNumber,
+          ),
+    ];
   }
 
   /// Mirrors emergency_candidates(): universal for the component, and never

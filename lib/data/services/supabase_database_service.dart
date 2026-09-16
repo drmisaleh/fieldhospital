@@ -42,6 +42,7 @@ import '../models/stump_pathway.dart';
 import '../models/stump_observation.dart';
 import '../models/blood_unit.dart';
 import '../models/blood_compatibility.dart';
+import '../models/blood_donor.dart';
 
 /// Supabase/Postgres implementation of [DatabaseService].
 ///
@@ -1377,6 +1378,95 @@ class SupabaseDatabaseService implements DatabaseService {
       'p_reason': reason,
     });
     return BloodUnitStatus.fromName(status as String?);
+  }
+
+  @override
+  Stream<List<BloodDonor>> getBloodDonorsStream() {
+    // The eligibility view, not the table: it folds in the last donation so
+    // the client need not reduce the donations itself.
+    return _db
+        .from('blood_donor_eligibility')
+        .stream(primaryKey: ['donor_id'])
+        .map((rows) => [
+              for (final r in rows) BloodDonor.fromMap(_toModelMap(r)),
+            ]..sort((a, b) => a.name.compareTo(b.name)));
+  }
+
+  @override
+  Future<String> saveBloodDonor(BloodDonor donor) async {
+    final payload = {
+      'name': donor.name,
+      'abo': donor.abo.name,
+      'rh': donor.rh.name,
+      'contact': donor.contact,
+      'is_deferred': donor.isDeferred,
+      'deferral_reason': donor.deferralReason,
+      'deferred_until': AppDateTimeUtils.toUtcIso(donor.deferredUntil),
+      'notes': donor.notes,
+      'updated_at': AppDateTimeUtils.toUtcIsoRequired(DateTime.now()),
+    };
+    try {
+      if (donor.id.isEmpty) {
+        final row = await _db
+            .from('blood_donors')
+            .insert(payload)
+            .select('id')
+            .single();
+        return row['id'] as String;
+      }
+      await _db.from('blood_donors').update(payload).eq('id', donor.id);
+      return donor.id;
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
+    }
+  }
+
+  @override
+  Future<String> recordBloodDonation({
+    required String donorId,
+    double? volumeMl,
+    DateTime? collectedAt,
+    List<String> bloodUnitIds = const [],
+    String? notes,
+  }) async {
+    try {
+      final row = await _db
+          .from('blood_donations')
+          .insert({
+            'donor_id': donorId,
+            'volume_ml': volumeMl,
+            'collected_at': AppDateTimeUtils.toUtcIsoRequired(
+                collectedAt ?? DateTime.now()),
+            'notes': notes,
+          })
+          .select('id')
+          .single();
+      final id = row['id'] as String;
+      if (bloodUnitIds.isNotEmpty) {
+        await _db
+            .from('blood_units')
+            .update({'donation_id': id}).inFilter('id', bloodUnitIds);
+      }
+      return id;
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
+    }
+  }
+
+  @override
+  Future<List<({String patientId, String patientName, String donationNumber})>>
+      bloodLookbackRecipients(String donorId) async {
+    final rows = await _pharmacyRpc('blood_lookback_recipients', {
+      'p_donor_id': donorId,
+    });
+    return [
+      for (final r in (rows as List? ?? const []))
+        (
+          patientId: '${r['patient_id'] ?? ''}',
+          patientName: '${r['patient_name'] ?? 'Unknown patient'}',
+          donationNumber: '${r['donation_number'] ?? ''}',
+        ),
+    ];
   }
 
   @override
