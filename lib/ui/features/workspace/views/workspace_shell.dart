@@ -16,8 +16,14 @@ import '../widgets/patient_scope.dart';
 import '../widgets/tab_strip.dart';
 import '../../../widgets/attachment_section.dart';
 
-/// Persistent application chrome: the sidebar, the workspace header, and — from
-/// Stage 2 of the multi-patient tabs work — the patient tab strip.
+/// Persistent application chrome: the sidebar and the patient tab strip.
+///
+/// There was a third piece, a workspace header carrying the greeting, the
+/// command palette trigger and Schedule Visit, shown only on dashboard
+/// sections. It is gone: the palette and the mobile menu button live in the
+/// tab strip, which renders everywhere, and Schedule Visit belongs to the ER
+/// and OPD portals that use it. One chrome row on every route, rather than
+/// two that had to be chosen between.
 ///
 /// This chrome used to be rebuilt from scratch by `DashboardView` on every
 /// navigation. Hosting it in a `ShellRoute` instead keeps a single instance

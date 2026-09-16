@@ -326,6 +326,28 @@ void main() {
       );
     });
 
+    /// `/er-portal?encounterId=` used to render a chart in the portal's own
+    /// history slot, and the workspace shell had a special case to suppress
+    /// its header for exactly that location. The shell's header is gone and
+    /// the special case with it, so the invariant is defended here instead:
+    /// the query parameter must still take the clinician to the chart.
+    testWidgets('an encounterId on the ER portal goes to the chart', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const SizedBox());
+      final context = tester.element(find.byType(SizedBox));
+      final route = routes[Routes.ER_PORTAL]!;
+
+      String? redirectOf(String location) =>
+          route.redirect!(context, _stateFor(config, location)) as String?;
+
+      expect(redirectOf(Routes.ER_PORTAL), isNull,
+          reason: 'the bare portal renders itself');
+      expect(redirectOf('${Routes.ER_PORTAL}?encounterId=e1'), '/encounters/e1');
+      expect(redirectOf('${Routes.ER_PORTAL}?encounterId='), isNull,
+          reason: 'an empty value is not a selection, so the portal stays');
+    });
+
     testWidgets('the default and unknown tabs redirect to the bare chart', (
       tester,
     ) async {

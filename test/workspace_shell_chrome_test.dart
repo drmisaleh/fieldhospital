@@ -6,83 +6,79 @@ import 'package:icrc_fieldhospital/ui/features/workspace/controllers/tabs_contro
 import 'package:icrc_fieldhospital/ui/features/workspace/views/workspace_shell.dart';
 import 'package:icrc_fieldhospital/ui/features/workspace/widgets/tab_strip.dart';
 
-/// As of Stage 2 the sidebar and tab strip render on every authenticated
-/// route. The *header* — greeting, palette trigger, Schedule Visit — stays
-/// exclusive to dashboard sections, because detail and form screens supply
-/// their own AppBar and would otherwise show two stacked titles.
+/// The workspace chrome: one sidebar and one tab strip, on every
+/// authenticated route.
+///
+/// There used to be two chrome rows. Dashboard sections got a header - a
+/// greeting, the palette trigger and Schedule Visit - while detail screens
+/// got the tab strip carrying the palette instead, because a header there
+/// would stack two titles above their own AppBar. `WorkspaceShell.hasHeader`
+/// decided between them, and these tests covered that decision.
+///
+/// The header is gone: the palette and the mobile menu button moved into the
+/// tab strip, which now renders everywhere, and Schedule Visit lives in the
+/// ER and OPD portals that actually use it. So there is no longer a decision
+/// to test, and the tests that covered it are gone with it. What remains is
+/// the sidebar selection map and the strip itself.
+///
+/// The one invariant those tests also guarded - that an encounterId on the ER
+/// portal takes you to the chart rather than the portal - is now defended in
+/// encounter_route_canonicalisation_test.dart, where the router's redirect
+/// can be called directly.
+///
 /// See docs/patient-tabs-design.md.
 void main() {
-  group('WorkspaceShell.hasHeader', () {
-    test('dashboard sections carry the chrome', () {
-      for (final location in const [
-        Routes.DASHBOARD,
-        Routes.PATIENTS,
-        Routes.OPD_PORTAL,
-        Routes.ER_PORTAL,
-        Routes.OT_PORTAL,
-        Routes.INPATIENT_PORTAL,
-        Routes.SETTINGS,
-        Routes.LAB_PORTAL,
-        Routes.RADIOLOGY_PORTAL,
-        Routes.USER_MANAGEMENT,
-      ]) {
-        expect(
-          WorkspaceShell.hasHeader(location),
-          isTrue,
-          reason: '$location is a dashboard section and shows the header',
-        );
-      }
-    });
-
-    test('detail and form screens supply their own AppBar instead', () {
-      for (final location in const [
-        '/patients/p1',
-        '/patients/p1/timeline',
-        '/patients/p1/encounter/e1',
-        '/patients/p1/encounter/e1/vital',
-        '/encounters/e1',
-        '/encounter/e1/anthropometric',
-        '/dossier/s1',
-        '/ot-portal/dossier/s1',
-        '/er-portal/e1',
-        '/er-portal/e1/patient/p1',
-        '/profile',
-        '/login',
-      ]) {
-        expect(
-          WorkspaceShell.hasHeader(location),
-          isFalse,
-          reason: '$location renders its own Scaffold/AppBar',
-        );
-      }
-    });
-
-    test('/er-portal with an encounterId renders a detail view, not the portal', () {
-      // Mirrors the conditional pageBuilder for Routes.ER_PORTAL in AppRouter:
-      // the query parameter swaps the portal out for EncounterDetailView.
-      expect(WorkspaceShell.hasHeader(Routes.ER_PORTAL), isTrue);
-      expect(
-        WorkspaceShell.hasHeader('${Routes.ER_PORTAL}?encounterId=e1'),
-        isFalse,
-      );
-      // An empty value is not a real selection, so the portal still shows.
-      expect(
-        WorkspaceShell.hasHeader('${Routes.ER_PORTAL}?encounterId='),
-        isTrue,
-      );
-    });
-
-    test('unrelated query parameters do not suppress the header', () {
-      expect(WorkspaceShell.hasHeader('${Routes.PATIENTS}?q=ahmed'), isTrue);
-    });
-  });
-
   group('WorkspaceShell.sectionIndexForLocation', () {
     test('maps each section to the sidebar index it highlights', () {
       expect(WorkspaceShell.sectionIndexForLocation(Routes.DASHBOARD), 0);
       expect(WorkspaceShell.sectionIndexForLocation(Routes.PATIENTS), 1);
       expect(WorkspaceShell.sectionIndexForLocation(Routes.SETTINGS), 6);
       expect(WorkspaceShell.sectionIndexForLocation(Routes.USER_MANAGEMENT), 9);
+      expect(WorkspaceShell.sectionIndexForLocation(Routes.PATHWAYS_PORTAL), 13);
+    });
+
+    test('every portal in the sidebar can be highlighted', () {
+      // A section missing from the map renders without a sidebar selection,
+      // which reads as "you are nowhere".
+      for (final route in const [
+        Routes.DASHBOARD,
+        Routes.PATIENTS,
+        Routes.OPD_PORTAL,
+        Routes.ER_PORTAL,
+        Routes.OT_PORTAL,
+        Routes.INPATIENT_PORTAL,
+        Routes.PATHWAYS_PORTAL,
+        Routes.SETTINGS,
+        Routes.LAB_PORTAL,
+        Routes.RADIOLOGY_PORTAL,
+        Routes.PHARMACY_PORTAL,
+        Routes.USER_MANAGEMENT,
+        Routes.ROSTER,
+      ]) {
+        expect(WorkspaceShell.sectionIndexForLocation(route), isNotNull,
+            reason: '$route is a dashboard section and must be selectable');
+      }
+    });
+
+    test('the sidebar indices are unique', () {
+      // Two sections sharing an index highlight each other.
+      const sections = [
+        Routes.DASHBOARD,
+        Routes.PATIENTS,
+        Routes.OPD_PORTAL,
+        Routes.ER_PORTAL,
+        Routes.OT_PORTAL,
+        Routes.INPATIENT_PORTAL,
+        Routes.PATHWAYS_PORTAL,
+        Routes.SETTINGS,
+        Routes.LAB_PORTAL,
+        Routes.RADIOLOGY_PORTAL,
+        Routes.PHARMACY_PORTAL,
+        Routes.USER_MANAGEMENT,
+      ];
+      final indices =
+          sections.map(WorkspaceShell.sectionIndexForLocation).toList();
+      expect(indices.toSet(), hasLength(indices.length));
     });
 
     test('ignores query parameters when resolving the section', () {
