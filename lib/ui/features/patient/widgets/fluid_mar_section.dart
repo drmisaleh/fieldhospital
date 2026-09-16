@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:get/get.dart';
 import '../../../../data/models/blood_unit.dart';
+import '../../../../data/models/isbt128.dart';
 import '../../../../data/services/database_service.dart';
 import '../../../../data/models/staff_credentials.dart';
 import '../../../../data/services/auth_service.dart';
@@ -1120,14 +1121,23 @@ class _TransfusionStartDialogState extends State<TransfusionStartDialog> {
   /// Accepts a code that names one of the units issued for this patient.
   /// Anything else is refused by name rather than silently ignored.
   Future<String?> _scanUnit(String value) async {
-    final needle = value.trim().toLowerCase();
+    // A label carries several barcodes and the nearest one is not always the
+    // donation number. Say which one was scanned rather than "no match".
+    final wrongBarcode = Isbt128.refusal(value);
+    if (wrongBarcode != null) return wrongBarcode;
+
+    final needle = Isbt128.canonical(value);
+    if (needle == null) return 'Scan or type the donation number.';
+
+    // Both sides are canonicalised, so a bag booked in by scanning still
+    // matches a number typed off the label, and the other way round.
     final match = _issued.firstWhereOrNull(
-        (u) => u.donationNumber.trim().toLowerCase() == needle);
+        (u) => Isbt128.canonical(u.donationNumber) == needle);
     if (match == null) {
       return _issued.isEmpty
           ? 'No unit has been issued for this patient.'
           : 'That is not a unit issued for this patient. Issued: '
-              '${_issued.map((u) => u.donationNumber).join(', ')}.';
+              '${_issued.map((u) => Isbt128.readable(u.donationNumber)).join(', ')}.';
     }
     _select(match);
     return null;
@@ -1286,7 +1296,8 @@ class _TransfusionStartDialogState extends State<TransfusionStartDialog> {
               DropdownMenuItem(
                 value: u.id,
                 child: Text(
-                  '${u.donationNumber} · ${u.groupLabel} · ${u.component.displayName}',
+                  '${Isbt128.readable(u.donationNumber)} · ${u.groupLabel} · '
+                  '${u.component.displayName}',
                   overflow: TextOverflow.ellipsis,
                 ),
               ),

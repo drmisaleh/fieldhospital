@@ -5,6 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../data/models/blood_stock.dart';
 import '../../../../data/models/blood_unit.dart';
+import '../../../../data/models/isbt128.dart';
 import '../../../../data/services/database_service.dart';
 import '../controllers/blood_bank_controller.dart';
 import '../widgets/blood_bank_dialogs.dart';
@@ -312,7 +313,8 @@ class _BloodBankPortalTabState extends State<BloodBankPortalTab> {
           SizedBox(
             width: 120,
             child: Text(
-              unit.donationNumber,
+              // The eye-readable form, so the screen matches the label.
+              Isbt128.readable(unit.donationNumber),
               style: const TextStyle(
                 fontWeight: FontWeight.bold,
                 fontFamily: 'monospace',

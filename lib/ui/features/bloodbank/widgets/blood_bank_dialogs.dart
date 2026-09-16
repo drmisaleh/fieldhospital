@@ -5,6 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../data/models/blood_compatibility.dart';
 import '../../../../data/models/blood_unit.dart';
+import '../../../../data/models/isbt128.dart';
 import '../../../../data/models/fluid_therapy.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/services/database_service.dart';
@@ -53,7 +54,7 @@ class _ReceiveBloodUnitDialogState extends State<ReceiveBloodUnitDialog> {
       BloodUnit.defaultExpiry(_component, _isFresh, DateTime.now());
 
   Future<void> _save() async {
-    final number = _donation.text.trim();
+    final number = Isbt128.canonical(_donation.text) ?? '';
     final volume = double.tryParse(_volume.text.trim());
     if (number.isEmpty) {
       setState(() => _error = 'Enter the donation number.');
@@ -126,9 +127,20 @@ class _ReceiveBloodUnitDialogState extends State<ReceiveBloodUnitDialog> {
                         builder: (_) =>
                             const ScanSheet(title: 'the donation number'),
                       );
-                      if (scanned != null && mounted) {
-                        setState(() => _donation.text = scanned);
-                      }
+                      if (scanned == null || !mounted) return;
+                      final wrongBarcode = Isbt128.refusal(scanned);
+                      final canonical = Isbt128.canonical(scanned);
+                      setState(() {
+                        if (wrongBarcode != null || canonical == null) {
+                          // Storing the product code as a donation number
+                          // would poison every match downstream.
+                          _error = wrongBarcode ??
+                              'That scan carries no donation number.';
+                          return;
+                        }
+                        _error = null;
+                        _donation.text = canonical;
+                      });
                     },
                     icon: const Icon(LucideIcons.scanLine, size: 18),
                   ),
