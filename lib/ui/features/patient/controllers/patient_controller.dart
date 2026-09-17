@@ -25,6 +25,7 @@ import '../../../../data/models/fluid_calculators.dart';
 import '../../../../data/models/clinical_module.dart';
 import '../../../../data/models/stoma_pathway.dart';
 import '../../../../data/models/stump_pathway.dart';
+import '../../../../data/models/lab_models.dart';
 
 class PatientController extends GetxController {
   final PatientRepository _patientRepo;
@@ -233,6 +234,9 @@ class PatientController extends GetxController {
   /// finds it here.
   final RxList<DrugProduct> drugProducts = <DrugProduct>[].obs;
 
+  /// The laboratory test & diagnostic catalog: all orderable tests/panels and analytes.
+  final RxList<LabTest> labCatalog = <LabTest>[].obs;
+
   // The per-encounter binding guards that used to live here moved into
   // PatientSessionController, one set per open chart. A single slot could
   // never track two charts, which is what made them unsafe.
@@ -302,6 +306,7 @@ class PatientController extends GetxController {
     openStumpPathways.bindStream(_patientRepo.getOpenStumpPathwaysStream());
     fluidProducts.bindStream(_patientRepo.getFluidProductsStream());
     drugProducts.bindStream(_patientRepo.getDrugProductsStream());
+    labCatalog.bindStream(_patientRepo.getLabCatalogStream(activeOnly: false));
   }
 
   /// Ensure an open chart exists for [patientId].

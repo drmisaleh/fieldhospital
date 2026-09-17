@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
+import '../../common/widgets/app_tab_bar.dart';
 import 'package:collection/collection.dart' show DeepCollectionEquality;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -9,6 +10,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:board_datetime_picker/board_datetime_picker.dart';
 import '../../../../data/models/clinical_plan_model.dart';
 import '../../../../data/models/clinical_action_models.dart';
+import '../../../../data/models/lab_models.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/clinical_entry.dart';
@@ -4158,79 +4160,135 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
             ),
             const SizedBox(height: 12),
 
-            // Hematology Panel
-            const Text(
-              'Hematology & Coagulation:',
-              style: TextStyle(
-                fontWeight: FontWeight.w600,
-                fontSize: 11,
-                color: Color(0xFF64748B),
-              ),
-            ),
-            const SizedBox(height: 4),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                'CBC',
-                'Coagulation (PT/INR, PTT)',
-                'D-Dimer',
-                'Blood Group & Crossmatch',
-                'Blood Smear',
-              ].map((test) => _buildLabTestFilterChip(test)).toList(),
-            ),
-            const SizedBox(height: 10),
+            () {
+              final activeTests = Get.isRegistered<PatientController>()
+                  ? Get.find<PatientController>()
+                      .labCatalog
+                      .where((t) => t.isActive)
+                      .toList()
+                  : <LabTest>[];
 
-            // Biochemistry & Organ Function Panel
-            const Text(
-              'Biochemistry & Organ Panels:',
-              style: TextStyle(
-                fontWeight: FontWeight.w600,
-                fontSize: 11,
-                color: Color(0xFF64748B),
-              ),
-            ),
-            const SizedBox(height: 4),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                'RFT / BMP (Creat, Urea, Lytes)',
-                'LFT (Liver Enzymes)',
-                'Electrolytes (Na, K, Cl)',
-                'CRP',
-                'Troponin / Cardiac',
-                'Lactate',
-                'Blood Glucose',
-                'ABG / VBG',
-                'Lipase',
-              ].map((test) => _buildLabTestFilterChip(test)).toList(),
-            ),
-            const SizedBox(height: 10),
+              if (activeTests.isNotEmpty) {
+                final grouped = <String, List<LabTest>>{};
+                for (final t in activeTests) {
+                  grouped.putIfAbsent(t.category, () => []).add(t);
+                }
 
-            // Microbiology & Urinalysis Panel
-            const Text(
-              'Microbiology & Urinalysis:',
-              style: TextStyle(
-                fontWeight: FontWeight.w600,
-                fontSize: 11,
-                color: Color(0xFF64748B),
-              ),
-            ),
-            const SizedBox(height: 4),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                'Blood Culture x2',
-                'Urine Culture & Sensitivity',
-                'Urinalysis (Dipstick)',
-                'Sputum Culture',
-                'Wound Swab Culture',
-                'Malaria Rapid / Smear',
-              ].map((test) => _buildLabTestFilterChip(test)).toList(),
-            ),
-            const SizedBox(height: 12),
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: grouped.entries.map((entry) {
+                    final category = entry.key;
+                    final tests = entry.value;
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            category,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 11,
+                              color: Color(0xFF64748B),
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: tests.map((test) {
+                              return _buildLabTestFilterChip(
+                                test.name,
+                                isSendOut: test.isSendOut,
+                              );
+                            }).toList(),
+                          ),
+                        ],
+                      ),
+                    );
+                  }).toList(),
+                );
+              }
+
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Hematology Panel
+                  const Text(
+                    'Hematology & Coagulation:',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 11,
+                      color: Color(0xFF64748B),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      'CBC',
+                      'Coagulation (PT/INR, PTT)',
+                      'D-Dimer',
+                      'Blood Group & Crossmatch',
+                      'Blood Smear',
+                    ].map((test) => _buildLabTestFilterChip(test)).toList(),
+                  ),
+                  const SizedBox(height: 10),
+
+                  // Biochemistry & Organ Function Panel
+                  const Text(
+                    'Biochemistry & Organ Panels:',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 11,
+                      color: Color(0xFF64748B),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      'RFT / BMP (Creat, Urea, Lytes)',
+                      'LFT (Liver Enzymes)',
+                      'Electrolytes (Na, K, Cl)',
+                      'CRP',
+                      'Troponin / Cardiac',
+                      'Lactate',
+                      'Blood Glucose',
+                      'ABG / VBG',
+                      'Lipase',
+                    ].map((test) => _buildLabTestFilterChip(test)).toList(),
+                  ),
+                  const SizedBox(height: 10),
+
+                  // Microbiology & Urinalysis Panel
+                  const Text(
+                    'Microbiology & Urinalysis:',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 11,
+                      color: Color(0xFF64748B),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      'Blood Culture x2',
+                      'Urine Culture & Sensitivity',
+                      'Urinalysis (Dipstick)',
+                      'Sputum Culture',
+                      'Wound Swab Culture',
+                      'Malaria Rapid / Smear',
+                    ].map((test) => _buildLabTestFilterChip(test)).toList(),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+              );
+            }(),
 
             // Custom Test Input Field
             Row(
@@ -6646,22 +6704,22 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
           Row(
             children: [
               Expanded(
-                child: SegmentedButton<bool>(
-                  segments: const [
-                    ButtonSegment<bool>(
+                child: AppTabBar<bool>(
+                  selectedValue: _dispositionIsImmediate,
+                  items: const [
+                    AppTabItem<bool>(
                       value: true,
-                      label: Text('Admit Now (Immediate)'),
-                      icon: Icon(LucideIcons.bedSingle, size: 16),
+                      label: 'Admit Now (Immediate)',
+                      icon: LucideIcons.bedSingle,
                     ),
-                    ButtonSegment<bool>(
+                    AppTabItem<bool>(
                       value: false,
-                      label: Text('Schedule for Later Date'),
-                      icon: Icon(LucideIcons.calendarDays, size: 16),
+                      label: 'Schedule for Later Date',
+                      icon: LucideIcons.calendarDays,
                     ),
                   ],
-                  selected: {_dispositionIsImmediate},
-                  onSelectionChanged: (val) =>
-                      setState(() => _dispositionIsImmediate = val.first),
+                  onSelected: (val) =>
+                      setState(() => _dispositionIsImmediate = val),
                 ),
               ),
             ],
@@ -6920,10 +6978,36 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     );
   }
 
-  Widget _buildLabTestFilterChip(String test) {
+  Widget _buildLabTestFilterChip(String test, {bool isSendOut = false}) {
     final isSelected = _selectedLabTests.contains(test);
     return FilterChip(
-      label: Text(test, style: const TextStyle(fontSize: 11)),
+      avatar: isSendOut
+          ? const Icon(LucideIcons.truck, size: 12, color: Color(0xFFD97706))
+          : null,
+      label: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(test, style: const TextStyle(fontSize: 11)),
+          if (isSendOut) ...[
+            const SizedBox(width: 4),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+              decoration: BoxDecoration(
+                color: const Color(0xFFD97706).withValues(alpha: 0.15),
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: const Text(
+                'Send-Out',
+                style: TextStyle(
+                  fontSize: 8,
+                  fontWeight: FontWeight.bold,
+                  color: Color(0xFFD97706),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
       selected: isSelected,
       selectedColor: const Color(0xFF8B5CF6).withValues(alpha: 0.2),
       checkmarkColor: const Color(0xFF8B5CF6),

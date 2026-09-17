@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import '../models/drug_product.dart';
 import '../models/pharmacy_stock.dart';
 import '../models/stock_requisition.dart';
@@ -2386,27 +2387,44 @@ class SupabaseDatabaseService implements DatabaseService {
   // ===========================================================================
 
   @override
-  Stream<List<LabTest>> getLabCatalogStream({bool activeOnly = true}) {
-    return _db.from('lab_tests').stream(primaryKey: ['id']).asyncMap((_) async {
-      return getLabCatalog(activeOnly: activeOnly);
-    });
+  Stream<List<LabTest>> getLabCatalogStream({bool activeOnly = true}) async* {
+    yield await getLabCatalog(activeOnly: activeOnly);
+    try {
+      yield* _db
+          .from('lab_tests')
+          .stream(primaryKey: ['id'])
+          .asyncMap((_) => getLabCatalog(activeOnly: activeOnly))
+          .handleError((e) {
+            debugPrint('lab_tests stream error: $e');
+          });
+    } catch (e) {
+      debugPrint('lab_tests stream subscription error: $e');
+    }
   }
 
   @override
   Future<List<LabTest>> getLabCatalog({bool activeOnly = true}) async {
-    var query = _db.from('lab_tests').select('*, lab_test_components(*)');
-    if (activeOnly) {
-      query = query.eq('is_active', true);
+    try {
+      var query = _db.from('lab_tests').select('*, lab_test_components(*)');
+      if (activeOnly) {
+        query = query.eq('is_active', true);
+      }
+      final rows = await query.order('sort_order', ascending: true);
+      if (rows.isNotEmpty) {
+        return rows.map<LabTest>((r) {
+          final rawComponents = (r['lab_test_components'] as List?) ?? [];
+          final components = rawComponents
+              .map((c) => LabTestComponent.fromMap(Map<String, dynamic>.from(c)))
+              .toList()
+            ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+          return LabTest.fromMap(Map<String, dynamic>.from(r), components: components);
+        }).toList();
+      }
+    } catch (e) {
+      debugPrint('getLabCatalog fallback to BuiltInLabCatalog: $e');
     }
-    final rows = await query.order('sort_order', ascending: true);
-    return rows.map<LabTest>((r) {
-      final rawComponents = (r['lab_test_components'] as List?) ?? [];
-      final components = rawComponents
-          .map((c) => LabTestComponent.fromMap(Map<String, dynamic>.from(c)))
-          .toList()
-        ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
-      return LabTest.fromMap(Map<String, dynamic>.from(r), components: components);
-    }).toList();
+    final fallback = BuiltInLabCatalog.standard;
+    return activeOnly ? fallback.where((t) => t.isActive).toList() : fallback;
   }
 
   @override

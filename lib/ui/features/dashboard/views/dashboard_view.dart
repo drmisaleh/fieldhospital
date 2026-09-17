@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:go_router/go_router.dart';
 import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
+import '../../common/widgets/app_tab_bar.dart';
+import '../../../../app/routes/app_routes.dart';
 import '../../auth/widgets/shared_device_settings_card.dart';
-import '../widgets/drug_formulary_panel.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../controllers/dashboard_controller.dart';
@@ -23,7 +25,6 @@ import 'radiology_portal_view.dart';
 import '../../pharmacy/views/pharmacy_portal_view.dart';
 import '../../admin/views/user_management_view.dart';
 import '../widgets/master_data_audit_dialog.dart';
-import '../widgets/fluid_formulary_panel.dart';
 import '../widgets/care_unit_config_panels.dart';
 import 'pathways_portal_view.dart';
 import '../../bloodbank/views/blood_bank_portal_view.dart';
@@ -728,8 +729,22 @@ class _MetricsDashboardTab extends StatelessWidget {
 // SETTINGS / CONFIG WORKSPACE TAB
 // -------------------------------------------------------------
 
-class _SettingsTab extends StatelessWidget {
+enum _SettingsCategory {
+  inpatient,
+  ambulatory,
+  system,
+  all,
+}
+
+class _SettingsTab extends StatefulWidget {
   const _SettingsTab();
+
+  @override
+  State<_SettingsTab> createState() => _SettingsTabState();
+}
+
+class _SettingsTabState extends State<_SettingsTab> {
+  _SettingsCategory _selectedCategory = _SettingsCategory.inpatient;
 
   @override
   Widget build(BuildContext context) {
@@ -741,104 +756,369 @@ class _SettingsTab extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'System Engine & Configuration',
-            style: theme.textTheme.headlineMedium,
+          // Header Row with icon, title, active badge, and description
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF0D9488).withValues(alpha: isDark ? 0.2 : 0.1),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: const Color(0xFF0D9488).withValues(alpha: isDark ? 0.4 : 0.2),
+                  ),
+                ),
+                child: const Icon(LucideIcons.sliders, color: Color(0xFF0D9488), size: 26),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Text(
+                          'Facility Settings & Configuration',
+                          style: theme.textTheme.headlineMedium?.copyWith(
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.5,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF10B981).withValues(alpha: isDark ? 0.2 : 0.1),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                              color: const Color(0xFF10B981).withValues(alpha: isDark ? 0.4 : 0.2),
+                            ),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(LucideIcons.checkCircle2, size: 12, color: Color(0xFF10B981)),
+                              SizedBox(width: 5),
+                              Text(
+                                'ACTIVE',
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 0.5,
+                                  color: Color(0xFF10B981),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Configure hospital care units, bed capacities, workstation preferences, and system parameters.',
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 20),
+
+          // Category Navigation TabBar
+          AppTabBar<_SettingsCategory>(
+            items: const [
+              AppTabItem(
+                value: _SettingsCategory.inpatient,
+                label: 'Inpatient & Surgery',
+                icon: LucideIcons.bed,
+              ),
+              AppTabItem(
+                value: _SettingsCategory.ambulatory,
+                label: 'Ambulatory & ER',
+                icon: LucideIcons.stethoscope,
+              ),
+              AppTabItem(
+                value: _SettingsCategory.system,
+                label: 'System & Device',
+                icon: LucideIcons.sliders,
+              ),
+              AppTabItem(
+                value: _SettingsCategory.all,
+                label: 'All Settings',
+                icon: LucideIcons.layoutGrid,
+              ),
+            ],
+            selectedValue: _selectedCategory,
+            onSelected: (v) => setState(() => _selectedCategory = v),
+          ),
+          const SizedBox(height: 24),
+
+          // Inpatient & Surgery Section
+          if (_selectedCategory == _SettingsCategory.inpatient || _selectedCategory == _SettingsCategory.all) ...[
+            _buildWardConfigPanel(context, theme, isDark),
+            const SizedBox(height: 24),
+            _buildOTConfigPanel(context, theme, isDark),
+            if (_selectedCategory == _SettingsCategory.all) const SizedBox(height: 24),
+          ],
+
+          // Ambulatory & Emergency Section
+          if (_selectedCategory == _SettingsCategory.ambulatory || _selectedCategory == _SettingsCategory.all) ...[
+            _buildOutpatientClinicConfigPanel(context, theme, isDark),
+            const SizedBox(height: 24),
+            const ErRoomConfigPanel(),
+            const SizedBox(height: 24),
+            const ServiceLineConfigPanel(),
+            if (_selectedCategory == _SettingsCategory.all) const SizedBox(height: 24),
+          ],
+
+          // System & Device Section
+          if (_selectedCategory == _SettingsCategory.system || _selectedCategory == _SettingsCategory.all) ...[
+            _buildThemeSettingsCard(context, theme, isDark),
+            const SizedBox(height: 24),
+            const SharedDeviceSettingsCard(),
+            const SizedBox(height: 24),
+            _buildDatabaseStatusCard(context, theme, isDark),
+            const SizedBox(height: 24),
+            _buildDomainCatalogsHubCard(context, theme, isDark),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDatabaseStatusCard(
+    BuildContext context,
+    ThemeData theme,
+    bool isDark,
+  ) {
+    return Container(
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF1E293B) : Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF0D9488).withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Icon(
+                  LucideIcons.cloud,
+                  color: Color(0xFF14B8A6),
+                  size: 24,
+                ),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Database Engine Mode',
+                      style: theme.textTheme.titleLarge,
+                    ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'Connected to Supabase Production Services.',
+                      style: TextStyle(fontSize: 13, color: Colors.grey),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const Divider(height: 32),
+          const Row(
+            children: [
+              Icon(LucideIcons.info, size: 16, color: Colors.grey),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Supabase is active. Firebase and the local mock engine have been decommissioned.',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Colors.grey,
+                    fontStyle: FontStyle.italic,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDomainCatalogsHubCard(
+    BuildContext context,
+    ThemeData theme,
+    bool isDark,
+  ) {
+    return Container(
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF1E293B) : Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF3B82F6).withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Icon(LucideIcons.bookOpen, color: Color(0xFF3B82F6), size: 24),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Departmental Formularies & Clinical Catalogs',
+                      style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+                    ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'Clinical masters and formularies are actively maintained within their specialized departmental workflows.',
+                      style: TextStyle(fontSize: 13, color: Colors.grey),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const Divider(height: 32),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final isNarrow = constraints.maxWidth < 700;
+              final pharmacyCard = _buildCatalogQuickLink(
+                context,
+                isDark,
+                title: 'Pharmacy Formulary',
+                subtitle: 'Active hospital drug formulary, IV fluid products, strengths, and dispensing units.',
+                icon: LucideIcons.pill,
+                accentColor: const Color(0xFF0284C7),
+                buttonLabel: 'Open Pharmacy Formulary',
+                onTap: () => context.go(Routes.PHARMACY_PORTAL),
+              );
+              final labCard = _buildCatalogQuickLink(
+                context,
+                isDark,
+                title: 'Laboratory Test Catalog',
+                subtitle: 'Diagnostic tests, subcategories, reference ranges, specimen types, and send-out routing.',
+                icon: LucideIcons.flaskConical,
+                accentColor: const Color(0xFF0D9488),
+                buttonLabel: 'Open Lab Catalog',
+                onTap: () => context.go('${Routes.LAB_PORTAL}?mode=catalog'),
+              );
+
+              if (isNarrow) {
+                return Column(
+                  children: [
+                    pharmacyCard,
+                    const SizedBox(height: 16),
+                    labCard,
+                  ],
+                );
+              }
+
+              return Row(
+                children: [
+                  Expanded(child: pharmacyCard),
+                  const SizedBox(width: 16),
+                  Expanded(child: labCard),
+                ],
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCatalogQuickLink(
+    BuildContext context,
+    bool isDark, {
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required Color accentColor,
+    required String buttonLabel,
+    required VoidCallback onTap,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: accentColor.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(icon, color: accentColor, size: 20),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  title,
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 8),
-          const Text(
-            'View medical records source configuration and database status.',
-            style: TextStyle(color: Colors.grey),
+          Text(
+            subtitle,
+            style: const TextStyle(fontSize: 12, color: Colors.grey, height: 1.4),
           ),
-          const Divider(height: 48),
-
-          _buildThemeSettingsCard(context, theme, isDark),
-          const SizedBox(height: 24),
-          const SharedDeviceSettingsCard(),
-          const SizedBox(height: 24),
-
-          // Firebase Status Card
-          Container(
-            padding: const EdgeInsets.all(24),
-            decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF1E293B) : Colors.white,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: isDark
-                    ? const Color(0xFF334155)
-                    : const Color(0xFFE2E8F0),
+          const SizedBox(height: 14),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              icon: const Icon(LucideIcons.externalLink, size: 14),
+              label: Text(buttonLabel, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: accentColor,
+                side: BorderSide(color: accentColor.withValues(alpha: 0.4)),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
               ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF0D9488).withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: const Icon(
-                        LucideIcons.cloud,
-                        color: Color(0xFF14B8A6),
-                        size: 24,
-                      ),
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Database Engine Mode',
-                            style: theme.textTheme.titleLarge,
-                          ),
-                          const SizedBox(height: 4),
-                          const Text(
-                            'Connected to Supabase Production Services.',
-                            style: TextStyle(fontSize: 13, color: Colors.grey),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const Divider(height: 32),
-                const Row(
-                  children: [
-                    Icon(LucideIcons.info, size: 16, color: Colors.grey),
-                    SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Supabase is active. Firebase and the local mock engine have been decommissioned.',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: Colors.grey,
-                          fontStyle: FontStyle.italic,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
+              onPressed: onTap,
             ),
           ),
-          const SizedBox(height: 24),
-          const ServiceLineConfigPanel(),
-          const SizedBox(height: 24),
-          _buildOutpatientClinicConfigPanel(context, theme, isDark),
-          const SizedBox(height: 24),
-          const ErRoomConfigPanel(),
-          const SizedBox(height: 24),
-          _buildWardConfigPanel(context, theme, isDark),
-          const SizedBox(height: 24),
-          _buildOTConfigPanel(context, theme, isDark),
-          const SizedBox(height: 24),
-          const FluidFormularyPanel(),
-          const SizedBox(height: 24),
-          const DrugFormularyPanel(),
         ],
       ),
     );

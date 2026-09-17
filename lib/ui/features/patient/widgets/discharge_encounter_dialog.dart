@@ -19,6 +19,7 @@ import '../../../../data/models/prescription.dart';
 import '../controllers/medication_controller.dart';
 import 'prescription_list_widget.dart';
 import '../../../../data/models/care_unit_routing.dart';
+import '../../common/widgets/app_tab_bar.dart';
 
 /// The one discharge form. Every encounter, of any type, ends by carrying
 /// out a disposition order here - home, admission, internal transfer,
@@ -461,21 +462,21 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
           Row(
             children: [
               Expanded(
-                child: SegmentedButton<bool>(
-                  segments: const [
-                    ButtonSegment<bool>(
+                child: AppTabBar<bool>(
+                  selectedValue: _isImmediate,
+                  items: const [
+                    AppTabItem<bool>(
                       value: true,
-                      label: Text('Admit Immediately'),
-                      icon: Icon(LucideIcons.bedSingle, size: 16),
+                      label: 'Admit Immediately',
+                      icon: LucideIcons.bedSingle,
                     ),
-                    ButtonSegment<bool>(
+                    AppTabItem<bool>(
                       value: false,
-                      label: Text('Schedule for Later Date'),
-                      icon: Icon(LucideIcons.calendarDays, size: 16),
+                      label: 'Schedule for Later Date',
+                      icon: LucideIcons.calendarDays,
                     ),
                   ],
-                  selected: {_isImmediate},
-                  onSelectionChanged: (val) => setState(() => _isImmediate = val.first),
+                  onSelected: (val) => setState(() => _isImmediate = val),
                 ),
               ),
             ],

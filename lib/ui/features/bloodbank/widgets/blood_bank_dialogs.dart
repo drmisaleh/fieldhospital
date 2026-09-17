@@ -12,6 +12,7 @@ import '../../../../data/services/database_service.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../../common/widgets/scan_field.dart';
 import 'blood_group_dialog.dart';
+import '../../common/widgets/app_tab_bar.dart';
 
 // The blood bank's own actions: booking a unit in, recording its screening,
 // and putting it in a named patient's hands. Every rule these enforce is the
@@ -287,25 +288,23 @@ class _ReceiveBloodUnitDialogState extends State<ReceiveBloodUnitDialog> {
                             style: const TextStyle(fontSize: 12)),
                       ),
                       Expanded(
-                        child: SegmentedButton<ScreeningResult>(
-                          key: Key('bb-arrived-${assay.name}'),
-                          showSelectedIcon: false,
-                          style: const ButtonStyle(
-                              visualDensity: VisualDensity.compact),
-                          segments: const [
-                            ButtonSegment(
+                        child: AppTabBar<ScreeningResult>(
+                          tabKey: Key('bb-arrived-${assay.name}'),
+                          height: 36,
+                          selectedValue: _arrived[assay]!,
+                          items: const [
+                            AppTabItem(
                                 value: ScreeningResult.nonReactive,
-                                label: Text('Non-reactive')),
-                            ButtonSegment(
+                                label: 'Non-reactive'),
+                            AppTabItem(
                                 value: ScreeningResult.reactive,
-                                label: Text('Reactive')),
-                            ButtonSegment(
+                                label: 'Reactive'),
+                            AppTabItem(
                                 value: ScreeningResult.pending,
-                                label: Text('Not stated')),
+                                label: 'Not stated'),
                           ],
-                          selected: {_arrived[assay]!},
-                          onSelectionChanged: (v) =>
-                              setState(() => _arrived[assay] = v.first),
+                          onSelected: (v) =>
+                              setState(() => _arrived[assay] = v),
                         ),
                       ),
                     ]),
@@ -415,22 +414,22 @@ class _BloodScreeningDialogState extends State<BloodScreeningDialog> {
                     style: const TextStyle(
                         fontSize: 12, fontWeight: FontWeight.w600)),
                 const SizedBox(height: 4),
-                SegmentedButton<ScreeningResult>(
-                  key: Key('bb-assay-${assay.name}'),
-                  showSelectedIcon: false,
-                  segments: const [
-                    ButtonSegment(
-                        value: ScreeningResult.pending, label: Text('Pending')),
-                    ButtonSegment(
+                AppTabBar<ScreeningResult>(
+                  tabKey: Key('bb-assay-${assay.name}'),
+                  height: 36,
+                  selectedValue: _results[assay]!,
+                  items: const [
+                    AppTabItem(
+                        value: ScreeningResult.pending, label: 'Pending'),
+                    AppTabItem(
                         value: ScreeningResult.nonReactive,
-                        label: Text('Non-reactive')),
-                    ButtonSegment(
+                        label: 'Non-reactive'),
+                    AppTabItem(
                         value: ScreeningResult.reactive,
-                        label: Text('Reactive')),
+                        label: 'Reactive'),
                   ],
-                  selected: {_results[assay]!},
-                  onSelectionChanged: (v) =>
-                      setState(() => _results[assay] = v.first),
+                  onSelected: (v) =>
+                      setState(() => _results[assay] = v),
                 ),
                 const SizedBox(height: 10),
               ],

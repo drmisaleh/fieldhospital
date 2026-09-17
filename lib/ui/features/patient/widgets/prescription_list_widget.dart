@@ -12,6 +12,7 @@ import '../controllers/patient_controller.dart';
 import 'unified_medication_form_dialog.dart';
 import '../../../../data/models/prescription_sheet.dart';
 import 'prescription_print.dart';
+import '../../common/widgets/app_tab_bar.dart';
 
 /// The visit's prescriptions: medicines taken at home, from an OPD visit or
 /// to take away at discharge ([MedicationOrderKind.prescription]). They sit
@@ -320,11 +321,10 @@ class TakeHomePrescriptionsPanel extends StatelessWidget {
                 decoration: const InputDecoration(labelText: 'Days *', border: OutlineInputBorder(), isDense: true),
               ),
               const SizedBox(height: 12),
-              SegmentedButton<PrescriptionSupply>(
-                segments: [for (final s in PrescriptionSupply.values) ButtonSegment(value: s, label: Text(s.label))],
-                selected: {supply},
-                showSelectedIcon: false,
-                onSelectionChanged: (selection) => setState(() => supply = selection.first),
+              AppTabBar<PrescriptionSupply>(
+                selectedValue: supply,
+                items: [for (final s in PrescriptionSupply.values) AppTabItem(value: s, label: s.label)],
+                onSelected: (selection) => setState(() => supply = selection),
               ),
             ],
           ),

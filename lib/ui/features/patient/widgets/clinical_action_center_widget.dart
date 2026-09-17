@@ -10,6 +10,7 @@ import '../../../../data/services/database_service.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../views/clinical_plan_form_view.dart';
 import 'clinical_plan_card.dart';
+import '../../common/widgets/app_tab_bar.dart';
 
 class ClinicalActionCenterWidget extends StatefulWidget {
   final String patientId;
@@ -156,22 +157,22 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
               // View Mode Tabs & Quick Filters
               Row(
                 children: [
-                  SegmentedButton<String>(
-                    segments: const [
-                      ButtonSegment(
+                  AppTabBar<String>(
+                    selectedValue: _selectedViewMode,
+                    items: const [
+                      AppTabItem(
                         value: 'plans',
-                        label: Text('Plan Milestones'),
-                        icon: Icon(LucideIcons.gitCommit, size: 16),
+                        label: 'Plan Milestones',
+                        icon: LucideIcons.gitCommit,
                       ),
-                      ButtonSegment(
+                      AppTabItem(
                         value: 'actions',
-                        label: Text('All Actions'),
-                        icon: Icon(LucideIcons.listCheck, size: 16),
+                        label: 'All Actions',
+                        icon: LucideIcons.listCheck,
                       ),
                     ],
-                    selected: {_selectedViewMode},
-                    onSelectionChanged: (set) {
-                      setState(() => _selectedViewMode = set.first);
+                    onSelected: (val) {
+                      setState(() => _selectedViewMode = val);
                     },
                   ),
                   const Spacer(),

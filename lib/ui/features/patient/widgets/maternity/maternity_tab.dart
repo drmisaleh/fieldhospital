@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
+import '../../../common/widgets/app_tab_bar.dart';
 
 import '../../../../../data/models/app_permissions.dart';
 import '../../../../../app/routes/app_links.dart';
@@ -925,13 +926,13 @@ class _PregnancyDialogState extends State<_PregnancyDialog> {
                 if (_edd != null)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 12),
-                    child: SegmentedButton<EddSource>(
-                      segments: const [
-                        ButtonSegment(value: EddSource.ultrasound, label: Text('Ultrasound')),
-                        ButtonSegment(value: EddSource.clinical, label: Text('Clinical estimate')),
+                    child: AppTabBar<EddSource>(
+                      selectedValue: _eddSource == EddSource.lmp ? EddSource.clinical : _eddSource,
+                      items: const [
+                        AppTabItem(value: EddSource.ultrasound, label: 'Ultrasound'),
+                        AppTabItem(value: EddSource.clinical, label: 'Clinical estimate'),
                       ],
-                      selected: {_eddSource == EddSource.lmp ? EddSource.clinical : _eddSource},
-                      onSelectionChanged: (s) => setState(() => _eddSource = s.first),
+                      onSelected: (s) => setState(() => _eddSource = s),
                     ),
                   ),
                 Text(

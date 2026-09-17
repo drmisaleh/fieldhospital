@@ -18,6 +18,7 @@ import '../models/stoma_pathway.dart';
 import '../models/stoma_observation.dart';
 import '../models/stump_pathway.dart';
 import '../models/stump_observation.dart';
+import '../models/lab_models.dart';
 
 class PatientRepository {
   final DatabaseService _db;
@@ -190,6 +191,12 @@ class PatientRepository {
   Future<String> addDrugProduct(DrugProduct product) => _db.addDrugProduct(product);
 
   Future<void> updateDrugProduct(DrugProduct product) => _db.updateDrugProduct(product);
+
+  Stream<List<LabTest>> getLabCatalogStream({bool activeOnly = false}) =>
+      _db.getLabCatalogStream(activeOnly: activeOnly);
+
+  Future<List<LabTest>> getLabCatalog({bool activeOnly = false}) =>
+      _db.getLabCatalog(activeOnly: activeOnly);
 
   Stream<List<AnthropometricMeasurement>> getAnthropometricsStream(String patientId) {
     return _db.getAnthropometricsStream(patientId);

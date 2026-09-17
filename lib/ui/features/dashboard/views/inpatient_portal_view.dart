@@ -17,6 +17,7 @@ import '../widgets/care_unit_config_panels.dart';
 import '../../patient/widgets/maternity/maternity_views.dart';
 import '../../../../data/models/app_permissions.dart';
 import '../../roster/controllers/roster_controller.dart';
+import '../../common/widgets/app_tab_bar.dart';
 
 class InpatientPortalTab extends StatefulWidget {
   const InpatientPortalTab({super.key});
@@ -1246,34 +1247,25 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
                 _buildLegendItem('Available', Colors.grey),
               ],
             ),
-            SegmentedButton<bool>(
-              segments: const [
-                ButtonSegment<bool>(
+            AppTabBar<bool>(
+              selectedValue: isBedGridView,
+              items: const [
+                AppTabItem<bool>(
                   value: true,
-                  label: Text('Bed Grid'),
-                  icon: Icon(LucideIcons.layoutGrid, size: 15),
+                  label: 'Bed Grid',
+                  icon: LucideIcons.layoutGrid,
                 ),
-                ButtonSegment<bool>(
+                AppTabItem<bool>(
                   value: false,
-                  label: Text('Patient List'),
-                  icon: Icon(LucideIcons.list, size: 15),
+                  label: 'Patient List',
+                  icon: LucideIcons.list,
                 ),
               ],
-              selected: {isBedGridView},
-              onSelectionChanged: (newSelection) {
+              onSelected: (val) {
                 setState(() {
-                  isBedGridView = newSelection.first;
+                  isBedGridView = val;
                 });
               },
-              style: ButtonStyle(
-                visualDensity: VisualDensity.compact,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                shape: WidgetStateProperty.all(
-                  RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                ),
-              ),
             ),
           ],
         ),

@@ -4,6 +4,7 @@ import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
+import '../../common/widgets/app_tab_bar.dart';
 
 import '../../../../data/models/drug_product.dart';
 import '../../../../data/models/pharmacy_stock.dart';
@@ -795,14 +796,14 @@ class _AdjustStockDialogState extends State<AdjustStockDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              SegmentedButton<StockMovementKind>(
-                segments: const [
-                  ButtonSegment(value: StockMovementKind.adjustment, label: Text('Count')),
-                  ButtonSegment(value: StockMovementKind.expired, label: Text('Expired')),
-                  ButtonSegment(value: StockMovementKind.damaged, label: Text('Damaged')),
+              AppTabBar<StockMovementKind>(
+                selectedValue: _kind,
+                items: const [
+                  AppTabItem(value: StockMovementKind.adjustment, label: 'Count'),
+                  AppTabItem(value: StockMovementKind.expired, label: 'Expired'),
+                  AppTabItem(value: StockMovementKind.damaged, label: 'Damaged'),
                 ],
-                selected: {_kind},
-                onSelectionChanged: (s) => setState(() => _kind = s.first),
+                onSelected: (s) => setState(() => _kind = s),
               ),
               const SizedBox(height: 12),
               Text(

@@ -518,5 +518,42 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(ValueKey(routineId)), findsOneWidget);
     });
+
+    testWidgets('switches to test catalog tab and shows catalog panel', (tester) async {
+      tester.view.physicalSize = const Size(1400, 2200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      final auth = MockAuthService();
+      Get.put<AuthService>(auth);
+      final db = MockDatabaseService();
+      Get.put<DatabaseService>(db);
+
+      await tester.runAsync(() async {
+        await auth.login('admin@icrc-hospital.org', 'pw');
+      });
+
+      Get.put(PatientController(PatientRepository(db)));
+      Get.put(DashboardController());
+
+      final router = GoRouter(initialLocation: Routes.LAB_PORTAL, routes: [
+        GoRoute(
+          path: Routes.LAB_PORTAL,
+          builder: (_, _) => const Scaffold(body: LabPortalTab()),
+        ),
+      ]);
+      await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Test Catalog'), findsOneWidget);
+      await tester.tap(find.text('Test Catalog'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Laboratory Test & Diagnostic Catalog'), findsOneWidget);
+      expect(
+        router.routerDelegate.currentConfiguration.uri.queryParameters['mode'],
+        'catalog',
+      );
+    });
   });
 }

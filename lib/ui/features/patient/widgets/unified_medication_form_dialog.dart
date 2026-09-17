@@ -15,6 +15,7 @@ import 'fluid_order_panel.dart';
 import '../controllers/patient_controller.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/prescription.dart';
+import '../../common/widgets/app_tab_bar.dart';
 
 enum UnifiedMedicationFormMode {
   start,
@@ -933,26 +934,26 @@ class _UnifiedMedicationFormDialogState
   /// once an order exists, like the kind of therapy.
   Widget _buildOrderKindToggle() {
     final locked = widget.originalOrder != null;
-    return SegmentedButton<MedicationOrderKind>(
-      key: const Key('order-kind'),
-      segments: const [
-        ButtonSegment(
+    return AppTabBar<MedicationOrderKind>(
+      tabKey: const Key('order-kind'),
+      enabled: !locked,
+      selectedValue: _orderKind,
+      items: const [
+        AppTabItem(
           value: MedicationOrderKind.administered,
-          label: Text('Given here'),
-          icon: Icon(LucideIcons.clipboardList, size: 16),
+          label: 'Given here',
+          icon: LucideIcons.clipboardList,
         ),
-        ButtonSegment(
+        AppTabItem(
           value: MedicationOrderKind.prescription,
-          label: Text('Prescription'),
-          icon: Icon(LucideIcons.fileText, size: 16),
+          label: 'Prescription',
+          icon: LucideIcons.fileText,
         ),
       ],
-      selected: {_orderKind},
-      showSelectedIcon: false,
-      onSelectionChanged: locked
+      onSelected: locked
           ? null
           : (selection) => setState(() {
-                _orderKind = selection.first;
+                _orderKind = selection;
                 // A prescription is never a continuous infusion.
                 if (_isPrescription && _scheduleType == MedicationScheduleType.continuous) {
                   _scheduleType = MedicationScheduleType.scheduled;
@@ -1006,15 +1007,14 @@ class _UnifiedMedicationFormDialogState
                 ),
                 const SizedBox(width: 12),
               ],
-              SegmentedButton<PrescriptionSupply>(
-                key: const Key('rx-supply'),
-                segments: [
+              AppTabBar<PrescriptionSupply>(
+                tabKey: const Key('rx-supply'),
+                selectedValue: _supplySource,
+                items: [
                   for (final s in PrescriptionSupply.values)
-                    ButtonSegment(value: s, label: Text(s.label, style: const TextStyle(fontSize: 12))),
+                    AppTabItem(value: s, label: s.label),
                 ],
-                selected: {_supplySource},
-                showSelectedIcon: false,
-                onSelectionChanged: (selection) => setState(() => _supplySource = selection.first),
+                onSelected: (selection) => setState(() => _supplySource = selection),
               ),
             ],
           ),
@@ -1035,17 +1035,17 @@ class _UnifiedMedicationFormDialogState
   /// changing what kind of therapy it is means a new order.
   Widget _buildPrescribingModeToggle() {
     final locked = widget.originalOrder != null;
-    return SegmentedButton<PrescribingMode>(
-      segments: [
+    return AppTabBar<PrescribingMode>(
+      enabled: !locked,
+      selectedValue: _prescribingMode,
+      items: [
         for (final m in PrescribingMode.values)
-          ButtonSegment(value: m, label: Text(m.label), icon: Icon(m.icon, size: 16)),
+          AppTabItem(value: m, label: m.label, icon: m.icon),
       ],
-      selected: {_prescribingMode},
-      showSelectedIcon: false,
-      onSelectionChanged: locked
+      onSelected: locked
           ? null
           : (selection) => setState(() {
-                _prescribingMode = selection.first;
+                _prescribingMode = selection;
                 _fluidDraft = null;
                 _fluidWarnings = const [];
               }),
@@ -1667,29 +1667,24 @@ class _UnifiedMedicationFormDialogState
                                         ),
                                       ],
                                     ),
-                                    SegmentedButton<String>(
-                                      showSelectedIcon: false,
-                                      segments: const [
-                                        ButtonSegment(
+                                    AppTabBar<String>(
+                                      selectedValue: _customScheduleMode,
+                                      height: 36,
+                                      items: const [
+                                        AppTabItem(
                                           value: 'weekdays',
-                                          label: Text('Days of Week', style: TextStyle(fontSize: 11)),
-                                          icon: Icon(LucideIcons.calendar, size: 12),
+                                          label: 'Days of Week',
+                                          icon: LucideIcons.calendar,
                                         ),
-                                        ButtonSegment(
+                                        AppTabItem(
                                           value: 'interval',
-                                          label: Text('Custom Interval', style: TextStyle(fontSize: 11)),
-                                          icon: Icon(LucideIcons.timer, size: 12),
+                                          label: 'Custom Interval',
+                                          icon: LucideIcons.timer,
                                         ),
                                       ],
-                                      selected: {_customScheduleMode},
-                                      onSelectionChanged: (set) {
-                                        setState(() => _customScheduleMode = set.first);
+                                      onSelected: (set) {
+                                        setState(() => _customScheduleMode = set);
                                       },
-                                      style: SegmentedButton.styleFrom(
-                                        visualDensity: VisualDensity.compact,
-                                        selectedBackgroundColor: const Color(0xFF059669),
-                                        selectedForegroundColor: Colors.white,
-                                      ),
                                     ),
                                   ],
                                 ),

@@ -10,6 +10,7 @@ import '../../../../data/services/database_service.dart';
 import '../controllers/blood_bank_controller.dart';
 import '../widgets/blood_bank_dialogs.dart';
 import '../widgets/donor_panel.dart';
+import '../../common/widgets/app_tab_bar.dart';
 
 /// The blood bank's shelf (docs/blood-bank-design.md phase 1): what is in the
 /// fridge, by component and group, and every unit behind those numbers.
@@ -93,19 +94,17 @@ class _BloodBankPortalTabState extends State<BloodBankPortalTab> {
             ),
             const SizedBox(height: 16),
 
-            SegmentedButton<bool>(
-              key: const Key('bb-view'),
-              showSelectedIcon: false,
-              segments: [
-                const ButtonSegment(value: false, label: Text('Stock')),
-                ButtonSegment(
+            AppTabBar<bool>(
+              tabKey: const Key('bb-view'),
+              selectedValue: showingPanel,
+              items: [
+                const AppTabItem<bool>(value: false, label: 'Stock'),
+                AppTabItem<bool>(
                   value: true,
-                  label: Text('Donor panel (${ctrl.donors.length})'),
+                  label: 'Donor panel (${ctrl.donors.length})',
                 ),
               ],
-              selected: {showingPanel},
-              onSelectionChanged: (v) =>
-                  setState(() => showingPanel = v.first),
+              onSelected: (v) => setState(() => showingPanel = v),
             ),
             const SizedBox(height: 20),
 

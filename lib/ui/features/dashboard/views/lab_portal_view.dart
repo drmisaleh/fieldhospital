@@ -11,13 +11,17 @@ import '../../../../data/models/lab_worklist.dart';
 import '../../../../data/services/database_service.dart';
 import '../../bloodbank/widgets/blood_group_dialog.dart';
 import '../widgets/lab_batch_entry.dart';
+import '../widgets/lab_catalog_panel.dart';
 import '../../../../app/routes/app_routes.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../../../app/routes/app_links.dart';
+import '../../common/widgets/app_tab_bar.dart';
 
 enum PortalViewScope { allPending, singleDay }
 
 enum PortalStatusFilter { both, pending, completed }
+
+enum LabPortalMode { requests, batchEntry, catalog }
 
 class LabPortalTab extends StatefulWidget {
   const LabPortalTab({super.key});
@@ -34,8 +38,8 @@ class _LabPortalTabState extends State<LabPortalTab> {
   PortalStatusFilter statusFilter = PortalStatusFilter.both;
   LabWorklistFilter worklistFilter = LabWorklistFilter.all;
 
-  /// One request at a time, or a run of them.
-  bool batchEntry = false;
+  /// View mode: requests worklist, batch entry, or test catalog.
+  LabPortalMode currentMode = LabPortalMode.requests;
   DateTime selectedDate = DateTime.now();
   final TextEditingController _searchCtrl = TextEditingController();
   String _searchQuery = '';
@@ -48,6 +52,16 @@ class _LabPortalTabState extends State<LabPortalTab> {
       _urlSynced = true;
       try {
         final queryParams = GoRouterState.of(context).uri.queryParameters;
+        if (queryParams.containsKey('mode')) {
+          final m = queryParams['mode'];
+          if (m == 'catalog') {
+            currentMode = LabPortalMode.catalog;
+          } else if (m == 'batch' || m == 'batchEntry') {
+            currentMode = LabPortalMode.batchEntry;
+          } else {
+            currentMode = LabPortalMode.requests;
+          }
+        }
         if (queryParams.containsKey('scope')) {
           if (queryParams['scope'] == 'singleDay') {
             viewScope = PortalViewScope.singleDay;
@@ -82,6 +96,9 @@ class _LabPortalTabState extends State<LabPortalTab> {
 
   void _updateUrl() {
     final params = <String, String>{};
+    if (currentMode != LabPortalMode.requests) {
+      params['mode'] = currentMode == LabPortalMode.catalog ? 'catalog' : 'batch';
+    }
     params['scope'] = viewScope == PortalViewScope.allPending ? 'allPending' : 'singleDay';
     params['status'] = statusFilter == PortalStatusFilter.pending
         ? 'pending'
@@ -237,9 +254,11 @@ class _LabPortalTabState extends State<LabPortalTab> {
                       style: theme.textTheme.headlineMedium,
                     ),
                     const SizedBox(height: 8),
-                    const Text(
-                      'Track all active and historical laboratory tests requested for patients.',
-                      style: TextStyle(color: Colors.grey),
+                    Text(
+                      currentMode == LabPortalMode.catalog
+                          ? 'Manage diagnostic laboratory catalog, tests, reference ranges, and send-out routing.'
+                          : 'Track all active and historical laboratory tests requested for patients.',
+                      style: const TextStyle(color: Colors.grey),
                     ),
                   ],
                 );
@@ -266,8 +285,10 @@ class _LabPortalTabState extends State<LabPortalTab> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       titleCol,
-                      const SizedBox(height: 16),
-                      SizedBox(width: double.infinity, child: dateBtn),
+                      if (currentMode != LabPortalMode.catalog) ...[
+                        const SizedBox(height: 16),
+                        SizedBox(width: double.infinity, child: dateBtn),
+                      ],
                     ],
                   );
                 }
@@ -277,72 +298,92 @@ class _LabPortalTabState extends State<LabPortalTab> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Expanded(child: titleCol),
-                    const SizedBox(width: 16),
-                    dateBtn,
+                    if (currentMode != LabPortalMode.catalog) ...[
+                      const SizedBox(width: 16),
+                      dateBtn,
+                    ],
                   ],
                 );
               },
             ),
             const SizedBox(height: 16),
 
-            // Search Bar Input
-            TextField(
-              controller: _searchCtrl,
-              onChanged: (val) {
-                setState(() {
-                  _searchQuery = val.trim();
-                });
+            AppTabBar<LabPortalMode>(
+              tabKey: const Key('lab-mode'),
+              selectedValue: currentMode,
+              items: const [
+                AppTabItem(
+                  value: LabPortalMode.requests,
+                  label: 'Requests',
+                  icon: LucideIcons.clipboardList,
+                ),
+                AppTabItem(
+                  value: LabPortalMode.batchEntry,
+                  label: 'Batch entry',
+                  icon: LucideIcons.listChecks,
+                ),
+                AppTabItem(
+                  value: LabPortalMode.catalog,
+                  label: 'Test Catalog',
+                  icon: LucideIcons.flaskConical,
+                ),
+              ],
+              onSelected: (mode) {
+                setState(() => currentMode = mode);
                 _updateUrl();
               },
-              decoration: InputDecoration(
-                hintText: 'Search lab requests by patient name, ICRC ID, or test name...',
-                prefixIcon: const Icon(LucideIcons.search, size: 18, color: Colors.grey),
-                suffixIcon: _searchQuery.isNotEmpty
-                    ? IconButton(
-                        icon: const Icon(LucideIcons.x, size: 16, color: Colors.grey),
-                        onPressed: () {
-                          _searchCtrl.clear();
-                          setState(() {
-                            _searchQuery = '';
-                          });
-                          _updateUrl();
-                        },
-                      )
-                    : null,
-                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                filled: true,
-                fillColor: isDark ? const Color(0xFF1E293B) : Colors.white,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  borderSide: BorderSide(color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0)),
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  borderSide: BorderSide(color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0)),
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-
-            SegmentedButton<bool>(
-              key: const Key('lab-mode'),
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(value: false, label: Text('Requests')),
-                ButtonSegment(value: true, label: Text('Batch entry')),
-              ],
-              selected: {batchEntry},
-              onSelectionChanged: (v) => setState(() => batchEntry = v.first),
             ),
             const SizedBox(height: 16),
 
-            if (batchEntry)
-              LabBatchEntry(
-                items: displayOrders,
-                onSaid: (message, {bool isError = false}) =>
-                    _say(message, isError: isError),
-              )
+            if (currentMode == LabPortalMode.catalog)
+              const LabCatalogPanel()
             else ...[
+              // Search Bar Input
+              TextField(
+                controller: _searchCtrl,
+                onChanged: (val) {
+                  setState(() {
+                    _searchQuery = val.trim();
+                  });
+                  _updateUrl();
+                },
+                decoration: InputDecoration(
+                  hintText: 'Search lab requests by patient name, ICRC ID, or test name...',
+                  prefixIcon: const Icon(LucideIcons.search, size: 18, color: Colors.grey),
+                  suffixIcon: _searchQuery.isNotEmpty
+                      ? IconButton(
+                          icon: const Icon(LucideIcons.x, size: 16, color: Colors.grey),
+                          onPressed: () {
+                            _searchCtrl.clear();
+                            setState(() {
+                              _searchQuery = '';
+                            });
+                            _updateUrl();
+                          },
+                        )
+                      : null,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  filled: true,
+                  fillColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: BorderSide(color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0)),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: BorderSide(color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0)),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+
+              if (currentMode == LabPortalMode.batchEntry)
+                LabBatchEntry(
+                  items: displayOrders,
+                  onSaid: (message, {bool isError = false}) =>
+                      _say(message, isError: isError),
+                )
+              else ...[
 
             // Filter chips. These narrow what the scope and status filters
             // have already chosen — a STAT crossmatch is found here, not by
@@ -835,6 +876,7 @@ class _LabPortalTabState extends State<LabPortalTab> {
                 );
               }),
             ),
+            ],
             ],
           ],
         ),

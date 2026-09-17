@@ -13,6 +13,7 @@ import '../../../../data/models/operation_theater.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../app/routes/app_routes.dart';
 import '../../dashboard/controllers/dashboard_controller.dart';
+import '../../common/widgets/app_tab_bar.dart';
 
 class SurgeryCalendarView extends StatefulWidget {
   const SurgeryCalendarView({super.key});
@@ -779,37 +780,25 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
                     style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                   ),
                   const Spacer(),
-                  // Single vs Range Mode Selector
-                  SegmentedButton<DateRangePickerSelectionMode>(
-                    segments: const [
-                      ButtonSegment(
+                  AppTabBar<DateRangePickerSelectionMode>(
+                    selectedValue: mode,
+                    items: const [
+                      AppTabItem(
                         value: DateRangePickerSelectionMode.single,
-                        label: Text(
-                          'Single Date',
-                          style: TextStyle(fontSize: 12),
-                        ),
-                        icon: Icon(LucideIcons.calendar, size: 14),
+                        label: 'Single Date',
+                        icon: LucideIcons.calendar,
                       ),
-                      ButtonSegment(
+                      AppTabItem(
                         value: DateRangePickerSelectionMode.range,
-                        label: Text(
-                          'Date Range',
-                          style: TextStyle(fontSize: 12),
-                        ),
-                        icon: Icon(LucideIcons.calendarRange, size: 14),
+                        label: 'Date Range',
+                        icon: LucideIcons.calendarRange,
                       ),
                     ],
-                    selected: {mode},
-                    onSelectionChanged:
-                        (Set<DateRangePickerSelectionMode> newSelection) {
-                          setModalState(() {
-                            mode = newSelection.first;
-                          });
-                        },
-                    style: const ButtonStyle(
-                      visualDensity: VisualDensity.compact,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
+                    onSelected: (newMode) {
+                      setModalState(() {
+                        mode = newMode;
+                      });
+                    },
                   ),
                 ],
               ),
