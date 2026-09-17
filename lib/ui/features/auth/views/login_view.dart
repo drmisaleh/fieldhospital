@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -20,6 +21,10 @@ class _LoginViewState extends State<LoginView> {
   final _emailCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
 
+  final _emailFocusNode = FocusNode(debugLabel: 'login_email');
+  final _passwordFocusNode = FocusNode(debugLabel: 'login_password');
+  final _submitFocusNode = FocusNode(debugLabel: 'login_submit');
+
   bool _obscureText = true;
   bool _rememberEmail = false;
   int _selectedAuthTab = 0; // 0: Credentials, 1: Staff Badge
@@ -30,7 +35,46 @@ class _LoginViewState extends State<LoginView> {
   @override
   void initState() {
     super.initState();
+    _setupFocusCycling();
     _loadSavedPreferences();
+  }
+
+  void _setupFocusCycling() {
+    _emailFocusNode.onKeyEvent = (node, event) {
+      if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.tab) {
+        if (HardwareKeyboard.instance.isShiftPressed) {
+          _submitFocusNode.requestFocus();
+        } else {
+          _passwordFocusNode.requestFocus();
+        }
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    };
+
+    _passwordFocusNode.onKeyEvent = (node, event) {
+      if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.tab) {
+        if (HardwareKeyboard.instance.isShiftPressed) {
+          _emailFocusNode.requestFocus();
+        } else {
+          _submitFocusNode.requestFocus();
+        }
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    };
+
+    _submitFocusNode.onKeyEvent = (node, event) {
+      if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.tab) {
+        if (HardwareKeyboard.instance.isShiftPressed) {
+          _passwordFocusNode.requestFocus();
+        } else {
+          _emailFocusNode.requestFocus();
+        }
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    };
   }
 
   Future<void> _loadSavedPreferences() async {
@@ -65,6 +109,9 @@ class _LoginViewState extends State<LoginView> {
   void dispose() {
     _emailCtrl.dispose();
     _passwordCtrl.dispose();
+    _emailFocusNode.dispose();
+    _passwordFocusNode.dispose();
+    _submitFocusNode.dispose();
     super.dispose();
   }
 
@@ -785,212 +832,233 @@ class _LoginViewState extends State<LoginView> {
   }
 
   Widget _buildCredentialsForm(ThemeData theme, bool isDark) {
-    return Form(
-      key: _formKey,
-      child: Column(
-        key: const ValueKey('credentials_form'),
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Email input
-          Text(
-            'Email Address',
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: isDark ? const Color(0xFFE2E8F0) : const Color(0xFF334155),
-            ),
-          ),
-          const SizedBox(height: 8),
-          TextFormField(
-            controller: _emailCtrl,
-            keyboardType: TextInputType.emailAddress,
-            textInputAction: TextInputAction.next,
-            decoration: InputDecoration(
-              hintText: 'clinician@icrc.org',
-              prefixIcon: const Icon(LucideIcons.mail, size: 18),
-              filled: true,
-              fillColor: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-            ),
-            validator: (val) {
-              if (val == null || val.trim().isEmpty) {
-                return 'Please enter your email';
-              }
-              if (!GetUtils.isEmail(val.trim())) {
-                return 'Please enter a valid clinical email';
-              }
-              return null;
-            },
-          ),
-
-          const SizedBox(height: 18),
-
-          // Password input
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Password',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: isDark ? const Color(0xFFE2E8F0) : const Color(0xFF334155),
-                ),
+    return FocusTraversalGroup(
+      policy: OrderedTraversalPolicy(),
+      child: Form(
+        key: _formKey,
+        child: Column(
+          key: const ValueKey('credentials_form'),
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Email input
+            Text(
+              'Email Address',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: isDark ? const Color(0xFFE2E8F0) : const Color(0xFF334155),
               ),
-              InkWell(
-                onTap: _showHelpDialog,
-                borderRadius: BorderRadius.circular(4),
-                child: const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                  child: Text(
-                    'Need Help?',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: Color(0xFF0D9488),
-                    ),
-                  ),
+            ),
+            const SizedBox(height: 8),
+            FocusTraversalOrder(
+              order: const NumericFocusOrder(1),
+              child: TextFormField(
+                controller: _emailCtrl,
+                focusNode: _emailFocusNode,
+                keyboardType: TextInputType.emailAddress,
+                textInputAction: TextInputAction.next,
+                onFieldSubmitted: (_) => _passwordFocusNode.requestFocus(),
+                decoration: InputDecoration(
+                  hintText: 'clinician@icrc.org',
+                  prefixIcon: const Icon(LucideIcons.mail, size: 18),
+                  filled: true,
+                  fillColor: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          TextFormField(
-            controller: _passwordCtrl,
-            obscureText: _obscureText,
-            textInputAction: TextInputAction.done,
-            onFieldSubmitted: (_) => _submit(),
-            decoration: InputDecoration(
-              hintText: '••••••••',
-              prefixIcon: const Icon(LucideIcons.lock, size: 18),
-              suffixIcon: IconButton(
-                icon: Icon(
-                  _obscureText ? LucideIcons.eyeOff : LucideIcons.eye,
-                  size: 18,
-                  color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
-                ),
-                onPressed: () {
-                  setState(() => _obscureText = !_obscureText);
+                validator: (val) {
+                  if (val == null || val.trim().isEmpty) {
+                    return 'Please enter your email';
+                  }
+                  if (!GetUtils.isEmail(val.trim())) {
+                    return 'Please enter a valid clinical email';
+                  }
+                  return null;
                 },
               ),
-              filled: true,
-              fillColor: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
             ),
-            validator: (val) {
-              if (val == null || val.isEmpty) {
-                return 'Please enter your password';
-              }
-              if (val.length < 6) {
-                return 'Password must be at least 6 characters';
-              }
-              return null;
-            },
-          ),
 
-          const SizedBox(height: 14),
+            const SizedBox(height: 18),
 
-          // Remember email checkbox
-          Row(
-            children: [
-              SizedBox(
-                height: 24,
-                width: 24,
-                child: Checkbox(
-                  value: _rememberEmail,
-                  activeColor: const Color(0xFF0D9488),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
-                  onChanged: (val) {
-                    setState(() => _rememberEmail = val ?? false);
-                  },
+            // Password input
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'Password',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: isDark ? const Color(0xFFE2E8F0) : const Color(0xFF334155),
+                  ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: InkWell(
-                  onTap: () => setState(() => _rememberEmail = !_rememberEmail),
-                  child: Text(
-                    'Remember email on this terminal',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+                InkWell(
+                  canRequestFocus: false,
+                  onTap: _showHelpDialog,
+                  borderRadius: BorderRadius.circular(4),
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                    child: Text(
+                      'Need Help?',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF0D9488),
+                      ),
                     ),
                   ),
                 ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            FocusTraversalOrder(
+              order: const NumericFocusOrder(2),
+              child: TextFormField(
+                controller: _passwordCtrl,
+                focusNode: _passwordFocusNode,
+                obscureText: _obscureText,
+                textInputAction: TextInputAction.done,
+                onFieldSubmitted: (_) => _submit(),
+                decoration: InputDecoration(
+                  hintText: '••••••••',
+                  prefixIcon: const Icon(LucideIcons.lock, size: 18),
+                  suffixIcon: IconButton(
+                    focusNode: FocusNode(skipTraversal: true, canRequestFocus: false),
+                    icon: Icon(
+                      _obscureText ? LucideIcons.eyeOff : LucideIcons.eye,
+                      size: 18,
+                      color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+                    ),
+                    onPressed: () {
+                      setState(() => _obscureText = !_obscureText);
+                    },
+                  ),
+                  filled: true,
+                  fillColor: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                ),
+                validator: (val) {
+                  if (val == null || val.isEmpty) {
+                    return 'Please enter your password';
+                  }
+                  if (val.length < 6) {
+                    return 'Password must be at least 6 characters';
+                  }
+                  return null;
+                },
               ),
-            ],
-          ),
+            ),
 
-          const SizedBox(height: 24),
+            const SizedBox(height: 14),
 
-          // Submit Button with sleek styling
-          Obx(() {
-            final loading = _authCtrl.isLoading.value;
-            return SizedBox(
-              height: 48,
-              child: ElevatedButton(
-                onPressed: loading ? null : _submit,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF0D9488),
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  shadowColor: Colors.transparent,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
+            // Remember email checkbox
+            Row(
+              children: [
+                SizedBox(
+                  height: 24,
+                  width: 24,
+                  child: Checkbox(
+                    focusNode: FocusNode(skipTraversal: true, canRequestFocus: false),
+                    value: _rememberEmail,
+                    activeColor: const Color(0xFF0D9488),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+                    onChanged: (val) {
+                      setState(() => _rememberEmail = val ?? false);
+                    },
                   ),
                 ),
-                child: loading
-                    ? const SizedBox(
-                        height: 20,
-                        width: 20,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2.2,
-                          valueColor: AlwaysStoppedAnimation(Colors.white),
-                        ),
-                      )
-                    : const Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Flexible(
-                            child: Text(
-                              'Access Clinician Workspace',
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 14.5,
-                                letterSpacing: 0.2,
-                              ),
-                            ),
-                          ),
-                          SizedBox(width: 8),
-                          Icon(LucideIcons.arrowRight, size: 18),
-                        ],
+                const SizedBox(width: 8),
+                Expanded(
+                  child: InkWell(
+                    canRequestFocus: false,
+                    onTap: () => setState(() => _rememberEmail = !_rememberEmail),
+                    child: Text(
+                      'Remember email on this terminal',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
                       ),
-              ),
-            );
-          }),
+                    ),
+                  ),
+                ),
+              ],
+            ),
 
-          const SizedBox(height: 18),
+            const SizedBox(height: 24),
 
-          // Quick badge alternative pill
-          Center(
-            child: TextButton.icon(
-              onPressed: () {
-                setState(() => _selectedAuthTab = 1);
-              },
-              icon: const Icon(LucideIcons.idCard, size: 16, color: Color(0xFF0D9488)),
-              label: const Text(
-                'Switch to fast ward badge scanner',
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                  color: Color(0xFF0D9488),
+            // Submit Button with sleek styling
+            Obx(() {
+              final loading = _authCtrl.isLoading.value;
+              return FocusTraversalOrder(
+                order: const NumericFocusOrder(3),
+                child: SizedBox(
+                  height: 48,
+                  child: ElevatedButton(
+                    focusNode: _submitFocusNode,
+                    onPressed: loading ? null : _submit,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF0D9488),
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      shadowColor: Colors.transparent,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    child: loading
+                        ? const SizedBox(
+                            height: 20,
+                            width: 20,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2.2,
+                              valueColor: AlwaysStoppedAnimation(Colors.white),
+                            ),
+                          )
+                        : const Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  'Access Clinician Workspace',
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 14.5,
+                                    letterSpacing: 0.2,
+                                  ),
+                                ),
+                              ),
+                              SizedBox(width: 8),
+                              Icon(LucideIcons.arrowRight, size: 18),
+                            ],
+                          ),
+                  ),
+                ),
+              );
+            }),
+
+            const SizedBox(height: 18),
+
+            // Quick badge alternative pill
+            Center(
+              child: TextButton.icon(
+                focusNode: FocusNode(skipTraversal: true, canRequestFocus: false),
+                onPressed: () {
+                  setState(() => _selectedAuthTab = 1);
+                },
+                icon: const Icon(LucideIcons.idCard, size: 16, color: Color(0xFF0D9488)),
+                label: const Text(
+                  'Switch to fast ward badge scanner',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF0D9488),
+                  ),
                 ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

@@ -39,6 +39,7 @@ import '../models/drug_product.dart';
 import '../models/pharmacy_stock.dart';
 import '../models/stock_requisition.dart';
 import '../models/clinical_module.dart';
+import '../models/lab_models.dart';
 import '../models/stoma_pathway.dart';
 import '../models/stoma_observation.dart';
 import '../models/stump_pathway.dart';
@@ -1093,6 +1094,34 @@ class DelegatingDatabaseService implements DatabaseService {
   @override
   Future<void> deleteLabRequest(String requestId) =>
       _sp.db.deleteLabRequest(requestId);
+
+  // Lab Catalog & Results
+  @override
+  Stream<List<LabTest>> getLabCatalogStream({bool activeOnly = true}) =>
+      _sp.db.getLabCatalogStream(activeOnly: activeOnly);
+
+  @override
+  Future<List<LabTest>> getLabCatalog({bool activeOnly = true}) =>
+      _sp.db.getLabCatalog(activeOnly: activeOnly);
+
+  @override
+  Stream<List<LabResult>> getLabResultsForActionStream(String actionId) =>
+      _sp.db.getLabResultsForActionStream(actionId);
+
+  @override
+  Stream<List<LabResult>> getLabResultsForPatientStream(String patientId) =>
+      _sp.db.getLabResultsForPatientStream(patientId);
+
+  @override
+  Future<void> saveLabResults({
+    required String actionId,
+    required List<LabResult> results,
+    String? technicianNotes,
+  }) => _sp.db.saveLabResults(
+        actionId: actionId,
+        results: results,
+        technicianNotes: technicianNotes,
+      );
 
   // Radiology Requests
   @override

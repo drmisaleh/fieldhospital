@@ -43,6 +43,7 @@ import '../models/stump_observation.dart';
 import '../models/blood_unit.dart';
 import '../models/blood_compatibility.dart';
 import '../models/blood_donor.dart';
+import '../models/lab_models.dart';
 import '../models/lab_worklist.dart';
 
 /// Supabase/Postgres implementation of [DatabaseService].
@@ -1401,16 +1402,38 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
-  Stream<List<BloodDonor>> getBloodDonorsStream() {
-    // The eligibility view, not the table: it folds in the last donation so
-    // the client need not reduce the donations itself.
-    return _db
-        .from('blood_donor_eligibility')
-        .stream(primaryKey: ['donor_id'])
-        .map((rows) => [
-              for (final r in rows) BloodDonor.fromMap(_toModelMap(r)),
-            ]..sort((a, b) => a.name.compareTo(b.name)));
-  }
+  Stream<List<BloodDonor>> getBloodDonorsStream() => _combineLatest2(
+        _db.from('blood_donors').stream(primaryKey: ['id']),
+        _db.from('blood_donations').stream(primaryKey: ['id']),
+        (List<Map<String, dynamic>> donorRows, List<Map<String, dynamic>> donationRows) {
+          final lastDonationByDonor = <String, DateTime>{};
+          for (final row in donationRows) {
+            final dMap = _toModelMap(row);
+            final donorId = dMap['donorId'] as String?;
+            final collectedAt = AppDateTimeUtils.parseToLocal(dMap['collectedAt']);
+            if (donorId != null && collectedAt != null) {
+              final prev = lastDonationByDonor[donorId];
+              if (prev == null || collectedAt.isAfter(prev)) {
+                lastDonationByDonor[donorId] = collectedAt;
+              }
+            }
+          }
+          return [
+            for (final r in donorRows)
+              () {
+                final dMap = _toModelMap(r);
+                final id = dMap['id'] as String? ?? '';
+                final lastDonated = lastDonationByDonor[id];
+                return BloodDonor.fromMap({
+                  ...dMap,
+                  if (lastDonated != null) 'lastDonatedAt': AppDateTimeUtils.toUtcIso(lastDonated),
+                });
+              }(),
+          ]..sort((a, b) => a.name.compareTo(b.name));
+        },
+        defaultA: const <Map<String, dynamic>>[],
+        defaultB: const <Map<String, dynamic>>[],
+      );
 
   @override
   Future<String> saveBloodDonor(BloodDonor donor) async {
@@ -1643,9 +1666,18 @@ class SupabaseDatabaseService implements DatabaseService {
     A lastA = defaultA;
     B lastB = defaultB;
 
+    var scheduled = false;
     void emitIfReady() {
       if (hasA && hasB && !ctrl.isClosed) {
-        ctrl.add(combine(lastA, lastB));
+        if (!scheduled) {
+          scheduled = true;
+          scheduleMicrotask(() {
+            scheduled = false;
+            if (!ctrl.isClosed) {
+              ctrl.add(combine(lastA, lastB));
+            }
+          });
+        }
       }
     }
 
@@ -2347,6 +2379,84 @@ class SupabaseDatabaseService implements DatabaseService {
   @override
   Future<void> deleteLabRequest(String requestId) async {
     await _db.from('actions').delete().eq('id', requestId);
+  }
+
+  // ===========================================================================
+  // Lab Catalog & Results
+  // ===========================================================================
+
+  @override
+  Stream<List<LabTest>> getLabCatalogStream({bool activeOnly = true}) {
+    return _db.from('lab_tests').stream(primaryKey: ['id']).asyncMap((_) async {
+      return getLabCatalog(activeOnly: activeOnly);
+    });
+  }
+
+  @override
+  Future<List<LabTest>> getLabCatalog({bool activeOnly = true}) async {
+    var query = _db.from('lab_tests').select('*, lab_test_components(*)');
+    if (activeOnly) {
+      query = query.eq('is_active', true);
+    }
+    final rows = await query.order('sort_order', ascending: true);
+    return rows.map<LabTest>((r) {
+      final rawComponents = (r['lab_test_components'] as List?) ?? [];
+      final components = rawComponents
+          .map((c) => LabTestComponent.fromMap(Map<String, dynamic>.from(c)))
+          .toList()
+        ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+      return LabTest.fromMap(Map<String, dynamic>.from(r), components: components);
+    }).toList();
+  }
+
+  @override
+  Stream<List<LabResult>> getLabResultsForActionStream(String actionId) {
+    return _db
+        .from('lab_results')
+        .stream(primaryKey: ['id'])
+        .eq('action_id', actionId)
+        .map((rows) {
+          final list = rows.map((r) => LabResult.fromMap(r)).toList();
+          list.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+          return list;
+        });
+  }
+
+  @override
+  Stream<List<LabResult>> getLabResultsForPatientStream(String patientId) {
+    return _db
+        .from('lab_results')
+        .stream(primaryKey: ['id'])
+        .eq('patient_id', patientId)
+        .map((rows) {
+          final list = rows.map((r) => LabResult.fromMap(r)).toList();
+          list.sort((a, b) => b.reportedAt.compareTo(a.reportedAt));
+          return list;
+        });
+  }
+
+  @override
+  Future<void> saveLabResults({
+    required String actionId,
+    required List<LabResult> results,
+    String? technicianNotes,
+  }) async {
+    if (results.isEmpty) return;
+    final rows = results.map((r) => r.toMap()).toList();
+    await _db.from('lab_results').upsert(rows, onConflict: 'id');
+
+    final updatePayload = <String, dynamic>{
+      'status': 'completed',
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    };
+    if (technicianNotes != null) {
+      final existing = await _db.from('actions').select('details').eq('id', actionId).maybeSingle();
+      final details = Map<String, dynamic>.from(existing?['details'] ?? {});
+      details['technicianNotes'] = technicianNotes;
+      details['completedAt'] = DateTime.now().toUtc().toIso8601String();
+      updatePayload['details'] = details;
+    }
+    await _db.from('actions').update(updatePayload).eq('id', actionId);
   }
 
   // ===========================================================================

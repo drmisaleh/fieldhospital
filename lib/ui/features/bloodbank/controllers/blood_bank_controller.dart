@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 
 import '../../../../data/models/blood_donor.dart';
@@ -28,12 +30,45 @@ class BloodBankController extends GetxController {
   /// knows stock moved without being asked to acknowledge anything.
   final RxInt lastSweepCount = 0.obs;
 
+  StreamSubscription<List<BloodUnit>>? _unitsSub;
+  StreamSubscription<List<BloodDonor>>? _donorsSub;
+  bool _streamsBound = false;
+
   @override
   void onInit() {
     super.onInit();
-    units.bindStream(_db.getBloodUnitsStream());
-    donors.bindStream(_db.getBloodDonorsStream());
+    bindStreams();
     sweepExpired();
+  }
+
+  /// Binds the blood units and walking donor panel streams idempotently.
+  void bindStreams() {
+    if (_streamsBound) return;
+    _streamsBound = true;
+
+    _unitsSub?.cancel();
+    _donorsSub?.cancel();
+
+    _unitsSub = _db.getBloodUnitsStream().listen(
+      units.assignAll,
+      onError: (Object e, StackTrace s) {
+        debugPrint('BloodBankController: units stream error: $e');
+      },
+    );
+
+    _donorsSub = _db.getBloodDonorsStream().listen(
+      donors.assignAll,
+      onError: (Object e, StackTrace s) {
+        debugPrint('BloodBankController: donors stream error: $e');
+      },
+    );
+  }
+
+  @override
+  void onClose() {
+    _unitsSub?.cancel();
+    _donorsSub?.cancel();
+    super.onClose();
   }
 
   /// Discards everything past its use-by. Safe to call repeatedly: a unit

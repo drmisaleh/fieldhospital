@@ -9,6 +9,8 @@ import '../../dashboard/controllers/dashboard_controller.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/clinical_action_models.dart';
+import '../../../../data/models/lab_models.dart';
+import '../../../../data/services/service_provider.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../../../widgets/attachment_section.dart';
@@ -35,6 +37,9 @@ class _LabFormViewState extends State<LabFormView> {
   final Map<String, TextEditingController> testValueCtrls = {};
   final Map<String, TextEditingController> cbcCtrls = {};
   final Map<String, TextEditingController> lyteCtrls = {};
+
+  List<LabTest> _catalog = [];
+  bool _isLoadingCatalog = true;
 
   List<String> attachments = [];
   bool isInitialized = false;
@@ -300,8 +305,53 @@ class _LabFormViewState extends State<LabFormView> {
         }
       }
 
+      _loadCatalog();
+      if (existingRequest != null) {
+        _loadExistingResults(existingRequest!.id);
+      }
+
       isInitialized = true;
     }
+  }
+
+  Future<void> _loadCatalog() async {
+    try {
+      final items = await ServiceProvider.to.db.getLabCatalog(activeOnly: true);
+      if (mounted) {
+        setState(() {
+          _catalog = items;
+          _isLoadingCatalog = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _isLoadingCatalog = false);
+      }
+    }
+  }
+
+  Future<void> _loadExistingResults(String actionId) async {
+    try {
+      final results = await ServiceProvider.to.db.getLabResultsForActionStream(actionId).first;
+      if (mounted && results.isNotEmpty) {
+        setState(() {
+          for (final res in results) {
+            final code = res.componentCode.toLowerCase();
+            final isCbcParam = ['wbc', 'rbc', 'hb', 'hct', 'mcv', 'mch', 'mchc', 'plt', 'neuts', 'lymps', 'monos', 'eos', 'basos'].contains(code);
+            if (isCbcParam) {
+              for (final t in existingRequest?.tests ?? ['CBC']) {
+                if (t.toLowerCase().contains('cbc')) {
+                  _getCbcCtrl(t, code).text = res.textValue;
+                }
+              }
+            } else {
+              testValueCtrls.putIfAbsent(res.componentName, () => TextEditingController()).text = res.textValue;
+              testValueCtrls.putIfAbsent(res.componentCode, () => TextEditingController()).text = res.textValue;
+            }
+          }
+        });
+      }
+    } catch (_) {}
   }
 
   @override
@@ -412,6 +462,82 @@ class _LabFormViewState extends State<LabFormView> {
         if (detectedBloodGroup != null && detectedBloodGroup != patient.bloodGroup) {
           final updatedPatient = patient.copyWith(bloodGroup: detectedBloodGroup);
           await patientCtrl.updatePatient(updatedPatient);
+        }
+
+        // Save to normalized lab_results table
+        final List<LabResult> structuredResults = [];
+        final saveTime = DateTime.now();
+
+        for (final orderedTest in existingRequest!.tests) {
+          final catalogMatch = _catalog.firstWhereOrNull(
+            (c) =>
+                c.code.toLowerCase() == orderedTest.toLowerCase() ||
+                c.name.toLowerCase() == orderedTest.toLowerCase() ||
+                orderedTest.toLowerCase().contains(c.code.toLowerCase()),
+          );
+          if (catalogMatch != null && catalogMatch.components.isNotEmpty) {
+            for (final comp in catalogMatch.components) {
+              String? val;
+              if (catalogMatch.code == 'CBC') {
+                val = _getCbcCtrl(orderedTest, comp.code).text.trim();
+                if (val.isEmpty) {
+                  val = _getCbcCtrl('CBC', comp.code).text.trim();
+                }
+              }
+              val ??= testValueCtrls['${orderedTest}_${comp.code}']?.text.trim();
+              if (val != null && val.isNotEmpty && val != 'N/A' && val != 'NA') {
+                final numVal = double.tryParse(val);
+                structuredResults.add(LabResult(
+                  id: 'res_${saveTime.microsecondsSinceEpoch}_${comp.code}',
+                  actionId: existingRequest!.id,
+                  patientId: encounter.patientId,
+                  encounterId: encounter.id,
+                  componentId: comp.id,
+                  componentCode: comp.code,
+                  componentName: comp.name,
+                  unit: comp.unit,
+                  numericValue: numVal,
+                  textValue: val,
+                  refRangeLow: comp.refRangeLow,
+                  refRangeHigh: comp.refRangeHigh,
+                  refRangeText: comp.displayRefRange,
+                  flag: comp.evaluateFlag(numVal, gender: patient.gender.name),
+                  technicianNotes: notes.isNotEmpty ? notes : null,
+                  reportedAt: saveTime,
+                  createdAt: saveTime,
+                ));
+              }
+            }
+          } else {
+            final val = testValueCtrls[orderedTest]?.text.trim() ?? '';
+            if (val.isNotEmpty && val != 'N/A') {
+              final numVal = double.tryParse(val);
+              structuredResults.add(LabResult(
+                id: 'res_${saveTime.microsecondsSinceEpoch}_${orderedTest.hashCode}',
+                actionId: existingRequest!.id,
+                patientId: encounter.patientId,
+                encounterId: encounter.id,
+                componentCode: orderedTest.toLowerCase().replaceAll(' ', '_'),
+                componentName: orderedTest,
+                numericValue: numVal,
+                textValue: val,
+                flag: LabResultFlag.normal,
+                technicianNotes: notes.isNotEmpty ? notes : null,
+                reportedAt: saveTime,
+                createdAt: saveTime,
+              ));
+            }
+          }
+        }
+
+        if (structuredResults.isNotEmpty) {
+          try {
+            await ServiceProvider.to.db.saveLabResults(
+              actionId: existingRequest!.id,
+              results: structuredResults,
+              technicianNotes: notes.isNotEmpty ? notes : null,
+            );
+          } catch (_) {}
         }
 
         final updatedReq = LabActionOrder(
@@ -603,50 +729,144 @@ class _LabFormViewState extends State<LabFormView> {
                               ),
                             ),
                             const Divider(height: 24),
-                            ...labCategories.entries.map((entry) {
-                              final categoryName = entry.key;
-                              final tests = entry.value;
+                            if (_isLoadingCatalog)
+                              const Padding(
+                                padding: EdgeInsets.all(16.0),
+                                child: Center(
+                                  child: SizedBox(
+                                    width: 24,
+                                    height: 24,
+                                    child: CircularProgressIndicator(strokeWidth: 2),
+                                  ),
+                                ),
+                              )
+                            else if (_catalog.isNotEmpty)
+                              ...() {
+                                final grouped = <String, List<LabTest>>{};
+                                for (final t in _catalog) {
+                                  grouped.putIfAbsent(t.category, () => []).add(t);
+                                }
+                                return grouped.entries.map((entry) {
+                                  final categoryName = entry.key;
+                                  final tests = entry.value;
 
-                              return Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Padding(
-                                    padding: const EdgeInsets.only(top: 12, bottom: 6),
-                                    child: Text(
-                                      categoryName,
-                                      style: const TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.bold,
-                                        color: Color(0xFF0D9488),
+                                  return Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 12, bottom: 6),
+                                        child: Text(
+                                          categoryName,
+                                          style: const TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.bold,
+                                            color: Color(0xFF0D9488),
+                                          ),
+                                        ),
+                                      ),
+                                      Wrap(
+                                        spacing: 8,
+                                        runSpacing: 8,
+                                        children: tests.map((test) {
+                                          return Obx(() {
+                                            final isChecked = selectedTests.contains(test.code) ||
+                                                selectedTests.contains(test.name);
+                                            return FilterChip(
+                                              avatar: test.isSendOut
+                                                  ? const Icon(LucideIcons.truck, size: 13, color: Color(0xFFD97706))
+                                                  : null,
+                                              label: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Text(test.name, style: const TextStyle(fontSize: 12)),
+                                                  if (test.isSendOut) ...[
+                                                    const SizedBox(width: 5),
+                                                    Container(
+                                                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                                      decoration: BoxDecoration(
+                                                        color: const Color(0xFFD97706).withValues(alpha: 0.15),
+                                                        borderRadius: BorderRadius.circular(4),
+                                                        border: Border.all(
+                                                          color: const Color(0xFFD97706).withValues(alpha: 0.4),
+                                                        ),
+                                                      ),
+                                                      child: const Text(
+                                                        'Send-Out',
+                                                        style: TextStyle(
+                                                          fontSize: 9,
+                                                          fontWeight: FontWeight.bold,
+                                                          color: Color(0xFFD97706),
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ],
+                                              ),
+                                              selected: isChecked,
+                                              selectedColor: const Color(0xFF0D9488).withValues(alpha: 0.2),
+                                              checkmarkColor: const Color(0xFF0D9488),
+                                              onSelected: (val) {
+                                                if (val) {
+                                                  selectedTests.add(test.code);
+                                                } else {
+                                                  selectedTests.remove(test.code);
+                                                  selectedTests.remove(test.name);
+                                                }
+                                              },
+                                            );
+                                          });
+                                        }).toList(),
+                                      ),
+                                      const SizedBox(height: 8),
+                                    ],
+                                  );
+                                });
+                              }()
+                            else
+                              ...labCategories.entries.map((entry) {
+                                final categoryName = entry.key;
+                                final tests = entry.value;
+
+                                return Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 12, bottom: 6),
+                                      child: Text(
+                                        categoryName,
+                                        style: const TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.bold,
+                                          color: Color(0xFF0D9488),
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                  Wrap(
-                                    spacing: 8,
-                                    runSpacing: 8,
-                                    children: tests.map((test) {
-                                      return Obx(() {
-                                        final isChecked = selectedTests.contains(test);
-                                        return FilterChip(
-                                          label: Text(test, style: const TextStyle(fontSize: 12)),
-                                          selected: isChecked,
-                                          selectedColor: const Color(0xFF0D9488).withValues(alpha: 0.2),
-                                          checkmarkColor: const Color(0xFF0D9488),
-                                          onSelected: (val) {
-                                            if (val) {
-                                              selectedTests.add(test);
-                                            } else {
-                                              selectedTests.remove(test);
-                                            }
-                                          },
-                                        );
-                                      });
-                                    }).toList(),
-                                  ),
-                                  const SizedBox(height: 8),
-                                ],
-                              );
-                            }),
+                                    Wrap(
+                                      spacing: 8,
+                                      runSpacing: 8,
+                                      children: tests.map((test) {
+                                        return Obx(() {
+                                          final isChecked = selectedTests.contains(test);
+                                          return FilterChip(
+                                            label: Text(test, style: const TextStyle(fontSize: 12)),
+                                            selected: isChecked,
+                                            selectedColor: const Color(0xFF0D9488).withValues(alpha: 0.2),
+                                            checkmarkColor: const Color(0xFF0D9488),
+                                            onSelected: (val) {
+                                              if (val) {
+                                                selectedTests.add(test);
+                                              } else {
+                                                selectedTests.remove(test);
+                                              }
+                                            },
+                                          );
+                                        });
+                                      }).toList(),
+                                    ),
+                                    const SizedBox(height: 8),
+                                  ],
+                                );
+                              }),
                             const SizedBox(height: 16),
                             TextField(
                               controller: customTestCtrl,

@@ -27,6 +27,7 @@ import '../models/blood_unit.dart';
 import '../models/blood_compatibility.dart';
 import '../models/blood_donor.dart';
 import '../models/lab_worklist.dart';
+import '../models/lab_models.dart';
 import '../models/roster_models.dart';
 import '../models/user_profile.dart';
 import '../models/roster_board.dart';
@@ -595,6 +596,17 @@ abstract class DatabaseService {
   Future<void> updateLabRequest(LabActionOrder request);
   Future<void> deleteLabRequest(String requestId);
 
+  // Lab Catalog & Results
+  Stream<List<LabTest>> getLabCatalogStream({bool activeOnly = true});
+  Future<List<LabTest>> getLabCatalog({bool activeOnly = true});
+  Stream<List<LabResult>> getLabResultsForActionStream(String actionId);
+  Stream<List<LabResult>> getLabResultsForPatientStream(String patientId);
+  Future<void> saveLabResults({
+    required String actionId,
+    required List<LabResult> results,
+    String? technicianNotes,
+  });
+
   // Radiology Requests
   Stream<List<RadiologyActionOrder>> getAllRadiologyRequestsStream();
   Stream<List<RadiologyActionOrder>> getRadiologyRequestsForEncounterStream(
@@ -935,6 +947,8 @@ class MockDatabaseService implements DatabaseService {
   final RxList<StockRequisition> _stockRequisitions = <StockRequisition>[].obs;
   final RxList<StockRequisitionLine> _stockRequisitionLines = <StockRequisitionLine>[].obs;
   final RxList<LabActionOrder> _labRequests = <LabActionOrder>[].obs;
+  final RxList<LabTest> _labCatalog = <LabTest>[].obs;
+  final RxList<LabResult> _labResults = <LabResult>[].obs;
   final RxList<RadiologyActionOrder> _radiologyRequests =
       <RadiologyActionOrder>[].obs;
   final RxList<AnthropometricMeasurement> _anthropometrics =
@@ -985,6 +999,137 @@ class MockDatabaseService implements DatabaseService {
       DrugProduct(id: 'dp_5', genericName: 'Tranexamic acid', form: DrugForm.injection,
           strength: '100 mg/mL (10 mL)', doseUnit: 'g', routes: const ['IV'], dispensingUnit: 'ampoule',
           storage: DrugStorage.room, sortOrder: 500, createdAt: DateTime(2026, 1, 1)),
+    ]);
+
+    _labCatalog.assignAll([
+      const LabTest(
+        id: 'lt_cbc',
+        code: 'CBC',
+        name: 'Complete Blood Count (CBC)',
+        category: 'Hematology',
+        subcategory: 'CBC',
+        specimenType: 'EDTA Whole Blood',
+        isActive: true,
+        processingLocation: LabProcessingType.inHouse,
+        isPanel: true,
+        sortOrder: 10,
+        components: [
+          LabTestComponent(
+            id: 'cmp_hb',
+            labTestId: 'lt_cbc',
+            code: 'hb',
+            name: 'Hemoglobin (Hb)',
+            unit: 'g/dL',
+            refRangeLow: 12.0,
+            refRangeHigh: 17.5,
+            refMaleLow: 13.5,
+            refMaleHigh: 17.5,
+            refFemaleLow: 12.0,
+            refFemaleHigh: 15.5,
+            criticalLow: 7.0,
+            criticalHigh: 20.0,
+            sortOrder: 1,
+          ),
+          LabTestComponent(
+            id: 'cmp_wbc',
+            labTestId: 'lt_cbc',
+            code: 'wbc',
+            name: 'White Blood Cells (WBC)',
+            unit: '10³/µL',
+            refRangeLow: 4.5,
+            refRangeHigh: 11.0,
+            criticalLow: 2.0,
+            criticalHigh: 30.0,
+            sortOrder: 2,
+          ),
+          LabTestComponent(
+            id: 'cmp_rbc',
+            labTestId: 'lt_cbc',
+            code: 'rbc',
+            name: 'Red Blood Cells (RBC)',
+            unit: '10⁶/µL',
+            refRangeLow: 4.2,
+            refRangeHigh: 5.9,
+            sortOrder: 3,
+          ),
+          LabTestComponent(
+            id: 'cmp_hct',
+            labTestId: 'lt_cbc',
+            code: 'hct',
+            name: 'Hematocrit (Hct)',
+            unit: '%',
+            refRangeLow: 37.0,
+            refRangeHigh: 52.0,
+            criticalLow: 20.0,
+            criticalHigh: 60.0,
+            sortOrder: 4,
+          ),
+          LabTestComponent(
+            id: 'cmp_plt',
+            labTestId: 'lt_cbc',
+            code: 'plt',
+            name: 'Platelets (PLT)',
+            unit: '10³/µL',
+            refRangeLow: 150.0,
+            refRangeHigh: 450.0,
+            criticalLow: 50.0,
+            criticalHigh: 1000.0,
+            sortOrder: 5,
+          ),
+        ],
+      ),
+      const LabTest(
+        id: 'lt_lytes',
+        code: 'LYTES',
+        name: 'Electrolytes Panel',
+        category: 'Electrolytes',
+        subcategory: 'Electrolytes',
+        specimenType: 'Serum / Plasma',
+        isActive: true,
+        processingLocation: LabProcessingType.inHouse,
+        isPanel: true,
+        sortOrder: 20,
+        components: [
+          LabTestComponent(
+            id: 'cmp_na',
+            labTestId: 'lt_lytes',
+            code: 'na',
+            name: 'Sodium (Na+)',
+            unit: 'mmol/L',
+            refRangeLow: 135.0,
+            refRangeHigh: 145.0,
+            criticalLow: 120.0,
+            criticalHigh: 160.0,
+            sortOrder: 1,
+          ),
+          LabTestComponent(
+            id: 'cmp_k',
+            labTestId: 'lt_lytes',
+            code: 'k',
+            name: 'Potassium (K+)',
+            unit: 'mmol/L',
+            refRangeLow: 3.5,
+            refRangeHigh: 5.0,
+            criticalLow: 2.8,
+            criticalHigh: 6.2,
+            decimalPlaces: 2,
+            sortOrder: 2,
+          ),
+        ],
+      ),
+      const LabTest(
+        id: 'lt_bcx',
+        code: 'BCX_EXT',
+        name: 'Blood Culture & Sensitivity (Send-Out)',
+        category: 'Microbiology',
+        subcategory: 'Bacteriology',
+        specimenType: 'Blood Culture Bottles',
+        isActive: true,
+        processingLocation: LabProcessingType.sendOut,
+        sendOutFacility: 'ICRC Regional Reference Lab',
+        turnaroundHours: 72,
+        sortOrder: 30,
+      ),
     ]);
 
     final now = DateTime.now();
@@ -3733,6 +3878,65 @@ class MockDatabaseService implements DatabaseService {
   Future<void> deleteLabRequest(String requestId) async {
     await Future.delayed(const Duration(milliseconds: 300));
     _labRequests.removeWhere((r) => r.id == requestId);
+  }
+
+  // Lab Catalog & Results
+  @override
+  Stream<List<LabTest>> getLabCatalogStream({bool activeOnly = true}) async* {
+    List<LabTest> filter() =>
+        activeOnly ? _labCatalog.where((t) => t.isActive).toList() : _labCatalog.toList();
+    yield filter();
+    await for (final _ in _labCatalog.stream) {
+      yield filter();
+    }
+  }
+
+  @override
+  Future<List<LabTest>> getLabCatalog({bool activeOnly = true}) async {
+    return activeOnly ? _labCatalog.where((t) => t.isActive).toList() : _labCatalog.toList();
+  }
+
+  @override
+  Stream<List<LabResult>> getLabResultsForActionStream(String actionId) async* {
+    List<LabResult> filter() =>
+        _labResults.where((r) => r.actionId == actionId).toList();
+    yield filter();
+    await for (final _ in _labResults.stream) {
+      yield filter();
+    }
+  }
+
+  @override
+  Stream<List<LabResult>> getLabResultsForPatientStream(String patientId) async* {
+    List<LabResult> filter() =>
+        _labResults.where((r) => r.patientId == patientId).toList()
+          ..sort((a, b) => b.reportedAt.compareTo(a.reportedAt));
+    yield filter();
+    await for (final _ in _labResults.stream) {
+      yield filter();
+    }
+  }
+
+  @override
+  Future<void> saveLabResults({
+    required String actionId,
+    required List<LabResult> results,
+    String? technicianNotes,
+  }) async {
+    await Future.delayed(const Duration(milliseconds: 200));
+    _labResults.removeWhere((r) => r.actionId == actionId);
+    _labResults.addAll(results);
+    _labResults.refresh();
+
+    final idx = _labRequests.indexWhere((r) => r.id == actionId);
+    if (idx != -1) {
+      _labRequests[idx] = _labRequests[idx].copyWith(
+        status: 'completed',
+        completedAt: DateTime.now(),
+        technicianNotes: technicianNotes,
+      );
+      _labRequests.refresh();
+    }
   }
 
   // Radiology Requests

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
@@ -17,6 +18,11 @@ class DashboardController extends GetxController {
   final RxList<RadiologyActionOrder> allRadiologyRequests = <RadiologyActionOrder>[].obs;
   final RxInt currentTabIndex = 0.obs;
   final RxBool isSidebarCollapsed = false.obs;
+
+  StreamSubscription<List<ClinicalService>>? _encountersSub;
+  StreamSubscription<List<LabActionOrder>>? _labSub;
+  StreamSubscription<List<RadiologyActionOrder>>? _radiologySub;
+  StreamSubscription<dynamic>? _authSub;
 
   // Preserved portal state across navigation
   DateTime erSelectedDate = DateTime.now();
@@ -64,9 +70,14 @@ class DashboardController extends GetxController {
     if (authService.currentUser != null) {
       _bindDataStreams();
     }
-    authService.onAuthStateChanged.listen((user) {
-      if (user != null && !_streamsBound) {
-        _bindDataStreams();
+    _authSub = authService.onAuthStateChanged.listen((user) {
+      if (user != null) {
+        if (!_streamsBound) _bindDataStreams();
+      } else {
+        _unbindDataStreams();
+        allEncounters.clear();
+        allLabRequests.clear();
+        allRadiologyRequests.clear();
       }
     });
 
@@ -74,10 +85,46 @@ class DashboardController extends GetxController {
   }
 
   void _bindDataStreams() {
+    _unbindDataStreams();
     _streamsBound = true;
-    allEncounters.bindStream(_db.getAllEncountersStream());
-    allLabRequests.bindStream(_db.getAllLabRequestsStream());
-    allRadiologyRequests.bindStream(_db.getAllRadiologyRequestsStream());
+
+    _encountersSub = _db.getAllEncountersStream().listen(
+      allEncounters.assignAll,
+      onError: (Object e, StackTrace s) {
+        debugPrint('DashboardController: encounters stream error: $e');
+      },
+    );
+
+    _labSub = _db.getAllLabRequestsStream().listen(
+      allLabRequests.assignAll,
+      onError: (Object e, StackTrace s) {
+        debugPrint('DashboardController: lab requests stream error: $e');
+      },
+    );
+
+    _radiologySub = _db.getAllRadiologyRequestsStream().listen(
+      allRadiologyRequests.assignAll,
+      onError: (Object e, StackTrace s) {
+        debugPrint('DashboardController: radiology requests stream error: $e');
+      },
+    );
+  }
+
+  void _unbindDataStreams() {
+    _encountersSub?.cancel();
+    _labSub?.cancel();
+    _radiologySub?.cancel();
+    _encountersSub = null;
+    _labSub = null;
+    _radiologySub = null;
+    _streamsBound = false;
+  }
+
+  @override
+  void onClose() {
+    _unbindDataStreams();
+    _authSub?.cancel();
+    super.onClose();
   }
 
   void _recalculateStats() {

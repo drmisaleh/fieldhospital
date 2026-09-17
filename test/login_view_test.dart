@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:icrc_fieldhospital/data/repositories/auth_repository.dart';
@@ -173,5 +174,70 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Field EMR Support'), findsNothing);
+  });
+
+  testWidgets('Pressing Tab cycles focus between email, password, and submit button', (tester) async {
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(
+      const GetMaterialApp(
+        home: LoginView(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final emailField = find.byType(TextFormField).first;
+    final submitButton = find.widgetWithText(ElevatedButton, 'Access Clinician Workspace');
+
+    // Focus email field
+    await tester.tap(emailField);
+    await tester.pumpAndSettle();
+
+    final emailNode = tester.widget<TextField>(find.byType(TextField).first).focusNode!;
+    final passwordNode = tester.widget<TextField>(find.byType(TextField).last).focusNode!;
+    final submitNode = tester.widget<ElevatedButton>(submitButton).focusNode!;
+
+    expect(emailNode.hasFocus, isTrue);
+    expect(passwordNode.hasFocus, isFalse);
+    expect(submitNode.hasFocus, isFalse);
+
+    // Press Tab -> moves to password
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+
+    expect(emailNode.hasFocus, isFalse);
+    expect(passwordNode.hasFocus, isTrue);
+    expect(submitNode.hasFocus, isFalse);
+
+    // Press Tab -> moves to submit button
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+
+    expect(emailNode.hasFocus, isFalse);
+    expect(passwordNode.hasFocus, isFalse);
+    expect(submitNode.hasFocus, isTrue);
+
+    // Press Tab -> cycles back to email
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+
+    expect(emailNode.hasFocus, isTrue);
+    expect(passwordNode.hasFocus, isFalse);
+    expect(submitNode.hasFocus, isFalse);
+
+    // Press Shift+Tab -> cycles in reverse to submit button
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.pumpAndSettle();
+
+    expect(emailNode.hasFocus, isFalse);
+    expect(passwordNode.hasFocus, isFalse);
+    expect(submitNode.hasFocus, isTrue);
   });
 }
