@@ -147,12 +147,18 @@ class _MciEncounterResuscitationTabState
             Text('Anatomical Injury Map'),
           ],
         ),
+        // The selector is taller than a fixed 600dp box once both figures,
+        // the finding picker and the recorded-injury chips are showing, so
+        // let it scroll instead. AlertDialog bounds the content's height,
+        // and the tight width keeps the dialog's intrinsic-width pass from
+        // descending into the selector's LayoutBuilders.
         content: SizedBox(
           width: 550,
-          height: 600,
-          child: AnatomicalInjurySelector(
-            initialInjuries: temp,
-            onChanged: (list) => temp = list,
+          child: SingleChildScrollView(
+            child: AnatomicalInjurySelector(
+              initialInjuries: temp,
+              onChanged: (list) => temp = list,
+            ),
           ),
         ),
         actions: [

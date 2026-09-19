@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import '../../../../data/models/mci_intake.dart';
 import 'body_map_painter.dart';
@@ -22,6 +24,15 @@ class _AnatomicalInjurySelectorState extends State<AnatomicalInjurySelector> {
   String? _selectedRegion;
   bool _selectedIsPosterior = false;
 
+  /// The exact list instance handed to [widget.onChanged] most recently.
+  /// The parent stores it and passes it straight back as [initialInjuries],
+  /// so identity is what distinguishes that echo from a genuine reset.
+  List<AnatomicalInjury>? _lastEmitted;
+
+  /// Widest the logical 200x460 figure is drawn; beyond this the pair of
+  /// maps dominates the layout without adding precision.
+  static const double _maxFigureWidth = 240;
+
   static const List<String> _quickFindings = [
     'Tourniquet Applied',
     'Penetrating Fragment',
@@ -36,6 +47,32 @@ class _AnatomicalInjurySelectorState extends State<AnatomicalInjurySelector> {
   void initState() {
     super.initState();
     _injuries = List.from(widget.initialInjuries);
+  }
+
+  @override
+  void didUpdateWidget(covariant AnatomicalInjurySelector oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // The intake panel clears its injury list between casualties. Without
+    // this the element is reused and the previous patient's injuries stay
+    // on screen and in state.
+    final incoming = widget.initialInjuries;
+    if (identical(incoming, oldWidget.initialInjuries) ||
+        identical(incoming, _lastEmitted)) {
+      return;
+    }
+    setState(() {
+      _injuries = List.from(incoming);
+      _selectedRegion = null;
+      _selectedIsPosterior = false;
+    });
+  }
+
+  void _emit() {
+    // Emit a snapshot rather than the mutable internal list, so the parent
+    // can never observe it changing underneath them.
+    final snapshot = List<AnatomicalInjury>.unmodifiable(_injuries);
+    _lastEmitted = snapshot;
+    widget.onChanged(snapshot);
   }
 
   Map<String, List<AnatomicalInjury>> _byRegion(bool isPosterior) {
@@ -70,15 +107,20 @@ class _AnatomicalInjurySelectorState extends State<AnatomicalInjurySelector> {
       ));
       _selectedRegion = null;
     });
-    widget.onChanged(_injuries);
+    _emit();
   }
 
   void _removeInjury(int index) {
     setState(() => _injuries.removeAt(index));
-    widget.onChanged(_injuries);
+    _emit();
   }
 
-  Widget _buildMap(bool isPosterior) {
+  Widget _buildMap(bool isPosterior, double width) {
+    // One uniform scale for the logical 200x460 figure. The SizedBox below
+    // pins the painted size to match, so _onMapTap's inverse is exact even
+    // when an ancestor would otherwise squeeze the height.
+    final scale = width / BodyMapPainter.logicalSize.width;
+    final height = BodyMapPainter.logicalSize.height * scale;
     return Column(
       children: [
         Text(
@@ -90,18 +132,27 @@ class _AnatomicalInjurySelectorState extends State<AnatomicalInjurySelector> {
             color: Colors.blueGrey.shade800,
           ),
         ),
+        const SizedBox(height: 2),
+        Text(
+          isPosterior
+              ? 'as if standing behind the patient'
+              : 'as if facing the patient',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 10,
+            fontStyle: FontStyle.italic,
+            color: Colors.blueGrey.shade500,
+          ),
+        ),
         const SizedBox(height: 6),
-        LayoutBuilder(builder: (context, constraints) {
-          // Scale the logical 200x460 figure to the available width.
-          final scale = constraints.maxWidth / BodyMapPainter.logicalSize.width;
-          return GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTapUp: (d) => _onMapTap(d.localPosition, isPosterior, scale),
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapUp: (d) => _onMapTap(d.localPosition, isPosterior, scale),
+          child: SizedBox(
+            width: width,
+            height: height,
             child: CustomPaint(
-              size: Size(
-                constraints.maxWidth,
-                BodyMapPainter.logicalSize.height * scale,
-              ),
+              size: Size(width, height),
               painter: BodyMapPainter(
                 isPosterior: isPosterior,
                 injuriesByRegion: _byRegion(isPosterior),
@@ -109,8 +160,8 @@ class _AnatomicalInjurySelectorState extends State<AnatomicalInjurySelector> {
                     (_selectedIsPosterior == isPosterior) ? _selectedRegion : null,
               ),
             ),
-          );
-        }),
+          ),
+        ),
       ],
     );
   }
@@ -160,12 +211,21 @@ class _AnatomicalInjurySelectorState extends State<AnatomicalInjurySelector> {
           // Front and back body maps side by side.
           LayoutBuilder(builder: (context, constraints) {
             final isNarrow = constraints.maxWidth < 420;
-            final mapWidth = isNarrow
+            final slotWidth = isNarrow
                 ? constraints.maxWidth
                 : (constraints.maxWidth - 24) / 2;
+            // The figure is 2.3x taller than it is wide, so an uncapped width
+            // makes a pair that overflows its dialog or dwarfs the form.
+            final figureWidth = math.min(slotWidth, _maxFigureWidth);
             final maps = [
-              SizedBox(width: mapWidth, child: _buildMap(false)),
-              SizedBox(width: mapWidth, child: _buildMap(true)),
+              SizedBox(
+                width: slotWidth,
+                child: Center(child: _buildMap(false, figureWidth)),
+              ),
+              SizedBox(
+                width: slotWidth,
+                child: Center(child: _buildMap(true, figureWidth)),
+              ),
             ];
             if (isNarrow) {
               return Column(
