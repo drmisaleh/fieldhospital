@@ -48,6 +48,10 @@ import '../models/blood_unit.dart';
 import '../models/blood_compatibility.dart';
 import '../models/blood_donor.dart';
 import '../models/lab_worklist.dart';
+import '../models/mci_event.dart';
+import '../models/mci_incident.dart';
+import '../models/mci_intake.dart';
+import '../models/triage_event.dart';
 
 class ServiceProvider extends GetxController {
   final RxBool isMockMode = false.obs;
@@ -1609,6 +1613,100 @@ class DelegatingDatabaseService implements DatabaseService {
         shiftId: shiftId,
         assignmentId: assignmentId,
         limit: limit,
+      );
+
+  // --- Mass Casualty Incident (MCI Mode) -----------------------------------
+  @override
+  Stream<MciIncident?> getLiveMciIncidentStream() =>
+      _sp.db.getLiveMciIncidentStream();
+
+  @override
+  Stream<List<MciIncident>> getAllMciIncidentsStream() =>
+      _sp.db.getAllMciIncidentsStream();
+
+  @override
+  Stream<List<ClinicalService>> getIncidentEncountersStream(
+          String incidentId) =>
+      _sp.db.getIncidentEncountersStream(incidentId);
+
+  @override
+  Stream<List<MciEvent>> getMciEventsStream(String mciIncidentId) =>
+      _sp.db.getMciEventsStream(mciIncidentId);
+
+  @override
+  Future<String> addMciEvent({
+    required String name,
+    String incidentType = 'other',
+    String? notes,
+  }) =>
+      _sp.db.addMciEvent(
+        name: name,
+        incidentType: incidentType,
+        notes: notes,
+      );
+
+  @override
+  Future<String> declareMciIncident({
+    required String name,
+    String incidentType = 'other',
+    String? notes,
+    String? tagPrefix,
+    List<Map<String, dynamic>>? events,
+  }) =>
+      _sp.db.declareMciIncident(
+        name: name,
+        incidentType: incidentType,
+        notes: notes,
+        tagPrefix: tagPrefix,
+        events: events,
+      );
+
+  @override
+  Future<void> standDownMciIncident(String incidentId) =>
+      _sp.db.standDownMciIncident(incidentId);
+
+  @override
+  Future<MciIntakeResult> rapidIntake(MciIntakeDraft draft) =>
+      _sp.db.rapidIntake(draft);
+
+  @override
+  Stream<List<TriageEvent>> getTriageEventsStream(String encounterId) =>
+      _sp.db.getTriageEventsStream(encounterId);
+
+  @override
+  Future<void> retriageEncounter({
+    required String encounterId,
+    required ErTriageLevel newLevel,
+    String? reason,
+  }) =>
+      _sp.db.retriageEncounter(
+        encounterId: encounterId,
+        newLevel: newLevel,
+        reason: reason,
+      );
+
+  @override
+  Future<Map<String, dynamic>> mergeMciPatient({
+    required String sourcePatientId,
+    required String targetPatientId,
+    String? notes,
+  }) =>
+      _sp.db.mergeMciPatient(
+        sourcePatientId: sourcePatientId,
+        targetPatientId: targetPatientId,
+        notes: notes,
+      );
+
+  @override
+  Future<Map<String, dynamic>> enrollEncounterInMci({
+    required String encounterId,
+    String? incidentId,
+    String? tag,
+  }) =>
+      _sp.db.enrollEncounterInMci(
+        encounterId: encounterId,
+        incidentId: incidentId,
+        tag: tag,
       );
 }
 

@@ -256,8 +256,8 @@ class LocationSubject {
           encounterId == null) {
         encounterId = _nonEmpty(segments[i + 1]);
       }
-      // `/er-portal/:encounterId/...`
-      if (seg == 'er-portal' && encounterId == null) {
+      // `/er-portal/:encounterId/...` and `/mci-portal/:encounterId/...`
+      if ((seg == 'er-portal' || seg == 'mci-portal') && encounterId == null) {
         encounterId = _nonEmpty(segments[i + 1]);
       }
     }

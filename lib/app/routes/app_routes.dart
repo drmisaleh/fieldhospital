@@ -24,4 +24,5 @@ abstract class Routes {
   static const CLINICAL_ENTRY_FORM = '/clinical-entry-form';
   static const ROSTER = '/roster';
   static const ROSTER_CONFIG = '/roster-config';
+  static const MCI_PORTAL = '/mci-portal';
 }

@@ -309,6 +309,7 @@ class CommandPaletteController extends GetxController {
 
     final lower = cleanQuery.toLowerCase();
     final matchingPatients = _cachedPatients.where((p) {
+      if (p.createdViaRapidIntake) return false;
       if (cleanQuery.isEmpty) return true;
       final name = p.name.toLowerCase();
       final nationalId = p.nationalId.toLowerCase();

@@ -31,6 +31,8 @@ class AppPermissions {
   static const editEncounter = 'edit_encounter';
   static const closeEncounter = 'close_encounter';
   static const triagePatient = 'triage_patient';
+  static const declareMci = 'declare_mci';
+  static const mergePatient = 'merge_patient';
 
   // --- Measurements & Nursing Care ---
   static const recordVitals = 'record_vitals';
@@ -406,6 +408,20 @@ class AppPermissions {
       label: 'Delete Clinical Records',
       category: 'Administration & Safety',
       description: 'Administrative deletion or archiving of erroneous records',
+    ),
+
+    // Emergency & Mass Casualty
+    AppPermissionItem(
+      code: declareMci,
+      label: 'Declare / Stand Down MCI',
+      category: 'Emergency & Mass Casualty',
+      description: 'Activate hospital-wide Mass Casualty Incident mode and stand it down',
+    ),
+    AppPermissionItem(
+      code: mergePatient,
+      label: 'Merge Patient Records',
+      category: 'Emergency & Mass Casualty',
+      description: 'Reconcile and merge temporary disaster casualties into permanent patient records',
     ),
   ];
 

@@ -44,6 +44,15 @@ void main() {
       );
     });
 
+    test('builds the MCI encounter chart link with trailing slash', () {
+      expect(AppLinks.mciEncounter('e1'), equals('/mci-portal/e1/'));
+      expect(
+        AppLinks.mciEncounter('e1', tab: EncounterTab.orders),
+        equals('/mci-portal/e1/orders'),
+      );
+      expect(AppLinks.mciEncounter(null), equals(Routes.MCI_PORTAL));
+    });
+
     test('builds the canonical patient chart', () {
       expect(AppLinks.patient('p1'), equals('/patients/p1'));
       expect(AppLinks.patientTimeline('p1'), equals('/patients/p1/timeline'));
@@ -223,6 +232,19 @@ void main() {
         ).encounterId,
         equals('e1'),
       );
+    });
+
+    test('an MCI encounter link under mci-portal names the encounter', () {
+      final subject = LocationSubject.parse('/mci-portal/e1/');
+      expect(subject.encounterId, equals('e1'));
+      expect(subject.kind, equals(TabKind.encounter));
+
+      final subjectNoSlash = LocationSubject.parse('/mci-portal/e1');
+      expect(subjectNoSlash.encounterId, equals('e1'));
+      expect(subjectNoSlash.kind, equals(TabKind.encounter));
+
+      final portalSubject = LocationSubject.parse('/mci-portal');
+      expect(portalSubject, equals(LocationSubject.none));
     });
 
     test(

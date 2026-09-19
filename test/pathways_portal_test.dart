@@ -31,6 +31,11 @@ import 'package:icrc_fieldhospital/ui/features/workspace/views/workspace_shell.d
 
 final _now = DateTime(2026, 9, 16);
 
+// Each seeded patient needs an id of its own. This used to pass any id at all,
+// because the mock discarded it and generated one; it no longer does, and two
+// patients sharing an id resolve every row to whichever was added last.
+int _seedSeq = 0;
+
 Patient _patient(String id, String name) => Patient(
       id: id,
       name: name,
@@ -113,7 +118,7 @@ void main() {
     Future<String> seedPatient(WidgetTester tester, String name) async {
       late String id;
       await tester.runAsync(() async {
-        id = await db.addPatient(_patient('seed', name));
+        id = await db.addPatient(_patient('seed${_seedSeq++}', name));
       });
       return id;
     }

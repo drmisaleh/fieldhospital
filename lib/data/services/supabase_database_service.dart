@@ -46,6 +46,10 @@ import '../models/blood_compatibility.dart';
 import '../models/blood_donor.dart';
 import '../models/lab_models.dart';
 import '../models/lab_worklist.dart';
+import '../models/mci_event.dart';
+import '../models/mci_incident.dart';
+import '../models/mci_intake.dart';
+import '../models/triage_event.dart';
 
 /// Supabase/Postgres implementation of [DatabaseService].
 ///
@@ -394,7 +398,11 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Future<String> addPatient(Patient patient) async {
-    final row = _toRow(patient.toMap(), drop: {'id'});
+    final effectiveCreatedBy = patient.createdBy ?? _db.auth.currentUser?.id;
+    final patientToInsert = patient.createdBy != effectiveCreatedBy
+        ? patient.copyWith(createdBy: effectiveCreatedBy)
+        : patient;
+    final row = _toRow(patientToInsert.toMap(), drop: {'id'});
     final inserted = await _db.from('patients').insert(row).select('id').single();
     return inserted['id'] as String;
   }
@@ -4163,5 +4171,195 @@ class SupabaseDatabaseService implements DatabaseService {
               docId: r['id'] as String,
             ))
         .toList();
+  }
+
+  // ===========================================================================
+  // Mass Casualty Incident (MCI Mode)
+  // ===========================================================================
+
+  @override
+  Stream<MciIncident?> getLiveMciIncidentStream() {
+    return _db
+        .from('mci_incidents')
+        .stream(primaryKey: ['id'])
+        .map((rows) {
+          final live = rows.where((r) => r['stood_down_at'] == null).toList();
+          if (live.isEmpty) return null;
+          return MciIncident.fromMap(
+            _toModelMap(Map<String, dynamic>.from(live.first)),
+            docId: live.first['id'] as String,
+          );
+        });
+  }
+
+  @override
+  Stream<List<MciIncident>> getAllMciIncidentsStream() {
+    return _db
+        .from('mci_incidents')
+        .stream(primaryKey: ['id'])
+        .map((rows) {
+          final list = rows
+              .map((r) => MciIncident.fromMap(
+                    _toModelMap(Map<String, dynamic>.from(r)),
+                    docId: r['id'] as String,
+                  ))
+              .toList();
+          list.sort((a, b) => b.declaredAt.compareTo(a.declaredAt));
+          return list;
+        });
+  }
+
+  @override
+  Stream<List<ClinicalService>> getIncidentEncountersStream(String incidentId) {
+    return _db
+        .from('encounters')
+        .stream(primaryKey: ['id'])
+        .eq('mci_incident_id', incidentId)
+        .map((rows) => rows
+            .map((r) => ClinicalService.fromMap(
+                  _toModelMap(Map<String, dynamic>.from(r)),
+                  docId: r['id'] as String,
+                ))
+            .toList());
+  }
+
+  @override
+  Stream<List<MciEvent>> getMciEventsStream(String mciIncidentId) {
+    return _db
+        .from('mci_events')
+        .stream(primaryKey: ['id'])
+        .eq('mci_incident_id', mciIncidentId)
+        .map((rows) {
+          final list = rows
+              .map((r) => MciEvent.fromMap(
+                    _toModelMap(Map<String, dynamic>.from(r)),
+                    docId: r['id'] as String,
+                  ))
+              .toList();
+          list.sort((a, b) => a.declaredAt.compareTo(b.declaredAt));
+          return list;
+        });
+  }
+
+  @override
+  Future<String> addMciEvent({
+    required String name,
+    String incidentType = 'other',
+    String? notes,
+  }) async {
+    final res = await _db.rpc('add_mci_event', params: {
+      'p_name': name,
+      'p_incident_type': incidentType,
+      'p_notes': notes,
+    });
+    return res.toString();
+  }
+
+  @override
+  Future<String> declareMciIncident({
+    required String name,
+    String incidentType = 'other',
+    String? notes,
+    String? tagPrefix,
+    List<Map<String, dynamic>>? events,
+  }) async {
+    final res = await _db.rpc('declare_mci_incident', params: {
+      'p_name': name,
+      'p_incident_type': incidentType,
+      if (notes != null && notes.isNotEmpty) 'p_notes': notes,
+      if (tagPrefix != null && tagPrefix.trim().isNotEmpty)
+        'p_tag_prefix': tagPrefix.trim(),
+      if (events != null && events.isNotEmpty) 'p_events': events,
+    });
+    return res.toString();
+  }
+
+  @override
+  Future<void> standDownMciIncident(String incidentId) async {
+    await _db.rpc('stand_down_mci_incident', params: {
+      'p_incident_id': incidentId,
+    });
+  }
+
+  @override
+  Future<MciIntakeResult> rapidIntake(MciIntakeDraft draft) async {
+    final res = await _db.rpc('mci_rapid_intake', params: {
+      if (draft.incidentId != null) 'p_incident_id': draft.incidentId,
+      if (draft.eventId != null) 'p_event_id': draft.eventId,
+      if (draft.tag != null && draft.tag!.isNotEmpty) 'p_tag': draft.tag,
+      'p_gender': draft.gender.name,
+      'p_age_years': draft.effectiveAge,
+      if (draft.unidentifiedLabel != null)
+        'p_unidentified_label': draft.unidentifiedLabel,
+      'p_triage_level': draft.triageLevel.name,
+      if (draft.chiefComplaint != null)
+        'p_chief_complaint': draft.chiefComplaint,
+      if (draft.systolic != null) 'p_systolic': draft.systolic,
+      if (draft.diastolic != null) 'p_diastolic': draft.diastolic,
+      if (draft.heartRate != null) 'p_heart_rate': draft.heartRate,
+      if (draft.respiratoryRate != null)
+        'p_respiratory_rate': draft.respiratoryRate,
+      if (draft.spo2 != null) 'p_spo2': draft.spo2,
+      if (draft.consciousLevel != null)
+        'p_conscious_level': draft.consciousLevel,
+      if (draft.injuries.isNotEmpty) 'p_injuries': draft.injuriesSummary,
+    });
+    return MciIntakeResult.fromMap(Map<String, dynamic>.from(res as Map));
+  }
+
+  @override
+  Stream<List<TriageEvent>> getTriageEventsStream(String encounterId) {
+    return _db
+        .from('triage_events')
+        .stream(primaryKey: ['id'])
+        .eq('encounter_id', encounterId)
+        .order('recorded_at', ascending: false)
+        .map((rows) => rows
+            .map((r) => TriageEvent.fromJson(
+                  _toModelMap(Map<String, dynamic>.from(r)),
+                ))
+            .toList());
+  }
+
+  @override
+  Future<void> retriageEncounter({
+    required String encounterId,
+    required ErTriageLevel newLevel,
+    String? reason,
+  }) async {
+    await _db.rpc('retriage_encounter', params: {
+      'p_encounter_id': encounterId,
+      'p_new_level': newLevel.name,
+      if (reason != null && reason.isNotEmpty) 'p_reason': reason,
+    });
+  }
+
+  @override
+  Future<Map<String, dynamic>> mergeMciPatient({
+    required String sourcePatientId,
+    required String targetPatientId,
+    String? notes,
+  }) async {
+    final res = await _db.rpc('merge_mci_patient', params: {
+      'p_source_id': sourcePatientId,
+      'p_target_id': targetPatientId,
+      if (notes != null && notes.isNotEmpty) 'p_notes': notes,
+    });
+    return Map<String, dynamic>.from(res as Map);
+  }
+
+  @override
+  Future<Map<String, dynamic>> enrollEncounterInMci({
+    required String encounterId,
+    String? incidentId,
+    String? tag,
+  }) async {
+    final res = await _db.rpc('enroll_encounter_in_mci', params: {
+      'p_encounter_id': encounterId,
+      if (incidentId != null && incidentId.isNotEmpty)
+        'p_incident_id': incidentId,
+      if (tag != null && tag.isNotEmpty) 'p_tag': tag,
+    });
+    return Map<String, dynamic>.from(res as Map);
   }
 }

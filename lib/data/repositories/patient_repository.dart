@@ -59,6 +59,30 @@ class PatientRepository {
     return _db.updateEncounter(encounter);
   }
 
+  Future<void> retriageEncounter({
+    required String encounterId,
+    required ErTriageLevel newLevel,
+    String? reason,
+  }) {
+    return _db.retriageEncounter(
+      encounterId: encounterId,
+      newLevel: newLevel,
+      reason: reason,
+    );
+  }
+
+  Future<Map<String, dynamic>> mergeMciPatient({
+    required String sourcePatientId,
+    required String targetPatientId,
+    String? notes,
+  }) {
+    return _db.mergeMciPatient(
+      sourcePatientId: sourcePatientId,
+      targetPatientId: targetPatientId,
+      notes: notes,
+    );
+  }
+
   Future<void> setEncounterModules(
       String encounterId, List<ClinicalModule>? modules) {
     return _db.setEncounterModules(encounterId, modules);

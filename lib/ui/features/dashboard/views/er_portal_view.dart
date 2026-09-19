@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:get/get.dart';
@@ -36,6 +37,9 @@ class _ErPortalTabState extends State<ErPortalTab> {
   String _searchQuery = '';
   bool _urlSynced = false;
   late final ScrollController _scrollController;
+
+  Timer? _searchDebounce;
+  Timer? _urlDebounce;
 
   @override
   void initState() {
@@ -116,8 +120,17 @@ class _ErPortalTabState extends State<ErPortalTab> {
     context.replace(uri.toString());
   }
 
+  void _scheduleUpdateUrl() {
+    _urlDebounce?.cancel();
+    _urlDebounce = Timer(const Duration(milliseconds: 250), () {
+      if (mounted) _updateUrl();
+    });
+  }
+
   @override
   void dispose() {
+    _searchDebounce?.cancel();
+    _urlDebounce?.cancel();
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
     _searchCtrl.dispose();
@@ -139,129 +152,136 @@ class _ErPortalTabState extends State<ErPortalTab> {
     }
   }
 
+  List<ClinicalService> _getFilteredVisits() {
+    final patientsById = patientCtrl.patientsById;
+    final q = _searchQuery.toLowerCase();
+
+    final erVisits = dashCtrl.allEncounters.where((e) {
+      if (e.type != ServiceType.er) return false;
+      final visitDate = e.timestamp;
+      final isDateMatch =
+          visitDate.year == selectedDate.year &&
+          visitDate.month == selectedDate.month &&
+          visitDate.day == selectedDate.day;
+
+      if (!isDateMatch) return false;
+
+      if (selectedTriageFilter != null &&
+          e.triageLevel != selectedTriageFilter) {
+        return false;
+      }
+      if (_roomFilter != null && (e.erRoomId ?? 'none') != _roomFilter) {
+        return false;
+      }
+      if (_lineFilter != null &&
+          (e.serviceLineId ?? 'general') != _lineFilter) {
+        return false;
+      }
+
+      if (q.isNotEmpty) {
+        final patient = patientsById[e.patientId];
+        final name = patient?.name.toLowerCase() ?? '';
+        final icrc = e.icrcId?.toLowerCase() ?? '';
+        final casualty = e.casualtyTag?.toLowerCase() ?? '';
+        return name.contains(q) || icrc.contains(q) || casualty.contains(q);
+      }
+
+      return true;
+    }).toList();
+
+    erVisits.sort((a, b) => b.timestamp.compareTo(a.timestamp));
+    return erVisits;
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
-    return Obx(() {
-      final erVisits = dashCtrl.allEncounters.where((e) {
-        if (e.type != ServiceType.er) return false;
-        final visitDate = e.timestamp;
-        final isDateMatch =
-            visitDate.year == selectedDate.year &&
-            visitDate.month == selectedDate.month &&
-            visitDate.day == selectedDate.day;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isMobile = constraints.maxWidth < 640;
+        final isMobileMetrics = constraints.maxWidth < 850;
 
-        if (!isDateMatch) return false;
+        return SingleChildScrollView(
+          controller: _scrollController,
+          padding: EdgeInsets.all(isMobile ? 16 : 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // ── 1. TOP HEADER & NEW ADMISSION ACTION ─────────────────────
+              _buildTopHeader(context, theme, isDark),
+              const SizedBox(height: 20),
 
-        if (selectedTriageFilter != null &&
-            e.triageLevel != selectedTriageFilter) {
-          return false;
-        }
-        if (_roomFilter != null && (e.erRoomId ?? 'none') != _roomFilter) {
-          return false;
-        }
-        if (_lineFilter != null &&
-            (e.serviceLineId ?? 'general') != _lineFilter) {
-          return false;
-        }
-
-        if (_searchQuery.isNotEmpty) {
-          final q = _searchQuery.toLowerCase();
-          final patient = patientCtrl.patients.firstWhereOrNull(
-            (p) => p.id == e.patientId,
-          );
-          final name = patient?.name.toLowerCase() ?? '';
-          final icrc = e.icrcId?.toLowerCase() ?? '';
-          return name.contains(q) || icrc.contains(q);
-        }
-
-        return true;
-      }).toList();
-
-      final totalVisits = erVisits.length;
-      final activeVisits = erVisits
-          .where((e) => e.dischargeDateTime == null)
-          .length;
-      final dischargedVisits = erVisits
-          .where((e) => e.dischargeDateTime != null)
-          .length;
-
-      return LayoutBuilder(
-        builder: (context, constraints) {
-          final isMobile = constraints.maxWidth < 640;
-          final isMobileMetrics = constraints.maxWidth < 850;
-          final card1 = _buildMetricCard(
-            theme,
-            isDark,
-            title: 'Total ER Admissions',
-            value: totalVisits.toString(),
-            icon: LucideIcons.shieldAlert,
-            color: const Color(0xFFEF4444),
-          );
-          final card2 = _buildMetricCard(
-            theme,
-            isDark,
-            title: 'Active ER Cases',
-            value: activeVisits.toString(),
-            icon: LucideIcons.activity,
-            color: const Color(0xFFF59E0B),
-          );
-          final card3 = _buildMetricCard(
-            theme,
-            isDark,
-            title: 'Discharged / Referred',
-            value: dischargedVisits.toString(),
-            icon: LucideIcons.doorOpen,
-            color: const Color(0xFF10B981),
-          );
-
-          Widget metricsWidget;
-          if (isMobileMetrics) {
-            metricsWidget = Column(
-              children: [
-                card1,
-                const SizedBox(height: 10),
-                card2,
-                const SizedBox(height: 10),
-                card3,
-              ],
-            );
-          } else {
-            metricsWidget = Row(
-              children: [
-                Expanded(child: card1),
-                const SizedBox(width: 16),
-                Expanded(child: card2),
-                const SizedBox(width: 16),
-                Expanded(child: card3),
-              ],
-            );
-          }
-
-          return SingleChildScrollView(
-            controller: _scrollController,
-            padding: EdgeInsets.all(isMobile ? 16 : 24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // ── 1. TOP HEADER & NEW ADMISSION ACTION ─────────────────────
-                _buildTopHeader(context, theme, isDark),
-                const SizedBox(height: 20),
-
-                // ── 2. SEARCH & TRIAGE FILTER TOOLBAR ───────────────────────
-                _buildFilterToolbar(context, theme, isDark),
-                const SizedBox(height: 20),
+              // ── 2. SEARCH & TRIAGE FILTER TOOLBAR ───────────────────────
+              _buildFilterToolbar(context, theme, isDark),
+              const SizedBox(height: 20),
 
                 // A maternity line's view leads with who is in labour.
                 if (patientCtrl.serviceLineById(_lineFilter)?.usesMaternityRecords == true) ...[
-                  const LabourBoard(),
-                  const SizedBox(height: 20),
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 20),
+                    child: LabourBoard(),
+                  ),
                 ],
 
                 // ── 3. METRICS CARDS ─────────────────────────────────────────
-                metricsWidget,
+                Obx(() {
+                  final visits = _getFilteredVisits();
+                  final totalVisits = visits.length;
+                  final activeVisits = visits
+                      .where((e) => e.dischargeDateTime == null)
+                      .length;
+                  final dischargedVisits = visits
+                      .where((e) => e.dischargeDateTime != null)
+                      .length;
+
+                  final card1 = _buildMetricCard(
+                    theme,
+                    isDark,
+                    title: 'Total ER Admissions',
+                    value: totalVisits.toString(),
+                    icon: LucideIcons.shieldAlert,
+                    color: const Color(0xFFEF4444),
+                  );
+                  final card2 = _buildMetricCard(
+                    theme,
+                    isDark,
+                    title: 'Active ER Cases',
+                    value: activeVisits.toString(),
+                    icon: LucideIcons.activity,
+                    color: const Color(0xFFF59E0B),
+                  );
+                  final card3 = _buildMetricCard(
+                    theme,
+                    isDark,
+                    title: 'Discharged / Referred',
+                    value: dischargedVisits.toString(),
+                    icon: LucideIcons.doorOpen,
+                    color: const Color(0xFF10B981),
+                  );
+
+                  if (isMobileMetrics) {
+                    return Column(
+                      children: [
+                        card1,
+                        const SizedBox(height: 10),
+                        card2,
+                        const SizedBox(height: 10),
+                        card3,
+                      ],
+                    );
+                  }
+                  return Row(
+                    children: [
+                      Expanded(child: card1),
+                      const SizedBox(width: 16),
+                      Expanded(child: card2),
+                      const SizedBox(width: 16),
+                      Expanded(child: card3),
+                    ],
+                  );
+                }),
                 SizedBox(height: isMobile ? 20 : 28),
 
                 // ── 4. SECTION TITLE WITH DATE SELECTION ─────────────────────
@@ -299,17 +319,19 @@ class _ErPortalTabState extends State<ErPortalTab> {
                 ),
 
                 const SizedBox(height: 16),
-                if (erVisits.isEmpty)
-                  _buildEmptyState(theme, isDark)
-                else
-                  _buildVisitList(theme, isDark, erVisits, isMobile),
+                Obx(() {
+                  final visits = _getFilteredVisits();
+                  if (visits.isEmpty) {
+                    return _buildEmptyState(theme, isDark);
+                  }
+                  return _buildVisitList(theme, isDark, visits, isMobile);
+                }),
               ],
             ),
           );
         },
       );
-    });
-  }
+    }
 
   // ── 1. TOP HEADER ─────────────────────────────────────────────────────────
   Widget _buildTopHeader(BuildContext context, ThemeData theme, bool isDark) {
@@ -431,12 +453,17 @@ class _ErPortalTabState extends State<ErPortalTab> {
                 child: TextField(
                   controller: _searchCtrl,
                   onChanged: (val) {
-                    final query = val.trim();
-                    setState(() {
-                      _searchQuery = query;
-                      dashCtrl.erSearchQuery = query;
+                    _searchDebounce?.cancel();
+                    _searchDebounce = Timer(const Duration(milliseconds: 250), () {
+                      final query = val.trim();
+                      if (mounted && query != _searchQuery) {
+                        setState(() {
+                          _searchQuery = query;
+                          dashCtrl.erSearchQuery = query;
+                        });
+                        _scheduleUpdateUrl();
+                      }
                     });
-                    _updateUrl();
                   },
                   decoration: InputDecoration(
                     hintText:
@@ -447,6 +474,7 @@ class _ErPortalTabState extends State<ErPortalTab> {
                         ? IconButton(
                             icon: const Icon(LucideIcons.x, size: 16),
                             onPressed: () {
+                              _searchDebounce?.cancel();
                               _searchCtrl.clear();
                               setState(() {
                                 _searchQuery = '';
@@ -488,6 +516,8 @@ class _ErPortalTabState extends State<ErPortalTab> {
                 const SizedBox(width: 10),
                 TextButton.icon(
                   onPressed: () {
+                    _searchDebounce?.cancel();
+                    _urlDebounce?.cancel();
                     _searchCtrl.clear();
                     setState(() {
                       _searchQuery = '';

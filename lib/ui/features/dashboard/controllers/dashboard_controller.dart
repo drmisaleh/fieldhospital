@@ -78,10 +78,12 @@ class DashboardController extends GetxController {
         allEncounters.clear();
         allLabRequests.clear();
         allRadiologyRequests.clear();
+        // The encounters listener recalculates on every emission, but a logout
+        // clears the list without one; without this the signed-out dashboard
+        // keeps the last user's counts.
+        _recalculateStats();
       }
     });
-
-    ever(allEncounters, (_) => _recalculateStats());
   }
 
   void _bindDataStreams() {
@@ -89,7 +91,10 @@ class DashboardController extends GetxController {
     _streamsBound = true;
 
     _encountersSub = _db.getAllEncountersStream().listen(
-      allEncounters.assignAll,
+      (encs) {
+        allEncounters.assignAll(encs);
+        _recalculateStats();
+      },
       onError: (Object e, StackTrace s) {
         debugPrint('DashboardController: encounters stream error: $e');
       },
@@ -237,6 +242,9 @@ class DashboardController extends GetxController {
         break;
       case 14:
         route = Routes.BLOOD_BANK;
+        break;
+      case 15:
+        route = Routes.MCI_PORTAL;
         break;
     }
 

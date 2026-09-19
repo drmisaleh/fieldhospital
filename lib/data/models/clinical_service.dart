@@ -72,6 +72,28 @@ enum ErTriageLevel {
     }
   }
 
+  /// Clinical triage severity order from lowest to highest:
+  /// Green (0) -> Yellow (1) -> Red (2) -> Blue (3) -> Black (4).
+  ///
+  /// - Moving up in this sequence (e.g. Yellow -> Blue or Yellow -> Red) represents
+  ///   clinical escalation/deterioration.
+  /// - Moving down in this sequence (e.g. Blue -> Yellow or Red -> Yellow) represents
+  ///   clinical stabilization/improvement.
+  int get severityIndex {
+    switch (this) {
+      case ErTriageLevel.nonUrgent:
+        return 0; // Green — Minor / Non-Urgent
+      case ErTriageLevel.urgent:
+        return 1; // Yellow — Urgent / Delayed
+      case ErTriageLevel.immediate:
+        return 2; // Red — Immediate / Emergent
+      case ErTriageLevel.expectant:
+        return 3; // Blue — Expectant / Catastrophic
+      case ErTriageLevel.deceased:
+        return 4; // Black — Deceased
+    }
+  }
+
   static ErTriageLevel? fromString(String? s) {
     if (s == null || s.isEmpty) return null;
     final lower = s.toLowerCase();
@@ -246,6 +268,15 @@ class ClinicalService {
   /// single note, vital or order taken during the visit.
   final List<ClinicalModule>? modules;
 
+  /// The active MCI (Mass Casualty Incident) this encounter was admitted under.
+  final String? mciIncidentId;
+
+  /// The specific event/incident within the MCI this encounter belongs to.
+  final String? mciEventId;
+
+  /// Emergency disaster tag (e.g., MCI-18SEP-007 or paper wristband number).
+  final String? casualtyTag;
+
   ClinicalService({
     required this.id,
     required this.patientId,
@@ -277,6 +308,9 @@ class ClinicalService {
     this.serviceLineId,
     this.isOutlier = false,
     this.modules,
+    this.mciIncidentId,
+    this.mciEventId,
+    this.casualtyTag,
   });
 
   /// Whether this encounter's bed is on [ward]. Uses [wardId] once the
@@ -320,12 +354,18 @@ class ClinicalService {
     String? serviceLineId,
     bool? isOutlier,
     List<ClinicalModule>? modules,
+    String? mciIncidentId,
+    String? mciEventId,
+    String? casualtyTag,
     bool clearDisposition = false,
     bool clearErRoomId = false,
     bool clearServiceLineId = false,
     bool clearModules = false,
     bool clearFollowUpEncounterId = false,
     bool clearReferredHospitalName = false,
+    bool clearMciIncidentId = false,
+    bool clearMciEventId = false,
+    bool clearCasualtyTag = false,
   }) {
     return ClinicalService(
       id: id ?? this.id,
@@ -368,6 +408,9 @@ class ClinicalService {
       serviceLineId: clearServiceLineId ? null : (serviceLineId ?? this.serviceLineId),
       isOutlier: isOutlier ?? this.isOutlier,
       modules: clearModules ? null : (modules ?? this.modules),
+      mciIncidentId: clearMciIncidentId ? null : (mciIncidentId ?? this.mciIncidentId),
+      mciEventId: clearMciEventId ? null : (mciEventId ?? this.mciEventId),
+      casualtyTag: clearCasualtyTag ? null : (casualtyTag ?? this.casualtyTag),
     );
   }
 
@@ -402,6 +445,9 @@ class ClinicalService {
       'erRoomId': erRoomId,
       'serviceLineId': serviceLineId,
       'isOutlier': isOutlier,
+      'mciIncidentId': mciIncidentId,
+      'mciEventId': mciEventId,
+      'casualtyTag': casualtyTag,
       // Null is stripped below, which is correct for an insert or a whole-row
       // update: it must not clobber an override somebody else set. Clearing
       // one back to the service line goes through setEncounterModules.
@@ -444,6 +490,9 @@ class ClinicalService {
       erRoomId: map['erRoomId'],
       serviceLineId: map['serviceLineId'],
       isOutlier: map['isOutlier'] ?? false,
+      mciIncidentId: map['mciIncidentId'] ?? map['mci_incident_id'],
+      mciEventId: map['mciEventId'] ?? map['mci_event_id'],
+      casualtyTag: map['casualtyTag'] ?? map['casualty_tag'],
       // An absent key and a null value both mean "no choice made"; an empty
       // array is a choice, and must not collapse into null.
       modules: ClinicalModule.parseNullableList(map['modules']),

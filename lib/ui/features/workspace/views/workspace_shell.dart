@@ -15,6 +15,8 @@ import '../controllers/tabs_controller.dart';
 import '../widgets/patient_scope.dart';
 import '../widgets/tab_strip.dart';
 import '../../../widgets/attachment_section.dart';
+import '../../mci/widgets/mci_banner.dart';
+import '../../mci/controllers/mci_controller.dart';
 
 /// Persistent application chrome: the sidebar and the patient tab strip.
 ///
@@ -55,6 +57,7 @@ class WorkspaceShell extends StatelessWidget {
     Routes.PHARMACY_PORTAL: 12,
     Routes.PATHWAYS_PORTAL: 13,
     Routes.BLOOD_BANK: 14,
+    Routes.MCI_PORTAL: 15,
   };
 
   /// Sidebar index for a location, or null when the location is not a
@@ -99,6 +102,7 @@ class WorkspaceShell extends StatelessWidget {
     final workspace = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        const MciBanner(),
         TabStrip(
           showMenuButton: !isTablet,
           showCommandPalette: true,
@@ -320,15 +324,35 @@ class WorkspaceShell extends StatelessWidget {
                     isCollapsed,
                     isDrawer: isDrawer,
                   ),
-                  if (authCtrl.can(AppPermissions.accessErPortal))
+                  if (authCtrl.can(AppPermissions.accessErPortal)) ...[
                     _sidebarItem(
                       context,
                       3,
-                      LucideIcons.shieldAlert,
+                      LucideIcons.stethoscope,
                       'ER Portal',
                       isCollapsed,
                       isDrawer: isDrawer,
                     ),
+                    Obx(() {
+                      final mciCtrl = Get.isRegistered<MciController>()
+                          ? Get.find<MciController>()
+                          : null;
+                      final isMciActive = mciCtrl?.isMciActive ?? false;
+                      final canDeclare = authCtrl.can(AppPermissions.declareMci);
+                      if (!isMciActive && !canDeclare) {
+                        return const SizedBox.shrink();
+                      }
+                      return _sidebarItem(
+                        context,
+                        15,
+                        isMciActive ? LucideIcons.triangleAlert : LucideIcons.shieldAlert,
+                        isMciActive ? 'MCI ACTIVE' : 'Mass Casualty (MCI)',
+                        isCollapsed,
+                        isDrawer: isDrawer,
+                        accent: isMciActive ? const Color(0xFFDC2626) : null,
+                      );
+                    }),
+                  ],
                   if (authCtrl.can(AppPermissions.accessOtPortal))
                     _sidebarItem(
                       context,

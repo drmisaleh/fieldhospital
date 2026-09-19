@@ -51,6 +51,27 @@ class Patient {
   /// A registered newborn's mother.
   final String? motherPatientId;
 
+  /// MCI / Disaster sentinels for unidentified casualties
+  final bool isUnidentified;
+  final bool dobIsEstimated;
+  final String? unidentifiedLabel;
+  final DateTime? identifiedAt;
+  final String? identifiedById;
+
+  /// Post-MCI record reconciliation & merge tracking
+  final bool isMerged;
+  final String? mergedIntoId;
+  final DateTime? mergedAt;
+  final String? mergedById;
+  final String? mergeNotes;
+
+  /// Rapid intake & active MCI attribution
+  final bool createdViaRapidIntake;
+  final String? mciIncidentId;
+
+  /// Auth user UUID or staff identifier who created this patient profile
+  final String? createdBy;
+
   Patient({
     required this.id,
     required this.name,
@@ -63,7 +84,25 @@ class Patient {
     this.bloodGroup,
     this.allergies,
     this.motherPatientId,
+    this.isUnidentified = false,
+    this.dobIsEstimated = false,
+    this.unidentifiedLabel,
+    this.identifiedAt,
+    this.identifiedById,
+    this.isMerged = false,
+    this.mergedIntoId,
+    this.mergedAt,
+    this.mergedById,
+    this.mergeNotes,
+    this.createdViaRapidIntake = false,
+    this.mciIncidentId,
+    this.createdBy,
   });
+
+  String get displayIdentifier =>
+      isUnidentified && (unidentifiedLabel?.isNotEmpty ?? false)
+          ? '$name ($unidentifiedLabel)'
+          : name;
 
   String get allergiesDisplay =>
       (allergies != null && allergies!.trim().isNotEmpty) ? allergies!.trim() : 'Unknown';
@@ -112,6 +151,7 @@ class Patient {
     String? bloodGroup,
     String? allergies,
     String? customId,
+    String? createdBy,
   }) {
     final now = DateTime.now();
     
@@ -126,6 +166,7 @@ class Patient {
       updatedAt: now,
       bloodGroup: bloodGroup,
       allergies: allergies,
+      createdBy: createdBy,
     );
   }
 
@@ -141,6 +182,19 @@ class Patient {
     String? bloodGroup,
     String? allergies,
     String? motherPatientId,
+    bool? isUnidentified,
+    bool? dobIsEstimated,
+    String? unidentifiedLabel,
+    DateTime? identifiedAt,
+    String? identifiedById,
+    bool? isMerged,
+    String? mergedIntoId,
+    DateTime? mergedAt,
+    String? mergedById,
+    String? mergeNotes,
+    bool? createdViaRapidIntake,
+    String? mciIncidentId,
+    String? createdBy,
   }) {
     return Patient(
       id: id ?? this.id,
@@ -154,6 +208,19 @@ class Patient {
       bloodGroup: bloodGroup ?? this.bloodGroup,
       allergies: allergies ?? this.allergies,
       motherPatientId: motherPatientId ?? this.motherPatientId,
+      isUnidentified: isUnidentified ?? this.isUnidentified,
+      dobIsEstimated: dobIsEstimated ?? this.dobIsEstimated,
+      unidentifiedLabel: unidentifiedLabel ?? this.unidentifiedLabel,
+      identifiedAt: identifiedAt ?? this.identifiedAt,
+      identifiedById: identifiedById ?? this.identifiedById,
+      isMerged: isMerged ?? this.isMerged,
+      mergedIntoId: mergedIntoId ?? this.mergedIntoId,
+      mergedAt: mergedAt ?? this.mergedAt,
+      mergedById: mergedById ?? this.mergedById,
+      mergeNotes: mergeNotes ?? this.mergeNotes,
+      createdViaRapidIntake: createdViaRapidIntake ?? this.createdViaRapidIntake,
+      mciIncidentId: mciIncidentId ?? this.mciIncidentId,
+      createdBy: createdBy ?? this.createdBy,
     );
   }
 
@@ -170,24 +237,62 @@ class Patient {
       'bloodGroup': bloodGroup,
       'allergies': allergies,
       'motherPatientId': motherPatientId,
+      'is_unidentified': isUnidentified,
+      'dob_is_estimated': dobIsEstimated,
+      'unidentified_label': unidentifiedLabel,
+      'identified_at': AppDateTimeUtils.toUtcIso(identifiedAt),
+      'identified_by_id': identifiedById,
+      'is_merged': isMerged,
+      'merged_into_id': mergedIntoId,
+      'merged_at': AppDateTimeUtils.toUtcIso(mergedAt),
+      'merged_by_id': mergedById,
+      'merge_notes': mergeNotes,
+      'created_via_rapid_intake': createdViaRapidIntake,
+      'mci_incident_id': mciIncidentId,
+      'created_by': createdBy,
     };
     map.removeWhere((key, value) => value == null);
     return map;
   }
 
   factory Patient.fromMap(Map<String, dynamic> map, {String? docId}) {
+    final rawDob = map['dateOfBirth'] ?? map['date_of_birth'];
     return Patient(
       id: docId ?? map['id'] ?? '',
       name: map['name'] ?? '',
-      dateOfBirth: AppDateTimeUtils.parseDateOnlyRequired(map['dateOfBirth']),
-      nationalId: map['nationalId'] ?? '',
+      dateOfBirth: rawDob != null
+          ? AppDateTimeUtils.parseDateOnlyRequired(rawDob)
+          : DateTime(2000, 1, 1),
+      nationalId: map['nationalId'] ?? map['national_id'] ?? '',
       gender: Gender.fromString(map['gender'] ?? 'other'),
-      phoneNumbers: List<String>.from(map['phoneNumbers'] ?? []),
-      createdAt: AppDateTimeUtils.parseToLocalRequired(map['createdAt']),
-      updatedAt: AppDateTimeUtils.parseToLocalRequired(map['updatedAt']),
-      bloodGroup: map['bloodGroup'],
+      phoneNumbers: List<String>.from(
+          map['phoneNumbers'] ?? map['phone_numbers'] ?? []),
+      createdAt: AppDateTimeUtils.parseToLocalRequired(
+          map['createdAt'] ?? map['created_at']),
+      updatedAt: AppDateTimeUtils.parseToLocalRequired(
+          map['updatedAt'] ?? map['updated_at']),
+      bloodGroup: map['bloodGroup'] ?? map['blood_group'],
       allergies: map['allergies'],
       motherPatientId: map['motherPatientId'] ?? map['mother_patient_id'],
+      isUnidentified:
+          map['is_unidentified'] ?? map['isUnidentified'] ?? false,
+      dobIsEstimated:
+          map['dob_is_estimated'] ?? map['dobIsEstimated'] ?? false,
+      unidentifiedLabel: map['unidentified_label'] ?? map['unidentifiedLabel'],
+      identifiedAt: AppDateTimeUtils.parseToLocal(
+          map['identified_at'] ?? map['identifiedAt']),
+      identifiedById: map['identified_by_id'] ?? map['identifiedById'],
+      isMerged: map['is_merged'] ?? map['isMerged'] ?? false,
+      mergedIntoId: map['merged_into_id'] ?? map['mergedIntoId'],
+      mergedAt: AppDateTimeUtils.parseToLocal(
+          map['merged_at'] ?? map['mergedAt']),
+      mergedById: map['merged_by_id'] ?? map['mergedById'],
+      mergeNotes: map['merge_notes'] ?? map['mergeNotes'],
+      createdViaRapidIntake: map['created_via_rapid_intake'] ??
+          map['createdViaRapidIntake'] ??
+          false,
+      mciIncidentId: map['mci_incident_id'] ?? map['mciIncidentId'],
+      createdBy: map['created_by'] ?? map['createdBy'],
     );
   }
 }

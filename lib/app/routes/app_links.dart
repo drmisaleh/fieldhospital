@@ -43,6 +43,17 @@ abstract class AppLinks {
   ///
   /// [parentEncounterId] marks the encounter the clinician arrived from (an ER
   /// visit that spawned this one, say).
+  /// Canonical location of an encounter chart.
+  ///
+  /// Returns the [dashboard] when no id is supplied, which is the only
+  /// sensible destination for a link to an encounter that was not named.
+  ///
+  /// [tab] selects a chart tab. The default tab has no segment, so every link
+  /// written before tabs reached the URL - notification rows included - is
+  /// already the canonical spelling of the Overview.
+  ///
+  /// [parentEncounterId] marks the encounter the clinician arrived from (an ER
+  /// visit that spawned this one, say).
   static String encounter(
     String? encounterId, {
     EncounterTab tab = EncounterTab.overview,
@@ -52,6 +63,19 @@ abstract class AppLinks {
     suffix: tab == EncounterTab.overview ? '' : '/${tab.slug}',
     query: {'parentEncounterId': parentEncounterId},
   );
+
+  /// Location of an MCI encounter chart opened from the MCI portal.
+  /// Produces `/mci-portal/{encounter.id}/` (or with tab `/mci-portal/{encounter.id}/{tab}`).
+  static String mciEncounter(
+    String? encounterId, {
+    EncounterTab tab = EncounterTab.overview,
+  }) {
+    if (encounterId == null || encounterId.isEmpty) return Routes.MCI_PORTAL;
+    final base = '${Routes.MCI_PORTAL}/$encounterId/';
+    return tab == EncounterTab.overview
+        ? base
+        : '${Routes.MCI_PORTAL}/$encounterId/${tab.slug}';
+  }
 
   /// The screen [location] shows, with the parts that only pick a view of it
   /// removed: the chart's tab, the plan form's section.
@@ -64,7 +88,7 @@ abstract class AppLinks {
     final uri = Uri.parse(withoutEncounterTab(location));
     final segments = uri.pathSegments;
     if (segments.length == 3 &&
-        segments[0] == 'encounters' &&
+        (segments[0] == 'encounters' || segments[0] == 'mci-portal') &&
         segments[2] == 'plan' &&
         uri.queryParameters.containsKey('section')) {
       final query = Map.of(uri.queryParameters)..remove('section');
@@ -86,14 +110,16 @@ abstract class AppLinks {
     final uri = Uri.parse(location);
     final segments = uri.pathSegments;
     if (segments.length != 3 ||
-        segments[0] != 'encounters' ||
+        (segments[0] != 'encounters' && segments[0] != 'mci-portal') ||
         EncounterTab.fromSlug(segments[2]) == null) {
       return location;
     }
     // `path:`, not `pathSegments:` - on a relative URI the latter drops the
     // leading slash, and the result stops comparing equal to a bare chart.
+    final prefix = segments[0] == 'mci-portal' ? '/mci-portal' : '/encounters';
+    final suffix = segments[0] == 'mci-portal' ? '/' : '';
     return uri
-        .replace(path: '/encounters/${Uri.encodeComponent(segments[1])}')
+        .replace(path: '$prefix/${Uri.encodeComponent(segments[1])}$suffix')
         .toString();
   }
 

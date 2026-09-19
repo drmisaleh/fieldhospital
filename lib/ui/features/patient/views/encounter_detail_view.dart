@@ -38,13 +38,17 @@ import '../../../../data/models/clinical_action_models.dart';
 import '../widgets/charts/charts_tab_widget.dart';
 import '../widgets/printable_disposition_dialog.dart';
 import '../widgets/discharge_encounter_dialog.dart';
+import '../widgets/triage_audit_timeline.dart';
 import '../../workspace/widgets/patient_scope.dart';
 import '../../../../app/routes/app_links.dart';
+import '../../../../app/routes/app_routes.dart';
 import '../widgets/maternity/maternity_tab.dart';
 import '../../../../data/models/clinical_module.dart';
 import '../../dashboard/widgets/care_unit_config_panels.dart';
 import '../widgets/pathways/stoma_pathway_tab.dart';
 import '../widgets/pathways/stump_pathway_tab.dart';
+import '../../mci/widgets/mci_encounter_resuscitation_tab.dart';
+import '../../mci/widgets/mci_encounter_orders_disposition_tab.dart';
 
 enum TimelineEventType {
   encounterStarted,
@@ -214,6 +218,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
   /// every conditional tab after them. Break it and the enum index and the
   /// screen index stop agreeing, which is why nothing may use the former.
   List<EncounterTab> _visibleTabs = EncounterTab.values.take(6).toList();
+  bool? _userMciModeOverride;
 
   /// Writes the tab the clinician picked into the location.
   ///
@@ -227,11 +232,15 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
     // which is what stops the URL and the controller chasing each other.
     if (selected == widget.tab) return;
     final state = GoRouterState.of(context);
-    final link = AppLinks.encounter(
-      widget.encounterId ?? state.pathParameters['encounterId'],
-      tab: selected,
-      parentEncounterId: state.uri.queryParameters['parentEncounterId'],
-    );
+    final encId = widget.encounterId ?? state.pathParameters['encounterId'];
+    final isMciPath = state.uri.path.startsWith('/mci-portal');
+    final link = isMciPath
+        ? AppLinks.mciEncounter(encId, tab: selected)
+        : AppLinks.encounter(
+            encId,
+            tab: selected,
+            parentEncounterId: state.uri.queryParameters['parentEncounterId'],
+          );
     // Carry `extra` over: the chart falls back to the encounter it was handed
     // while the shared encounter list is still loading.
     Router.neglect(context, () => context.go(link, extra: state.extra));
@@ -321,7 +330,6 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
         targetId.isNotEmpty &&
         _boundEncounterId != targetId) {
       _boundEncounterId = targetId;
-      final patientCtrl = Get.find<PatientController>();
       PatientScope.sessionOrFocused(context).bindEncounterClinicalEntries(targetId);
       PatientScope.sessionOrFocused(context).bindEncounterVitals(targetId);
       PatientScope.sessionOrFocused(context).bindEncounterFluidRecords(targetId);
@@ -365,7 +373,6 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
     Patient patient,
     ClinicalService? encounter,
   ) {
-    final patientCtrl = Get.find<PatientController>();
     PatientScope.sessionOrFocused(context).selectedPatient.value = patient;
 
     final routerState = GoRouterState.of(context);
@@ -510,11 +517,27 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                       if (m.definition.tab != null) m.definition.tab!,
                   ];
 
-                  _ensureTabController([
-                    ...EncounterTab.values.take(6),
-                    if (hasDispositionAction) EncounterTab.disposition,
-                    ...moduleTabs,
-                  ]);
+                  final isMciEncounter = encounter.mciIncidentId != null ||
+                      (encounter.casualtyTag != null &&
+                          encounter.casualtyTag!.trim().isNotEmpty);
+                  final isDeepLinkedToOtherTab =
+                      widget.tab != EncounterTab.overview &&
+                          widget.tab != EncounterTab.orders;
+                  final showMciMode = isMciEncounter &&
+                      (_userMciModeOverride ?? !isDeepLinkedToOtherTab);
+
+                  if (showMciMode) {
+                    _ensureTabController([
+                      EncounterTab.overview,
+                      EncounterTab.orders,
+                    ]);
+                  } else {
+                    _ensureTabController([
+                      ...EncounterTab.values.take(6),
+                      if (hasDispositionAction) EncounterTab.disposition,
+                      ...moduleTabs,
+                    ]);
+                  }
 
                   return Scaffold(
                     backgroundColor: isDark
@@ -535,6 +558,8 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                         onPressed: () {
                           if (context.canPop()) {
                             context.pop();
+                          } else if (isMciEncounter) {
+                            context.go(Routes.MCI_PORTAL);
                           } else if (patient != null) {
                             context.go(AppLinks.patient(patient.id));
                           } else {
@@ -543,6 +568,59 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                         },
                       ),
                       actions: [
+                        if (isMciEncounter)
+                          Container(
+                            margin: const EdgeInsets.only(right: 8),
+                            child: Tooltip(
+                              message: showMciMode
+                                  ? 'Switch to comprehensive inpatient chart with all tabs'
+                                  : 'Switch to rapid 2-tab trauma resuscitation mode',
+                              child: showMciMode
+                                  ? OutlinedButton.icon(
+                                      icon: const Icon(
+                                        LucideIcons.fileSpreadsheet,
+                                        size: 14,
+                                      ),
+                                      label: const Text('Full Chart'),
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: isDark
+                                            ? Colors.white
+                                            : Colors.black87,
+                                        side: BorderSide(
+                                          color: isDark
+                                              ? Colors.white24
+                                              : Colors.black26,
+                                        ),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 6,
+                                        ),
+                                      ),
+                                      onPressed: () => setState(
+                                        () => _userMciModeOverride = false,
+                                      ),
+                                    )
+                                  : ElevatedButton.icon(
+                                      icon: const Icon(
+                                        LucideIcons.zap,
+                                        size: 14,
+                                      ),
+                                      label: const Text('MCI Rapid Mode (2 Tabs)'),
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor:
+                                            const Color(0xFFDC2626),
+                                        foregroundColor: Colors.white,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 6,
+                                        ),
+                                      ),
+                                      onPressed: () => setState(
+                                        () => _userMciModeOverride = true,
+                                      ),
+                                    ),
+                            ),
+                          ),
                         if (!isFromPatientProfile)
                           Container(
                             margin: const EdgeInsets.only(right: 8),
@@ -628,58 +706,81 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                           ),
                           child: TabBar(
                             controller: _tabController,
-                            isScrollable: true,
-                            tabAlignment: TabAlignment.start,
-                            labelColor: accentColor,
+                            isScrollable: !showMciMode,
+                            tabAlignment: showMciMode
+                                ? TabAlignment.center
+                                : TabAlignment.start,
+                            labelColor: showMciMode
+                                ? const Color(0xFFDC2626)
+                                : accentColor,
                             unselectedLabelColor: isDark
                                 ? Colors.grey[400]
                                 : const Color(0xFF64748B),
-                            indicatorColor: accentColor,
+                            indicatorColor: showMciMode
+                                ? const Color(0xFFDC2626)
+                                : accentColor,
                             indicatorWeight: 3,
                             labelStyle: const TextStyle(
                               fontWeight: FontWeight.bold,
                               fontSize: 14,
                             ),
-                            tabs: [
-                              const Tab(
-                                icon: Icon(
-                                  LucideIcons.layoutDashboard,
-                                  size: 18,
-                                ),
-                                text: 'Overview',
-                              ),
-                              const Tab(
-                                icon: Icon(LucideIcons.history, size: 18),
-                                text: 'Timeline',
-                              ),
-                              const Tab(
-                                icon: Icon(LucideIcons.chartLine, size: 18),
-                                text: 'Charts',
-                              ),
-                              const Tab(
-                                icon: Icon(LucideIcons.pill, size: 18),
-                                text: 'Medications',
-                              ),
-                              const Tab(
-                                icon: Icon(LucideIcons.stethoscope, size: 18),
-                                text: 'Diagnoses',
-                              ),
-                              const Tab(
-                                icon: Icon(LucideIcons.clipboardList, size: 18),
-                                text: 'Orders & Plan',
-                              ),
-                              if (hasDispositionAction)
-                                const Tab(
-                                  icon: Icon(LucideIcons.share2, size: 18),
-                                  text: 'Disposition / Referral',
-                                ),
-                              for (final m in modules)
-                                if (m.definition.tab != null)
-                                  Tab(
-                                    icon: Icon(m.definition.icon, size: 18),
-                                    text: m.definition.displayName,
-                                  ),
-                            ],
+                            tabs: showMciMode
+                                ? const [
+                                    Tab(
+                                      icon: Icon(
+                                        LucideIcons.activity,
+                                        size: 18,
+                                      ),
+                                      text: 'Assessment & Resuscitation',
+                                    ),
+                                    Tab(
+                                      icon: Icon(
+                                        LucideIcons.clipboardList,
+                                        size: 18,
+                                      ),
+                                      text: 'Orders & Fast Disposition',
+                                    ),
+                                  ]
+                                : [
+                                    const Tab(
+                                      icon: Icon(
+                                        LucideIcons.layoutDashboard,
+                                        size: 18,
+                                      ),
+                                      text: 'Overview',
+                                    ),
+                                    const Tab(
+                                      icon: Icon(LucideIcons.history, size: 18),
+                                      text: 'Timeline',
+                                    ),
+                                    const Tab(
+                                      icon: Icon(LucideIcons.chartLine, size: 18),
+                                      text: 'Charts',
+                                    ),
+                                    const Tab(
+                                      icon: Icon(LucideIcons.pill, size: 18),
+                                      text: 'Medications',
+                                    ),
+                                    const Tab(
+                                      icon: Icon(LucideIcons.stethoscope, size: 18),
+                                      text: 'Diagnoses',
+                                    ),
+                                    const Tab(
+                                      icon: Icon(LucideIcons.clipboardList, size: 18),
+                                      text: 'Orders & Plan',
+                                    ),
+                                    if (hasDispositionAction)
+                                      const Tab(
+                                        icon: Icon(LucideIcons.share2, size: 18),
+                                        text: 'Disposition / Referral',
+                                      ),
+                                    for (final m in modules)
+                                      if (m.definition.tab != null)
+                                        Tab(
+                                          icon: Icon(m.definition.icon, size: 18),
+                                          text: m.definition.displayName,
+                                        ),
+                                  ],
                           ),
                         ),
 
@@ -688,9 +789,24 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                           child: TabBarView(
                             physics: const NeverScrollableScrollPhysics(),
                             controller: _tabController,
-                            children: [
-                              // TAB 0: OVERVIEW TAB (TRUE CLINICAL DASHBOARD)
-                              SingleChildScrollView(
+                            children: showMciMode
+                                ? [
+                                    MciEncounterResuscitationTab(
+                                      encounter: encounter,
+                                      patient: activePatient,
+                                      canEdit: canEdit,
+                                    ),
+                                    MciEncounterOrdersDispositionTab(
+                                      encounter: encounter,
+                                      patient: activePatient,
+                                      actions: actions,
+                                      plans: plans,
+                                      canEdit: canEdit,
+                                    ),
+                                  ]
+                                : [
+                                    // TAB 0: OVERVIEW TAB (TRUE CLINICAL DASHBOARD)
+                                    SingleChildScrollView(
                                 padding: const EdgeInsets.all(16),
                                 child: Center(
                                   child: ConstrainedBox(
@@ -2845,7 +2961,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                               color: accentColor,
                             ),
                           ),
-                        if (encounter.triageLevel != null)
+                        if (encounter.triageLevel != null) ...[
                           GestureDetector(
                             onTap: () =>
                                 showEditTriageDialog(context, encounter),
@@ -2885,6 +3001,28 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                               ),
                             ),
                           ),
+                          Tooltip(
+                            message: 'View Triage Audit Trail',
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(4),
+                              onTap: () => showTriageAuditHistorySheet(
+                                context,
+                                encounterId: encounter.id,
+                                encounter: encounter,
+                                casualtyTag: encounter.casualtyTag,
+                                patientName: patient.name,
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 2),
+                                child: Icon(
+                                  LucideIcons.history,
+                                  size: 13,
+                                  color: isDark ? Colors.grey.shade400 : Colors.grey.shade600,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                         GestureDetector(
                           onTap: () => showEditAllergiesDialog(
                             context,
@@ -3028,10 +3166,16 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
               _buildMetricTile(
                 context,
                 icon: encounter.triageLevel?.icon ?? LucideIcons.activity,
-                title: 'Triage',
+                title: 'Triage (Audit Log)',
                 value: encounter.triageLevel?.shortName ?? 'Not Triaged',
                 color: encounter.triageLevel?.color ?? const Color(0xFFEF4444),
-                onTap: () => showEditTriageDialog(context, encounter),
+                onTap: () => showTriageAuditHistorySheet(
+                  context,
+                  encounterId: encounter.id,
+                  encounter: encounter,
+                  casualtyTag: encounter.casualtyTag,
+                  patientName: patient.name,
+                ),
               )
             else
               _buildMetricTile(

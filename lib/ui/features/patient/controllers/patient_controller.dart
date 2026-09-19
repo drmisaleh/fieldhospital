@@ -19,6 +19,7 @@ import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/fluid_record.dart';
 import '../../../../data/models/master_data_audit_event.dart';
 import '../../../../data/services/auth_service.dart';
+import '../../dashboard/controllers/dashboard_controller.dart';
 import 'patient_session_controller.dart';
 import 'patient_session_registry.dart';
 import '../../../../data/models/fluid_calculators.dart';
@@ -26,6 +27,7 @@ import '../../../../data/models/clinical_module.dart';
 import '../../../../data/models/stoma_pathway.dart';
 import '../../../../data/models/stump_pathway.dart';
 import '../../../../data/models/lab_models.dart';
+import '../../mci/controllers/mci_controller.dart';
 
 class PatientController extends GetxController {
   final PatientRepository _patientRepo;
@@ -35,7 +37,17 @@ class PatientController extends GetxController {
   final RxString searchQuery = ''.obs;
   final RxDouble scrollOffset = 0.0.obs;
 
-  final RxList<ClinicalService> allEncounters = <ClinicalService>[].obs;
+  final RxMap<String, Patient> _patientsById = <String, Patient>{}.obs;
+  Map<String, Patient> get patientsById => _patientsById;
+
+  final RxList<ClinicalService> _localEncounters = <ClinicalService>[].obs;
+  RxList<ClinicalService> get allEncounters {
+    if (Get.isRegistered<DashboardController>()) {
+      return Get.find<DashboardController>().allEncounters;
+    }
+    return _localEncounters;
+  }
+
   final RxList<AnthropometricMeasurement> allAnthropometrics =
       <AnthropometricMeasurement>[].obs;
   final RxList<LabActionOrder> allLabRequests = <LabActionOrder>[].obs;
@@ -277,10 +289,16 @@ class PatientController extends GetxController {
       _bindDataStreams();
     }
 
-    // Auto-update filtered list on search query or patient list change
+    // Auto-update filtered list and memoized lookup map on patient list change
     // Each open chart keeps its own patient current; see
     // PatientSessionController._resolvePatient.
-    ever(patients, (List<Patient> _) => _filterPatients());
+    if (patients.isNotEmpty) {
+      _patientsById.assignAll({for (final p in patients) p.id: p});
+    }
+    ever(patients, (List<Patient> list) {
+      _patientsById.assignAll({for (final p in list) p.id: p});
+      _filterPatients();
+    });
     ever(searchQuery, (_) => _filterPatients());
 
     // Per-patient streams are bound by PatientSessionController, one set per
@@ -291,7 +309,11 @@ class PatientController extends GetxController {
   void _bindDataStreams() {
     _streamsBound = true;
     patients.bindStream(_patientRepo.getPatientsStream());
-    allEncounters.bindStream(_patientRepo.getAllEncounters());
+    // Note: allEncounters delegates to DashboardController to avoid a duplicate
+    // Realtime channel streaming every encounter twice.
+    if (!Get.isRegistered<DashboardController>()) {
+      _localEncounters.bindStream(_patientRepo.getAllEncounters());
+    }
     allAnthropometrics.bindStream(_patientRepo.getAllAnthropometrics());
     allLabRequests.bindStream(_patientRepo.getAllLabRequests());
     allRadiologyRequests.bindStream(_patientRepo.getAllRadiologyRequests());
@@ -336,12 +358,16 @@ class PatientController extends GetxController {
     _filterPatients();
   }
 
+  Future<void> filterPatients() => _filterPatients();
+
   Future<void> _filterPatients() async {
     final query = searchQuery.value.toLowerCase().trim();
+    // Exclude casualties created through rapid intake from the regular patient directory
+    final visiblePatients = patients.where((p) => !p.createdViaRapidIntake).toList();
     if (query.isEmpty) {
-      filteredPatients.assignAll(patients);
-    } else if (patients.length > 30) {
-      final list = patients.toList();
+      filteredPatients.assignAll(visiblePatients);
+    } else if (visiblePatients.length > 30) {
+      final list = visiblePatients;
       final filtered = await runOffThread(() {
         return list
             .where(
@@ -354,7 +380,7 @@ class PatientController extends GetxController {
       filteredPatients.assignAll(filtered);
     } else {
       filteredPatients.assignAll(
-        patients.where(
+        visiblePatients.where(
           (p) =>
               p.name.toLowerCase().contains(query) ||
               p.nationalId.toLowerCase().contains(query),
@@ -370,9 +396,14 @@ class PatientController extends GetxController {
     required Gender gender,
     required List<String> phoneNumbers,
     String? bloodGroup,
+    String? createdBy,
   }) async {
     try {
       isLoading.value = true;
+
+      final authService =
+          Get.isRegistered<AuthService>() ? Get.find<AuthService>() : null;
+      final effectiveCreatedBy = createdBy ?? authService?.currentUser?.uid;
 
       final newPatient = Patient.create(
         name: name,
@@ -381,6 +412,7 @@ class PatientController extends GetxController {
         gender: gender,
         phoneNumbers: phoneNumbers,
         bloodGroup: bloodGroup,
+        createdBy: effectiveCreatedBy,
       );
 
       final patientId = await _patientRepo.addPatient(newPatient);
@@ -477,6 +509,12 @@ class PatientController extends GetxController {
       if (encounter.icrcId == null || encounter.icrcId!.trim().isEmpty) {
         encounter = encounter.copyWith(icrcId: generateNextIcrcId(encounter.timestamp));
       }
+      if (encounter.mciIncidentId == null && Get.isRegistered<MciController>()) {
+        final activeIncident = Get.find<MciController>().liveIncident.value;
+        if (activeIncident != null) {
+          encounter = encounter.copyWith(mciIncidentId: activeIncident.id);
+        }
+      }
       final id = await _patientRepo.addEncounter(encounter);
       final savedEncounter = encounter.copyWith(id: id);
 
@@ -522,6 +560,12 @@ class PatientController extends GetxController {
       isLoading.value = true;
       if (encounter.icrcId == null || encounter.icrcId!.trim().isEmpty) {
         encounter = encounter.copyWith(icrcId: generateNextIcrcId(encounter.timestamp));
+      }
+      if (encounter.mciIncidentId == null && Get.isRegistered<MciController>()) {
+        final activeIncident = Get.find<MciController>().liveIncident.value;
+        if (activeIncident != null) {
+          encounter = encounter.copyWith(mciIncidentId: activeIncident.id);
+        }
       }
       final id = await _patientRepo.addEncounter(encounter);
       final savedEncounter = encounter.copyWith(id: id);
@@ -580,6 +624,97 @@ class PatientController extends GetxController {
         'Error',
         'Failed to update encounter: $e',
       );
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
+  Future<void> retriageEncounter({
+    required String encounterId,
+    required ErTriageLevel newLevel,
+    String? reason,
+  }) async {
+    try {
+      isLoading.value = true;
+      await _patientRepo.retriageEncounter(
+        encounterId: encounterId,
+        newLevel: newLevel,
+        reason: reason,
+      );
+      final encIdx = allEncounters.indexWhere((e) => e.id == encounterId);
+      if (encIdx != -1) {
+        allEncounters[encIdx] =
+            allEncounters[encIdx].copyWith(triageLevel: newLevel);
+        allEncounters.refresh();
+      }
+      if (Get.isRegistered<PatientSessionRegistry>()) {
+        final selIdx =
+            selectedPatientEncounters.indexWhere((e) => e.id == encounterId);
+        if (selIdx != -1) {
+          selectedPatientEncounters[selIdx] =
+              selectedPatientEncounters[selIdx].copyWith(triageLevel: newLevel);
+          selectedPatientEncounters.refresh();
+        }
+      }
+      _showNotification(
+        'Success',
+        'Triage priority updated to ${newLevel.shortName}',
+      );
+    } catch (e) {
+      _showNotification(
+        'Error',
+        'Failed to update triage priority: $e',
+      );
+      rethrow;
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
+  Future<Map<String, dynamic>> mergeMciPatient({
+    required String sourcePatientId,
+    required String targetPatientId,
+    String? notes,
+  }) async {
+    try {
+      isLoading.value = true;
+      final result = await _patientRepo.mergeMciPatient(
+        sourcePatientId: sourcePatientId,
+        targetPatientId: targetPatientId,
+        notes: notes,
+      );
+
+      // Re-point local in-memory patients
+      final sIdx = patients.indexWhere((p) => p.id == sourcePatientId);
+      if (sIdx != -1) {
+        patients[sIdx] = patients[sIdx].copyWith(
+          isMerged: true,
+          mergedIntoId: targetPatientId,
+          isUnidentified: false,
+        );
+        patients.refresh();
+      }
+
+      // Re-point in-memory encounters
+      for (int i = 0; i < allEncounters.length; i++) {
+        if (allEncounters[i].patientId == sourcePatientId) {
+          allEncounters[i] =
+              allEncounters[i].copyWith(patientId: targetPatientId);
+        }
+      }
+      allEncounters.refresh();
+
+      _showNotification(
+        'Records Reconciled',
+        'Casualty records successfully merged into patient profile',
+      );
+      return result;
+    } catch (e) {
+      _showNotification(
+        'Merge Failed',
+        'Unable to merge records: $e',
+      );
+      rethrow;
     } finally {
       isLoading.value = false;
     }

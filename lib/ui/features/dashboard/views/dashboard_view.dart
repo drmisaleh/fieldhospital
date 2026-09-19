@@ -28,6 +28,7 @@ import '../widgets/master_data_audit_dialog.dart';
 import '../widgets/care_unit_config_panels.dart';
 import 'pathways_portal_view.dart';
 import '../../bloodbank/views/blood_bank_portal_view.dart';
+import '../../mci/views/mci_portal_view.dart';
 
 /// Names the body widget for each dashboard section.
 ///
@@ -80,6 +81,9 @@ class DashboardView extends StatelessWidget {
 
   factory DashboardView.userManagement() =>
       const DashboardView(body: UserManagementView());
+
+  factory DashboardView.mciPortal({String? initialTab}) =>
+      DashboardView(body: MciPortalTab(initialTab: initialTab));
 
   @override
   Widget build(BuildContext context) => body;

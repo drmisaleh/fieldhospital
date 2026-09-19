@@ -44,6 +44,10 @@ import '../models/stoma_pathway.dart';
 import '../models/stoma_observation.dart';
 import '../models/stump_pathway.dart';
 import '../models/stump_observation.dart';
+import '../models/mci_event.dart';
+import '../models/mci_incident.dart';
+import '../models/mci_intake.dart';
+import '../models/triage_event.dart';
 
 abstract class DatabaseService {
   Stream<List<Patient>> getPatientsStream();
@@ -917,6 +921,42 @@ abstract class DatabaseService {
     String? assignmentId,
     int limit = 200,
   });
+
+  // --- Mass Casualty Incident (MCI Mode) -----------------------------------
+  Stream<MciIncident?> getLiveMciIncidentStream();
+  Stream<List<MciIncident>> getAllMciIncidentsStream();
+  Stream<List<ClinicalService>> getIncidentEncountersStream(String incidentId);
+  Stream<List<MciEvent>> getMciEventsStream(String mciIncidentId);
+  Future<String> addMciEvent({
+    required String name,
+    String incidentType = 'other',
+    String? notes,
+  });
+  Future<String> declareMciIncident({
+    required String name,
+    String incidentType = 'other',
+    String? notes,
+    String? tagPrefix,
+    List<Map<String, dynamic>>? events,
+  });
+  Future<void> standDownMciIncident(String incidentId);
+  Future<MciIntakeResult> rapidIntake(MciIntakeDraft draft);
+  Stream<List<TriageEvent>> getTriageEventsStream(String encounterId);
+  Future<void> retriageEncounter({
+    required String encounterId,
+    required ErTriageLevel newLevel,
+    String? reason,
+  });
+  Future<Map<String, dynamic>> mergeMciPatient({
+    required String sourcePatientId,
+    required String targetPatientId,
+    String? notes,
+  });
+  Future<Map<String, dynamic>> enrollEncounterInMci({
+    required String encounterId,
+    String? incidentId,
+    String? tag,
+  });
 }
 
 class MockDatabaseService implements DatabaseService {
@@ -968,6 +1008,7 @@ class MockDatabaseService implements DatabaseService {
       <SurgicalAnesthesiaRecord>[].obs;
   final RxList<PerioperativeNurseRecord> _nurseRecords =
       <PerioperativeNurseRecord>[].obs;
+  final RxList<TriageEvent> _triageEvents = <TriageEvent>[].obs;
   final RxList<PacuRecoveryRecord> _pacuRecords = <PacuRecoveryRecord>[].obs;
 
   MockDatabaseService() {
@@ -1879,8 +1920,17 @@ class MockDatabaseService implements DatabaseService {
   @override
   Future<String> addPatient(Patient patient) async {
     await Future.delayed(const Duration(milliseconds: 200));
-    final newId = 'pat_${DateTime.now().millisecondsSinceEpoch}';
-    final patientWithId = patient.copyWith(id: newId);
+    final newId = patient.id.isNotEmpty
+        ? patient.id
+        : 'pat_${DateTime.now().millisecondsSinceEpoch}';
+    final authService =
+        Get.isRegistered<AuthService>() ? Get.find<AuthService>() : null;
+    final effectiveCreatedBy =
+        patient.createdBy ?? authService?.currentUser?.uid ?? 'mock_user_id';
+    final patientWithId = patient.copyWith(
+      id: newId,
+      createdBy: effectiveCreatedBy,
+    );
     _patients.insert(0, patientWithId);
     _patients.refresh();
     return newId;
@@ -1914,7 +1964,9 @@ class MockDatabaseService implements DatabaseService {
   @override
   Future<String> addEncounter(ClinicalService encounter) async {
     await Future.delayed(const Duration(milliseconds: 200));
-    final newId = 'enc_${DateTime.now().millisecondsSinceEpoch}';
+    final newId = encounter.id.isNotEmpty
+        ? encounter.id
+        : 'enc_${DateTime.now().millisecondsSinceEpoch}';
     final encounterWithId = encounter.copyWith(id: newId);
     _encounters.insert(0, encounterWithId);
 
@@ -7172,5 +7224,491 @@ class MockDatabaseService implements DatabaseService {
     _dutyRoles.addAll(dutyRoles);
     _departmentRoles.addAll(templates);
     _shiftTypes.addAll(shiftTypes);
+  }
+
+  final RxList<MciIncident> _mciIncidents = <MciIncident>[].obs;
+
+  @override
+  Stream<MciIncident?> getLiveMciIncidentStream() {
+    late final StreamController<MciIncident?> controller;
+    StreamSubscription? sub;
+    controller = StreamController<MciIncident?>.broadcast(
+      onListen: () {
+        controller.add(_mciIncidents.firstWhereOrNull((i) => i.isLive));
+        sub = _mciIncidents.listen((_) {
+          if (!controller.isClosed) {
+            controller.add(_mciIncidents.firstWhereOrNull((i) => i.isLive));
+          }
+        });
+      },
+      onCancel: () {
+        sub?.cancel();
+      },
+    );
+    return controller.stream;
+  }
+
+  @override
+  Stream<List<MciIncident>> getAllMciIncidentsStream() {
+    late final StreamController<List<MciIncident>> controller;
+    StreamSubscription? sub;
+    controller = StreamController<List<MciIncident>>.broadcast(
+      onListen: () {
+        controller.add(List<MciIncident>.from(_mciIncidents)
+          ..sort((a, b) => b.declaredAt.compareTo(a.declaredAt)));
+        sub = _mciIncidents.listen((_) {
+          if (!controller.isClosed) {
+            controller.add(List<MciIncident>.from(_mciIncidents)
+              ..sort((a, b) => b.declaredAt.compareTo(a.declaredAt)));
+          }
+        });
+      },
+      onCancel: () {
+        sub?.cancel();
+      },
+    );
+    return controller.stream;
+  }
+
+  @override
+  Stream<List<ClinicalService>> getIncidentEncountersStream(String incidentId) {
+    late final StreamController<List<ClinicalService>> controller;
+    StreamSubscription? sub;
+    controller = StreamController<List<ClinicalService>>.broadcast(
+      onListen: () {
+        controller.add(
+            _encounters.where((e) => e.mciIncidentId == incidentId).toList());
+        sub = _encounters.listen((_) {
+          if (!controller.isClosed) {
+            controller.add(_encounters
+                .where((e) => e.mciIncidentId == incidentId)
+                .toList());
+          }
+        });
+      },
+      onCancel: () {
+        sub?.cancel();
+      },
+    );
+    return controller.stream;
+  }
+
+  final RxList<MciEvent> _mciEvents = <MciEvent>[].obs;
+
+  @override
+  Stream<List<MciEvent>> getMciEventsStream(String mciIncidentId) {
+    late final StreamController<List<MciEvent>> controller;
+    StreamSubscription? sub;
+    controller = StreamController<List<MciEvent>>.broadcast(
+      onListen: () {
+        controller.add(_mciEvents
+            .where((e) => e.mciIncidentId == mciIncidentId)
+            .toList());
+        sub = _mciEvents.listen((_) {
+          if (!controller.isClosed) {
+            controller.add(_mciEvents
+                .where((e) => e.mciIncidentId == mciIncidentId)
+                .toList());
+          }
+        });
+      },
+      onCancel: () {
+        sub?.cancel();
+      },
+    );
+    return controller.stream;
+  }
+
+  @override
+  Future<String> addMciEvent({
+    required String name,
+    String incidentType = 'other',
+    String? notes,
+  }) async {
+    final live = _mciIncidents.where((i) => i.isLive).toList()
+      ..sort((a, b) => b.declaredAt.compareTo(a.declaredAt));
+    if (live.isEmpty) {
+      throw Exception('No live MCI to add an incident to');
+    }
+    final id = 'evt_${DateTime.now().millisecondsSinceEpoch}';
+    _mciEvents.add(MciEvent(
+      id: id,
+      mciIncidentId: live.first.id,
+      name: name,
+      incidentType: MciIncidentType.fromString(incidentType),
+      notes: notes,
+      declaredAt: DateTime.now(),
+      declaredBy: 'Mock User',
+    ));
+    return id;
+  }
+
+  @override
+  Future<String> declareMciIncident({
+    required String name,
+    String incidentType = 'other',
+    String? notes,
+    String? tagPrefix,
+    List<Map<String, dynamic>>? events,
+  }) async {
+    final id = 'mci_${DateTime.now().millisecondsSinceEpoch}';
+    final now = DateTime.now();
+    String effectivePrefix = tagPrefix?.trim() ?? '';
+    if (effectivePrefix.isEmpty) {
+      final todayCount = _mciIncidents
+              .where((i) =>
+                  i.declaredAt.year == now.year &&
+                  i.declaredAt.month == now.month &&
+                  i.declaredAt.day == now.day)
+              .length +
+          1;
+      final monthStr = [
+        'JAN',
+        'FEB',
+        'MAR',
+        'APR',
+        'MAY',
+        'JUN',
+        'JUL',
+        'AUG',
+        'SEP',
+        'OCT',
+        'NOV',
+        'DEC'
+      ][now.month - 1];
+      effectivePrefix =
+          'MCI-${now.day.toString().padLeft(2, '0')}$monthStr-${todayCount.toString().padLeft(2, '0')}-';
+    } else if (!effectivePrefix.endsWith('-')) {
+      effectivePrefix = '$effectivePrefix-';
+    }
+
+    if (events != null && events.isNotEmpty) {
+      for (final e in events) {
+        _mciEvents.add(MciEvent(
+          id: 'ev_${DateTime.now().microsecondsSinceEpoch}_${_mciEvents.length}',
+          mciIncidentId: id,
+          name: (e['name'] as String?)?.trim().isNotEmpty == true
+              ? e['name'] as String
+              : name,
+          incidentType: MciIncidentType.fromString(
+              e['incident_type'] ?? e['incidentType'] ?? incidentType),
+          notes: e['notes'],
+          declaredAt: now,
+          declaredBy: 'Staff',
+        ));
+      }
+    } else {
+      _mciEvents.add(MciEvent(
+        id: 'ev_${DateTime.now().microsecondsSinceEpoch}',
+        mciIncidentId: id,
+        name: name,
+        incidentType: MciIncidentType.fromString(incidentType),
+        notes: notes,
+        declaredAt: now,
+        declaredBy: 'Staff',
+      ));
+    }
+
+    final incident = MciIncident(
+      id: id,
+      name: name,
+      incidentType: MciIncidentType.fromString(incidentType),
+      notes: notes,
+      tagPrefix: effectivePrefix,
+      casualtySeq: 0,
+      declaredAt: now,
+      declaredBy: 'Staff',
+    );
+    _mciIncidents.add(incident);
+    _mciEvents.refresh();
+
+    return id;
+  }
+
+  @override
+  Future<void> standDownMciIncident(String incidentId) async {
+    final idx = _mciIncidents.indexWhere((i) => i.id == incidentId);
+    if (idx >= 0) {
+      _mciIncidents[idx] = _mciIncidents[idx].copyWith(
+        stoodDownAt: DateTime.now(),
+        stoodDownById: 'usr_current',
+      );
+      _mciIncidents.refresh();
+    }
+  }
+
+  @override
+  Future<MciIntakeResult> rapidIntake(MciIntakeDraft draft) async {
+    final now = DateTime.now();
+    final effectiveAge = draft.effectiveAge;
+    final dob = DateTime(now.year - effectiveAge, 1, 1);
+
+    String tag = draft.tag?.trim() ?? '';
+    if (tag.isEmpty) {
+      final incident = _mciIncidents.firstWhereOrNull((i) => i.isLive);
+      if (incident != null) {
+        final nextSeq = incident.casualtySeq + 1;
+        final idx = _mciIncidents.indexWhere((i) => i.id == incident.id);
+        if (idx >= 0) {
+          _mciIncidents[idx] = incident.copyWith(casualtySeq: nextSeq);
+        }
+        tag = '${incident.tagPrefix}${nextSeq.toString().padLeft(3, '0')}';
+      } else {
+        tag = 'MCI-${now.day}-${(DateTime.now().millisecondsSinceEpoch % 900 + 100).toString()}';
+      }
+    }
+
+    final patId = 'pat_${DateTime.now().millisecondsSinceEpoch}';
+    final encId = 'enc_${DateTime.now().millisecondsSinceEpoch}';
+
+    final patient = Patient(
+      id: patId,
+      name: 'Unidentified $tag',
+      dateOfBirth: dob,
+      nationalId: '',
+      gender: draft.gender,
+      phoneNumbers: const [],
+      createdAt: now,
+      updatedAt: now,
+      isUnidentified: true,
+      dobIsEstimated: true,
+      unidentifiedLabel: draft.unidentifiedLabel,
+    );
+    _patients.add(patient);
+
+    final currentUserId = Get.isRegistered<AuthService>()
+        ? Get.find<AuthService>().currentUser?.uid
+        : null;
+
+    final encounter = ClinicalService(
+      id: encId,
+      patientId: patId,
+      type: ServiceType.er,
+      timestamp: now,
+      triageLevel: draft.triageLevel,
+      mciIncidentId: draft.incidentId ?? _mciIncidents.firstWhereOrNull((i) => i.isLive)?.id,
+      casualtyTag: tag,
+      referralSource: draft.chiefComplaint != null || draft.injuries.isNotEmpty
+          ? '${draft.chiefComplaint ?? ""}${draft.injuries.isNotEmpty ? " [${draft.injuriesSummary}]" : ""}'.trim()
+          : null,
+      createdBy: currentUserId ?? 'Triage Staff',
+    );
+    _encounters.add(encounter);
+
+    if (draft.systolic != null || draft.heartRate != null || draft.respiratoryRate != null || draft.spo2 != null) {
+      final vit = VitalEntry(
+        id: 'vit_${DateTime.now().millisecondsSinceEpoch}',
+        patientId: patId,
+        encounterId: encId,
+        timestamp: now,
+        bloodPressure: draft.systolic != null && draft.diastolic != null ? '${draft.systolic}/${draft.diastolic}' : null,
+        heartRate: draft.heartRate,
+        respiratoryRate: draft.respiratoryRate,
+        spo2: draft.spo2,
+        consciousLevel: draft.consciousLevel,
+        takenBy: 'Triage Staff',
+        createdBy: currentUserId ?? 'Triage Staff',
+      );
+      _vitals.add(vit);
+    }
+
+    return MciIntakeResult(
+      patientId: patId,
+      encounterId: encId,
+      casualtyTag: tag,
+    );
+  }
+
+  @override
+  Stream<List<TriageEvent>> getTriageEventsStream(String encounterId) {
+    late final StreamController<List<TriageEvent>> controller;
+    StreamSubscription? sub;
+    controller = StreamController<List<TriageEvent>>.broadcast(
+      onListen: () {
+        controller.add(_triageEvents
+            .where((e) => e.encounterId == encounterId)
+            .toList()
+          ..sort((a, b) => b.recordedAt.compareTo(a.recordedAt)));
+        sub = _triageEvents.stream.listen((_) {
+          if (!controller.isClosed) {
+            controller.add(_triageEvents
+                .where((e) => e.encounterId == encounterId)
+                .toList()
+              ..sort((a, b) => b.recordedAt.compareTo(a.recordedAt)));
+          }
+        });
+      },
+      onCancel: () {
+        sub?.cancel();
+      },
+    );
+    return controller.stream;
+  }
+
+  @override
+  Future<void> retriageEncounter({
+    required String encounterId,
+    required ErTriageLevel newLevel,
+    String? reason,
+  }) async {
+    final encIdx = _encounters.indexWhere((e) => e.id == encounterId);
+    final String patId;
+    final String? incidentId;
+    ErTriageLevel? prevLevel;
+
+    if (encIdx != -1) {
+      final old = _encounters[encIdx];
+      prevLevel = old.triageLevel;
+      patId = old.patientId;
+      incidentId = old.mciIncidentId;
+      _encounters[encIdx] = old.copyWith(triageLevel: newLevel);
+      _encounters.refresh();
+    } else {
+      patId = 'pat_unknown';
+      incidentId = null;
+    }
+
+    final String resolvedAuthor;
+    final String? resolvedUserId;
+    if (Get.isRegistered<AuthService>()) {
+      final user = Get.find<AuthService>().currentUser;
+      resolvedAuthor = user?.displayName ?? user?.email ?? 'Staff';
+      resolvedUserId = user?.uid;
+    } else {
+      resolvedAuthor = 'Staff';
+      resolvedUserId = null;
+    }
+
+    _triageEvents.insert(
+      0,
+      TriageEvent(
+        id: 'tev_${DateTime.now().millisecondsSinceEpoch}',
+        encounterId: encounterId,
+        patientId: patId,
+        mciIncidentId: incidentId,
+        level: newLevel,
+        previousLevel: prevLevel,
+        reason: reason,
+        recordedAt: DateTime.now(),
+        recordedById: resolvedUserId,
+        recordedBy: resolvedAuthor,
+      ),
+    );
+  }
+
+  @override
+  Future<Map<String, dynamic>> mergeMciPatient({
+    required String sourcePatientId,
+    required String targetPatientId,
+    String? notes,
+  }) async {
+    final sIdx = _patients.indexWhere((p) => p.id == sourcePatientId);
+    final tIdx = _patients.indexWhere((p) => p.id == targetPatientId);
+    if (sIdx == -1) throw Exception('Source patient $sourcePatientId not found');
+    if (tIdx == -1) throw Exception('Target patient $targetPatientId not found');
+
+    final source = _patients[sIdx];
+    final target = _patients[tIdx];
+
+    // 1. Re-point encounters
+    int encMoved = 0;
+    for (int i = 0; i < _encounters.length; i++) {
+      if (_encounters[i].patientId == sourcePatientId) {
+        _encounters[i] = _encounters[i].copyWith(patientId: targetPatientId);
+        encMoved++;
+      }
+    }
+    _encounters.refresh();
+
+    // 2. Re-point vitals
+    int vitMoved = 0;
+    for (int i = 0; i < _vitals.length; i++) {
+      if (_vitals[i].patientId == sourcePatientId) {
+        _vitals[i] = _vitals[i].copyWith(patientId: targetPatientId);
+        vitMoved++;
+      }
+    }
+    _vitals.refresh();
+
+    // 3. Re-point clinical entries
+    for (int i = 0; i < _clinicalEntries.length; i++) {
+      if (_clinicalEntries[i].patientId == sourcePatientId) {
+        _clinicalEntries[i] = _clinicalEntries[i].copyWith(patientId: targetPatientId);
+      }
+    }
+    _clinicalEntries.refresh();
+
+    // 4. Preserve casualty tag on target patient
+    final tagToPreserve = source.unidentifiedLabel ??
+        (source.name.startsWith('MCI-') ? source.name : null);
+    if (tagToPreserve != null &&
+        (target.unidentifiedLabel == null || target.unidentifiedLabel!.isEmpty)) {
+      _patients[tIdx] = target.copyWith(
+        unidentifiedLabel: tagToPreserve,
+        updatedAt: DateTime.now(),
+      );
+    }
+
+    // 5. Soft deactivate source patient
+    _patients[sIdx] = source.copyWith(
+      isMerged: true,
+      mergedIntoId: targetPatientId,
+      isUnidentified: false,
+      mergedAt: DateTime.now(),
+      mergeNotes: notes,
+      updatedAt: DateTime.now(),
+    );
+    _patients.refresh();
+
+    return {
+      'success': true,
+      'source_patient_id': sourcePatientId,
+      'target_patient_id': targetPatientId,
+      'encounters_moved': encMoved,
+      'vitals_moved': vitMoved,
+      'merged_at': DateTime.now().toIso8601String(),
+    };
+  }
+
+  @override
+  Future<Map<String, dynamic>> enrollEncounterInMci({
+    required String encounterId,
+    String? incidentId,
+    String? tag,
+  }) async {
+    final incident = _mciIncidents.firstWhereOrNull(
+      (i) => i.id == incidentId || (incidentId == null && i.isLive),
+    );
+    final resolvedIncidentId = incident?.id ?? incidentId ?? 'mock-mci-incident-id';
+
+    String resolvedTag = tag?.trim() ?? '';
+    if (resolvedTag.isEmpty) {
+      if (incident != null) {
+        final nextSeq = incident.casualtySeq + 1;
+        final idx = _mciIncidents.indexWhere((i) => i.id == incident.id);
+        if (idx >= 0) {
+          _mciIncidents[idx] = incident.copyWith(casualtySeq: nextSeq);
+        }
+        resolvedTag = '${incident.tagPrefix}${nextSeq.toString().padLeft(3, '0')}';
+      } else {
+        resolvedTag = 'MCI-${DateTime.now().day}-001';
+      }
+    }
+
+    final encIdx = _encounters.indexWhere((e) => e.id == encounterId);
+    if (encIdx >= 0) {
+      final updated = _encounters[encIdx].copyWith(
+        mciIncidentId: resolvedIncidentId,
+        casualtyTag: resolvedTag,
+      );
+      _encounters[encIdx] = updated;
+      _encounters.refresh();
+    }
+
+    return {
+      'encounter_id': encounterId,
+      'incident_id': resolvedIncidentId,
+      'casualty_tag': resolvedTag,
+    };
   }
 }

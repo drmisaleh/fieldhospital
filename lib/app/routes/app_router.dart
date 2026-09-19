@@ -64,6 +64,7 @@ class AppRouter {
     Routes.PHARMACY_PORTAL: AppPermissions.accessPharmacyPortal,
     Routes.BLOOD_BANK: AppPermissions.accessBloodBank,
     Routes.ER_PORTAL: AppPermissions.accessErPortal,
+    Routes.MCI_PORTAL: AppPermissions.accessErPortal,
     Routes.OPD_PORTAL: AppPermissions.accessOpdPortal,
     Routes.INPATIENT_PORTAL: AppPermissions.accessInpatientPortal,
     // The waiting lists are the patients the hospital is carrying between
@@ -259,6 +260,23 @@ class AppRouter {
           path: '${Routes.ER_PORTAL}/:erEncounterId/patient/:patientId/vital',
           redirect: (context, state) =>
               AppLinks.encounterVitals(state.pathParameters['erEncounterId']),
+        ),
+        GoRoute(
+          path: Routes.MCI_PORTAL,
+          pageBuilder: (context, state) => NoTransitionPage<void>(
+            key: state.pageKey,
+            child: DashboardView.mciPortal(
+              initialTab: state.uri.queryParameters['tab'],
+            ),
+          ),
+        ),
+        GoRoute(
+          path: '${Routes.MCI_PORTAL}/:encounterId',
+          pageBuilder: (context, state) => _encounterChart(state),
+        ),
+        GoRoute(
+          path: '${Routes.MCI_PORTAL}/:encounterId/:tab',
+          pageBuilder: (context, state) => _encounterChart(state),
         ),
         GoRoute(
           path: Routes.OT_PORTAL,
