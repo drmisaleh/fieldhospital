@@ -77,27 +77,14 @@ class _MciEncounterResuscitationTabState
   }
 
   List<AnatomicalInjury> _parseInitialInjuries() {
-    final ref = widget.encounter.referralSource ?? '';
-    final injuries = <AnatomicalInjury>[];
-    if (ref.contains('[') && ref.contains(']')) {
-      final bracketContent = ref.substring(ref.indexOf('[') + 1, ref.lastIndexOf(']'));
-      final parts = bracketContent.split(';');
-      for (final p in parts) {
-        final trimmed = p.trim();
-        if (trimmed.isEmpty) continue;
-        final colonIdx = trimmed.indexOf(':');
-        if (colonIdx > 0) {
-          final reg = trimmed.substring(0, colonIdx).trim();
-          final isPost = reg.toLowerCase().contains('(back)');
-          final cleanReg = reg.replaceAll('(Back)', '').replaceAll('(back)', '').trim();
-          final find = trimmed.substring(colonIdx + 1).trim();
-          injuries.add(AnatomicalInjury(bodyRegion: cleanReg, isPosterior: isPost, finding: find));
-        } else {
-          injuries.add(AnatomicalInjury(bodyRegion: 'General', finding: trimmed));
-        }
-      }
-    }
-    return injuries;
+    // The column is the source of truth. Rows written before it existed, and
+    // not yet reached by the migration's backfill, still carry the findings
+    // as text in referralSource.
+    final stored = widget.encounter.anatomicalInjuries;
+    if (stored != null) return List.of(stored);
+    return AnatomicalInjury.parseLegacyReferralSource(
+      widget.encounter.referralSource,
+    );
   }
 
   Color _getTriageColor(ErTriageLevel? level) {
@@ -181,10 +168,23 @@ class _MciEncounterResuscitationTabState
 
     if (updated != null && mounted) {
       setState(() => _injuries = updated);
-      final patientCtrl = Get.find<PatientController>();
-      final summary = updated.map((i) => i.toString()).join('; ');
-      final newRef = '[Injuries: $summary]';
-      await patientCtrl.updateEncounter(widget.encounter.copyWith(referralSource: newRef));
+
+      // Clear the legacy text first. This is a whole-row update built from a
+      // stale encounter, so it has to land before the injury write, not
+      // after it.
+      final referral = widget.encounter.referralSource;
+      if (referral != null && referral.contains('[Injuries:')) {
+        await Get.find<PatientController>().updateEncounter(
+          widget.encounter.copyWith(
+            referralSource: AnatomicalInjury.stripLegacyInjuries(referral) ?? '',
+          ),
+        );
+      }
+
+      if (Get.isRegistered<DatabaseService>()) {
+        await Get.find<DatabaseService>()
+            .setEncounterAnatomicalInjuries(widget.encounter.id, updated);
+      }
     }
   }
 

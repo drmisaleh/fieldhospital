@@ -68,6 +68,15 @@ abstract class DatabaseService {
   /// watches the ward and service-line columns and re-derives `is_outlier`.
   Future<void> setEncounterModules(
       String encounterId, List<ClinicalModule>? modules);
+
+  /// Replaces the body-map findings on an encounter.
+  ///
+  /// Separate from `updateEncounter` for the same reason as
+  /// [setEncounterModules]: `toMap` drops nulls, and an empty list here is a
+  /// decision ("looked, found none") that must reach the column.
+  Future<void> setEncounterAnatomicalInjuries(
+      String encounterId, List<AnatomicalInjury> injuries);
+
   Future<void> deleteEncounter(String encounterId);
 
   Future<void> executeEncounterDischarge({
@@ -1988,6 +1997,15 @@ class MockDatabaseService implements DatabaseService {
     if (idx == -1) return;
     _encounters[idx] = _encounters[idx]
         .copyWith(modules: modules, clearModules: modules == null);
+  }
+
+  @override
+  Future<void> setEncounterAnatomicalInjuries(
+      String encounterId, List<AnatomicalInjury> injuries) async {
+    final idx = _encounters.indexWhere((e) => e.id == encounterId);
+    if (idx == -1) return;
+    _encounters[idx] =
+        _encounters[idx].copyWith(anatomicalInjuries: injuries);
   }
 
   @override
@@ -7488,9 +7506,8 @@ class MockDatabaseService implements DatabaseService {
       triageLevel: draft.triageLevel,
       mciIncidentId: draft.incidentId ?? _mciIncidents.firstWhereOrNull((i) => i.isLive)?.id,
       casualtyTag: tag,
-      referralSource: draft.chiefComplaint != null || draft.injuries.isNotEmpty
-          ? '${draft.chiefComplaint ?? ""}${draft.injuries.isNotEmpty ? " [${draft.injuriesSummary}]" : ""}'.trim()
-          : null,
+      referralSource: draft.chiefComplaint,
+      anatomicalInjuries: draft.injuries,
       createdBy: currentUserId ?? 'Triage Staff',
     );
     _encounters.add(encounter);

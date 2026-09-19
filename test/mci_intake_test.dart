@@ -94,8 +94,12 @@ void main() {
     expect(encounter.triageLevel, ErTriageLevel.immediate);
     expect(encounter.casualtyTag, result.casualtyTag);
     expect(encounter.mciIncidentId, incidentId);
-    expect(encounter.referralSource, contains('Blast injury'));
-    expect(encounter.referralSource, contains('Right Leg: Tourniquet Applied'));
+    // Injuries live in their own column; referralSource carries only the
+    // chief complaint, and is no longer clobbered by the injury text.
+    expect(encounter.referralSource, 'Blast injury');
+    expect(encounter.anatomicalInjuries, const [
+      AnatomicalInjury(bodyRegion: 'Right Leg', finding: 'Tourniquet Applied'),
+    ]);
     expect(encounter.createdBy, 'Triage Staff');
   });
 

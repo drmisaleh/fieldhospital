@@ -281,6 +281,11 @@ class DelegatingDatabaseService implements DatabaseService {
           String encounterId, List<ClinicalModule>? modules) =>
       _sp.db.setEncounterModules(encounterId, modules);
 
+  @override
+  Future<void> setEncounterAnatomicalInjuries(
+          String encounterId, List<AnatomicalInjury> injuries) =>
+      _sp.db.setEncounterAnatomicalInjuries(encounterId, injuries);
+
   // --- Longitudinal pathways -------------------------------------------
 
   @override

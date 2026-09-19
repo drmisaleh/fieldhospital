@@ -461,6 +461,16 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
+  Future<void> setEncounterAnatomicalInjuries(
+      String encounterId, List<AnatomicalInjury> injuries) async {
+    // Built by hand rather than from toMap, which strips nulls: an empty
+    // list is a real answer and has to reach the column.
+    await _db.from('encounters').update({
+      'anatomical_injuries': AnatomicalInjury.toWire(injuries),
+    }).eq('id', encounterId);
+  }
+
+  @override
   Future<void> deleteEncounter(String encounterId) async {
     await _db.from('encounters').delete().eq('id', encounterId);
   }
@@ -4302,7 +4312,8 @@ class SupabaseDatabaseService implements DatabaseService {
       if (draft.spo2 != null) 'p_spo2': draft.spo2,
       if (draft.consciousLevel != null)
         'p_conscious_level': draft.consciousLevel,
-      if (draft.injuries.isNotEmpty) 'p_injuries': draft.injuriesSummary,
+      if (draft.injuries.isNotEmpty)
+        'p_injuries': AnatomicalInjury.toWire(draft.injuries),
     });
     return MciIntakeResult.fromMap(Map<String, dynamic>.from(res as Map));
   }

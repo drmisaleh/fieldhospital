@@ -3,6 +3,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../app/utils/app_datetime_utils.dart';
 import 'ward.dart';
 import 'clinical_module.dart';
+import 'mci_intake.dart';
 export 'vital_entry.dart';
 
 enum ErTriageLevel {
@@ -277,6 +278,14 @@ class ClinicalService {
   /// Emergency disaster tag (e.g., MCI-18SEP-007 or paper wristband number).
   final String? casualtyTag;
 
+  /// Body-map findings recorded during MCI triage.
+  ///
+  /// Null means nothing was ever recorded; the empty list means somebody
+  /// looked and found none. These used to be packed as text into
+  /// [referralSource], which clobbered the real referral value and could not
+  /// survive a finding containing ';' or ':'.
+  final List<AnatomicalInjury>? anatomicalInjuries;
+
   ClinicalService({
     required this.id,
     required this.patientId,
@@ -311,6 +320,7 @@ class ClinicalService {
     this.mciIncidentId,
     this.mciEventId,
     this.casualtyTag,
+    this.anatomicalInjuries,
   });
 
   /// Whether this encounter's bed is on [ward]. Uses [wardId] once the
@@ -357,6 +367,7 @@ class ClinicalService {
     String? mciIncidentId,
     String? mciEventId,
     String? casualtyTag,
+    List<AnatomicalInjury>? anatomicalInjuries,
     bool clearDisposition = false,
     bool clearErRoomId = false,
     bool clearServiceLineId = false,
@@ -408,6 +419,7 @@ class ClinicalService {
       serviceLineId: clearServiceLineId ? null : (serviceLineId ?? this.serviceLineId),
       isOutlier: isOutlier ?? this.isOutlier,
       modules: clearModules ? null : (modules ?? this.modules),
+      anatomicalInjuries: anatomicalInjuries ?? this.anatomicalInjuries,
       mciIncidentId: clearMciIncidentId ? null : (mciIncidentId ?? this.mciIncidentId),
       mciEventId: clearMciEventId ? null : (mciEventId ?? this.mciEventId),
       casualtyTag: clearCasualtyTag ? null : (casualtyTag ?? this.casualtyTag),
@@ -448,6 +460,12 @@ class ClinicalService {
       'mciIncidentId': mciIncidentId,
       'mciEventId': mciEventId,
       'casualtyTag': casualtyTag,
+      // As for modules: null is stripped, so a whole-row update never wipes
+      // injuries it was not given. Recording "none" goes through
+      // setEncounterAnatomicalInjuries.
+      'anatomicalInjuries': anatomicalInjuries == null
+          ? null
+          : AnatomicalInjury.toWire(anatomicalInjuries!),
       // Null is stripped below, which is correct for an insert or a whole-row
       // update: it must not clobber an override somebody else set. Clearing
       // one back to the service line goes through setEncounterModules.
@@ -493,6 +511,9 @@ class ClinicalService {
       mciIncidentId: map['mciIncidentId'] ?? map['mci_incident_id'],
       mciEventId: map['mciEventId'] ?? map['mci_event_id'],
       casualtyTag: map['casualtyTag'] ?? map['casualty_tag'],
+      anatomicalInjuries: AnatomicalInjury.parseNullableList(
+        map['anatomicalInjuries'] ?? map['anatomical_injuries'],
+      ),
       // An absent key and a null value both mean "no choice made"; an empty
       // array is a choice, and must not collapse into null.
       modules: ClinicalModule.parseNullableList(map['modules']),

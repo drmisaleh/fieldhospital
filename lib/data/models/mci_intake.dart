@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'clinical_service.dart';
 import 'patient.dart';
 
@@ -34,10 +36,82 @@ class AnatomicalInjury {
       };
 
   factory AnatomicalInjury.fromMap(Map<String, dynamic> map) => AnatomicalInjury(
-        bodyRegion: map['bodyRegion'] ?? '',
-        isPosterior: map['isPosterior'] ?? false,
+        bodyRegion: map['bodyRegion'] ?? map['body_region'] ?? '',
+        isPosterior: map['isPosterior'] ?? map['is_posterior'] ?? false,
         finding: map['finding'] ?? '',
       );
+
+  /// Encodes a list for the encounters.anatomical_injuries jsonb column.
+  static List<Map<String, dynamic>> toWire(List<AnatomicalInjury> injuries) =>
+      injuries.map((i) => i.toMap()).toList();
+
+  /// Decodes that column. Accepts a decoded list or the raw JSON string some
+  /// drivers hand back, and returns null when the column was never written —
+  /// which is what distinguishes "not recorded" from "recorded as none".
+  static List<AnatomicalInjury>? parseNullableList(dynamic value) {
+    if (value == null) return null;
+    final raw = value is String
+        ? (value.trim().isEmpty ? null : jsonDecode(value))
+        : value;
+    if (raw is! List) return null;
+    return raw
+        .whereType<Map>()
+        .map((e) => AnatomicalInjury.fromMap(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  /// Pulls injuries out of the legacy '[Injuries: Region: Finding; ...]'
+  /// text that used to be packed into encounters.referral_source.
+  ///
+  /// Kept only to read rows written before the anatomical_injuries column
+  /// existed. Nothing writes this format any more; see [toWire].
+  static List<AnatomicalInjury> parseLegacyReferralSource(String? referral) {
+    if (referral == null) return const [];
+    // Only the labelled form: a bare bracket was never an injury blob, and
+    // reading one as such would fabricate findings out of a referral value
+    // like 'Clinic [North]'.
+    final match = RegExp(r'\[Injuries:([^\]]*)\]').firstMatch(referral);
+    if (match == null) return const [];
+    final body = match.group(1)!;
+    final injuries = <AnatomicalInjury>[];
+    for (final part in body.split(';')) {
+      final trimmed = part.trim();
+      if (trimmed.isEmpty) continue;
+      final colon = trimmed.indexOf(':');
+      if (colon <= 0) {
+        injuries.add(AnatomicalInjury(bodyRegion: 'General', finding: trimmed));
+        continue;
+      }
+      final region = trimmed.substring(0, colon).trim();
+      final back = RegExp(r'\(back\)', caseSensitive: false);
+      injuries.add(AnatomicalInjury(
+        bodyRegion: region.replaceAll(back, '').trim(),
+        isPosterior: back.hasMatch(region),
+        finding: trimmed.substring(colon + 1).trim(),
+      ));
+    }
+    return injuries;
+  }
+
+  /// Strips the legacy injury bracket out of a referral source, leaving the
+  /// chief complaint or real referral value that was packed alongside it.
+  static String? stripLegacyInjuries(String? referral) {
+    if (referral == null) return null;
+    final cleaned = referral
+        .replaceAll(RegExp(r'\s*\[Injuries:[^\]]*\]'), '')
+        .trim();
+    return cleaned.isEmpty ? null : cleaned;
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is AnatomicalInjury &&
+      other.bodyRegion == bodyRegion &&
+      other.isPosterior == isPosterior &&
+      other.finding == finding;
+
+  @override
+  int get hashCode => Object.hash(bodyRegion, isPosterior, finding);
 }
 
 class MciIntakeDraft {
