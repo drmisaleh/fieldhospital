@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
+import 'package:icrc_fieldhospital/data/models/mci_intake.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/ui/features/mci/controllers/mci_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/mci/widgets/mci_intake_panel.dart';
@@ -58,10 +59,15 @@ void main() {
       'Unconscious male in rubble, approx 30s',
     );
 
-    // Scroll to and tap submit
-    final submitBtn = find.text('REGISTER CASUALTY (<10s)');
-    await tester.ensureVisible(submitBtn);
-    await tester.tap(submitBtn);
+    // Verify both Register buttons are present and visible
+    final registerNextBtn = find.text('REGISTER & NEXT (<10s)');
+    final registerOpenBtn = find.text('REGISTER & OPEN CHART');
+    await tester.ensureVisible(registerNextBtn);
+    expect(registerNextBtn, findsOneWidget);
+    expect(registerOpenBtn, findsOneWidget);
+
+    // Scroll to and tap submit (Register & Next)
+    await tester.tap(registerNextBtn);
     await tester.pumpAndSettle();
 
     expect(registered, isTrue);
@@ -69,5 +75,41 @@ void main() {
     // Verify patient was created in mockDb
     final patients = await mockDb.getPatientsOnce();
     expect(patients.any((p) => p.isUnidentified), isTrue);
+
+    // Form should be reset and show confirmation banner
+    expect(find.textContaining('Form is cleared and ready for the next patient'), findsOneWidget);
+  });
+
+  testWidgets('MciIntakePanel Register & Open Chart triggers callback with openChart = true',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 1000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() => tester.view.resetPhysicalSize());
+
+    MciIntakeResult? capturedResult;
+    bool? capturedOpenChart;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: MciIntakePanel(
+            onRegistered: (result, {required bool openChart}) {
+              capturedResult = result;
+              capturedOpenChart = openChart;
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final registerOpenBtn = find.text('REGISTER & OPEN CHART');
+    await tester.ensureVisible(registerOpenBtn);
+    await tester.tap(registerOpenBtn);
+    await tester.pumpAndSettle();
+
+    expect(capturedOpenChart, isTrue);
+    expect(capturedResult, isNotNull);
+    expect(capturedResult!.casualtyTag, isNotEmpty);
   });
 }

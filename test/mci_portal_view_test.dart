@@ -113,8 +113,8 @@ void main() {
 
     expect(find.text('LIVE MCI ACTIVE'), findsOneWidget);
     expect(find.text('Casualty Operations'), findsOneWidget);
+    expect(find.text('Rapid Intake'), findsWidgets);
     expect(find.text('Tactical Command'), findsOneWidget);
-    expect(find.text('Quick Intake'), findsWidgets);
     expect(find.text('Stand Down'), findsOneWidget);
   });
 
@@ -143,10 +143,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(MciCommandDashboard), findsOneWidget);
 
-    // Switch back to Casualty Operations and open Quick Intake
+    // Switch back to Casualty Operations and open Rapid Intake
     await tester.tap(find.text('Casualty Operations'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Quick Intake').first);
+    await tester.tap(find.text('Rapid Intake').first);
     await tester.pumpAndSettle();
     expect(find.byType(MciIntakePanel), findsOneWidget);
   });
@@ -170,7 +170,7 @@ void main() {
     expect(find.byType(MciCommandDashboard), findsOneWidget);
   });
 
-  testWidgets('MciPortalTab opens intake drawer when initialTab is intake', (tester) async {
+  testWidgets('MciPortalTab opens full-screen intake when initialTab is intake', (tester) async {
     tester.view.physicalSize = const Size(1200, 900);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(() => tester.view.resetPhysicalSize());
@@ -187,6 +187,67 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(MciIntakePanel), findsOneWidget);
+    expect(find.text('FULL-SCREEN RAPID INTAKE'), findsOneWidget);
+    expect(find.text('Back to Casualty Operations'), findsOneWidget);
+    expect(find.text('REGISTER & NEXT (<10s)'), findsOneWidget);
+    expect(find.text('REGISTER & OPEN CHART'), findsOneWidget);
+
+    // Tapping Back to Casualty Operations closes intake view and restores board
+    await tester.tap(find.text('Back to Casualty Operations'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(MciIntakePanel), findsNothing);
+    expect(find.text('FULL-SCREEN RAPID INTAKE'), findsNothing);
+  });
+
+  testWidgets('MciPortalTab full-screen intake allows registering one patient after another', (tester) async {
+    tester.view.physicalSize = const Size(1200, 1000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() => tester.view.resetPhysicalSize());
+
+    mciCtrl.liveIncident.value = testIncident;
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: MciPortalTab(initialTab: 'intake'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(MciIntakePanel), findsOneWidget);
+
+    // Enter first patient
+    await tester.enterText(
+      find.byType(TextField).first,
+      'Patient One: Shrapnel wound',
+    );
+
+    final nextBtn = find.text('REGISTER & NEXT (<10s)');
+    await tester.ensureVisible(nextBtn);
+    await tester.tap(nextBtn);
+    await tester.pumpAndSettle();
+
+    // Verify still in full-screen intake and ready for next patient
+    expect(find.byType(MciIntakePanel), findsOneWidget);
+    expect(find.text('FULL-SCREEN RAPID INTAKE'), findsOneWidget);
+    expect(find.textContaining('Form is cleared and ready for the next patient'), findsOneWidget);
+
+    // Register second patient
+    ScaffoldMessenger.of(tester.element(find.byType(MciIntakePanel))).hideCurrentSnackBar();
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byType(TextField).first,
+      'Patient Two: Blast concussion',
+    );
+    await tester.ensureVisible(nextBtn);
+    await tester.tap(nextBtn);
+    await tester.pumpAndSettle();
+
+    // Verify both casualties created
+    final encounters = await mockDb.getAllEncountersStream().first;
+    expect(encounters.length, greaterThanOrEqualTo(2));
   });
 
   Patient makePatient(String id, String name) {

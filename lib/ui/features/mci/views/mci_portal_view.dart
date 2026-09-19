@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../../app/routes/app_links.dart';
 import '../../../../data/models/casualty_board.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../common/widgets/app_tab_bar.dart';
@@ -20,6 +22,7 @@ import '../widgets/previous_mci_card.dart';
 
 enum MciTab {
   board('Casualty Operations', LucideIcons.layoutGrid),
+  intake('Rapid Intake', LucideIcons.userPlus),
   command('Tactical Command', LucideIcons.shieldAlert);
 
   final String label;
@@ -31,8 +34,9 @@ enum MciTab {
     switch (val.toLowerCase()) {
       case 'command':
         return MciTab.command;
-      case 'board':
       case 'intake':
+        return MciTab.intake;
+      case 'board':
       default:
         return MciTab.board;
     }
@@ -53,7 +57,6 @@ class _MciPortalTabState extends State<MciPortalTab> {
   final PatientController patientCtrl = Get.find<PatientController>();
 
   late MciTab _currentTab;
-  bool _showIntakeDrawer = false;
   final TextEditingController _searchCtrl = TextEditingController();
   final TextEditingController _pastIncidentSearchCtrl = TextEditingController();
   String _searchQuery = '';
@@ -66,7 +69,6 @@ class _MciPortalTabState extends State<MciPortalTab> {
   void initState() {
     super.initState();
     _currentTab = MciTab.fromString(widget.initialTab);
-    _showIntakeDrawer = widget.initialTab?.toLowerCase() == 'intake';
   }
 
   @override
@@ -75,9 +77,6 @@ class _MciPortalTabState extends State<MciPortalTab> {
     if (widget.initialTab != null && widget.initialTab != oldWidget.initialTab) {
       setState(() {
         _currentTab = MciTab.fromString(widget.initialTab);
-        if (widget.initialTab?.toLowerCase() == 'intake') {
-          _showIntakeDrawer = true;
-        }
       });
     }
   }
@@ -165,64 +164,79 @@ class _MciPortalTabState extends State<MciPortalTab> {
     final isDark = theme.brightness == Brightness.dark;
     final mciCtrl = Get.isRegistered<MciController>() ? Get.find<MciController>() : null;
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final isMobile = constraints.maxWidth < 768;
+    return Obx(() {
+      final isActive = mciCtrl?.isMciActive ?? false;
 
-        return SingleChildScrollView(
-          padding: EdgeInsets.all(isMobile ? 16 : 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // ── 1. HEADER & INCIDENT BANNER ─────────────────────────────────
-              _buildHeader(context, theme, isDark, mciCtrl, isMobile),
-              const SizedBox(height: 16),
+      // ── DEDICATED FULL-SCREEN INTAKE MODE ──────────────────────────────
+      if (_currentTab == MciTab.intake) {
+        return _buildDedicatedFullScreenIntakeView(context, theme, isDark, mciCtrl);
+      }
 
-              // ── 2. REACTIVE WORKFLOW / STANDBY STATE ────────────────────────
-              Obx(() {
-                final isActive = mciCtrl?.isMciActive ?? false;
-                if (!isActive) {
-                  return _buildStandbyState(context, theme, isDark, mciCtrl, isMobile);
-                }
-
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // Sub-Tab Switcher (TabBar)
-                    AppTabBar<MciTab>(
-                      selectedValue: _currentTab,
-                      onSelected: (tab) => setState(() => _currentTab = tab),
-                      items: MciTab.values
-                          .map(
-                            (t) => AppTabItem<MciTab>(
-                              value: t,
-                              label: t.label,
-                              icon: t.icon,
-                            ),
-                          )
-                          .toList(),
-                    ),
-                    const SizedBox(height: 20),
-
-                    // Active Sub-View
-                    if (_currentTab == MciTab.command) ...[
-                      MciCommandDashboard(
-                        onSwitchToIntake: () => setState(() {
-                          _currentTab = MciTab.board;
-                          _showIntakeDrawer = true;
-                        }),
-                      ),
-                    ] else ...[
-                      _buildCasualtyBoard(context, theme, isDark, mciCtrl, isMobile),
-                    ],
-                  ],
-                );
-              }),
-            ],
-          ),
+      if (!isActive) {
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final isMobile = constraints.maxWidth < 768;
+            return SingleChildScrollView(
+              padding: EdgeInsets.all(isMobile ? 16 : 24),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildHeader(context, theme, isDark, mciCtrl, isMobile),
+                  const SizedBox(height: 16),
+                  _buildStandbyState(context, theme, isDark, mciCtrl, isMobile),
+                ],
+              ),
+            );
+          },
         );
-      },
-    );
+      }
+
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          final isMobile = constraints.maxWidth < 768;
+
+          return SingleChildScrollView(
+            padding: EdgeInsets.all(isMobile ? 16 : 24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // ── 1. HEADER & INCIDENT BANNER ─────────────────────────────────
+                _buildHeader(context, theme, isDark, mciCtrl, isMobile),
+                const SizedBox(height: 16),
+
+                // ── 2. SUB-TABS (Casualty Operations, Rapid Intake, Tactical Command)
+                AppTabBar<MciTab>(
+                  selectedValue: _currentTab,
+                  onSelected: (tab) => setState(() {
+                    _currentTab = tab;
+                  }),
+                  items: MciTab.values
+                      .map(
+                        (t) => AppTabItem<MciTab>(
+                          value: t,
+                          label: t.label,
+                          icon: t.icon,
+                        ),
+                      )
+                      .toList(),
+                ),
+                const SizedBox(height: 20),
+
+                // Active Sub-View
+                if (_currentTab == MciTab.command)
+                  MciCommandDashboard(
+                    onSwitchToIntake: () => setState(() {
+                      _currentTab = MciTab.intake;
+                    }),
+                  )
+                else
+                  _buildCasualtyBoard(context, theme, isDark, mciCtrl, isMobile),
+              ],
+            ),
+          );
+        },
+      );
+    });
   }
 
   Widget _buildStandbyState(
@@ -844,12 +858,12 @@ class _MciPortalTabState extends State<MciPortalTab> {
       if (isActive) {
         actionButtons.add(
           ElevatedButton.icon(
+            key: const Key('mci_rapid_intake_header_button'),
             onPressed: () => setState(() {
-              _currentTab = MciTab.board;
-              _showIntakeDrawer = !_showIntakeDrawer;
+              _currentTab = _currentTab == MciTab.intake ? MciTab.board : MciTab.intake;
             }),
-            icon: Icon(_showIntakeDrawer ? LucideIcons.x : LucideIcons.userPlus, size: 18),
-            label: Text(_showIntakeDrawer ? 'Close Intake' : 'Quick Intake'),
+            icon: Icon(_currentTab == MciTab.intake ? LucideIcons.layoutGrid : LucideIcons.userPlus, size: 18),
+            label: Text(_currentTab == MciTab.intake ? 'Casualty Board' : 'Rapid Intake'),
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFFDC2626),
               foregroundColor: Colors.white,
@@ -941,7 +955,7 @@ class _MciPortalTabState extends State<MciPortalTab> {
     MciController? mciCtrl,
     bool isMobile,
   ) {
-    final boardContent = Column(
+    return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         // ── FILTERS TOOLBAR ──────────────────────────────────────────────────
@@ -985,78 +999,157 @@ class _MciPortalTabState extends State<MciPortalTab> {
         }),
       ],
     );
+  }
 
-    if (!_showIntakeDrawer) {
-      return boardContent;
-    }
+  Widget _buildDedicatedFullScreenIntakeView(
+    BuildContext context,
+    ThemeData theme,
+    bool isDark,
+    MciController? mciCtrl,
+  ) {
+    final liveIncident = mciCtrl?.liveIncident.value;
+    final totalCasualties = _getCasualtyEncounters(mciCtrl).length;
 
-    final intakeWidget = Container(
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: const Color(0xFFDC2626).withValues(alpha: 0.5),
-          width: 1.5,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.08),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isMobile = constraints.maxWidth < 768;
+
+        return Container(
+          color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Icon(LucideIcons.userPlus, color: Color(0xFFDC2626), size: 18),
-              const SizedBox(width: 8),
-              const Expanded(
-                child: Text(
-                  'Quick Casualty Registration',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                  overflow: TextOverflow.ellipsis,
+              // ── DEDICATED EMERGENCY TOP BAR ─────────────────────────────
+              Container(
+                padding: EdgeInsets.symmetric(
+                  horizontal: isMobile ? 12 : 24,
+                  vertical: 12,
+                ),
+                decoration: BoxDecoration(
+                  color: isDark ? const Color(0xFF1E293B) : Colors.white,
+                  border: Border(
+                    bottom: BorderSide(
+                      color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                      width: 1.5,
+                    ),
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: isDark ? 0.3 : 0.05),
+                      blurRadius: 4,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                child: Row(
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: () => setState(() => _currentTab = MciTab.board),
+                      icon: const Icon(LucideIcons.arrowLeft, size: 16),
+                      label: const Text('Back to Casualty Operations'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFFDC2626),
+                        side: const BorderSide(color: Color(0xFFDC2626)),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(6),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFDC2626),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: const Icon(LucideIcons.userPlus, color: Colors.white, size: 18),
+                          ),
+                          const SizedBox(width: 10),
+                          Flexible(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Row(
+                                  children: [
+                                    Text(
+                                      'FULL-SCREEN RAPID INTAKE',
+                                      style: theme.textTheme.titleMedium?.copyWith(
+                                        fontWeight: FontWeight.w900,
+                                        fontSize: 16,
+                                        letterSpacing: 0.5,
+                                        color: isDark ? Colors.white : const Color(0xFF991B1B),
+                                      ),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFDC2626),
+                                        borderRadius: BorderRadius.circular(4),
+                                      ),
+                                      child: const Text(
+                                        'LIVE MCI',
+                                        style: TextStyle(
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 10,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                if (liveIncident != null)
+                                  Text(
+                                    'Incident: "${liveIncident.name}" • Prefix: ${liveIncident.tagPrefix} • $totalCasualties Active Casualties',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: isDark ? Colors.grey[400] : const Color(0xFFB91C1C),
+                                    ),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(LucideIcons.x, size: 20),
+                      tooltip: 'Close Intake',
+                      onPressed: () => setState(() => _currentTab = MciTab.board),
+                    ),
+                  ],
                 ),
               ),
-              IconButton(
-                icon: const Icon(LucideIcons.x, size: 18),
-                tooltip: 'Close Intake',
-                onPressed: () => setState(() => _showIntakeDrawer = false),
+
+              // ── FULL-SCREEN INTAKE PANEL ─────────────────────────────────
+              Expanded(
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 1100),
+                    child: MciIntakePanel(
+                      onRegistered: (result, {required bool openChart}) {
+                        if (openChart) {
+                          setState(() => _currentTab = MciTab.board);
+                          try {
+                            context.go(AppLinks.mciEncounter(result.encounterId));
+                          } catch (_) {}
+                        }
+                      },
+                      onClose: () => setState(() => _currentTab = MciTab.board),
+                    ),
+                  ),
+                ),
               ),
             ],
           ),
-          const Divider(),
-          MciIntakePanel(
-            onCasualtyRegistered: () {
-              setState(() => _showIntakeDrawer = false);
-            },
-          ),
-        ],
-      ),
-    );
-
-    if (isMobile) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          intakeWidget,
-          const SizedBox(height: 20),
-          boardContent,
-        ],
-      );
-    }
-
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(flex: 7, child: boardContent),
-        const SizedBox(width: 20),
-        Expanded(flex: 5, child: intakeWidget),
-      ],
+        );
+      },
     );
   }
 
@@ -1240,8 +1333,7 @@ class _MciPortalTabState extends State<MciPortalTab> {
             const SizedBox(height: 16),
             OutlinedButton.icon(
               onPressed: () => setState(() {
-                _showIntakeDrawer = true;
-                _currentTab = MciTab.board;
+                _currentTab = MciTab.intake;
               }),
               icon: const Icon(LucideIcons.userPlus, size: 16),
               label: const Text('Register Casualty via Rapid Intake'),

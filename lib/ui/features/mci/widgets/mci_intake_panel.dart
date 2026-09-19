@@ -9,16 +9,30 @@ import 'add_mci_event_dialog.dart';
 import 'anatomical_injury_selector.dart';
 import 'mci_theme.dart';
 
+typedef MciRegisteredCallback = void Function(MciIntakeResult result, {required bool openChart});
+
 class MciIntakePanel extends StatefulWidget {
   final VoidCallback? onCasualtyRegistered;
+  final MciRegisteredCallback? onRegistered;
+  final VoidCallback? onClose;
+  final bool isFullScreen;
 
-  const MciIntakePanel({super.key, this.onCasualtyRegistered});
+  const MciIntakePanel({
+    super.key,
+    this.onCasualtyRegistered,
+    this.onRegistered,
+    this.onClose,
+    this.isFullScreen = true,
+  });
 
   @override
   State<MciIntakePanel> createState() => _MciIntakePanelState();
 }
 
 class _MciIntakePanelState extends State<MciIntakePanel> {
+  final ScrollController _scrollController = ScrollController();
+  String? _lastRegisteredTag;
+
   ErTriageLevel _triageLevel = ErTriageLevel.immediate;
   MciAgeBand _ageBand = MciAgeBand.adult;
   Gender _gender = Gender.male;
@@ -43,6 +57,7 @@ class _MciIntakePanelState extends State<MciIntakePanel> {
 
   @override
   void dispose() {
+    _scrollController.dispose();
     _labelCtrl.dispose();
     _tagCtrl.dispose();
     _complaintCtrl.dispose();
@@ -73,7 +88,7 @@ class _MciIntakePanelState extends State<MciIntakePanel> {
     });
   }
 
-  Future<void> _submitIntake() async {
+  Future<void> _submitIntake({bool openChart = false}) async {
     if (_isSubmitting) return;
 
     setState(() => _isSubmitting = true);
@@ -107,6 +122,10 @@ class _MciIntakePanelState extends State<MciIntakePanel> {
       final result = await db.rapidIntake(draft);
 
       if (mounted) {
+        setState(() {
+          _lastRegisteredTag = result.casualtyTag;
+        });
+
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             backgroundColor: const Color(0xFF1B5E20),
@@ -116,15 +135,30 @@ class _MciIntakePanelState extends State<MciIntakePanel> {
               children: [
                 const Icon(Icons.check_circle, color: Colors.white),
                 const SizedBox(width: 10),
-                Text(
-                  'Casualty Registered: ${result.casualtyTag}',
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                Expanded(
+                  child: Text(
+                    openChart
+                        ? 'Casualty Registered: ${result.casualtyTag} • Opening chart...'
+                        : 'Casualty Registered: ${result.casualtyTag} • Ready for next',
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                  ),
                 ),
               ],
             ),
           ),
         );
-        _resetForm();
+
+        if (!openChart) {
+          _resetForm();
+          if (_scrollController.hasClients) {
+            _scrollController.animateTo(
+              0,
+              duration: const Duration(milliseconds: 250),
+              curve: Curves.easeOut,
+            );
+          }
+        }
+        widget.onRegistered?.call(result, openChart: openChart);
         widget.onCasualtyRegistered?.call();
       }
     } catch (e) {
@@ -144,10 +178,44 @@ class _MciIntakePanelState extends State<MciIntakePanel> {
   @override
   Widget build(BuildContext context) {
     return SingleChildScrollView(
+      controller: _scrollController,
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (_lastRegisteredTag != null) ...[
+            Container(
+              margin: const EdgeInsets.only(bottom: 16),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFDCFCE7),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFF16A34A)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.check_circle, color: Color(0xFF15803D), size: 22),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      'Last registered: $_lastRegisteredTag • Form is cleared and ready for the next patient.',
+                      style: const TextStyle(
+                        color: Color(0xFF14532D),
+                        fontWeight: FontWeight.w700,
+                        fontSize: 14,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close, size: 18, color: Color(0xFF15803D)),
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(),
+                    onPressed: () => setState(() => _lastRegisteredTag = null),
+                  ),
+                ],
+              ),
+            ),
+          ],
           // Event / Mechanism of Injury selector: always shown when incidents exist in active MCI
           if (Get.isRegistered<MciController>())
             Obx(() {
@@ -324,27 +392,76 @@ class _MciIntakePanelState extends State<MciIntakePanel> {
           _buildRapidVitalsRow(),
           const SizedBox(height: 28),
 
-          // Register Action Button (Giant 64dp high)
-          SizedBox(
-            height: MciTheme.minTouchTarget,
-            child: ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFB71C1C),
-                foregroundColor: Colors.white,
-                elevation: 4,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                textStyle: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, letterSpacing: 1.0),
-              ),
-              icon: _isSubmitting
-                  ? const SizedBox(
-                      width: 24,
-                      height: 24,
-                      child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                    )
-                  : const Icon(Icons.flash_on_rounded, size: 28),
-              label: Text(_isSubmitting ? 'REGISTERING...' : 'REGISTER CASUALTY (<10s)'),
-              onPressed: _isSubmitting ? null : _submitIntake,
-            ),
+          // Register Action Buttons: Register & Next and Register & Open Chart
+          LayoutBuilder(
+            builder: (context, actionConstraints) {
+              final isNarrow = actionConstraints.maxWidth < 600;
+
+              final registerAndNextBtn = SizedBox(
+                height: 56,
+                child: ElevatedButton.icon(
+                  key: const Key('mci_intake_register_next_button'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF15803D),
+                    foregroundColor: Colors.white,
+                    elevation: 3,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, letterSpacing: 0.5),
+                  ),
+                  icon: _isSubmitting
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                        )
+                      : const Icon(Icons.person_add_alt_1_rounded, size: 24),
+                  label: Text(_isSubmitting ? 'REGISTERING...' : 'REGISTER & NEXT (<10s)'),
+                  onPressed: _isSubmitting ? null : () => _submitIntake(openChart: false),
+                ),
+              );
+
+              final registerAndOpenBtn = SizedBox(
+                height: 56,
+                child: ElevatedButton.icon(
+                  key: const Key('mci_intake_register_open_chart_button'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFFB71C1C),
+                    foregroundColor: Colors.white,
+                    elevation: 3,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, letterSpacing: 0.5),
+                  ),
+                  icon: _isSubmitting
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                        )
+                      : const Icon(Icons.arrow_forward_rounded, size: 24),
+                  label: Text(_isSubmitting ? 'REGISTERING...' : 'REGISTER & OPEN CHART'),
+                  onPressed: _isSubmitting ? null : () => _submitIntake(openChart: true),
+                ),
+              );
+
+              if (isNarrow) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    registerAndNextBtn,
+                    const SizedBox(height: 12),
+                    registerAndOpenBtn,
+                  ],
+                );
+              }
+
+              return Row(
+                children: [
+                  Expanded(child: registerAndNextBtn),
+                  const SizedBox(width: 16),
+                  Expanded(child: registerAndOpenBtn),
+                ],
+              );
+            },
           ),
           const SizedBox(height: 16),
         ],

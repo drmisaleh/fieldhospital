@@ -136,7 +136,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Register casualty
-      final submitBtn = find.text('REGISTER CASUALTY (<10s)');
+      final submitBtn = find.text('REGISTER & NEXT (<10s)');
       await tester.ensureVisible(submitBtn);
       await tester.tap(submitBtn);
       await tester.pumpAndSettle();
