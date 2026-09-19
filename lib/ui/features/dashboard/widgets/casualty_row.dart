@@ -49,6 +49,11 @@ class CasualtyRowWidget extends StatelessWidget {
     final pat = casualty.patient;
     final triageColor = _getTriageBg(enc.triageLevel);
     final triageTextColor = _getTriageFg(enc.triageLevel);
+    final canMerge = pat != null &&
+        pat.isUnidentified &&
+        !pat.isMerged &&
+        pat.mergedIntoId == null &&
+        pat.identifiedAt == null;
 
     return InkWell(
       onTap: () {
@@ -140,8 +145,8 @@ class CasualtyRowWidget extends StatelessWidget {
             _IsolatedElapsedWait(timestamp: enc.timestamp),
             const SizedBox(width: 8),
 
-            // Reconcile / Merge Button if unidentified or has casualty tag
-            if (pat != null && (pat.isUnidentified || enc.casualtyTag != null)) ...[
+            // Reconcile / Merge Button only if patient is unidentified, not already identified, and not merged
+            if (canMerge) ...[
               IconButton(
                 icon: const Icon(LucideIcons.gitMerge,
                     size: 16, color: Color(0xFF1E88E5)),

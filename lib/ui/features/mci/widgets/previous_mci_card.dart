@@ -528,6 +528,11 @@ class _PreviousMciCardState extends State<PreviousMciCard> {
     final name = pat?.name ?? 'Unknown Casualty';
     final triageColor = _getTriageBg(enc.triageLevel);
     final triageTextColor = _getTriageFg(enc.triageLevel);
+    final canMerge = pat != null &&
+        pat.isUnidentified &&
+        !pat.isMerged &&
+        pat.mergedIntoId == null &&
+        pat.identifiedAt == null;
 
     return Container(
       padding: const EdgeInsets.all(12),
@@ -626,7 +631,7 @@ class _PreviousMciCardState extends State<PreviousMciCard> {
           const SizedBox(width: 8),
 
           // Quick actions
-          if (isUnidentified && pat != null) ...[
+          if (canMerge) ...[
             TextButton.icon(
               style: TextButton.styleFrom(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),

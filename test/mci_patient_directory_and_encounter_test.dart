@@ -6,19 +6,15 @@ import 'package:icrc_fieldhospital/data/models/patient.dart';
 import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
 import 'package:icrc_fieldhospital/data/services/auth_service.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
-import 'package:icrc_fieldhospital/ui/features/dashboard/controllers/dashboard_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/mci/controllers/mci_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_session_registry.dart';
-
-import 'mci_portal_view_test.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   late MockDatabaseService mockDb;
   late MciController mciCtrl;
-  late DashboardController dashCtrl;
   late PatientController patientCtrl;
 
   setUp(() {
@@ -29,8 +25,6 @@ void main() {
     Get.put<DatabaseService>(mockDb);
     Get.put<PatientRepository>(PatientRepository(mockDb));
     Get.put<PatientSessionRegistry>(PatientSessionRegistry());
-
-    dashCtrl = Get.put<DashboardController>(DashboardController());
     patientCtrl = Get.put<PatientController>(PatientController(Get.find<PatientRepository>()));
     mciCtrl = Get.put<MciController>(
       MciController(db: mockDb, autoStartTimer: false),
@@ -88,7 +82,7 @@ void main() {
     );
   });
 
-  test('Encounters added while MCI is active are stamped with active mciIncidentId', () async {
+  test('Encounters added through ER portal while MCI is active are NOT automatically stamped with mciIncidentId', () async {
     const activeMciId = 'mci-active-uuid-9999';
     mciCtrl.liveIncident.value = MciIncident(
       id: activeMciId,
@@ -114,8 +108,8 @@ void main() {
     final addedId = await patientCtrl.addEncounter(newEncounter);
     expect(addedId, isNotEmpty);
 
-    // Verify the added encounter in allEncounters has mciIncidentId set
+    // Verify the added encounter in allEncounters does NOT have mciIncidentId automatically stamped
     final recorded = patientCtrl.allEncounters.firstWhere((e) => e.id == addedId);
-    expect(recorded.mciIncidentId, equals(activeMciId));
+    expect(recorded.mciIncidentId, isNull);
   });
 }

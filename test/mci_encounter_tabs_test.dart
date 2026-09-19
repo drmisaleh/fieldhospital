@@ -137,4 +137,68 @@ void main() {
     expect(find.text('Minor Care / Discharge'), findsOneWidget);
     expect(find.text('Morgue / Deceased'), findsOneWidget);
   });
+
+  testWidgets('MciEncounterResuscitationTab removes Merge / Identify button when patient is already identified or merged', (tester) async {
+    tester.view.physicalSize = const Size(1200, 1000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() => tester.view.resetPhysicalSize());
+
+    // 1. Unidentified patient shows Merge / Identify
+    final unidentifiedPatient = testPatient.copyWith(isUnidentified: true);
+    patientCtrl.patientsById[testPatient.id] = unidentifiedPatient;
+    await tester.pumpWidget(
+      GetMaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: MciEncounterResuscitationTab(
+              patient: unidentifiedPatient, // isUnidentified: true, isMerged: false
+              encounter: testEncounter,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Merge / Identify'), findsOneWidget);
+
+    // 2. Identified patient (isUnidentified: false) removes Merge / Identify
+    final identifiedPatient = testPatient.copyWith(isUnidentified: false);
+    patientCtrl.patientsById[testPatient.id] = identifiedPatient;
+    await tester.pumpWidget(
+      GetMaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: MciEncounterResuscitationTab(
+              patient: identifiedPatient,
+              encounter: testEncounter,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Merge / Identify'), findsNothing);
+
+    // 3. Merged patient (isMerged: true) removes Merge / Identify
+    final mergedPatient = testPatient.copyWith(
+      isMerged: true,
+      mergedIntoId: 'target-uuid',
+      isUnidentified: false,
+    );
+    patientCtrl.patientsById[testPatient.id] = mergedPatient;
+    await tester.pumpWidget(
+      GetMaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: MciEncounterResuscitationTab(
+              patient: mergedPatient,
+              encounter: testEncounter,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Merge / Identify'), findsNothing);
+  });
 }

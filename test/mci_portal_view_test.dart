@@ -11,7 +11,9 @@ import 'package:icrc_fieldhospital/ui/features/mci/widgets/mci_command_dashboard
 import 'package:icrc_fieldhospital/ui/features/mci/widgets/mci_intake_panel.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
 
+import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
 import 'package:icrc_fieldhospital/data/models/mci_incident.dart';
+import 'package:icrc_fieldhospital/data/models/patient.dart';
 import 'package:icrc_fieldhospital/ui/features/mci/widgets/declare_mci_dialog.dart';
 
 void main() {
@@ -185,5 +187,124 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(MciIntakePanel), findsOneWidget);
+  });
+
+  Patient makePatient(String id, String name) {
+    return Patient(
+      id: id,
+      name: name,
+      dateOfBirth: DateTime(1990, 1, 1),
+      gender: Gender.male,
+      phoneNumbers: const ['123456'],
+      nationalId: 'NAT-$id',
+      createdAt: DateTime.now(),
+      updatedAt: DateTime.now(),
+    );
+  }
+
+  testWidgets('Casualty Operations shows only MCI casualties when Live Incident Only is checked', (tester) async {
+    tester.view.physicalSize = const Size(1200, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() => tester.view.resetPhysicalSize());
+
+    final dashCtrl = Get.find<DashboardController>();
+    final patCtrl = Get.find<PatientController>();
+
+    final mciPatient = makePatient('pat-mci-1', 'MCI Blast Victim');
+    final regularPatient = makePatient('pat-reg-2', 'Regular ER Patient');
+    patCtrl.patientsById.assignAll({
+      mciPatient.id: mciPatient,
+      regularPatient.id: regularPatient,
+    });
+
+    final now = DateTime.now();
+    final mciEncounter = ClinicalService(
+      id: 'enc-mci-1',
+      patientId: mciPatient.id,
+      type: ServiceType.er,
+      timestamp: now,
+      mciIncidentId: testIncident.id,
+      casualtyTag: 'MCI-01',
+      triageLevel: ErTriageLevel.immediate,
+    );
+    final regularEncounter = ClinicalService(
+      id: 'enc-reg-2',
+      patientId: regularPatient.id,
+      type: ServiceType.er,
+      timestamp: now,
+      triageLevel: ErTriageLevel.urgent,
+    );
+
+    dashCtrl.allEncounters.assignAll([mciEncounter, regularEncounter]);
+    mciCtrl.incidentEncounters.assignAll([mciEncounter]);
+    mciCtrl.liveIncident.value = testIncident;
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: MciPortalTab(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // With Live Incident Only selected by default, only MCI patient should be displayed
+    expect(find.text('MCI Blast Victim'), findsOneWidget);
+    expect(find.text('MCI-01'), findsOneWidget);
+    expect(find.text('Regular ER Patient'), findsNothing);
+
+    // Uncheck "Live Incident Only"
+    await tester.tap(find.text('Live Incident Only'));
+    await tester.pumpAndSettle();
+
+    // Now both should be displayed
+    expect(find.text('MCI Blast Victim'), findsOneWidget);
+    expect(find.text('Regular ER Patient'), findsOneWidget);
+
+    // Re-check "Live Incident Only"
+    await tester.tap(find.text('Live Incident Only'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('MCI Blast Victim'), findsOneWidget);
+    expect(find.text('Regular ER Patient'), findsNothing);
+  });
+
+  testWidgets('Casualty Operations shows empty board when Live Incident has no casualties and Live Incident Only is checked', (tester) async {
+    tester.view.physicalSize = const Size(1200, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() => tester.view.resetPhysicalSize());
+
+    final dashCtrl = Get.find<DashboardController>();
+    final patCtrl = Get.find<PatientController>();
+
+    final regularPatient = makePatient('pat-reg-99', 'Regular Walk-in ER Patient');
+    patCtrl.patientsById.assignAll({regularPatient.id: regularPatient});
+
+    final now = DateTime.now();
+    final regularEncounter = ClinicalService(
+      id: 'enc-reg-99',
+      patientId: regularPatient.id,
+      type: ServiceType.er,
+      timestamp: now,
+      triageLevel: ErTriageLevel.nonUrgent,
+    );
+
+    // There are regular ER encounters today, but 0 MCI casualties
+    dashCtrl.allEncounters.assignAll([regularEncounter]);
+    mciCtrl.incidentEncounters.clear();
+    mciCtrl.liveIncident.value = testIncident;
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: MciPortalTab(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Empty board state should be rendered, not the regular ER patient
+    expect(find.text('No Casualties on Board'), findsOneWidget);
+    expect(find.text('Regular Walk-in ER Patient'), findsNothing);
   });
 }

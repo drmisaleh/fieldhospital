@@ -127,7 +127,12 @@ class _MciEncounterResuscitationTabState
   }
 
   void _openMergeDialog() {
-    showMergeMciPatientDialog(context, widget.patient);
+    final effectivePatient = Get.isRegistered<PatientController>()
+        ? (Get.find<PatientController>().patientsById[widget.patient.id] ??
+            Get.find<PatientController>().patientsById[widget.encounter.patientId] ??
+            widget.patient)
+        : widget.patient;
+    showMergeMciPatientDialog(context, effectivePatient);
   }
 
   Future<void> _openInjuryEditor() async {
@@ -452,11 +457,14 @@ class _MciEncounterResuscitationTabState
                         children: [
                           Row(
                             children: [
-                              Text(
-                                widget.patient.name,
-                                style: theme.textTheme.titleMedium?.copyWith(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 18,
+                              Flexible(
+                                child: Text(
+                                  widget.patient.name,
+                                  style: theme.textTheme.titleMedium?.copyWith(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 18,
+                                  ),
+                                  overflow: TextOverflow.ellipsis,
                                 ),
                               ),
                               if (widget.patient.isUnidentified) ...[
@@ -577,17 +585,32 @@ class _MciEncounterResuscitationTabState
                           ),
                           onPressed: _openRetriageDialog,
                         ),
-                        if (widget.patient.isUnidentified)
-                          ElevatedButton.icon(
-                            icon: const Icon(LucideIcons.link, size: 14),
-                            label: const Text('Merge / Identify'),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: const Color(0xFF2563EB),
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                            ),
-                            onPressed: _openMergeDialog,
-                          ),
+                        Builder(
+                          builder: (context) {
+                            final effectivePatient = Get.isRegistered<PatientController>()
+                                ? (Get.find<PatientController>().patientsById[widget.patient.id] ??
+                                    Get.find<PatientController>().patientsById[widget.encounter.patientId] ??
+                                    widget.patient)
+                                : widget.patient;
+                            final canMerge = effectivePatient.isUnidentified &&
+                                !effectivePatient.isMerged &&
+                                effectivePatient.mergedIntoId == null &&
+                                effectivePatient.identifiedAt == null;
+
+                            if (!canMerge) return const SizedBox.shrink();
+
+                            return ElevatedButton.icon(
+                              icon: const Icon(LucideIcons.link, size: 14),
+                              label: const Text('Merge / Identify'),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: const Color(0xFF2563EB),
+                                foregroundColor: Colors.white,
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                              ),
+                              onPressed: _openMergeDialog,
+                            );
+                          },
+                        ),
                       ],
                     ),
                   ],

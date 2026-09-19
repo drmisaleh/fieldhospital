@@ -27,7 +27,6 @@ import '../../../../data/models/clinical_module.dart';
 import '../../../../data/models/stoma_pathway.dart';
 import '../../../../data/models/stump_pathway.dart';
 import '../../../../data/models/lab_models.dart';
-import '../../mci/controllers/mci_controller.dart';
 
 class PatientController extends GetxController {
   final PatientRepository _patientRepo;
@@ -509,12 +508,6 @@ class PatientController extends GetxController {
       if (encounter.icrcId == null || encounter.icrcId!.trim().isEmpty) {
         encounter = encounter.copyWith(icrcId: generateNextIcrcId(encounter.timestamp));
       }
-      if (encounter.mciIncidentId == null && Get.isRegistered<MciController>()) {
-        final activeIncident = Get.find<MciController>().liveIncident.value;
-        if (activeIncident != null) {
-          encounter = encounter.copyWith(mciIncidentId: activeIncident.id);
-        }
-      }
       final id = await _patientRepo.addEncounter(encounter);
       final savedEncounter = encounter.copyWith(id: id);
 
@@ -560,12 +553,6 @@ class PatientController extends GetxController {
       isLoading.value = true;
       if (encounter.icrcId == null || encounter.icrcId!.trim().isEmpty) {
         encounter = encounter.copyWith(icrcId: generateNextIcrcId(encounter.timestamp));
-      }
-      if (encounter.mciIncidentId == null && Get.isRegistered<MciController>()) {
-        final activeIncident = Get.find<MciController>().liveIncident.value;
-        if (activeIncident != null) {
-          encounter = encounter.copyWith(mciIncidentId: activeIncident.id);
-        }
       }
       final id = await _patientRepo.addEncounter(encounter);
       final savedEncounter = encounter.copyWith(id: id);

@@ -95,17 +95,51 @@ class _MciPortalTabState extends State<MciPortalTab> {
     final liveIncident = mciCtrl?.liveIncident.value;
 
     List<ClinicalService> source;
-    if (liveIncident != null && _filterByIncidentOnly && mciCtrl != null && mciCtrl.incidentEncounters.isNotEmpty) {
-      source = mciCtrl.incidentEncounters.toList();
+    if (_filterByIncidentOnly) {
+      final Map<String, ClinicalService> mciMap = {};
+      if (mciCtrl != null) {
+        for (final e in mciCtrl.incidentEncounters) {
+          if (liveIncident == null || e.mciIncidentId == liveIncident.id) {
+            mciMap[e.id] = e;
+          }
+        }
+      }
+      for (final e in dashCtrl.allEncounters) {
+        final matchesLive = liveIncident != null && e.mciIncidentId == liveIncident.id;
+        final hasMciTag = e.casualtyTag != null && e.casualtyTag!.trim().isNotEmpty;
+        final matchesMci = e.mciIncidentId != null &&
+            (liveIncident == null || e.mciIncidentId == liveIncident.id);
+
+        if (matchesLive || matchesMci || (liveIncident == null && hasMciTag)) {
+          mciMap[e.id] = e;
+        }
+      }
+      source = mciMap.values.toList();
     } else {
-      source = dashCtrl.allEncounters.where((e) {
-        if (e.type != ServiceType.er) return false;
-        if (liveIncident != null && e.mciIncidentId == liveIncident.id) return true;
+      final Map<String, ClinicalService> combined = {};
+      if (mciCtrl != null) {
+        for (final e in mciCtrl.incidentEncounters) {
+          combined[e.id] = e;
+        }
+      }
+      for (final e in dashCtrl.allEncounters) {
+        if (e.type != ServiceType.er &&
+            e.mciIncidentId == null &&
+            (e.casualtyTag == null || e.casualtyTag!.trim().isEmpty)) {
+          continue;
+        }
+        if (liveIncident != null && e.mciIncidentId == liveIncident.id) {
+          combined[e.id] = e;
+          continue;
+        }
         final visitDate = e.timestamp;
-        return visitDate.year == _selectedDate.year &&
+        if (visitDate.year == _selectedDate.year &&
             visitDate.month == _selectedDate.month &&
-            visitDate.day == _selectedDate.day;
-      }).toList();
+            visitDate.day == _selectedDate.day) {
+          combined[e.id] = e;
+        }
+      }
+      source = combined.values.toList();
     }
 
     return source.where((e) {
@@ -924,6 +958,7 @@ class _MciPortalTabState extends State<MciPortalTab> {
             patientsById: patientsById,
             now: mciCtrl?.boardNow.value ?? DateTime.now(),
             includeCleared: false,
+            includeDeceased: _selectedTriageFilter == ErTriageLevel.deceased,
           );
 
           if (rows.isEmpty) {
