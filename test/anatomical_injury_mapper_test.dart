@@ -3,12 +3,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:icrc_fieldhospital/data/models/mci_intake.dart';
 import 'package:icrc_fieldhospital/ui/features/mci/widgets/anatomical_injury_selector.dart';
 import 'package:icrc_fieldhospital/ui/features/mci/widgets/body_map_painter.dart';
+import 'package:icrc_fieldhospital/ui/features/mci/widgets/mci_theme.dart';
 
-/// A point inside the arm region drawn on the viewer's left of the figure.
-const _viewerLeftArm = Offset(36, 160);
+/// A point inside the arm region on the viewer's left of the figure.
+const _viewerLeftArm = Offset(34, 160);
 
-/// A point inside the arm region drawn on the viewer's right of the figure.
-const _viewerRightArm = Offset(164, 160);
+/// A point inside the arm region on the viewer's right of the figure.
+const _viewerRightArm = Offset(166, 160);
 
 BodyMapPainter _painter({
   bool isPosterior = false,
@@ -76,6 +77,123 @@ void main() {
       const midline = Offset(100, 120);
       expect(BodyMapPainter.regionAt(midline, false), 'Chest');
       expect(BodyMapPainter.regionAt(midline, true), 'Upper Back');
+    });
+  });
+
+  group('touch targets', () {
+    test('the geometry meets the target within the size we will draw', () {
+      // The selector caps the figure at 320dp wide. A region small enough to
+      // push the required width past that cap can never be made hittable by
+      // scaling, so the geometry itself has to change.
+      const renderCap = 320.0;
+      expect(
+        BodyMapPainter.figureWidthForTouchTarget(MciTheme.minTouchTarget),
+        lessThanOrEqualTo(renderCap),
+        reason: 'some region is too small to reach ${MciTheme.minTouchTarget}dp '
+            'at any figure width we are willing to render',
+      );
+    });
+
+    test('regions tile without gaps, so no tap falls in a dead zone', () {
+      // The old rounded-rect regions left ~10 logical units of nothing
+      // between each arm and the torso, where a tap did nothing at all.
+      for (final posterior in [false, true]) {
+        final painter = _painter(isPosterior: posterior);
+        final regions = painter.regions();
+        final bounds = regions
+            .map((r) => r.tile)
+            .reduce((a, b) => a.expandToInclude(b));
+        // Sample the figure's whole bounding box on a fine grid; every point
+        // inside it must belong to some region.
+        for (var x = bounds.left + 1; x < bounds.right; x += 4) {
+          for (var y = bounds.top + 1; y < bounds.bottom; y += 4) {
+            final hit = BodyMapPainter.regionAt(Offset(x, y), posterior);
+            if (hit == null) {
+              // Only the corners beside the head and below the arms are
+              // legitimately empty — they are off the body.
+              final insideSomeColumn = regions.any((r) =>
+                  x >= r.tile.left &&
+                  x <= r.tile.right &&
+                  y >= r.tile.top &&
+                  y <= r.tile.bottom);
+              expect(insideSomeColumn, isFalse,
+                  reason: 'dead zone at ($x, $y)');
+            }
+          }
+        }
+      }
+    });
+
+    testWidgets('every rendered region meets the target in both axes',
+        (tester) async {
+      _useTallSurface(tester);
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: SizedBox(
+              width: 720,
+              child: AnatomicalInjurySelector(onChanged: (_) {}),
+            ),
+          ),
+        ),
+      ));
+
+      // Measured from what was actually laid out, which the selector caps —
+      // so a region too small to reach the target fails here rather than
+      // silently inflating the figure.
+      final paint = tester.widget<CustomPaint>(_anteriorFigure);
+      final scale = paint.size.width / BodyMapPainter.logicalSize.width;
+
+      for (final posterior in [false, true]) {
+        for (final region in _painter(isPosterior: posterior).regions()) {
+          expect(
+            region.tile.width * scale,
+            greaterThanOrEqualTo(MciTheme.minTouchTarget),
+            reason: '${region.name} is too narrow to hit with gloves on',
+          );
+          expect(
+            region.tile.height * scale,
+            greaterThanOrEqualTo(MciTheme.minTouchTarget),
+            reason: '${region.name} is too short to hit with gloves on',
+          );
+        }
+      }
+    });
+
+    testWidgets('finding buttons meet the minimum target', (tester) async {
+      _useTallSurface(tester);
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: AnatomicalInjurySelector(onChanged: (_) {}),
+          ),
+        ),
+      ));
+      await _tapChest(tester);
+
+      final button = find.widgetWithText(ElevatedButton, '+ Gunshot (GSW)');
+      expect(tester.getSize(button).height,
+          greaterThanOrEqualTo(MciTheme.minTouchTarget));
+    });
+
+    testWidgets('the remove control meets the minimum target', (tester) async {
+      _useTallSurface(tester);
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: AnatomicalInjurySelector(onChanged: (_) {}),
+          ),
+        ),
+      ));
+      await _tapChest(tester);
+      await tester.tap(find.text('+ Gunshot (GSW)'));
+      await tester.pumpAndSettle();
+
+      final remove = find.widgetWithIcon(IconButton, Icons.close);
+      expect(remove, findsOneWidget);
+      final size = tester.getSize(remove);
+      expect(size.width, greaterThanOrEqualTo(MciTheme.minTouchTarget));
+      expect(size.height, greaterThanOrEqualTo(MciTheme.minTouchTarget));
     });
   });
 
@@ -153,13 +271,13 @@ void main() {
       await tester.pump();
 
       expect(parentInjuries, hasLength(1));
-      expect(find.byType(Chip), findsOneWidget);
+      expect(find.text('Chest: Gunshot (GSW)'), findsOneWidget);
 
       // The parent registers the casualty and clears the form.
       setOuterState(() => parentInjuries = const []);
       await tester.pump();
 
-      expect(find.byType(Chip), findsNothing);
+      expect(find.text('Chest: Gunshot (GSW)'), findsNothing);
       expect(find.text('Recorded Injuries:'), findsNothing);
     });
 
@@ -185,7 +303,7 @@ void main() {
       await tester.tap(find.text('+ Gunshot (GSW)'));
       await tester.pumpAndSettle();
 
-      expect(find.byType(Chip), findsOneWidget);
+      expect(find.text('Chest: Gunshot (GSW)'), findsOneWidget);
     });
 
     testWidgets('fits inside the resuscitation dialog without overflowing',

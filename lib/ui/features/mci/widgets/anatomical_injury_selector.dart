@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../../../../data/models/mci_intake.dart';
 import 'body_map_painter.dart';
+import 'mci_theme.dart';
 
 class AnatomicalInjurySelector extends StatefulWidget {
   final List<AnatomicalInjury> initialInjuries;
@@ -29,9 +30,18 @@ class _AnatomicalInjurySelectorState extends State<AnatomicalInjurySelector> {
   /// so identity is what distinguishes that echo from a genuine reset.
   List<AnatomicalInjury>? _lastEmitted;
 
-  /// Widest the logical 200x460 figure is drawn; beyond this the pair of
-  /// maps dominates the layout without adding precision.
-  static const double _maxFigureWidth = 240;
+  /// The figure width below which the limbs are too narrow for a gloved
+  /// hand, per [MciTheme.minTouchTarget].
+  static final double _minFigureWidth =
+      BodyMapPainter.figureWidthForTouchTarget(MciTheme.minTouchTarget);
+
+  /// Widest the figure is drawn; beyond this the pair of maps dominates the
+  /// layout without adding precision.
+  ///
+  /// A hard cap on purpose. Deriving it from [_minFigureWidth] would let a
+  /// region too small to hit quietly inflate the whole figure instead of
+  /// failing; the geometry is held to this budget by test instead.
+  static const double _maxFigureWidth = 320;
 
   static const List<String> _quickFindings = [
     'Tourniquet Applied',
@@ -166,6 +176,43 @@ class _AnatomicalInjurySelectorState extends State<AnatomicalInjurySelector> {
     );
   }
 
+  /// A recorded injury, with a remove button a gloved hand can actually hit.
+  Widget _buildInjuryTile(int index, AnatomicalInjury injury) {
+    return Container(
+      constraints: const BoxConstraints(minHeight: MciTheme.minTouchTarget),
+      padding: const EdgeInsets.only(left: 12),
+      decoration: BoxDecoration(
+        color: Colors.red.shade50,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: Colors.red.shade200),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.emergency, color: Colors.red, size: 20),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              injury.label,
+              style: const TextStyle(
+                  fontWeight: FontWeight.bold, fontSize: 14),
+            ),
+          ),
+          SizedBox(
+            width: MciTheme.minTouchTarget,
+            height: MciTheme.minTouchTarget,
+            child: IconButton(
+              icon: const Icon(Icons.close, size: 22),
+              color: Colors.red.shade900,
+              tooltip: 'Remove ${injury.label}',
+              onPressed: () => _removeInjury(index),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -210,10 +257,14 @@ class _AnatomicalInjurySelectorState extends State<AnatomicalInjurySelector> {
 
           // Front and back body maps side by side.
           LayoutBuilder(builder: (context, constraints) {
-            final isNarrow = constraints.maxWidth < 420;
-            final slotWidth = isNarrow
-                ? constraints.maxWidth
-                : (constraints.maxWidth - 24) / 2;
+            // Side by side only while each figure can still be drawn large
+            // enough for its narrowest region to meet the glove-sized touch
+            // target. Otherwise stack them, which gives each the full width
+            // rather than half of it.
+            const gap = MciTheme.touchSpacing * 2;
+            final pairedSlot = (constraints.maxWidth - gap) / 2;
+            final isNarrow = pairedSlot < _minFigureWidth;
+            final slotWidth = isNarrow ? constraints.maxWidth : pairedSlot;
             // The figure is 2.3x taller than it is wide, so an uncapped width
             // makes a pair that overflows its dialog or dwarfs the form.
             final figureWidth = math.min(slotWidth, _maxFigureWidth);
@@ -232,7 +283,7 @@ class _AnatomicalInjurySelectorState extends State<AnatomicalInjurySelector> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   maps[0],
-                  const SizedBox(height: 16),
+                  const SizedBox(height: MciTheme.touchSpacing * 2),
                   maps[1],
                 ],
               );
@@ -242,7 +293,7 @@ class _AnatomicalInjurySelectorState extends State<AnatomicalInjurySelector> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 maps[0],
-                const SizedBox(width: 24),
+                const SizedBox(width: gap),
                 maps[1],
               ],
             );
@@ -272,22 +323,17 @@ class _AnatomicalInjurySelectorState extends State<AnatomicalInjurySelector> {
                   ),
                   const SizedBox(height: 8),
                   Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
+                    spacing: MciTheme.touchSpacing,
+                    runSpacing: MciTheme.touchSpacing,
                     children: _quickFindings.map((finding) {
                       return ElevatedButton(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor:
-                              finding.contains('Tourniquet')
-                                  ? Colors.purple.shade700
-                                  : (finding.contains('Hemorrhage')
-                                      ? Colors.red.shade800
-                                      : Colors.blue.shade800),
+                        style: MciTheme.largeButtonStyle(
+                          backgroundColor: finding.contains('Tourniquet')
+                              ? Colors.purple.shade700
+                              : (finding.contains('Hemorrhage')
+                                  ? Colors.red.shade800
+                                  : Colors.blue.shade800),
                           foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 10),
-                          textStyle: const TextStyle(
-                              fontWeight: FontWeight.bold, fontSize: 13),
                         ),
                         onPressed: () => _addInjury(
                             _selectedRegion!, finding, _selectedIsPosterior),
@@ -310,25 +356,13 @@ class _AnatomicalInjurySelectorState extends State<AnatomicalInjurySelector> {
             ),
             const SizedBox(height: 6),
             Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: _injuries.asMap().entries.map((entry) {
-                final idx = entry.key;
-                final injury = entry.value;
-                return Chip(
-                  avatar:
-                      const Icon(Icons.emergency, color: Colors.red, size: 16),
-                  label: Text(
-                    injury.toString(),
-                    style: const TextStyle(
-                        fontWeight: FontWeight.bold, fontSize: 12),
-                  ),
-                  deleteIcon: const Icon(Icons.close, size: 16),
-                  onDeleted: () => _removeInjury(idx),
-                  backgroundColor: Colors.red.shade50,
-                  side: BorderSide(color: Colors.red.shade200),
-                );
-              }).toList(),
+              spacing: MciTheme.touchSpacing,
+              runSpacing: MciTheme.touchSpacing,
+              children: _injuries
+                  .asMap()
+                  .entries
+                  .map((e) => _buildInjuryTile(e.key, e.value))
+                  .toList(),
             ),
           ],
         ],

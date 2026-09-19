@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -134,13 +136,17 @@ class _MciEncounterResuscitationTabState
             Text('Anatomical Injury Map'),
           ],
         ),
-        // The selector is taller than a fixed 600dp box once both figures,
-        // the finding picker and the recorded-injury chips are showing, so
-        // let it scroll instead. AlertDialog bounds the content's height,
-        // and the tight width keeps the dialog's intrinsic-width pass from
-        // descending into the selector's LayoutBuilders.
+        // Wide enough to keep both figures side by side at the size a
+        // gloved hand needs, and capped to the screen on a smaller device
+        // (where the selector stacks them instead).
+        //
+        // The selector is taller than any fixed box once both figures, the
+        // finding picker and the recorded injuries are showing, so let it
+        // scroll. AlertDialog bounds the content's height, and the tight
+        // width keeps the dialog's intrinsic-width pass from descending into
+        // the selector's LayoutBuilders.
         content: SizedBox(
-          width: 550,
+          width: math.min(720, MediaQuery.of(ctx).size.width * 0.9),
           child: SingleChildScrollView(
             child: AnatomicalInjurySelector(
               initialInjuries: temp,

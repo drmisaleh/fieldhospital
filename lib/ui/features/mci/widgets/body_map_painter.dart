@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import '../../../../data/models/mci_intake.dart';
 
@@ -6,10 +8,22 @@ import '../../../../data/models/mci_intake.dart';
 ///
 /// Region names match the intake flow's existing region lists so
 /// [AnatomicalInjury] persistence is unaffected.
+/// One tappable region of the figure.
+///
+/// [tile] is what a tap is tested against; tiles abut their neighbours
+/// exactly, so there are no dead gaps between regions and each region's
+/// touch area is as large as the layout allows. [path] is the smaller,
+/// inset outline that gets drawn, which is what keeps neighbouring regions
+/// visually distinct without costing any touch area.
 class BodyMapRegion {
   final String name;
+  final Rect tile;
   final Path path;
-  const BodyMapRegion(this.name, this.path);
+  const BodyMapRegion({
+    required this.name,
+    required this.tile,
+    required this.path,
+  });
 }
 
 class BodyMapPainter extends CustomPainter {
@@ -40,37 +54,96 @@ class BodyMapPainter extends CustomPainter {
   /// Logical canvas size; scaled to fit the widget.
   static const Size logicalSize = Size(200, 460);
 
+  // The figure is laid out as a column of torso tiles with a limb tile on
+  // either side. Every tile shares its edges with its neighbours.
+  static const double _limbLeft = 12;
+  static const double _torsoLeft = 56;
+  static const double _torsoRight = 144;
+  static const double _limbRight = 188;
+  static const double _midline = 100;
+
+  static const double _neckTop = 48;
+  static const double _shoulder = 92;
+  static const double _waist = 166;
+  static const double _hip = 228;
+  static const double _crotch = 276;
+  static const double _armBottom = 240;
+  static const double _ankle = 452;
+
   /// Anterior figure: drawn as if facing the patient, so the viewer's left is
   /// the patient's RIGHT.
   static final List<BodyMapRegion> _anterior = [
-    BodyMapRegion('Head', _ellipse(const Rect.fromLTWH(82, 8, 36, 44))),
-    BodyMapRegion('Face / Neck', _rounded(const Rect.fromLTWH(80, 52, 40, 34))),
-    BodyMapRegion('Right Arm', _rounded(const Rect.fromLTWH(20, 88, 32, 150))),
-    BodyMapRegion('Left Arm', _rounded(const Rect.fromLTWH(148, 88, 32, 150))),
-    BodyMapRegion('Chest', _rounded(const Rect.fromLTWH(62, 88, 76, 74))),
-    BodyMapRegion('Abdomen', _rounded(const Rect.fromLTWH(64, 164, 72, 60))),
-    BodyMapRegion('Pelvis', _rounded(const Rect.fromLTWH(66, 226, 68, 46))),
-    BodyMapRegion('Right Leg', _rounded(const Rect.fromLTWH(62, 274, 34, 176))),
-    BodyMapRegion('Left Leg', _rounded(const Rect.fromLTWH(104, 274, 34, 176))),
+    _oval('Head', const Rect.fromLTRB(_torsoLeft, 0, _torsoRight, _neckTop),
+        const Rect.fromLTRB(78, 4, 122, 46)),
+    _tile('Face / Neck',
+        const Rect.fromLTRB(_torsoLeft, _neckTop, _torsoRight, _shoulder)),
+    _tile('Right Arm',
+        const Rect.fromLTRB(_limbLeft, _shoulder, _torsoLeft, _armBottom)),
+    _tile('Left Arm',
+        const Rect.fromLTRB(_torsoRight, _shoulder, _limbRight, _armBottom)),
+    _tile('Chest',
+        const Rect.fromLTRB(_torsoLeft, _shoulder, _torsoRight, _waist)),
+    _tile('Abdomen',
+        const Rect.fromLTRB(_torsoLeft, _waist, _torsoRight, _hip)),
+    _tile('Pelvis',
+        const Rect.fromLTRB(_torsoLeft, _hip, _torsoRight, _crotch)),
+    _tile('Right Leg',
+        const Rect.fromLTRB(_torsoLeft, _crotch, _midline, _ankle)),
+    _tile('Left Leg',
+        const Rect.fromLTRB(_midline, _crotch, _torsoRight, _ankle)),
   ];
 
   /// Posterior figure: drawn as if standing BEHIND the patient, so the
   /// viewer's left is the patient's LEFT — the mirror of [_anterior].
   /// Midline regions are symmetric about x = 100 and need no adjustment.
   static final List<BodyMapRegion> _posterior = [
-    BodyMapRegion('Occiput / Neck', _rounded(const Rect.fromLTWH(80, 8, 40, 78))),
-    BodyMapRegion('Left Post. Arm', _rounded(const Rect.fromLTWH(20, 88, 32, 150))),
-    BodyMapRegion('Right Post. Arm', _rounded(const Rect.fromLTWH(148, 88, 32, 150))),
-    BodyMapRegion('Upper Back', _rounded(const Rect.fromLTWH(62, 88, 76, 74))),
-    BodyMapRegion('Lower Back', _rounded(const Rect.fromLTWH(64, 164, 72, 60))),
-    BodyMapRegion('Buttocks', _rounded(const Rect.fromLTWH(66, 226, 68, 46))),
-    BodyMapRegion('Left Post. Leg', _rounded(const Rect.fromLTWH(62, 274, 34, 176))),
-    BodyMapRegion('Right Post. Leg', _rounded(const Rect.fromLTWH(104, 274, 34, 176))),
+    _tile('Occiput / Neck',
+        const Rect.fromLTRB(_torsoLeft, 0, _torsoRight, _shoulder)),
+    _tile('Left Post. Arm',
+        const Rect.fromLTRB(_limbLeft, _shoulder, _torsoLeft, _armBottom)),
+    _tile('Right Post. Arm',
+        const Rect.fromLTRB(_torsoRight, _shoulder, _limbRight, _armBottom)),
+    _tile('Upper Back',
+        const Rect.fromLTRB(_torsoLeft, _shoulder, _torsoRight, _waist)),
+    _tile('Lower Back',
+        const Rect.fromLTRB(_torsoLeft, _waist, _torsoRight, _hip)),
+    _tile('Buttocks',
+        const Rect.fromLTRB(_torsoLeft, _hip, _torsoRight, _crotch)),
+    _tile('Left Post. Leg',
+        const Rect.fromLTRB(_torsoLeft, _crotch, _midline, _ankle)),
+    _tile('Right Post. Leg',
+        const Rect.fromLTRB(_midline, _crotch, _torsoRight, _ankle)),
   ];
 
-  static Path _ellipse(Rect rect) => Path()..addOval(rect);
-  static Path _rounded(Rect rect) =>
-      Path()..addRRect(RRect.fromRectAndRadius(rect, const Radius.circular(12)));
+  /// How far the drawn outline sits inside its tile, so neighbouring regions
+  /// read as separate shapes while the gap between them stays tappable.
+  static const double _drawInset = 2;
+
+  static BodyMapRegion _tile(String name, Rect tile) => BodyMapRegion(
+        name: name,
+        tile: tile,
+        path: Path()
+          ..addRRect(RRect.fromRectAndRadius(
+            tile.deflate(_drawInset),
+            const Radius.circular(12),
+          )),
+      );
+
+  static BodyMapRegion _oval(String name, Rect tile, Rect oval) =>
+      BodyMapRegion(name: name, tile: tile, path: Path()..addOval(oval));
+
+  /// The smallest dimension of any region on either figure, in logical
+  /// units. Scaling is uniform, so this single number — not the narrowest
+  /// width alone — governs how large the figure must be drawn for every
+  /// region to be reliably hittable with gloves on.
+  static final double narrowestRegionExtent = [..._anterior, ..._posterior]
+      .map((r) => math.min(r.tile.width, r.tile.height))
+      .reduce(math.min);
+
+  /// The figure width at which every region is at least [minTouchTarget] in
+  /// both axes.
+  static double figureWidthForTouchTarget(double minTouchTarget) =>
+      logicalSize.width * minTouchTarget / narrowestRegionExtent;
 
   /// Regions for the current view, in hit-test order.
   List<BodyMapRegion> regions() => isPosterior ? _posterior : _anterior;
@@ -79,7 +152,7 @@ class BodyMapPainter extends CustomPainter {
   static String? regionAt(Offset logicalPosition, bool isPosterior) {
     final list = isPosterior ? _posterior : _anterior;
     for (final region in list) {
-      if (region.path.contains(logicalPosition)) return region.name;
+      if (region.tile.contains(logicalPosition)) return region.name;
     }
     return null;
   }
@@ -112,11 +185,10 @@ class BodyMapPainter extends CustomPainter {
               : (selected ? Colors.blue.shade700 : Colors.grey.shade600),
       );
       if (injured) {
-        final bounds = region.path.getBounds();
         _paintGlyph(
           canvas,
           '!',
-          bounds.center,
+          region.tile.center,
           Colors.red.shade900,
           22,
         );

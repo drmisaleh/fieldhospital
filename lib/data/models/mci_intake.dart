@@ -26,8 +26,11 @@ class AnatomicalInjury {
     required this.finding,
   });
 
+  /// How this reads on screen and in a summary line.
+  String get label => '$bodyRegion${isPosterior ? " (Back)" : ""}: $finding';
+
   @override
-  String toString() => '$bodyRegion${isPosterior ? " (Back)" : ""}: $finding';
+  String toString() => label;
 
   Map<String, dynamic> toMap() => {
         'bodyRegion': bodyRegion,
