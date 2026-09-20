@@ -203,18 +203,19 @@ const Map<ClinicalModule, ClinicalModuleDefinition> _registry = {
     availableFor: _anyPatient,
     suggestsFor: _suggestsStump,
   ),
-  // Declared, attachable and configurable on a service line, but with no tab
-  // of their own yet. They suggest nothing until they have something to show:
-  // an offer that leads to an empty page is worse than no offer.
   ClinicalModule.burns: ClinicalModuleDefinition(
     module: ClinicalModule.burns,
     displayName: 'Burns',
     description: 'Burn surface area and fluid resuscitation',
     icon: LucideIcons.flame,
     accent: Color(0xFFEA580C),
+    tab: EncounterTab.burns,
     availableFor: _anyPatient,
     suggestsFor: _never,
   ),
+  // Declared, attachable and configurable on a service line, but with no tab
+  // of their own yet. They suggest nothing until they have something to show:
+  // an offer that leads to an empty page is worse than no offer.
   ClinicalModule.pediatrics: ClinicalModuleDefinition(
     module: ClinicalModule.pediatrics,
     displayName: 'Paediatrics',

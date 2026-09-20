@@ -108,10 +108,16 @@ void main() {
 
     test('a module with no tab written yet adds none', () {
       expect(
-        _visibleTabs(const [ClinicalModule.burns, ClinicalModule.trauma]),
+        _visibleTabs(const [ClinicalModule.pediatrics, ClinicalModule.trauma]),
         hasLength(6),
         reason: 'a slug without a page would be a link that lies',
       );
+    });
+
+    test('burns adds one, now that it has a page', () {
+      final tabs = _visibleTabs(const [ClinicalModule.burns]);
+      expect(tabs.length, 7);
+      expect(tabs.last, EncounterTab.burns);
     });
 
     test('every module that names a tab names one the router knows', () {

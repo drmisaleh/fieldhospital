@@ -10,6 +10,8 @@ import '../controllers/medication_controller.dart';
 import '../../../../data/models/fluid_calculators.dart';
 import '../../../../data/models/fluid_record.dart';
 import '../../workspace/widgets/patient_scope.dart';
+import '../../../../data/models/burn_tbsa.dart';
+import '../../../../data/models/mci_intake.dart';
 import '../controllers/patient_session_controller.dart';
 import 'fluid_order_panel.dart';
 import '../controllers/patient_controller.dart';
@@ -1088,6 +1090,23 @@ class _UnifiedMedicationFormDialogState
             .toList()
         : const <MedicationOrder>[];
 
+    // What was shaded on the detailed injury map, so a burn order does not
+    // make somebody read a number off one screen and retype it into another.
+    // Withheld for a child, for the same reason the map withholds it: these
+    // are adult proportions.
+    final encounter = session?.selectedPatientEncounters
+        .firstWhereOrNull((e) => e.id == widget.encounterId);
+    final injuries = encounter?.anatomicalInjuries ?? const <AnatomicalInjury>[];
+    final ageBand =
+        patient != null && patient.id == widget.patientId
+            ? MciAgeBand.forAge(patient.age)
+            : null;
+    final shadedTbsa = BurnTbsa.hasShadedArea(injuries) &&
+            ageBand != null &&
+            BurnTbsa.appliesTo(ageBand)
+        ? BurnTbsa.percentOf(injuries)
+        : null;
+
     return FluidOrderPanel(
       key: ValueKey(_prescribingMode),
       mode: _prescribingMode,
@@ -1096,6 +1115,7 @@ class _UnifiedMedicationFormDialogState
       recordedWeightKg: weightKg,
       weightRecordedAt: weightAt,
       isPaediatric: patient != null && patient.id == widget.patientId ? patient.age < 18 : null,
+      initialTbsaPercent: shadedTbsa,
       recentRecords: records,
       activeOrders: orders,
       editingOrderId: widget.originalOrder?.id,

@@ -43,6 +43,7 @@ import '../../workspace/widgets/patient_scope.dart';
 import '../../../../app/routes/app_links.dart';
 import '../../../../app/routes/app_routes.dart';
 import '../widgets/maternity/maternity_tab.dart';
+import '../widgets/burns_tab.dart';
 import '../../../../data/models/clinical_module.dart';
 import '../../dashboard/widgets/care_unit_config_panels.dart';
 import '../widgets/pathways/stoma_pathway_tab.dart';
@@ -271,6 +272,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
       case ClinicalModule.stumpRevision:
         return StumpPathwayTab(patient: patient, encounter: encounter);
       case ClinicalModule.burns:
+        return BurnsTab(patient: patient, encounter: encounter);
       case ClinicalModule.pediatrics:
       case ClinicalModule.trauma:
         return const SizedBox.shrink();
