@@ -361,6 +361,114 @@ class FluidCalc {
     return lost * ratio;
   }
 
+  /// Parkland for burn resuscitation: 4 mL x kg x %TBSA over the first 24
+  /// hours, half in the first 8 and half over the following 16.
+  ///
+  /// [burnTime] is the time of the burn, not of arrival — the first 8 hours
+  /// run from the injury, so somebody carried in four hours later needs the
+  /// first half over the four that remain, not over another eight. That is
+  /// the detail this exists to get right.
+  ///
+  /// An estimate to start from and then abandon: the rate is titrated to
+  /// urine output, which is what [BurnResuscitation.warnings] says.
+  static BurnResuscitation parkland({
+    required double weightKg,
+    required double tbsaPercent,
+    required DateTime burnTime,
+    required DateTime asOf,
+    double givenMl = 0,
+    bool paediatric = false,
+  }) {
+    final tbsa = tbsaPercent.clamp(0.0, 100.0);
+    final total = 4 * weightKg * tbsa;
+    final firstHalf = total / 2;
+    final elapsed = asOf.difference(burnTime);
+    final hours = elapsed.inMinutes / 60.0;
+
+    final warnings = <FluidWarning>[];
+    if (weightKg <= 0) {
+      warnings.add(const FluidWarning(
+          FluidWarningLevel.block, 'A weight is needed before Parkland.'));
+    }
+    final threshold = paediatric ? 10 : 15;
+    if (tbsa < threshold) {
+      warnings.add(FluidWarning(
+        FluidWarningLevel.info,
+        'TBSA ${tbsa.toStringAsFixed(1)}% is below the $threshold% at which '
+        'formal burn resuscitation is usually started.',
+      ));
+    }
+    if (elapsed.isNegative) {
+      warnings.add(const FluidWarning(FluidWarningLevel.block,
+          'The burn time is in the future.'));
+    }
+
+    double? rate;
+    String phase;
+    if (elapsed.isNegative || weightKg <= 0) {
+      phase = 'Not calculable';
+    } else if (hours >= 24) {
+      phase = 'Past 24 hours';
+      warnings.add(const FluidWarning(
+        FluidWarningLevel.warn,
+        'More than 24 hours since the burn: the Parkland window has closed. '
+        'Continue on urine output and clinical state.',
+      ));
+    } else if (hours >= 8) {
+      phase = 'Second phase (8-24h)';
+      final remaining = (24 - hours).clamp(0.0001, 16.0);
+      rate = ((total - givenMl).clamp(0.0, total)) / remaining;
+    } else {
+      phase = 'First phase (0-8h)';
+      final remaining = (8 - hours).clamp(0.0001, 8.0);
+      rate = ((firstHalf - givenMl).clamp(0.0, firstHalf)) / remaining;
+      if (hours >= 1) {
+        warnings.add(FluidWarning(
+          FluidWarningLevel.warn,
+          '${hours.toStringAsFixed(1)} h since the burn: the first half is '
+          'due over the ${remaining.toStringAsFixed(1)} h that remain, not '
+          'over a fresh 8.',
+        ));
+      }
+    }
+
+    if (paediatric) {
+      warnings.add(const FluidWarning(
+        FluidWarningLevel.warn,
+        'A child needs maintenance fluid in addition to Parkland, and a '
+        'Lund-Browder TBSA rather than the Rule of Nines.',
+      ));
+    }
+    warnings.add(const FluidWarning(
+      FluidWarningLevel.info,
+      'A starting estimate only. Titrate to urine output — 0.5 mL/kg/h in '
+      'an adult, 1 mL/kg/h in a child.',
+    ));
+
+    return BurnResuscitation(
+      tbsaPercent: tbsa,
+      weightKg: weightKg,
+      totalFirst24hMl: total,
+      firstHalfMl: firstHalf,
+      secondHalfMl: total - firstHalf,
+      currentRateMlPerHr: rate,
+      elapsed: elapsed,
+      phase: phase,
+      warnings: warnings,
+    );
+  }
+
+  /// The Rule of Tens starting rate: %TBSA x 10 mL/h, for an adult.
+  ///
+  /// What a field hospital reaches for before anybody has been weighed —
+  /// it needs only the burn's extent. Above 80 kg it gains 100 mL/h for each
+  /// 10 kg. Valid roughly 40-80 kg; outside that, use Parkland with a weight.
+  static double ruleOfTensMlPerHr(double tbsaPercent, {double? weightKg}) {
+    final base = tbsaPercent.clamp(0.0, 100.0) * 10;
+    if (weightKg == null || weightKg <= 80) return base;
+    return base + ((weightKg - 80) / 10).floorToDouble() * 100;
+  }
+
   /// Albumin after large-volume paracentesis: 8 g per litre drained.
   static double albuminGramsForParacentesis(double litresDrained) => litresDrained * 8;
 
@@ -381,6 +489,48 @@ class FluidWarning {
 
   @override
   String toString() => '${level.name}: $message';
+}
+
+/// What Parkland says to give, and what to distrust about it.
+class BurnResuscitation {
+  final double tbsaPercent;
+  final double weightKg;
+
+  /// 4 mL x kg x %TBSA.
+  final double totalFirst24hMl;
+
+  /// Half the total, due over the 8 hours from the burn.
+  final double firstHalfMl;
+
+  /// The other half, over the following 16.
+  final double secondHalfMl;
+
+  /// The rate to run now, or null when it cannot be worked out — no weight,
+  /// a burn time in the future, or more than 24 hours gone.
+  final double? currentRateMlPerHr;
+
+  final Duration elapsed;
+
+  /// Which part of the 24 hours this falls in, for display.
+  final String phase;
+
+  final List<FluidWarning> warnings;
+
+  const BurnResuscitation({
+    required this.tbsaPercent,
+    required this.weightKg,
+    required this.totalFirst24hMl,
+    required this.firstHalfMl,
+    required this.secondHalfMl,
+    required this.currentRateMlPerHr,
+    required this.elapsed,
+    required this.phase,
+    required this.warnings,
+  });
+
+  bool get blocked => warnings.any((w) => w.blocks);
+
+  double get elapsedHours => elapsed.inMinutes / 60.0;
 }
 
 /// A fluid or blood prescription as the fluid panel holds it, before it

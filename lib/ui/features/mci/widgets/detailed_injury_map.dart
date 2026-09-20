@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../data/models/body_region.dart';
 import '../../../../data/models/burn_tbsa.dart';
+import '../../../../data/models/fluid_calculators.dart';
 import '../../../../data/models/mci_intake.dart';
 import 'body_map_painter.dart';
 import 'injury_geometry.dart';
@@ -379,22 +380,41 @@ class _DetailedInjuryMapState extends State<DetailedInjuryMap> {
                   : Colors.amber.shade900),
           const SizedBox(width: 8),
           Expanded(
-            child: Text(
-              usable
-                  ? 'Burn TBSA ${percent.toStringAsFixed(1)}% '
-                      '(Rule of Nines, adult)'
-                  : band == null
-                      ? 'TBSA not estimated: age unknown. The Rule of Nines '
-                          'assumes adult proportions.'
-                      : 'TBSA not estimated: ${band.displayName} needs a '
-                          'Lund-Browder chart, not the Rule of Nines.',
-              style: TextStyle(
-                fontWeight: FontWeight.w800,
-                fontSize: 13,
-                color: usable
-                    ? Colors.deepOrange.shade900
-                    : Colors.amber.shade900,
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  usable
+                      ? 'Burn TBSA ${percent.toStringAsFixed(1)}% '
+                          '(Rule of Nines, adult)'
+                      : band == null
+                          ? 'TBSA not estimated: age unknown. The Rule of '
+                              'Nines assumes adult proportions.'
+                          : 'TBSA not estimated: ${band.displayName} needs a '
+                              'Lund-Browder chart, not the Rule of Nines.',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 13,
+                    color: usable
+                        ? Colors.deepOrange.shade900
+                        : Colors.amber.shade900,
+                  ),
+                ),
+                // The Rule of Tens needs no weight, which is what makes it
+                // the one worth showing here — nobody has been weighed yet.
+                if (usable && percent >= 15) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    'Start ~${FluidCalc.ruleOfTensMlPerHr(percent).round()}'
+                    ' mL/h (Rule of Tens). Titrate to urine output; '
+                    'Parkland once a weight is known.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Colors.deepOrange.shade900,
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
         ],

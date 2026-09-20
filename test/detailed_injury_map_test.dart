@@ -390,6 +390,37 @@ void main() {
       expect(find.textContaining('Burn TBSA 9.0%'), findsOneWidget);
     });
 
+    testWidgets('offers a starting rate that needs no weight', (tester) async {
+      // A whole anterior chest and abdomen: 18%, over the 15% threshold.
+      final wide = AnatomicalInjury.at(
+        BodyRegions.byCode('anterior.chest.center')!,
+        finding: 'Blast / Burn',
+        area: const InjuryArea(
+          outline: [
+            InjuryPoint(0.3, 0.2),
+            InjuryPoint(0.6, 0.2),
+            InjuryPoint(0.6, 0.45),
+          ],
+          coverage: {
+            'anterior.chest.center': 1.0,
+            'anterior.abdomen.center': 1.0,
+          },
+        ),
+      );
+      await _pumpMap(tester, initial: [wide], ageBand: MciAgeBand.adult);
+      expect(find.textContaining('Burn TBSA 18.0%'), findsOneWidget);
+      expect(find.textContaining('Start ~180 mL/h'), findsOneWidget);
+      expect(find.textContaining('Titrate to urine output'), findsOneWidget);
+    });
+
+    testWidgets('no starting rate below the resuscitation threshold',
+        (tester) async {
+      await _pumpMap(tester,
+          initial: [burn(1.0)], ageBand: MciAgeBand.adult); // 9%
+      expect(find.textContaining('Burn TBSA 9.0%'), findsOneWidget);
+      expect(find.textContaining('Rule of Tens'), findsNothing);
+    });
+
     testWidgets('withholds the estimate for a child', (tester) async {
       // Adult proportions under-resuscitate a child; this must not quietly
       // print a number.
