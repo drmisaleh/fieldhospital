@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+
 import '../../../../data/models/body_region.dart';
 import '../../../../data/models/mci_intake.dart';
 import 'body_map_painter.dart';
@@ -22,26 +23,26 @@ class AnatomicalInjurySelector extends StatefulWidget {
 }
 
 class _AnatomicalInjurySelectorState extends State<AnatomicalInjurySelector> {
-  final GlobalKey _mapsKey = GlobalKey();
-  final GlobalKey _pickerKey = GlobalKey();
-
   late List<AnatomicalInjury> _injuries;
-  String? _selectedRegion;
-  bool _selectedIsPosterior = false;
 
-  /// The exact list instance handed to [widget.onChanged] most recently.
-  /// The parent stores it and passes it straight back as [initialInjuries],
-  /// so identity is what distinguishes that echo from a genuine reset.
+  /// The zone being picked for, if any.
+  BodyRegion? _selectedZone;
+
+  /// Whether the list is showing instead of the figures. A peer to the map,
+  /// not a fallback: naming a region is often quicker than aiming at one,
+  /// and it is the only mode that works one-handed.
+  bool _listMode = false;
+
   List<AnatomicalInjury>? _lastEmitted;
 
-  /// The figure width below which the limbs are too narrow for a gloved
-  /// hand, per [MciTheme.minTouchTarget].
-  static final double _minFigureWidth =
-      BodyMapPainter.figureWidthForTouchTarget(MciTheme.minTouchTarget);
-
-  /// Widest the figure is drawn; beyond this the pair of maps dominates the
-  /// layout without adding precision.
+  /// Widest the figure is drawn; beyond this it dominates the layout without
+  /// adding precision.
   static const double _maxFigureWidth = 320;
+
+  /// Narrowest useful figure. Taps resolve to the nearest region, so there is
+  /// no hard minimum the way there was with fixed tiles, but below this the
+  /// anatomy stops being readable.
+  static const double _minFigureWidth = 180;
 
   static const List<String> _quickFindings = [
     'Tourniquet Applied',
@@ -72,75 +73,39 @@ class _AnatomicalInjurySelectorState extends State<AnatomicalInjurySelector> {
     }
     setState(() {
       _injuries = List.from(incoming);
-      _selectedRegion = null;
-      _selectedIsPosterior = false;
+      _selectedZone = null;
     });
   }
 
   void _emit() {
-    // Emit a snapshot rather than the mutable internal list, so the parent
-    // can never observe it changing underneath them.
     final snapshot = List<AnatomicalInjury>.unmodifiable(_injuries);
     _lastEmitted = snapshot;
     widget.onChanged(snapshot);
   }
 
-  Map<String, List<AnatomicalInjury>> _byRegion(bool isPosterior) {
+  Map<String, List<AnatomicalInjury>> _byZone(bool isPosterior) {
     final map = <String, List<AnatomicalInjury>>{};
-    for (final i in _injuries) {
-      if (i.isPosterior != isPosterior) continue;
-      map.putIfAbsent(i.bodyRegion, () => []).add(i);
+    for (final injury in _injuries) {
+      final zone = injury.zone;
+      if (zone == null || zone.isPosterior != isPosterior) continue;
+      map.putIfAbsent(zone.code, () => []).add(injury);
     }
     return map;
   }
 
-  void _onMapTap(Offset localPosition, bool isPosterior, double scaleFactor) {
-    final logical = localPosition / scaleFactor;
-    final region = BodyMapPainter.regionAt(logical, isPosterior);
-    if (region == null) return;
+  void _onMapTap(Offset localPosition, bool isPosterior, double scale) {
+    final zone = BodyMapPainter.zoneAt(localPosition / scale, isPosterior);
+    if (zone == null) return;
     setState(() {
-      if (_selectedRegion == region && _selectedIsPosterior == isPosterior) {
-        _selectedRegion = null;
-      } else {
-        _selectedRegion = region;
-        _selectedIsPosterior = isPosterior;
-      }
+      _selectedZone = _selectedZone?.code == zone.code ? null : zone;
     });
-
-    if (_selectedRegion != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (_pickerKey.currentContext != null) {
-          Scrollable.ensureVisible(
-            _pickerKey.currentContext!,
-            duration: const Duration(milliseconds: 200),
-            curve: Curves.easeInOut,
-          );
-        }
-      });
-    }
   }
 
-  void _addInjury(String region, String finding, bool isPosterior) {
+  void _addInjury(BodyRegion zone, String finding) {
     setState(() {
-      _injuries.add(AnatomicalInjury(
-        bodyRegion: region,
-        regionCode: BodyRegions.fromLegacyName(region)?.code,
-        finding: finding,
-        isPosterior: isPosterior,
-      ));
-      _selectedRegion = null;
+      _injuries.add(AnatomicalInjury.at(zone, finding: finding));
     });
     _emit();
-
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_mapsKey.currentContext != null) {
-        Scrollable.ensureVisible(
-          _mapsKey.currentContext!,
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.easeInOut,
-        );
-      }
-    });
   }
 
   void _removeInjury(int index) {
@@ -148,14 +113,13 @@ class _AnatomicalInjurySelectorState extends State<AnatomicalInjurySelector> {
     _emit();
   }
 
+  // ---- figures -------------------------------------------------------------
+
   Widget _buildMap(bool isPosterior, double width) {
-    // One uniform scale for the logical 200x460 figure. The SizedBox below
-    // pins the painted size to match, so _onMapTap's inverse is exact even
-    // when an ancestor would otherwise squeeze the height.
-    final scale = width / BodyMapPainter.logicalSize.width;
-    final height = BodyMapPainter.logicalSize.height * scale;
+    final logical = BodyMapPainter.sizeOf(isPosterior);
+    final scale = width / logical.width;
+    final height = logical.height * scale;
     return Column(
-      mainAxisSize: MainAxisSize.min,
       children: [
         Text(
           isPosterior ? 'BACK (Posterior)' : 'FRONT (Anterior)',
@@ -189,14 +153,159 @@ class _AnatomicalInjurySelectorState extends State<AnatomicalInjurySelector> {
               size: Size(width, height),
               painter: BodyMapPainter(
                 isPosterior: isPosterior,
-                injuriesByRegion: _byRegion(isPosterior),
-                selectedRegion:
-                    (_selectedIsPosterior == isPosterior) ? _selectedRegion : null,
+                injuriesByZone: _byZone(isPosterior),
+                selectedZone: _selectedZone?.isPosterior == isPosterior
+                    ? _selectedZone?.code
+                    : null,
               ),
             ),
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildFigures() {
+    return LayoutBuilder(builder: (context, constraints) {
+      const gap = MciTheme.touchSpacing * 2;
+      final pairedSlot = (constraints.maxWidth - gap) / 2;
+      final isNarrow = pairedSlot < _minFigureWidth;
+      final slotWidth = isNarrow ? constraints.maxWidth : pairedSlot;
+      final figureWidth =
+          math.max(math.min(slotWidth, _maxFigureWidth), 1.0);
+      final maps = [
+        SizedBox(
+            width: slotWidth,
+            child: Center(child: _buildMap(false, figureWidth))),
+        SizedBox(
+            width: slotWidth,
+            child: Center(child: _buildMap(true, figureWidth))),
+      ];
+      if (isNarrow) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [maps[0], const SizedBox(height: gap), maps[1]],
+        );
+      }
+      return Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [maps[0], const SizedBox(width: gap), maps[1]],
+      );
+    });
+  }
+
+  // ---- list mode -----------------------------------------------------------
+
+  Widget _buildRegionList() {
+    Widget section(String title, BodyView view) {
+      final zones = BodyRegions.coarse.where((z) => z.view == view).toList()
+        ..sort((a, b) => a.displayName.compareTo(b.displayName));
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: TextStyle(
+              fontWeight: FontWeight.w900,
+              fontSize: 12,
+              letterSpacing: 0.8,
+              color: Colors.blueGrey.shade800,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: MciTheme.touchSpacing,
+            runSpacing: MciTheme.touchSpacing,
+            children: zones.map((zone) {
+              final injured = _injuries.any((i) => i.zone?.code == zone.code);
+              final selected = _selectedZone?.code == zone.code;
+              return OutlinedButton(
+                // Five of the eight zone names appear on both figures
+                // ('Right Arm' and so on); the section heading tells them
+                // apart on screen, and the key does everywhere else.
+                key: ValueKey(zone.code),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(
+                      MciTheme.minTouchTarget, MciTheme.minTouchTarget),
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 16, vertical: 14),
+                  backgroundColor: injured
+                      ? Colors.red.shade50
+                      : (selected ? Colors.blue.shade50 : null),
+                  side: BorderSide(
+                    width: selected || injured ? 2.5 : 1.5,
+                    color: injured
+                        ? Colors.red.shade700
+                        : (selected
+                            ? Colors.blue.shade700
+                            : Colors.blueGrey.shade300),
+                  ),
+                  textStyle: const TextStyle(
+                      fontSize: 15, fontWeight: FontWeight.w700),
+                ),
+                onPressed: () => setState(
+                    () => _selectedZone = selected ? null : zone),
+                child: Text(zone.displayName),
+              );
+            }).toList(),
+          ),
+        ],
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        section('FRONT (Anterior)', BodyView.anterior),
+        const SizedBox(height: 16),
+        section('BACK (Posterior)', BodyView.posterior),
+      ],
+    );
+  }
+
+  // ---- findings and recorded injuries -------------------------------------
+
+  Widget _buildFindingPicker(BodyRegion zone) {
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: Colors.blue.shade50,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: Colors.blue.shade300),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Select Finding for: ${zone.qualifiedName}',
+            style: TextStyle(
+              fontWeight: FontWeight.w800,
+              color: Colors.blue.shade900,
+              fontSize: 13,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: MciTheme.touchSpacing,
+            runSpacing: MciTheme.touchSpacing,
+            children: _quickFindings.map((finding) {
+              return ElevatedButton(
+                style: MciTheme.largeButtonStyle(
+                  backgroundColor: finding.contains('Tourniquet')
+                      ? Colors.purple.shade700
+                      : (finding.contains('Hemorrhage')
+                          ? Colors.red.shade800
+                          : Colors.blue.shade800),
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: () => _addInjury(zone, finding),
+                child: Text('+ $finding'),
+              );
+            }).toList(),
+          ),
+        ],
+      ),
     );
   }
 
@@ -218,8 +327,8 @@ class _AnatomicalInjurySelectorState extends State<AnatomicalInjurySelector> {
           Flexible(
             child: Text(
               injury.label,
-              style: const TextStyle(
-                  fontWeight: FontWeight.bold, fontSize: 14),
+              style:
+                  const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
             ),
           ),
           SizedBox(
@@ -237,126 +346,9 @@ class _AnatomicalInjurySelectorState extends State<AnatomicalInjurySelector> {
     );
   }
 
-  Widget _buildFindingPickerCard({required bool isSideBySide}) {
-    final hasSelection = _selectedRegion != null;
-
-    return Container(
-      key: _pickerKey,
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: hasSelection ? const Color(0xFFEFF6FF) : const Color(0xFFF8FAFC),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: hasSelection ? const Color(0xFF3B82F6) : Colors.grey.shade300,
-          width: hasSelection ? 2.0 : 1.0,
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            children: [
-              Icon(
-                hasSelection ? Icons.gps_fixed : Icons.touch_app_outlined,
-                color: hasSelection ? const Color(0xFF1D4ED8) : Colors.blueGrey,
-                size: 18,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  hasSelection
-                      ? 'Select Finding for: $_selectedRegion (${_selectedIsPosterior ? "Back" : "Front"})'
-                      : 'Tap a region on the body to pick a finding',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w800,
-                    color: hasSelection ? const Color(0xFF1E3A8A) : Colors.blueGrey.shade700,
-                    fontSize: 13,
-                  ),
-                ),
-              ),
-              if (hasSelection)
-                IconButton(
-                  icon: const Icon(Icons.close, size: 18),
-                  tooltip: 'Deselect',
-                  color: const Color(0xFF1D4ED8),
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(),
-                  onPressed: () => setState(() => _selectedRegion = null),
-                ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: MciTheme.touchSpacing,
-            runSpacing: MciTheme.touchSpacing,
-            children: _quickFindings.map((finding) {
-              final isTourniquet = finding.contains('Tourniquet');
-              final isHemorrhage = finding.contains('Hemorrhage');
-              final isAmputation = finding.contains('Amputation');
-              final isGsw = finding.contains('Gunshot');
-              final isBlast = finding.contains('Blast');
-
-              Color btnColor;
-              if (isTourniquet) {
-                btnColor = const Color(0xFF7E22CE);
-              } else if (isHemorrhage || isAmputation) {
-                btnColor = const Color(0xFFB91C1C);
-              } else if (isGsw) {
-                btnColor = const Color(0xFFC2410C);
-              } else if (isBlast) {
-                btnColor = const Color(0xFFD97706);
-              } else {
-                btnColor = const Color(0xFF1D4ED8);
-              }
-
-              return ElevatedButton(
-                style: MciTheme.largeButtonStyle(
-                  backgroundColor: hasSelection ? btnColor : Colors.grey.shade400,
-                  foregroundColor: Colors.white,
-                ),
-                onPressed: hasSelection
-                    ? () => _addInjury(_selectedRegion!, finding, _selectedIsPosterior)
-                    : () {
-                        ScaffoldMessenger.of(context).hideCurrentSnackBar();
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Please tap a body region on the figure first.'),
-                            duration: Duration(seconds: 2),
-                          ),
-                        );
-                      },
-                child: Text('+ $finding'),
-              );
-            }).toList(),
-          ),
-
-          if (isSideBySide && _injuries.isNotEmpty) ...[
-            const SizedBox(height: 14),
-            const Divider(),
-            const SizedBox(height: 6),
-            const Text(
-              'Recorded Injuries:',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-            ),
-            const SizedBox(height: 6),
-            Wrap(
-              spacing: MciTheme.touchSpacing,
-              runSpacing: MciTheme.touchSpacing,
-              children: _injuries
-                  .asMap()
-                  .entries
-                  .map((e) => _buildInjuryTile(e.key, e.value))
-                  .toList(),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
+    final selected = _selectedZone;
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
@@ -376,147 +368,64 @@ class _AnatomicalInjurySelectorState extends State<AnatomicalInjurySelector> {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: const [
-                  Icon(Icons.accessibility_new_rounded,
-                      color: Colors.blueGrey),
+                  Icon(Icons.accessibility_new_rounded, color: Colors.blueGrey),
                   SizedBox(width: 8),
                   Flexible(
                     child: Text(
                       'Anatomical Injury Mapper',
-                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                      style:
+                          TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
                 ],
               ),
-              Text(
-                'Tap a region on the body, then pick a finding',
-                style: TextStyle(
-                    fontSize: 11, color: Colors.blueGrey.shade600),
+              TextButton.icon(
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(0, MciTheme.minTouchTarget),
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                ),
+                icon: Icon(_listMode
+                    ? Icons.accessibility_new_rounded
+                    : Icons.format_list_bulleted_rounded),
+                label: Text(_listMode ? 'Use body map' : 'Use region list'),
+                onPressed: () => setState(() => _listMode = !_listMode),
               ),
             ],
           ),
+          Text(
+            _listMode
+                ? 'Pick a region, then a finding'
+                : 'Tap a region on the body, then pick a finding',
+            style: TextStyle(fontSize: 11, color: Colors.blueGrey.shade600),
+          ),
           const SizedBox(height: 12),
 
-          LayoutBuilder(builder: (context, constraints) {
-            final isWide = constraints.maxWidth >= 800;
+          if (_listMode) _buildRegionList() else _buildFigures(),
 
-            if (isWide) {
-              // ── SIDE-BY-SIDE LAYOUT (>= 800) ───────────────────────────────
-              // Maps on the left, finding picker & recorded injuries on the right.
-              // Both are visible simultaneously at the same vertical position
-              // so the user never has to scroll up or down between selections.
-              const gap = MciTheme.touchSpacing * 2;
-              final leftWidth = math.min(480.0, constraints.maxWidth * 0.48);
-              final pairedSlot = (leftWidth - gap) / 2;
-              final figureWidth = math.min(pairedSlot, 230.0);
+          if (selected != null) ...[
+            const SizedBox(height: 12),
+            _buildFindingPicker(selected),
+          ],
 
-              final mapsWidget = SizedBox(
-                key: _mapsKey,
-                width: leftWidth,
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SizedBox(
-                      width: pairedSlot,
-                      child: Center(child: _buildMap(false, figureWidth)),
-                    ),
-                    SizedBox(width: gap),
-                    SizedBox(
-                      width: pairedSlot,
-                      child: Center(child: _buildMap(true, figureWidth)),
-                    ),
-                  ],
-                ),
-              );
-
-              final rightWidget = Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.only(left: 16),
-                  child: _buildFindingPickerCard(isSideBySide: true),
-                ),
-              );
-
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  mapsWidget,
-                  rightWidget,
-                ],
-              );
-            }
-
-            // ── STACKED LAYOUT (< 800) ───────────────────────────────────────
-            // Front and back body maps side by side (or stacked if narrow).
-            const gap = MciTheme.touchSpacing * 2;
-            final pairedSlot = (constraints.maxWidth - gap) / 2;
-            final isNarrow = pairedSlot < _minFigureWidth;
-            final slotWidth = isNarrow ? constraints.maxWidth : pairedSlot;
-            final figureWidth = math.min(slotWidth, _maxFigureWidth);
-
-            final maps = [
-              SizedBox(
-                width: slotWidth,
-                child: Center(child: _buildMap(false, figureWidth)),
-              ),
-              SizedBox(
-                width: slotWidth,
-                child: Center(child: _buildMap(true, figureWidth)),
-              ),
-            ];
-
-            return Column(
-              key: _mapsKey,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (isNarrow)
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      maps[0],
-                      const SizedBox(height: MciTheme.touchSpacing * 2),
-                      maps[1],
-                    ],
-                  )
-                else
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      maps[0],
-                      const SizedBox(width: gap),
-                      maps[1],
-                    ],
-                  ),
-
-                // Quick Finding Picker (visible when a region is tapped).
-                if (_selectedRegion != null) ...[
-                  const SizedBox(height: 12),
-                  _buildFindingPickerCard(isSideBySide: false),
-                ],
-
-                // List of added injuries.
-                if (_injuries.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  const Divider(),
-                  const Text(
-                    'Recorded Injuries:',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                  ),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: MciTheme.touchSpacing,
-                    runSpacing: MciTheme.touchSpacing,
-                    children: _injuries
-                        .asMap()
-                        .entries
-                        .map((e) => _buildInjuryTile(e.key, e.value))
-                        .toList(),
-                  ),
-                ],
-              ],
-            );
-          }),
+          if (_injuries.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            const Divider(),
+            const Text(
+              'Recorded Injuries:',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: MciTheme.touchSpacing,
+              runSpacing: MciTheme.touchSpacing,
+              children: _injuries
+                  .asMap()
+                  .entries
+                  .map((e) => _buildInjuryTile(e.key, e.value))
+                  .toList(),
+            ),
+          ],
         ],
       ),
     );

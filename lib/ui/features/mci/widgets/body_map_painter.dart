@@ -1,53 +1,49 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
+
 import '../../../../data/models/body_region.dart';
 import '../../../../data/models/mci_intake.dart';
+import 'body_map_geometry.dart';
+import 'svg_path.dart';
 
-/// A tappable, simplified anatomical body map (front / back) drawn with
-/// geometric [Path] regions. No SVG dependency required.
-///
-/// Region names match the intake flow's existing region lists so
-/// [AnatomicalInjury] persistence is unaffected.
-/// One tappable region of the figure.
-///
-/// [tile] is what a tap is tested against; tiles abut their neighbours
-/// exactly, so there are no dead gaps between regions and each region's
-/// touch area is as large as the layout allows. [path] is the smaller,
-/// inset outline that gets drawn, which is what keeps neighbouring regions
-/// visually distinct without costing any touch area.
+/// One fine region of the figure, with the geometry to draw and test it.
 class BodyMapRegion {
-  final String name;
-  final Rect tile;
-  final Path path;
-  const BodyMapRegion({
-    required this.name,
-    required this.tile,
-    required this.path,
-  });
+  /// The catalogue entry, e.g. 'anterior.shoulder.right'.
+  final BodyRegion region;
 
-  /// The catalogue entry this region records against, resolved from [name].
-  BodyRegion? get region => BodyRegions.fromLegacyName(name);
+  /// Vertices, in the figure's own coordinate box.
+  final List<Offset> polygon;
+
+  BodyMapRegion(this.region, this.polygon);
+
+  /// The coarse zone this rolls up to — what rapid intake records.
+  BodyRegion get zone => BodyRegions.zoneOf(region.code)!;
 }
 
+/// Draws the anatomical figure and resolves taps to a coarse zone.
+///
+/// Rapid intake works in zones, not fine regions: the fine ones are far too
+/// narrow to hit with gloves on — see BodyMapPainter.zoneAt. They are still
+/// what gets hit-tested, because they are where the body actually is; the
+/// answer is just rolled up to the zone.
 class BodyMapPainter extends CustomPainter {
   final bool isPosterior;
-  final Map<String, List<AnatomicalInjury>> injuriesByRegion;
-  final String? selectedRegion;
 
-  /// Compact fingerprint of [injuriesByRegion], used by [shouldRepaint].
-  /// Comparing the map's length alone misses a delete-here/add-there change
-  /// within one frame, which would leave the wrong region highlighted.
+  /// Injuries by coarse zone code.
+  final Map<String, List<AnatomicalInjury>> injuriesByZone;
+
+  /// Zone code currently being picked, if any.
+  final String? selectedZone;
+
   final String _injurySignature;
 
   BodyMapPainter({
     required this.isPosterior,
-    required this.injuriesByRegion,
-    this.selectedRegion,
-  }) : _injurySignature = _signatureOf(injuriesByRegion);
+    required this.injuriesByZone,
+    this.selectedZone,
+  }) : _injurySignature = _signatureOf(injuriesByZone);
 
-  static String _signatureOf(Map<String, List<AnatomicalInjury>> byRegion) {
-    final parts = byRegion.entries
+  static String _signatureOf(Map<String, List<AnatomicalInjury>> byZone) {
+    final parts = byZone.entries
         .where((e) => e.value.isNotEmpty)
         .map((e) => '${e.key}=${e.value.length}')
         .toList()
@@ -55,201 +51,183 @@ class BodyMapPainter extends CustomPainter {
     return parts.join('|');
   }
 
-  /// Logical canvas size; scaled to fit the widget.
-  static const Size logicalSize = Size(200, 460);
+  // ---- geometry, parsed once ----------------------------------------------
 
-  // The figure is laid out as a column of torso tiles with a limb tile on
-  // either side. Every tile shares its edges with its neighbours.
-  static const double _limbLeft = 12;
-  static const double _torsoLeft = 56;
-  static const double _torsoRight = 144;
-  static const double _limbRight = 188;
-  static const double _midline = 100;
+  static final Map<bool, List<BodyMapRegion>> _regions = {};
+  static final Map<bool, Path> _outlines = {};
+  static final Map<bool, Map<String, Path>> _zoneFills = {};
+  static final Map<bool, Path> _silhouettes = {};
 
-  static const double _neckTop = 48;
-  static const double _shoulder = 92;
-  static const double _waist = 166;
-  static const double _hip = 228;
-  static const double _crotch = 276;
-  static const double _armBottom = 240;
-  static const double _ankle = 452;
+  static List<BodyMapRegion> regionsFor(bool isPosterior) =>
+      _regions.putIfAbsent(isPosterior, () {
+        final out = <BodyMapRegion>[];
+        BodyMapGeometry.regionsOf(isPosterior).forEach((code, d) {
+          final region = BodyRegions.byCode(code);
+          if (region == null) return;
+          out.add(BodyMapRegion(region, SvgPath.parsePolygon(d)));
+        });
+        return out;
+      });
 
-  /// Anterior figure: drawn as if facing the patient, so the viewer's left is
-  /// the patient's RIGHT.
-  static final List<BodyMapRegion> _anterior = [
-    _oval('Head', const Rect.fromLTRB(_torsoLeft, 0, _torsoRight, _neckTop),
-        const Rect.fromLTRB(78, 4, 122, 46)),
-    _tile('Face / Neck',
-        const Rect.fromLTRB(_torsoLeft, _neckTop, _torsoRight, _shoulder)),
-    _tile('Right Arm',
-        const Rect.fromLTRB(_limbLeft, _shoulder, _torsoLeft, _armBottom)),
-    _tile('Left Arm',
-        const Rect.fromLTRB(_torsoRight, _shoulder, _limbRight, _armBottom)),
-    _tile('Chest',
-        const Rect.fromLTRB(_torsoLeft, _shoulder, _torsoRight, _waist)),
-    _tile('Abdomen',
-        const Rect.fromLTRB(_torsoLeft, _waist, _torsoRight, _hip)),
-    _tile('Pelvis',
-        const Rect.fromLTRB(_torsoLeft, _hip, _torsoRight, _crotch)),
-    _tile('Right Leg',
-        const Rect.fromLTRB(_torsoLeft, _crotch, _midline, _ankle)),
-    _tile('Left Leg',
-        const Rect.fromLTRB(_midline, _crotch, _torsoRight, _ankle)),
-  ];
+  static Path outlineFor(bool isPosterior) =>
+      _outlines.putIfAbsent(isPosterior, () {
+        // The outline is an outer contour with an inset one inside it; even-odd
+        // fills the band between them and leaves the body transparent, so the
+        // zone shading painted underneath shows through.
+        return SvgPath.parse(BodyMapGeometry.outlineOf(isPosterior))
+          ..fillType = PathFillType.evenOdd;
+      });
 
-  /// Posterior figure: drawn as if standing BEHIND the patient, so the
-  /// viewer's left is the patient's LEFT — the mirror of [_anterior].
-  /// Midline regions are symmetric about x = 100 and need no adjustment.
-  static final List<BodyMapRegion> _posterior = [
-    _tile('Occiput / Neck',
-        const Rect.fromLTRB(_torsoLeft, 0, _torsoRight, _shoulder)),
-    _tile('Left Post. Arm',
-        const Rect.fromLTRB(_limbLeft, _shoulder, _torsoLeft, _armBottom)),
-    _tile('Right Post. Arm',
-        const Rect.fromLTRB(_torsoRight, _shoulder, _limbRight, _armBottom)),
-    _tile('Upper Back',
-        const Rect.fromLTRB(_torsoLeft, _shoulder, _torsoRight, _waist)),
-    _tile('Lower Back',
-        const Rect.fromLTRB(_torsoLeft, _waist, _torsoRight, _hip)),
-    _tile('Buttocks',
-        const Rect.fromLTRB(_torsoLeft, _hip, _torsoRight, _crotch)),
-    _tile('Left Post. Leg',
-        const Rect.fromLTRB(_torsoLeft, _crotch, _midline, _ankle)),
-    _tile('Right Post. Leg',
-        const Rect.fromLTRB(_midline, _crotch, _torsoRight, _ankle)),
-  ];
+  /// The body's outer contour.
+  ///
+  /// The outline is an outer contour followed by an inset one; taking the
+  /// first subpath gives the silhouette. Zone shading is clipped to it,
+  /// because the hit regions are boxy approximations that otherwise spill
+  /// past the body at the armpit and hip.
+  static Path silhouetteFor(bool isPosterior) =>
+      _silhouettes.putIfAbsent(isPosterior, () {
+        final d = BodyMapGeometry.outlineOf(isPosterior);
+        final second = d.indexOf('M', 1);
+        return SvgPath.parse(second == -1 ? d : d.substring(0, second));
+      });
 
-  /// How far the drawn outline sits inside its tile, so neighbouring regions
-  /// read as separate shapes while the gap between them stays tappable.
-  static const double _drawInset = 2;
+  /// One fillable shape per zone, made of its fine regions.
+  static Map<String, Path> zoneFillsFor(bool isPosterior) =>
+      _zoneFills.putIfAbsent(isPosterior, () {
+        final byZone = <String, Path>{};
+        for (final r in regionsFor(isPosterior)) {
+          (byZone[r.zone.code] ??= Path()).addPolygon(r.polygon, true);
+        }
+        return byZone;
+      });
 
-  static BodyMapRegion _tile(String name, Rect tile) => BodyMapRegion(
-        name: name,
-        tile: tile,
-        path: Path()
-          ..addRRect(RRect.fromRectAndRadius(
-            tile.deflate(_drawInset),
-            const Radius.circular(12),
-          )),
-      );
+  /// The figure's coordinate box.
+  static Size sizeOf(bool isPosterior) => BodyMapGeometry.sizeOf(isPosterior);
 
-  static BodyMapRegion _oval(String name, Rect tile, Rect oval) =>
-      BodyMapRegion(name: name, tile: tile, path: Path()..addOval(oval));
+  // ---- hit testing --------------------------------------------------------
 
-  /// The smallest dimension of any region on either figure, in logical
-  /// units. Scaling is uniform, so this single number — not the narrowest
-  /// width alone — governs how large the figure must be drawn for every
-  /// region to be reliably hittable with gloves on.
-  static final double narrowestRegionExtent = [..._anterior, ..._posterior]
-      .map((r) => math.min(r.tile.width, r.tile.height))
-      .reduce(math.min);
+  /// The coarse zone at [logical], in the figure's coordinate box.
+  ///
+  /// A tap inside the body resolves through the region it landed on. A tap
+  /// beside it resolves to the nearest region's zone, so the whitespace
+  /// around a limb belongs to that limb and there are no dead zones — which
+  /// is what makes a thin anatomical arm hittable with gloves on at all.
+  static BodyRegion? zoneAt(Offset logical, bool isPosterior) =>
+      regionAt(logical, isPosterior)?.zone;
 
-  /// The figure width at which every region is at least [minTouchTarget] in
-  /// both axes.
-  static double figureWidthForTouchTarget(double minTouchTarget) =>
-      logicalSize.width * minTouchTarget / narrowestRegionExtent;
-
-  /// Regions for the current view, in hit-test order.
-  List<BodyMapRegion> regions() => isPosterior ? _posterior : _anterior;
-
-  /// Hit-test a point in logical coordinates; returns the region name or null.
-  static String? regionAt(Offset logicalPosition, bool isPosterior) {
-    final list = isPosterior ? _posterior : _anterior;
-    for (final region in list) {
-      if (region.tile.contains(logicalPosition)) return region.name;
+  /// The fine region at [logical], or the nearest one.
+  static BodyMapRegion? regionAt(Offset logical, bool isPosterior) {
+    final regions = regionsFor(isPosterior);
+    if (regions.isEmpty) return null;
+    BodyMapRegion? nearest;
+    var best = double.infinity;
+    for (final r in regions) {
+      final d = polygonDistance(r.polygon, logical);
+      if (d == 0) return r;
+      if (d < best) {
+        best = d;
+        nearest = r;
+      }
     }
-    return null;
+    return nearest;
   }
+
+  // ---- painting -----------------------------------------------------------
 
   @override
   void paint(Canvas canvas, Size size) {
-    final sx = size.width / logicalSize.width;
-    final sy = size.height / logicalSize.height;
+    final logical = sizeOf(isPosterior);
     canvas.save();
-    canvas.scale(sx, sy);
+    canvas.scale(size.width / logical.width, size.height / logical.height);
 
-    for (final region in regions()) {
-      final injured = (injuriesByRegion[region.name] ?? const []).isNotEmpty;
-      final selected = region.name == selectedRegion;
+    canvas.save();
+    canvas.clipPath(silhouetteFor(isPosterior));
+    zoneFillsFor(isPosterior).forEach((code, path) {
+      final injured = (injuriesByZone[code] ?? const []).isNotEmpty;
+      final selected = code == selectedZone;
+      if (!injured && !selected) return;
       canvas.drawPath(
-        region.path,
+        path,
         Paint()
           ..style = PaintingStyle.fill
-          ..color = injured
-              ? Colors.red.shade200
-              : (selected ? Colors.blue.shade200 : Colors.grey.shade300),
+          ..color = injured ? Colors.red.shade300 : Colors.blue.shade200,
       );
       canvas.drawPath(
-        region.path,
+        path,
         Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = (selected || injured) ? 3 : 1.5
-          ..color = injured
-              ? Colors.red.shade800
-              : (selected ? Colors.blue.shade700 : Colors.grey.shade600),
+          ..strokeWidth = 2.5
+          ..color = injured ? Colors.red.shade800 : Colors.blue.shade700,
       );
-      if (injured) {
-        _paintGlyph(
-          canvas,
-          '!',
-          region.tile.center,
-          Colors.red.shade900,
-          22,
-        );
-      }
-    }
+    });
+    canvas.restore();
 
-    _paintLateralityMarkers(canvas);
+    canvas.drawPath(
+      outlineFor(isPosterior),
+      Paint()
+        ..style = PaintingStyle.fill
+        ..color = Colors.blueGrey.shade700,
+    );
+
+    // A count, not a bare '!': a zone with four findings should not look the
+    // same as one with a single graze.
+    injuriesByZone.forEach((code, injuries) {
+      if (injuries.isEmpty) return;
+      final path = zoneFillsFor(isPosterior)[code];
+      if (path == null) return;
+      final visible = Path.combine(
+          PathOperation.intersect, path, silhouetteFor(isPosterior));
+      final bounds =
+          visible.getBounds().isEmpty ? path.getBounds() : visible.getBounds();
+      _paintBadge(canvas, bounds.center, injuries.length);
+    });
+
+    _paintLateralityMarkers(canvas, logical);
     canvas.restore();
   }
 
-  /// Labels the patient's own left and right on the figure, so the posterior
-  /// view's orientation can't be read the wrong way round.
-  void _paintLateralityMarkers(Canvas canvas) {
+  void _paintBadge(Canvas canvas, Offset centre, int count) {
+    const radius = 13.0;
+    canvas.drawCircle(
+        centre, radius, Paint()..color = Colors.red.shade900);
+    canvas.drawCircle(
+        centre,
+        radius,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2
+          ..color = Colors.white);
+    _paintGlyph(canvas, '$count', centre, Colors.white, 16);
+  }
+
+  /// Labels the patient's own left and right, so the posterior view's
+  /// orientation can't be read the wrong way round.
+  void _paintLateralityMarkers(Canvas canvas, Size logical) {
     final colour = Colors.blueGrey.shade500;
-    _paintGlyph(
-      canvas,
-      isPosterior ? 'L' : 'R',
-      const Offset(11, 20),
-      colour,
-      18,
-    );
-    _paintGlyph(
-      canvas,
-      isPosterior ? 'R' : 'L',
-      const Offset(189, 20),
-      colour,
-      18,
-    );
+    const inset = 10.0;
+    _paintGlyph(canvas, isPosterior ? 'L' : 'R',
+        const Offset(inset, inset + 6), colour, 18);
+    _paintGlyph(canvas, isPosterior ? 'R' : 'L',
+        Offset(logical.width - inset, inset + 6), colour, 18);
   }
 
   void _paintGlyph(
-    Canvas canvas,
-    String text,
-    Offset center,
-    Color color,
-    double fontSize,
-  ) {
+      Canvas canvas, String text, Offset centre, Color color, double fontSize) {
     final tp = TextPainter(
       text: TextSpan(
         text: text,
         style: TextStyle(
-          color: color,
-          fontSize: fontSize,
-          fontWeight: FontWeight.w900,
-        ),
+            color: color, fontSize: fontSize, fontWeight: FontWeight.w900),
       ),
       textDirection: TextDirection.ltr,
     )..layout();
-    tp.paint(
-      canvas,
-      Offset(center.dx - tp.width / 2, center.dy - tp.height / 2),
-    );
+    tp.paint(canvas,
+        Offset(centre.dx - tp.width / 2, centre.dy - tp.height / 2));
   }
 
   @override
   bool shouldRepaint(BodyMapPainter oldDelegate) =>
       oldDelegate.isPosterior != isPosterior ||
-      oldDelegate.selectedRegion != selectedRegion ||
+      oldDelegate.selectedZone != selectedZone ||
       oldDelegate._injurySignature != _injurySignature;
 }

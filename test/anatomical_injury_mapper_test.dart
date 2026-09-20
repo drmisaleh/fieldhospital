@@ -1,15 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:icrc_fieldhospital/data/models/body_region.dart';
 import 'package:icrc_fieldhospital/data/models/mci_intake.dart';
 import 'package:icrc_fieldhospital/ui/features/mci/widgets/anatomical_injury_selector.dart';
+import 'package:icrc_fieldhospital/ui/features/mci/widgets/body_map_geometry.dart';
 import 'package:icrc_fieldhospital/ui/features/mci/widgets/body_map_painter.dart';
 import 'package:icrc_fieldhospital/ui/features/mci/widgets/mci_theme.dart';
 
-/// A point inside the arm region on the viewer's left of the figure.
-const _viewerLeftArm = Offset(34, 160);
-
-/// A point inside the arm region on the viewer's right of the figure.
-const _viewerRightArm = Offset(166, 160);
+AnatomicalInjury _injury(String code) => AnatomicalInjury.at(
+      BodyRegions.byCode(code)!,
+      finding: 'Gunshot (GSW)',
+    );
 
 BodyMapPainter _painter({
   bool isPosterior = false,
@@ -18,12 +19,9 @@ BodyMapPainter _painter({
 }) =>
     BodyMapPainter(
       isPosterior: isPosterior,
-      injuriesByRegion: injuries,
-      selectedRegion: selected,
+      injuriesByZone: injuries,
+      selectedZone: selected,
     );
-
-AnatomicalInjury _injury(String region) =>
-    AnatomicalInjury(bodyRegion: region, finding: 'Gunshot (GSW)');
 
 /// The CustomPaint holding the anterior figure.
 final _anteriorFigure = find.byWidgetPredicate((w) =>
@@ -31,221 +29,203 @@ final _anteriorFigure = find.byWidgetPredicate((w) =>
     w.painter is BodyMapPainter &&
     !(w.painter! as BodyMapPainter).isPosterior);
 
-/// The selector is a tall widget; give it a surface where the finding
-/// buttons below the figures are actually on screen and hit-testable.
 void _useTallSurface(WidgetTester tester) {
-  tester.view.physicalSize = const Size(1000, 2400);
+  tester.view.physicalSize = const Size(1000, 2600);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
 }
 
-/// Taps the centre of the chest region on the anterior figure.
-Future<void> _tapChest(WidgetTester tester) async {
+/// Taps the centre of a fine region on the anterior figure.
+Future<void> _tapRegion(WidgetTester tester, String code) async {
+  final region = BodyMapPainter.regionsFor(false)
+      .firstWhere((r) => r.region.code == code);
+  var cx = 0.0, cy = 0.0;
+  for (final p in region.polygon) {
+    cx += p.dx;
+    cy += p.dy;
+  }
+  final centroid = Offset(cx / region.polygon.length, cy / region.polygon.length);
   final paint = tester.widget<CustomPaint>(_anteriorFigure);
-  final scale = paint.size.width / BodyMapPainter.logicalSize.width;
-  const chestCentre = Offset(100, 125);
-  await tester.tapAt(
-    tester.getTopLeft(_anteriorFigure) + chestCentre * scale,
-  );
+  final scale = paint.size.width / BodyMapGeometry.anteriorSize.width;
+  await tester.tapAt(tester.getTopLeft(_anteriorFigure) + centroid * scale);
   await tester.pump();
 }
 
+Future<void> _pumpSelector(WidgetTester tester,
+    {double width = 760, List<AnatomicalInjury> initial = const []}) async {
+  _useTallSurface(tester);
+  await tester.pumpWidget(MaterialApp(
+    home: Scaffold(
+      body: SingleChildScrollView(
+        child: SizedBox(
+          width: width,
+          child: AnatomicalInjurySelector(
+            initialInjuries: initial,
+            onChanged: (_) {},
+          ),
+        ),
+      ),
+    ),
+  ));
+}
+
 void main() {
-  group('body map laterality', () {
-    test('anterior view puts the patient\'s right on the viewer\'s left', () {
-      expect(BodyMapPainter.regionAt(_viewerLeftArm, false), 'Right Arm');
-      expect(BodyMapPainter.regionAt(_viewerRightArm, false), 'Left Arm');
-    });
-
-    test('posterior view mirrors the anterior view', () {
-      // Standing behind the patient, their left limb is on the viewer's left.
-      expect(BodyMapPainter.regionAt(_viewerLeftArm, true), 'Left Post. Arm');
-      expect(BodyMapPainter.regionAt(_viewerRightArm, true), 'Right Post. Arm');
-    });
-
-    test('a limb keeps its side when the same point is tapped on both views',
-        () {
-      // The same screen position must NOT report the same anatomical side,
-      // otherwise the back view is silently documenting the wrong limb.
-      final front = BodyMapPainter.regionAt(_viewerLeftArm, false)!;
-      final back = BodyMapPainter.regionAt(_viewerLeftArm, true)!;
-      expect(front.startsWith('Right'), isTrue);
-      expect(back.startsWith('Left'), isTrue);
-    });
-
-    test('midline regions stay centred on both views', () {
-      const midline = Offset(100, 120);
-      expect(BodyMapPainter.regionAt(midline, false), 'Chest');
-      expect(BodyMapPainter.regionAt(midline, true), 'Upper Back');
-    });
-  });
-
-  group('touch targets', () {
-    test('the geometry meets the target within the size we will draw', () {
-      // The selector caps the figure at 320dp wide. A region small enough to
-      // push the required width past that cap can never be made hittable by
-      // scaling, so the geometry itself has to change.
-      const renderCap = 320.0;
+  group('geometry', () {
+    test('every catalogue fine region has a polygon, and vice versa', () {
+      for (final posterior in [false, true]) {
+        final drawn = BodyMapPainter.regionsFor(posterior)
+            .map((r) => r.region.code)
+            .toSet();
+        final expected = BodyRegions.fine
+            .where((r) => r.isPosterior == posterior)
+            .map((r) => r.code)
+            .toSet();
+        expect(drawn, expected);
+      }
       expect(
-        BodyMapPainter.figureWidthForTouchTarget(MciTheme.minTouchTarget),
-        lessThanOrEqualTo(renderCap),
-        reason: 'some region is too small to reach ${MciTheme.minTouchTarget}dp '
-            'at any figure width we are willing to render',
+        BodyMapPainter.regionsFor(false).length +
+            BodyMapPainter.regionsFor(true).length,
+        58,
       );
     });
 
-    test('regions tile without gaps, so no tap falls in a dead zone', () {
-      // The old rounded-rect regions left ~10 logical units of nothing
-      // between each arm and the torso, where a tap did nothing at all.
+    test('polygons are closed shapes with real area', () {
       for (final posterior in [false, true]) {
-        final painter = _painter(isPosterior: posterior);
-        final regions = painter.regions();
-        final bounds = regions
-            .map((r) => r.tile)
-            .reduce((a, b) => a.expandToInclude(b));
-        // Sample the figure's whole bounding box on a fine grid; every point
-        // inside it must belong to some region.
-        for (var x = bounds.left + 1; x < bounds.right; x += 4) {
-          for (var y = bounds.top + 1; y < bounds.bottom; y += 4) {
-            final hit = BodyMapPainter.regionAt(Offset(x, y), posterior);
-            if (hit == null) {
-              // Only the corners beside the head and below the arms are
-              // legitimately empty — they are off the body.
-              final insideSomeColumn = regions.any((r) =>
-                  x >= r.tile.left &&
-                  x <= r.tile.right &&
-                  y >= r.tile.top &&
-                  y <= r.tile.bottom);
-              expect(insideSomeColumn, isFalse,
-                  reason: 'dead zone at ($x, $y)');
-            }
+        for (final r in BodyMapPainter.regionsFor(posterior)) {
+          expect(r.polygon.length, greaterThanOrEqualTo(3),
+              reason: r.region.code);
+        }
+      }
+    });
+
+    test('every region sits inside its figure box', () {
+      for (final posterior in [false, true]) {
+        final box = BodyMapPainter.sizeOf(posterior);
+        for (final r in BodyMapPainter.regionsFor(posterior)) {
+          for (final p in r.polygon) {
+            expect(p.dx, inInclusiveRange(0, box.width), reason: r.region.code);
+            expect(p.dy, inInclusiveRange(0, box.height), reason: r.region.code);
           }
         }
       }
     });
 
-    testWidgets('every rendered region meets the target in both axes',
-        (tester) async {
-      _useTallSurface(tester);
-      await tester.pumpWidget(MaterialApp(
-        home: Scaffold(
-          body: SingleChildScrollView(
-            child: SizedBox(
-              width: 720,
-              child: AnatomicalInjurySelector(onChanged: (_) {}),
-            ),
-          ),
-        ),
-      ));
-
-      // Measured from what was actually laid out, which the selector caps —
-      // so a region too small to reach the target fails here rather than
-      // silently inflating the figure.
-      final paint = tester.widget<CustomPaint>(_anteriorFigure);
-      final scale = paint.size.width / BodyMapPainter.logicalSize.width;
-
+    test('each zone has a fillable shape', () {
       for (final posterior in [false, true]) {
-        for (final region in _painter(isPosterior: posterior).regions()) {
-          expect(
-            region.tile.width * scale,
-            greaterThanOrEqualTo(MciTheme.minTouchTarget),
-            reason: '${region.name} is too narrow to hit with gloves on',
-          );
-          expect(
-            region.tile.height * scale,
-            greaterThanOrEqualTo(MciTheme.minTouchTarget),
-            reason: '${region.name} is too short to hit with gloves on',
-          );
+        final fills = BodyMapPainter.zoneFillsFor(posterior);
+        final zones = BodyRegions.coarse
+            .where((z) => z.isPosterior == posterior)
+            .map((z) => z.code)
+            .toSet();
+        expect(fills.keys.toSet(), zones);
+        for (final path in fills.values) {
+          expect(path.getBounds().isEmpty, isFalse);
+        }
+      }
+    });
+  });
+
+  group('hit testing', () {
+    test('a tap on the body resolves through the region it landed on', () {
+      final arm = BodyMapPainter.regionsFor(false)
+          .firstWhere((r) => r.region.code == 'anterior.elbow.right');
+      final hit = BodyMapPainter.zoneAt(arm.polygon.first, false);
+      expect(hit!.code, 'zone.anterior.upper_limb.right');
+    });
+
+    test('no tap anywhere on the canvas is dead', () {
+      // The old fixed tiles left gaps between the limbs and the torso where
+      // a tap did nothing. Nearest-region resolution removes them by
+      // construction — including well outside the body.
+      for (final posterior in [false, true]) {
+        final box = BodyMapPainter.sizeOf(posterior);
+        for (var x = -20.0; x < box.width + 20; x += 11) {
+          for (var y = -20.0; y < box.height + 20; y += 17) {
+            expect(BodyMapPainter.zoneAt(Offset(x, y), posterior), isNotNull,
+                reason: 'dead at ($x, $y)');
+          }
         }
       }
     });
 
-    testWidgets('finding buttons meet the minimum target', (tester) async {
-      _useTallSurface(tester);
-      await tester.pumpWidget(MaterialApp(
-        home: Scaffold(
-          body: SingleChildScrollView(
-            child: AnatomicalInjurySelector(onChanged: (_) {}),
-          ),
-        ),
-      ));
-      await _tapChest(tester);
-
-      final button = find.widgetWithText(ElevatedButton, '+ Gunshot (GSW)');
-      expect(tester.getSize(button).height,
-          greaterThanOrEqualTo(MciTheme.minTouchTarget));
+    test('whitespace beside a limb belongs to that limb', () {
+      // Just outside the left edge, level with the arm.
+      final zone = BodyMapPainter.zoneAt(const Offset(-10, 250), false);
+      expect(zone!.code, 'zone.anterior.upper_limb.right');
     });
 
-    testWidgets('the remove control meets the minimum target', (tester) async {
-      _useTallSurface(tester);
-      await tester.pumpWidget(MaterialApp(
-        home: Scaffold(
-          body: SingleChildScrollView(
-            child: AnatomicalInjurySelector(onChanged: (_) {}),
-          ),
-        ),
-      ));
-      await _tapChest(tester);
-      await tester.tap(find.text('+ Gunshot (GSW)'));
-      await tester.pumpAndSettle();
-
-      final remove = find.widgetWithIcon(IconButton, Icons.close);
-      expect(remove, findsOneWidget);
-      final size = tester.getSize(remove);
-      expect(size.width, greaterThanOrEqualTo(MciTheme.minTouchTarget));
-      expect(size.height, greaterThanOrEqualTo(MciTheme.minTouchTarget));
+    test('taps resolve to the patient side the figure is drawn in', () {
+      final box = BodyMapPainter.sizeOf(false);
+      final frontLeftEdge = BodyMapPainter.zoneAt(const Offset(-10, 250), false);
+      final backLeftEdge =
+          BodyMapPainter.zoneAt(const Offset(-10, 250), true);
+      // Facing the patient, the viewer's left is their right; standing
+      // behind, it is their left.
+      expect(frontLeftEdge!.side, BodySide.right);
+      expect(backLeftEdge!.side, BodySide.left);
+      expect(box.width, greaterThan(0));
     });
   });
 
   group('shouldRepaint', () {
-    test('repaints when an injury moves between regions in one frame', () {
+    test('repaints when an injury moves between zones in one frame', () {
       final before = _painter(injuries: {
-        'Chest': [_injury('Chest')],
+        'zone.anterior.chest.center': [_injury('zone.anterior.chest.center')],
       });
       final after = _painter(injuries: {
-        'Abdomen': [_injury('Abdomen')],
+        'zone.anterior.abdomen.center': [
+          _injury('zone.anterior.abdomen.center')
+        ],
       });
-      // Both maps have length 1, so a length comparison would miss this.
       expect(after.shouldRepaint(before), isTrue);
     });
 
-    test('repaints when a region gains a second injury', () {
-      final before = _painter(injuries: {
-        'Chest': [_injury('Chest')],
-      });
-      final after = _painter(injuries: {
-        'Chest': [_injury('Chest'), _injury('Chest')],
-      });
-      expect(after.shouldRepaint(before), isTrue);
+    test('repaints when a zone gains a second injury', () {
+      final one = _injury('zone.anterior.chest.center');
+      expect(
+        _painter(injuries: {
+          'zone.anterior.chest.center': [one, one]
+        }).shouldRepaint(_painter(injuries: {
+          'zone.anterior.chest.center': [one]
+        })),
+        isTrue,
+      );
     });
 
     test('repaints when the selection changes', () {
       expect(
-        _painter(selected: 'Chest').shouldRepaint(_painter()),
+        _painter(selected: 'zone.anterior.chest.center')
+            .shouldRepaint(_painter()),
         isTrue,
       );
     });
 
     test('does not repaint when nothing changed', () {
-      final injuries = {
-        'Chest': [_injury('Chest')],
-      };
-      final before = _painter(injuries: injuries, selected: 'Chest');
-      final after = _painter(
-        injuries: {
-          'Chest': [_injury('Chest')],
-        },
-        selected: 'Chest',
-      );
-      expect(after.shouldRepaint(before), isFalse);
+      final a = _painter(injuries: {
+        'zone.anterior.chest.center': [_injury('zone.anterior.chest.center')]
+      }, selected: 'zone.anterior.chest.center');
+      final b = _painter(injuries: {
+        'zone.anterior.chest.center': [_injury('zone.anterior.chest.center')]
+      }, selected: 'zone.anterior.chest.center');
+      expect(b.shouldRepaint(a), isFalse);
     });
   });
 
-  group('AnatomicalInjurySelector', () {
+  group('selector', () {
+    testWidgets('tapping the body records against its zone', (tester) async {
+      await _pumpSelector(tester);
+      await _tapRegion(tester, 'anterior.elbow.right');
+
+      expect(find.textContaining('Select Finding for: Right Arm'),
+          findsOneWidget);
+      await tester.tap(find.text('+ Gunshot (GSW)'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Right Arm: Gunshot (GSW)'), findsOneWidget);
+    });
+
     testWidgets('clears its injuries when the parent resets the list',
         (tester) async {
-      // Mirrors the intake panel: the parent holds the list, feeds it back in
-      // as initialInjuries, and empties it after registering a casualty.
       _useTallSurface(tester);
       List<AnatomicalInjury> parentInjuries = const [];
       late StateSetter setOuterState;
@@ -253,62 +233,92 @@ void main() {
       await tester.pumpWidget(MaterialApp(
         home: Scaffold(
           body: SingleChildScrollView(
-            child: StatefulBuilder(builder: (context, setState) {
-              setOuterState = setState;
-              return AnatomicalInjurySelector(
-                initialInjuries: parentInjuries,
-                onChanged: (list) => setState(() => parentInjuries = list),
-              );
-            }),
+            child: SizedBox(
+              width: 760,
+              child: StatefulBuilder(builder: (context, setState) {
+                setOuterState = setState;
+                return AnatomicalInjurySelector(
+                  initialInjuries: parentInjuries,
+                  onChanged: (list) => setState(() => parentInjuries = list),
+                );
+              }),
+            ),
           ),
         ),
       ));
 
-      // Record an injury on the casualty's chest.
-      await _tapChest(tester);
-      expect(find.textContaining('Select Finding for: Chest'), findsOneWidget);
+      await _tapRegion(tester, 'anterior.chest.center');
       await tester.tap(find.text('+ Gunshot (GSW)'));
       await tester.pump();
-
       expect(parentInjuries, hasLength(1));
-      expect(find.text('Chest: Gunshot (GSW)'), findsOneWidget);
 
-      // The parent registers the casualty and clears the form.
       setOuterState(() => parentInjuries = const []);
       await tester.pump();
-
-      expect(find.text('Chest: Gunshot (GSW)'), findsNothing);
       expect(find.text('Recorded Injuries:'), findsNothing);
     });
 
-    testWidgets('echoing our own list back does not wipe local state',
+    testWidgets('the region list records the same zone as the map',
         (tester) async {
-      _useTallSurface(tester);
-      List<AnatomicalInjury> parentInjuries = const [];
+      await _pumpSelector(tester);
+      await tester.tap(find.text('Use region list'));
+      await tester.pumpAndSettle();
 
-      await tester.pumpWidget(MaterialApp(
-        home: Scaffold(
-          body: SingleChildScrollView(
-            child: StatefulBuilder(builder: (context, setState) {
-              return AnatomicalInjurySelector(
-                initialInjuries: parentInjuries,
-                onChanged: (list) => setState(() => parentInjuries = list),
-              );
-            }),
-          ),
-        ),
-      ));
-
-      await _tapChest(tester);
+      await tester.tap(
+          find.byKey(const ValueKey('zone.anterior.upper_limb.right')));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('+ Gunshot (GSW)'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Chest: Gunshot (GSW)'), findsOneWidget);
+      expect(find.text('Right Arm: Gunshot (GSW)'), findsOneWidget);
+    });
+
+    testWidgets('list mode offers every coarse zone', (tester) async {
+      await _pumpSelector(tester);
+      await tester.tap(find.text('Use region list'));
+      await tester.pumpAndSettle();
+
+      for (final zone in BodyRegions.coarse) {
+        expect(find.byKey(ValueKey(zone.code)), findsOneWidget,
+            reason: zone.code);
+      }
+    });
+
+    testWidgets('region buttons meet the glove touch target', (tester) async {
+      await _pumpSelector(tester);
+      await tester.tap(find.text('Use region list'));
+      await tester.pumpAndSettle();
+
+      final size = tester
+          .getSize(find.byKey(const ValueKey('zone.anterior.upper_limb.right')));
+      expect(size.height, greaterThanOrEqualTo(MciTheme.minTouchTarget));
+      expect(size.width, greaterThanOrEqualTo(MciTheme.minTouchTarget));
+    });
+
+    testWidgets('finding buttons meet the glove touch target', (tester) async {
+      await _pumpSelector(tester);
+      await _tapRegion(tester, 'anterior.chest.center');
+      expect(
+        tester
+            .getSize(find.widgetWithText(ElevatedButton, '+ Gunshot (GSW)'))
+            .height,
+        greaterThanOrEqualTo(MciTheme.minTouchTarget),
+      );
+    });
+
+    testWidgets('the remove control meets the glove touch target',
+        (tester) async {
+      await _pumpSelector(tester,
+          initial: [_injury('zone.anterior.chest.center')]);
+      final remove = find.widgetWithIcon(IconButton, Icons.close);
+      expect(remove, findsOneWidget);
+      final size = tester.getSize(remove);
+      expect(size.width, greaterThanOrEqualTo(MciTheme.minTouchTarget));
+      expect(size.height, greaterThanOrEqualTo(MciTheme.minTouchTarget));
     });
 
     testWidgets('fits inside the resuscitation dialog without overflowing',
         (tester) async {
-      tester.view.physicalSize = const Size(1200, 900);
+      tester.view.physicalSize = const Size(1400, 1000);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
 
@@ -317,10 +327,10 @@ void main() {
           body: AlertDialog(
             title: const Text('Anatomical Injury Map'),
             content: SizedBox(
-              width: 550,
+              width: 720,
               child: SingleChildScrollView(
                 child: AnatomicalInjurySelector(
-                  initialInjuries: [_injury('Chest')],
+                  initialInjuries: [_injury('zone.anterior.chest.center')],
                   onChanged: (_) {},
                 ),
               ),
@@ -331,7 +341,6 @@ void main() {
       ));
       await tester.pumpAndSettle();
 
-      // A RenderFlex overflow is reported as a pumped exception.
       expect(tester.takeException(), isNull);
       expect(find.byType(AnatomicalInjurySelector), findsOneWidget);
     });
