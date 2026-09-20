@@ -15,6 +15,7 @@ import '../../patient/controllers/patient_controller.dart';
 import '../../patient/widgets/triage_audit_timeline.dart';
 import '../../workspace/widgets/patient_scope.dart';
 import 'anatomical_injury_selector.dart';
+import 'detailed_injury_map.dart';
 import 'mci_theme.dart';
 import 'merge_mci_patient_dialog.dart';
 
@@ -187,6 +188,56 @@ class _MciEncounterResuscitationTabState
         );
       }
 
+      if (Get.isRegistered<DatabaseService>()) {
+        await Get.find<DatabaseService>()
+            .setEncounterAnatomicalInjuries(widget.encounter.id, updated);
+      }
+    }
+  }
+
+  Future<void> _openDetailedInjuryMap() async {
+    List<AnatomicalInjury> temp = List.from(_injuries);
+    final media = MediaQuery.of(context);
+    final updated = await showDialog<List<AnatomicalInjury>>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(LucideIcons.crosshair, color: Color(0xFFDC2626)),
+            SizedBox(width: 8),
+            Text('Detailed Injury Map'),
+          ],
+        ),
+        // Deliberately large: this is the precision tool, and the figure is
+        // 1:2.4, so height is what it wants.
+        content: SizedBox(
+          width: math.min(760, media.size.width * 0.92),
+          height: media.size.height * 0.78,
+          child: DetailedInjuryMap(
+            initialInjuries: temp,
+            onChanged: (list) => temp = list,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(null),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFDC2626),
+              foregroundColor: Colors.white,
+            ),
+            icon: const Icon(LucideIcons.save, size: 16),
+            label: const Text('Save Injuries'),
+            onPressed: () => Navigator.of(ctx).pop(temp),
+          ),
+        ],
+      ),
+    );
+
+    if (updated != null && mounted) {
+      setState(() => _injuries = updated);
       if (Get.isRegistered<DatabaseService>()) {
         await Get.find<DatabaseService>()
             .setEncounterAnatomicalInjuries(widget.encounter.id, updated);
@@ -954,10 +1005,20 @@ class _MciEncounterResuscitationTabState
                   ),
                 ],
               ),
-              OutlinedButton.icon(
-                icon: const Icon(LucideIcons.edit, size: 14),
-                label: const Text('Update Injuries'),
-                onPressed: _openInjuryEditor,
+              Wrap(
+                spacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    icon: const Icon(LucideIcons.edit, size: 14),
+                    label: const Text('Update Injuries'),
+                    onPressed: _openInjuryEditor,
+                  ),
+                  OutlinedButton.icon(
+                    icon: const Icon(LucideIcons.crosshair, size: 14),
+                    label: const Text('Detailed Map'),
+                    onPressed: _openDetailedInjuryMap,
+                  ),
+                ],
               ),
             ],
           ),
