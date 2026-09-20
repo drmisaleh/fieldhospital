@@ -48,13 +48,25 @@ def zone_for(view, part):
 def display(base, side):
     return f'{side.capitalize()} {base}' if side in ('left', 'right') else base
 
+src = SVG.read_text()
 rows = re.findall(
     r'<path id="([^"]+)" class="hit-region"[^>]*?data-view="([^"]+)" '
-    r'data-region="([^"]+)" data-side="([^"]+)"', SVG.read_text())
+    r'data-region="([^"]+)" data-side="([^"]+)"[^>]*?\sd="([^"]+)"', src)
 assert rows, 'no hit regions found'
 
+def polygon_area(d):
+    """Shoelace area of an M/L/Z polygon."""
+    n = [float(x) for x in re.findall(r'-?\d+\.?\d*', d)]
+    pts = list(zip(n[0::2], n[1::2]))
+    total = 0.0
+    for i in range(len(pts)):
+        x1, y1 = pts[i]
+        x2, y2 = pts[(i + 1) % len(pts)]
+        total += x1 * y2 - x2 * y1
+    return abs(total) / 2
+
 fine, zones = [], {}
-for svg_id, view, part, side in rows:
+for svg_id, view, part, side, d in rows:
     if side == 'back':                      # data-region="upper"/"lower"
         part, side = f'{part}_back', 'center'
     zone = zone_for(view, part)
@@ -66,7 +78,17 @@ for svg_id, view, part, side in rows:
         'name': display(PART_NAMES[part], side),
         'view': view, 'side': side,
         'parent': zone_code, 'svgId': svg_id,
+        'area': polygon_area(d),
     })
+
+# Each region's share of its zone, by drawn area. A zone carries a clinical
+# Rule of Nines weight; how that weight divides between the regions inside it
+# is geometry, so it is measured here rather than invented.
+zone_area = {}
+for r in fine:
+    zone_area[r['parent']] = zone_area.get(r['parent'], 0.0) + r['area']
+for r in fine:
+    r['share'] = r['area'] / zone_area[r['parent']]
 
 coarse = [{
     'code': code, 'name': display(ZONE_NAMES[zone], side),
@@ -98,6 +120,7 @@ LEGACY = {
 def dart_entry(r):
     parent = f"'{r['parent']}'" if r['parent'] else 'null'
     svg = f"'{r['svgId']}'" if r['svgId'] else 'null'
+    share = f"{r['share']:.5f}" if r.get('share') is not None else '1'
     return (f"    BodyRegion(\n"
             f"      code: '{r['code']}',\n"
             f"      displayName: '{r['name']}',\n"
@@ -105,6 +128,7 @@ def dart_entry(r):
             f"      side: BodySide.{r['side']},\n"
             f"      parentCode: {parent},\n"
             f"      svgId: {svg},\n"
+            f"      areaShare: {share},\n"
             f"    ),")
 
 all_codes = {r['code'] for r in fine} | {r['code'] for r in coarse}
@@ -149,6 +173,13 @@ class BodyRegion {{
   /// generated alongside. Null for coarse zones, which have no single path.
   final String? svgId;
 
+  /// This region's share of its zone's drawn area, 0..1; 1 for a zone.
+  ///
+  /// A zone carries a clinical Rule of Nines weight. How that weight divides
+  /// between the regions inside it is geometry, not a clinical figure, so it
+  /// is measured off the figure rather than invented. See BurnTbsa.
+  final double areaShare;
+
   const BodyRegion({{
     required this.code,
     required this.displayName,
@@ -156,6 +187,7 @@ class BodyRegion {{
     required this.side,
     this.parentCode,
     this.svgId,
+    this.areaShare = 1,
   }});
 
   bool get isPosterior => view == BodyView.posterior;

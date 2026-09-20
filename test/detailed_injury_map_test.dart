@@ -35,6 +35,7 @@ List<Offset> _squareOver(String code, bool isPosterior, double size) {
 
 Future<void> _pumpMap(WidgetTester tester,
     {List<AnatomicalInjury> initial = const [],
+    MciAgeBand? ageBand,
     ValueChanged<List<AnatomicalInjury>>? onChanged}) async {
   tester.view.physicalSize = const Size(900, 1400);
   tester.view.devicePixelRatio = 1.0;
@@ -46,6 +47,7 @@ Future<void> _pumpMap(WidgetTester tester,
         height: 1200,
         child: DetailedInjuryMap(
           initialInjuries: initial,
+          ageBand: ageBand,
           onChanged: onChanged ?? (_) {},
         ),
       ),
@@ -365,6 +367,55 @@ void main() {
         expect(size.height, greaterThanOrEqualTo(MciTheme.minTouchTarget),
             reason: key);
       }
+    });
+  });
+
+  group('TBSA readout', () {
+    AnatomicalInjury burn(double coverage) => AnatomicalInjury.at(
+          BodyRegions.byCode('anterior.chest.center')!,
+          finding: 'Blast / Burn',
+          area: InjuryArea(
+            outline: const [
+              InjuryPoint(0.3, 0.2),
+              InjuryPoint(0.6, 0.2),
+              InjuryPoint(0.6, 0.35),
+            ],
+            coverage: {'anterior.chest.center': coverage},
+          ),
+        );
+
+    testWidgets('shows a percentage for an adult', (tester) async {
+      await _pumpMap(tester,
+          initial: [burn(1.0)], ageBand: MciAgeBand.adult);
+      expect(find.textContaining('Burn TBSA 9.0%'), findsOneWidget);
+    });
+
+    testWidgets('withholds the estimate for a child', (tester) async {
+      // Adult proportions under-resuscitate a child; this must not quietly
+      // print a number.
+      await _pumpMap(tester,
+          initial: [burn(1.0)], ageBand: MciAgeBand.child);
+      expect(find.textContaining('Burn TBSA'), findsNothing);
+      expect(find.textContaining('Lund-Browder'), findsOneWidget);
+    });
+
+    testWidgets('withholds the estimate when the age is unknown',
+        (tester) async {
+      await _pumpMap(tester, initial: [burn(1.0)]);
+      expect(find.textContaining('Burn TBSA'), findsNothing);
+      expect(find.textContaining('age unknown'), findsOneWidget);
+    });
+
+    testWidgets('shows nothing at all until something is shaded',
+        (tester) async {
+      await _pumpMap(tester, ageBand: MciAgeBand.adult, initial: [
+        AnatomicalInjury.at(
+          BodyRegions.byCode('anterior.chest.center')!,
+          finding: 'Gunshot (GSW)',
+          point: const InjuryPoint(0.5, 0.3),
+        ),
+      ]);
+      expect(find.byKey(const ValueKey('tbsa-readout')), findsNothing);
     });
   });
 

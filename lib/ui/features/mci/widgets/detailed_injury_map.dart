@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../data/models/body_region.dart';
+import '../../../../data/models/burn_tbsa.dart';
 import '../../../../data/models/mci_intake.dart';
 import 'body_map_painter.dart';
 import 'injury_geometry.dart';
@@ -26,10 +27,15 @@ class DetailedInjuryMap extends StatefulWidget {
   final List<AnatomicalInjury> initialInjuries;
   final ValueChanged<List<AnatomicalInjury>> onChanged;
 
+  /// The patient's age band, which decides whether a Rule of Nines TBSA may
+  /// be shown at all. Null means unknown, and the estimate is withheld.
+  final MciAgeBand? ageBand;
+
   const DetailedInjuryMap({
     super.key,
     this.initialInjuries = const [],
     required this.onChanged,
+    this.ageBand,
   });
 
   @override
@@ -343,6 +349,59 @@ class _DetailedInjuryMapState extends State<DetailedInjuryMap> {
     );
   }
 
+  /// Live %TBSA from whatever has been shaded.
+  ///
+  /// Withheld rather than guessed when the age is unknown or paediatric:
+  /// these weights are adult proportions, and on a child they under-estimate
+  /// the head and over-estimate the legs, which under-resuscitates.
+  Widget _buildTbsaReadout() {
+    if (!BurnTbsa.hasShadedArea(_injuries)) return const SizedBox.shrink();
+    final band = widget.ageBand;
+    final usable = band != null && BurnTbsa.appliesTo(band);
+    final percent = BurnTbsa.percentOf(_injuries);
+
+    return Container(
+      key: const ValueKey('tbsa-readout'),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: usable ? Colors.deepOrange.shade50 : Colors.amber.shade50,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: usable ? Colors.deepOrange.shade300 : Colors.amber.shade700,
+        ),
+      ),
+      child: Row(
+        children: [
+          Icon(usable ? Icons.local_fire_department : Icons.warning_amber_rounded,
+              size: 20,
+              color: usable
+                  ? Colors.deepOrange.shade800
+                  : Colors.amber.shade900),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              usable
+                  ? 'Burn TBSA ${percent.toStringAsFixed(1)}% '
+                      '(Rule of Nines, adult)'
+                  : band == null
+                      ? 'TBSA not estimated: age unknown. The Rule of Nines '
+                          'assumes adult proportions.'
+                      : 'TBSA not estimated: ${band.displayName} needs a '
+                          'Lund-Browder chart, not the Rule of Nines.',
+              style: TextStyle(
+                fontWeight: FontWeight.w800,
+                fontSize: 13,
+                color: usable
+                    ? Colors.deepOrange.shade900
+                    : Colors.amber.shade900,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildInjuryList() {
     var markNumber = 0;
     return Column(
@@ -459,6 +518,10 @@ class _DetailedInjuryMapState extends State<DetailedInjuryMap> {
         if (_pendingRegionCode != null) ...[
           const SizedBox(height: 10),
           _buildFindingPicker(),
+        ],
+        if (BurnTbsa.hasShadedArea(_injuries)) ...[
+          const SizedBox(height: 10),
+          _buildTbsaReadout(),
         ],
         if (_injuries.isNotEmpty) ...[
           const SizedBox(height: 10),

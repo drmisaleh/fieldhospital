@@ -215,6 +215,7 @@ class _MciEncounterResuscitationTabState
           height: media.size.height * 0.78,
           child: DetailedInjuryMap(
             initialInjuries: temp,
+            ageBand: MciAgeBand.forAge(widget.patient.age),
             onChanged: (list) => temp = list,
           ),
         ),

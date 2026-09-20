@@ -14,6 +14,15 @@ enum MciAgeBand {
   final int approximateAge;
   final String displayName;
   const MciAgeBand(this.approximateAge, this.displayName);
+
+  /// The band a known age falls in. Boundaries match the display names.
+  static MciAgeBand forAge(int years) {
+    if (years < 1) return MciAgeBand.infant;
+    if (years <= 12) return MciAgeBand.child;
+    if (years <= 17) return MciAgeBand.adolescent;
+    if (years <= 64) return MciAgeBand.adult;
+    return MciAgeBand.elderly;
+  }
 }
 
 /// A mark on the body map.

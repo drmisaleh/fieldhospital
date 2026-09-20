@@ -35,6 +35,13 @@ class BodyRegion {
   /// generated alongside. Null for coarse zones, which have no single path.
   final String? svgId;
 
+  /// This region's share of its zone's drawn area, 0..1; 1 for a zone.
+  ///
+  /// A zone carries a clinical Rule of Nines weight. How that weight divides
+  /// between the regions inside it is geometry, not a clinical figure, so it
+  /// is measured off the figure rather than invented. See BurnTbsa.
+  final double areaShare;
+
   const BodyRegion({
     required this.code,
     required this.displayName,
@@ -42,6 +49,7 @@ class BodyRegion {
     required this.side,
     this.parentCode,
     this.svgId,
+    this.areaShare = 1,
   });
 
   bool get isPosterior => view == BodyView.posterior;
@@ -70,6 +78,7 @@ class BodyRegions {
       side: BodySide.center,
       parentCode: null,
       svgId: null,
+      areaShare: 1,
     ),
     BodyRegion(
       code: 'zone.anterior.chest.center',
@@ -78,6 +87,7 @@ class BodyRegions {
       side: BodySide.center,
       parentCode: null,
       svgId: null,
+      areaShare: 1,
     ),
     BodyRegion(
       code: 'zone.anterior.head_neck.center',
@@ -86,6 +96,7 @@ class BodyRegions {
       side: BodySide.center,
       parentCode: null,
       svgId: null,
+      areaShare: 1,
     ),
     BodyRegion(
       code: 'zone.anterior.lower_limb.left',
@@ -94,6 +105,7 @@ class BodyRegions {
       side: BodySide.left,
       parentCode: null,
       svgId: null,
+      areaShare: 1,
     ),
     BodyRegion(
       code: 'zone.anterior.lower_limb.right',
@@ -102,6 +114,7 @@ class BodyRegions {
       side: BodySide.right,
       parentCode: null,
       svgId: null,
+      areaShare: 1,
     ),
     BodyRegion(
       code: 'zone.anterior.pelvis.center',
@@ -110,6 +123,7 @@ class BodyRegions {
       side: BodySide.center,
       parentCode: null,
       svgId: null,
+      areaShare: 1,
     ),
     BodyRegion(
       code: 'zone.anterior.upper_limb.left',
@@ -118,6 +132,7 @@ class BodyRegions {
       side: BodySide.left,
       parentCode: null,
       svgId: null,
+      areaShare: 1,
     ),
     BodyRegion(
       code: 'zone.anterior.upper_limb.right',
@@ -126,6 +141,7 @@ class BodyRegions {
       side: BodySide.right,
       parentCode: null,
       svgId: null,
+      areaShare: 1,
     ),
     BodyRegion(
       code: 'zone.posterior.gluteal.center',
@@ -134,6 +150,7 @@ class BodyRegions {
       side: BodySide.center,
       parentCode: null,
       svgId: null,
+      areaShare: 1,
     ),
     BodyRegion(
       code: 'zone.posterior.head_neck.center',
@@ -142,6 +159,7 @@ class BodyRegions {
       side: BodySide.center,
       parentCode: null,
       svgId: null,
+      areaShare: 1,
     ),
     BodyRegion(
       code: 'zone.posterior.lower_back.center',
@@ -150,6 +168,7 @@ class BodyRegions {
       side: BodySide.center,
       parentCode: null,
       svgId: null,
+      areaShare: 1,
     ),
     BodyRegion(
       code: 'zone.posterior.lower_limb.left',
@@ -158,6 +177,7 @@ class BodyRegions {
       side: BodySide.left,
       parentCode: null,
       svgId: null,
+      areaShare: 1,
     ),
     BodyRegion(
       code: 'zone.posterior.lower_limb.right',
@@ -166,6 +186,7 @@ class BodyRegions {
       side: BodySide.right,
       parentCode: null,
       svgId: null,
+      areaShare: 1,
     ),
     BodyRegion(
       code: 'zone.posterior.upper_back.center',
@@ -174,6 +195,7 @@ class BodyRegions {
       side: BodySide.center,
       parentCode: null,
       svgId: null,
+      areaShare: 1,
     ),
     BodyRegion(
       code: 'zone.posterior.upper_limb.left',
@@ -182,6 +204,7 @@ class BodyRegions {
       side: BodySide.left,
       parentCode: null,
       svgId: null,
+      areaShare: 1,
     ),
     BodyRegion(
       code: 'zone.posterior.upper_limb.right',
@@ -190,6 +213,7 @@ class BodyRegions {
       side: BodySide.right,
       parentCode: null,
       svgId: null,
+      areaShare: 1,
     ),
   ];
 
@@ -202,6 +226,7 @@ class BodyRegions {
       side: BodySide.center,
       parentCode: 'zone.anterior.abdomen.center',
       svgId: 'front-abdomen',
+      areaShare: 1.00000,
     ),
     BodyRegion(
       code: 'anterior.ankle.left',
@@ -210,6 +235,7 @@ class BodyRegions {
       side: BodySide.left,
       parentCode: 'zone.anterior.lower_limb.left',
       svgId: 'front-ankle-left',
+      areaShare: 0.04743,
     ),
     BodyRegion(
       code: 'anterior.ankle.right',
@@ -218,6 +244,7 @@ class BodyRegions {
       side: BodySide.right,
       parentCode: 'zone.anterior.lower_limb.right',
       svgId: 'front-ankle-right',
+      areaShare: 0.04756,
     ),
     BodyRegion(
       code: 'anterior.arm.left',
@@ -226,6 +253,7 @@ class BodyRegions {
       side: BodySide.left,
       parentCode: 'zone.anterior.upper_limb.left',
       svgId: 'front-arm-left',
+      areaShare: 0.19098,
     ),
     BodyRegion(
       code: 'anterior.arm.right',
@@ -234,6 +262,7 @@ class BodyRegions {
       side: BodySide.right,
       parentCode: 'zone.anterior.upper_limb.right',
       svgId: 'front-arm-right',
+      areaShare: 0.18462,
     ),
     BodyRegion(
       code: 'anterior.chest.center',
@@ -242,6 +271,7 @@ class BodyRegions {
       side: BodySide.center,
       parentCode: 'zone.anterior.chest.center',
       svgId: 'front-chest',
+      areaShare: 1.00000,
     ),
     BodyRegion(
       code: 'anterior.elbow.left',
@@ -250,6 +280,7 @@ class BodyRegions {
       side: BodySide.left,
       parentCode: 'zone.anterior.upper_limb.left',
       svgId: 'front-elbow-left',
+      areaShare: 0.07457,
     ),
     BodyRegion(
       code: 'anterior.elbow.right',
@@ -258,6 +289,7 @@ class BodyRegions {
       side: BodySide.right,
       parentCode: 'zone.anterior.upper_limb.right',
       svgId: 'front-elbow-right',
+      areaShare: 0.07217,
     ),
     BodyRegion(
       code: 'anterior.foot.left',
@@ -266,6 +298,7 @@ class BodyRegions {
       side: BodySide.left,
       parentCode: 'zone.anterior.lower_limb.left',
       svgId: 'front-foot-left',
+      areaShare: 0.06722,
     ),
     BodyRegion(
       code: 'anterior.foot.right',
@@ -274,6 +307,7 @@ class BodyRegions {
       side: BodySide.right,
       parentCode: 'zone.anterior.lower_limb.right',
       svgId: 'front-foot-right',
+      areaShare: 0.06616,
     ),
     BodyRegion(
       code: 'anterior.forearm.left',
@@ -282,6 +316,7 @@ class BodyRegions {
       side: BodySide.left,
       parentCode: 'zone.anterior.upper_limb.left',
       svgId: 'front-forearm-left',
+      areaShare: 0.30817,
     ),
     BodyRegion(
       code: 'anterior.forearm.right',
@@ -290,6 +325,7 @@ class BodyRegions {
       side: BodySide.right,
       parentCode: 'zone.anterior.upper_limb.right',
       svgId: 'front-forearm-right',
+      areaShare: 0.29494,
     ),
     BodyRegion(
       code: 'anterior.hand.left',
@@ -298,6 +334,7 @@ class BodyRegions {
       side: BodySide.left,
       parentCode: 'zone.anterior.upper_limb.left',
       svgId: 'front-hand-left',
+      areaShare: 0.26222,
     ),
     BodyRegion(
       code: 'anterior.hand.right',
@@ -306,6 +343,7 @@ class BodyRegions {
       side: BodySide.right,
       parentCode: 'zone.anterior.upper_limb.right',
       svgId: 'front-hand-right',
+      areaShare: 0.28273,
     ),
     BodyRegion(
       code: 'anterior.head.center',
@@ -314,6 +352,7 @@ class BodyRegions {
       side: BodySide.center,
       parentCode: 'zone.anterior.head_neck.center',
       svgId: 'front-head',
+      areaShare: 0.74581,
     ),
     BodyRegion(
       code: 'anterior.hip.left',
@@ -322,6 +361,7 @@ class BodyRegions {
       side: BodySide.left,
       parentCode: 'zone.anterior.pelvis.center',
       svgId: 'front-hip-left',
+      areaShare: 0.19344,
     ),
     BodyRegion(
       code: 'anterior.hip.right',
@@ -330,6 +370,7 @@ class BodyRegions {
       side: BodySide.right,
       parentCode: 'zone.anterior.pelvis.center',
       svgId: 'front-hip-right',
+      areaShare: 0.25380,
     ),
     BodyRegion(
       code: 'anterior.knee.left',
@@ -338,6 +379,7 @@ class BodyRegions {
       side: BodySide.left,
       parentCode: 'zone.anterior.lower_limb.left',
       svgId: 'front-knee-left',
+      areaShare: 0.13344,
     ),
     BodyRegion(
       code: 'anterior.knee.right',
@@ -346,6 +388,7 @@ class BodyRegions {
       side: BodySide.right,
       parentCode: 'zone.anterior.lower_limb.right',
       svgId: 'front-knee-right',
+      areaShare: 0.12709,
     ),
     BodyRegion(
       code: 'anterior.leg.left',
@@ -354,6 +397,7 @@ class BodyRegions {
       side: BodySide.left,
       parentCode: 'zone.anterior.lower_limb.left',
       svgId: 'front-leg-left',
+      areaShare: 0.26334,
     ),
     BodyRegion(
       code: 'anterior.leg.right',
@@ -362,6 +406,7 @@ class BodyRegions {
       side: BodySide.right,
       parentCode: 'zone.anterior.lower_limb.right',
       svgId: 'front-leg-right',
+      areaShare: 0.26417,
     ),
     BodyRegion(
       code: 'anterior.neck.center',
@@ -370,6 +415,7 @@ class BodyRegions {
       side: BodySide.center,
       parentCode: 'zone.anterior.head_neck.center',
       svgId: 'front-neck',
+      areaShare: 0.25419,
     ),
     BodyRegion(
       code: 'anterior.pelvis.center',
@@ -378,6 +424,7 @@ class BodyRegions {
       side: BodySide.center,
       parentCode: 'zone.anterior.pelvis.center',
       svgId: 'front-pelvis',
+      areaShare: 0.55276,
     ),
     BodyRegion(
       code: 'anterior.shoulder.left',
@@ -386,6 +433,7 @@ class BodyRegions {
       side: BodySide.left,
       parentCode: 'zone.anterior.upper_limb.left',
       svgId: 'front-shoulder-left',
+      areaShare: 0.08168,
     ),
     BodyRegion(
       code: 'anterior.shoulder.right',
@@ -394,6 +442,7 @@ class BodyRegions {
       side: BodySide.right,
       parentCode: 'zone.anterior.upper_limb.right',
       svgId: 'front-shoulder-right',
+      areaShare: 0.08509,
     ),
     BodyRegion(
       code: 'anterior.thigh.left',
@@ -402,6 +451,7 @@ class BodyRegions {
       side: BodySide.left,
       parentCode: 'zone.anterior.lower_limb.left',
       svgId: 'front-thigh-left',
+      areaShare: 0.48857,
     ),
     BodyRegion(
       code: 'anterior.thigh.right',
@@ -410,6 +460,7 @@ class BodyRegions {
       side: BodySide.right,
       parentCode: 'zone.anterior.lower_limb.right',
       svgId: 'front-thigh-right',
+      areaShare: 0.49502,
     ),
     BodyRegion(
       code: 'anterior.wrist.left',
@@ -418,6 +469,7 @@ class BodyRegions {
       side: BodySide.left,
       parentCode: 'zone.anterior.upper_limb.left',
       svgId: 'front-wrist-left',
+      areaShare: 0.08239,
     ),
     BodyRegion(
       code: 'anterior.wrist.right',
@@ -426,6 +478,7 @@ class BodyRegions {
       side: BodySide.right,
       parentCode: 'zone.anterior.upper_limb.right',
       svgId: 'front-wrist-right',
+      areaShare: 0.08044,
     ),
     BodyRegion(
       code: 'posterior.ankle.left',
@@ -434,6 +487,7 @@ class BodyRegions {
       side: BodySide.left,
       parentCode: 'zone.posterior.lower_limb.left',
       svgId: 'back-ankle-left',
+      areaShare: 0.05813,
     ),
     BodyRegion(
       code: 'posterior.ankle.right',
@@ -442,6 +496,7 @@ class BodyRegions {
       side: BodySide.right,
       parentCode: 'zone.posterior.lower_limb.right',
       svgId: 'back-ankle-right',
+      areaShare: 0.05195,
     ),
     BodyRegion(
       code: 'posterior.arm.left',
@@ -450,6 +505,7 @@ class BodyRegions {
       side: BodySide.left,
       parentCode: 'zone.posterior.upper_limb.left',
       svgId: 'back-arm-left',
+      areaShare: 0.16440,
     ),
     BodyRegion(
       code: 'posterior.arm.right',
@@ -458,6 +514,7 @@ class BodyRegions {
       side: BodySide.right,
       parentCode: 'zone.posterior.upper_limb.right',
       svgId: 'back-arm-right',
+      areaShare: 0.16997,
     ),
     BodyRegion(
       code: 'posterior.elbow.left',
@@ -466,6 +523,7 @@ class BodyRegions {
       side: BodySide.left,
       parentCode: 'zone.posterior.upper_limb.left',
       svgId: 'back-elbow-left',
+      areaShare: 0.06928,
     ),
     BodyRegion(
       code: 'posterior.elbow.right',
@@ -474,6 +532,7 @@ class BodyRegions {
       side: BodySide.right,
       parentCode: 'zone.posterior.upper_limb.right',
       svgId: 'back-elbow-right',
+      areaShare: 0.07133,
     ),
     BodyRegion(
       code: 'posterior.foot.left',
@@ -482,6 +541,7 @@ class BodyRegions {
       side: BodySide.left,
       parentCode: 'zone.posterior.lower_limb.left',
       svgId: 'back-foot-left',
+      areaShare: 0.04612,
     ),
     BodyRegion(
       code: 'posterior.foot.right',
@@ -490,6 +550,7 @@ class BodyRegions {
       side: BodySide.right,
       parentCode: 'zone.posterior.lower_limb.right',
       svgId: 'back-foot-right',
+      areaShare: 0.04510,
     ),
     BodyRegion(
       code: 'posterior.forearm.left',
@@ -498,6 +559,7 @@ class BodyRegions {
       side: BodySide.left,
       parentCode: 'zone.posterior.upper_limb.left',
       svgId: 'back-forearm-left',
+      areaShare: 0.28671,
     ),
     BodyRegion(
       code: 'posterior.forearm.right',
@@ -506,6 +568,7 @@ class BodyRegions {
       side: BodySide.right,
       parentCode: 'zone.posterior.upper_limb.right',
       svgId: 'back-forearm-right',
+      areaShare: 0.29198,
     ),
     BodyRegion(
       code: 'posterior.gluteal.center',
@@ -514,6 +577,7 @@ class BodyRegions {
       side: BodySide.center,
       parentCode: 'zone.posterior.gluteal.center',
       svgId: 'back-gluteal',
+      areaShare: 0.62993,
     ),
     BodyRegion(
       code: 'posterior.hand.left',
@@ -522,6 +586,7 @@ class BodyRegions {
       side: BodySide.left,
       parentCode: 'zone.posterior.upper_limb.left',
       svgId: 'back-hand-left',
+      areaShare: 0.28389,
     ),
     BodyRegion(
       code: 'posterior.hand.right',
@@ -530,6 +595,7 @@ class BodyRegions {
       side: BodySide.right,
       parentCode: 'zone.posterior.upper_limb.right',
       svgId: 'back-hand-right',
+      areaShare: 0.28221,
     ),
     BodyRegion(
       code: 'posterior.head.center',
@@ -538,6 +604,7 @@ class BodyRegions {
       side: BodySide.center,
       parentCode: 'zone.posterior.head_neck.center',
       svgId: 'back-head',
+      areaShare: 0.76731,
     ),
     BodyRegion(
       code: 'posterior.hip.left',
@@ -546,6 +613,7 @@ class BodyRegions {
       side: BodySide.left,
       parentCode: 'zone.posterior.gluteal.center',
       svgId: 'back-hip-left',
+      areaShare: 0.21245,
     ),
     BodyRegion(
       code: 'posterior.hip.right',
@@ -554,6 +622,7 @@ class BodyRegions {
       side: BodySide.right,
       parentCode: 'zone.posterior.gluteal.center',
       svgId: 'back-hip-right',
+      areaShare: 0.15762,
     ),
     BodyRegion(
       code: 'posterior.knee.left',
@@ -562,6 +631,7 @@ class BodyRegions {
       side: BodySide.left,
       parentCode: 'zone.posterior.lower_limb.left',
       svgId: 'back-knee-left',
+      areaShare: 0.13699,
     ),
     BodyRegion(
       code: 'posterior.knee.right',
@@ -570,6 +640,7 @@ class BodyRegions {
       side: BodySide.right,
       parentCode: 'zone.posterior.lower_limb.right',
       svgId: 'back-knee-right',
+      areaShare: 0.14191,
     ),
     BodyRegion(
       code: 'posterior.leg.left',
@@ -578,6 +649,7 @@ class BodyRegions {
       side: BodySide.left,
       parentCode: 'zone.posterior.lower_limb.left',
       svgId: 'back-leg-left',
+      areaShare: 0.27097,
     ),
     BodyRegion(
       code: 'posterior.leg.right',
@@ -586,6 +658,7 @@ class BodyRegions {
       side: BodySide.right,
       parentCode: 'zone.posterior.lower_limb.right',
       svgId: 'back-leg-right',
+      areaShare: 0.26620,
     ),
     BodyRegion(
       code: 'posterior.lower_back.center',
@@ -594,6 +667,7 @@ class BodyRegions {
       side: BodySide.center,
       parentCode: 'zone.posterior.lower_back.center',
       svgId: 'back-lower-back',
+      areaShare: 1.00000,
     ),
     BodyRegion(
       code: 'posterior.neck.center',
@@ -602,6 +676,7 @@ class BodyRegions {
       side: BodySide.center,
       parentCode: 'zone.posterior.head_neck.center',
       svgId: 'back-neck',
+      areaShare: 0.23269,
     ),
     BodyRegion(
       code: 'posterior.shoulder.left',
@@ -610,6 +685,7 @@ class BodyRegions {
       side: BodySide.left,
       parentCode: 'zone.posterior.upper_limb.left',
       svgId: 'back-shoulder-left',
+      areaShare: 0.11446,
     ),
     BodyRegion(
       code: 'posterior.shoulder.right',
@@ -618,6 +694,7 @@ class BodyRegions {
       side: BodySide.right,
       parentCode: 'zone.posterior.upper_limb.right',
       svgId: 'back-shoulder-right',
+      areaShare: 0.10247,
     ),
     BodyRegion(
       code: 'posterior.thigh.left',
@@ -626,6 +703,7 @@ class BodyRegions {
       side: BodySide.left,
       parentCode: 'zone.posterior.lower_limb.left',
       svgId: 'back-thigh-left',
+      areaShare: 0.48779,
     ),
     BodyRegion(
       code: 'posterior.thigh.right',
@@ -634,6 +712,7 @@ class BodyRegions {
       side: BodySide.right,
       parentCode: 'zone.posterior.lower_limb.right',
       svgId: 'back-thigh-right',
+      areaShare: 0.49485,
     ),
     BodyRegion(
       code: 'posterior.upper_back.center',
@@ -642,6 +721,7 @@ class BodyRegions {
       side: BodySide.center,
       parentCode: 'zone.posterior.upper_back.center',
       svgId: 'back-upper-back',
+      areaShare: 1.00000,
     ),
     BodyRegion(
       code: 'posterior.wrist.left',
@@ -650,6 +730,7 @@ class BodyRegions {
       side: BodySide.left,
       parentCode: 'zone.posterior.upper_limb.left',
       svgId: 'back-wrist-left',
+      areaShare: 0.08127,
     ),
     BodyRegion(
       code: 'posterior.wrist.right',
@@ -658,6 +739,7 @@ class BodyRegions {
       side: BodySide.right,
       parentCode: 'zone.posterior.upper_limb.right',
       svgId: 'back-wrist-right',
+      areaShare: 0.08204,
     ),
   ];
 
