@@ -37,7 +37,8 @@ enum FluidPurpose {
   linePatency,
   volumeExpansion,
   transfusion,
-  nutrition;
+  nutrition,
+  burnResuscitation;
 
   String get displayName {
     switch (this) {
@@ -57,6 +58,8 @@ enum FluidPurpose {
         return 'Transfusion';
       case FluidPurpose.nutrition:
         return 'Parenteral Nutrition';
+      case FluidPurpose.burnResuscitation:
+        return 'Burn Resuscitation';
     }
   }
 
@@ -257,6 +260,14 @@ class FluidProfile {
   final int? replacementWindowHours;
   final double? deficitPercent;
   final int? deficitHours;
+
+  /// Burn resuscitation. The burn's time is stored because Parkland's first
+  /// 8 hours run from it — without it a reopened order cannot say what rate
+  /// to run, only what the total was.
+  final double? tbsaPercent;
+  final DateTime? burnTime;
+  final double? burnFluidGivenMl;
+
   final String? justification; // required for HES
   final double? concentrationPercent; // albumin: 5, 20, 25
   final BloodProductDetails? blood;
@@ -280,6 +291,9 @@ class FluidProfile {
     this.replacementRatio,
     this.replacementWindowHours,
     this.deficitPercent,
+    this.tbsaPercent,
+    this.burnTime,
+    this.burnFluidGivenMl,
     this.deficitHours,
     this.justification,
     this.concentrationPercent,
@@ -307,6 +321,9 @@ class FluidProfile {
       if (replacementRatio != null) 'replacementRatio': replacementRatio,
       if (replacementWindowHours != null) 'replacementWindowHours': replacementWindowHours,
       if (deficitPercent != null) 'deficitPercent': deficitPercent,
+      if (tbsaPercent != null) 'tbsaPercent': tbsaPercent,
+      if (burnTime != null) 'burnTime': burnTime!.toUtc().toIso8601String(),
+      if (burnFluidGivenMl != null) 'burnFluidGivenMl': burnFluidGivenMl,
       if (deficitHours != null) 'deficitHours': deficitHours,
       if (justification != null) 'justification': justification,
       if (concentrationPercent != null) 'concentrationPercent': concentrationPercent,
@@ -341,6 +358,11 @@ class FluidProfile {
       replacementRatio: (map['replacementRatio'] as num?)?.toDouble(),
       replacementWindowHours: (map['replacementWindowHours'] as num?)?.toInt(),
       deficitPercent: (map['deficitPercent'] as num?)?.toDouble(),
+      tbsaPercent: (map['tbsaPercent'] as num?)?.toDouble(),
+      burnTime: map['burnTime'] == null
+          ? null
+          : DateTime.tryParse(map['burnTime'].toString())?.toLocal(),
+      burnFluidGivenMl: (map['burnFluidGivenMl'] as num?)?.toDouble(),
       deficitHours: (map['deficitHours'] as num?)?.toInt(),
       justification: map['justification']?.toString(),
       concentrationPercent: (map['concentrationPercent'] as num?)?.toDouble(),

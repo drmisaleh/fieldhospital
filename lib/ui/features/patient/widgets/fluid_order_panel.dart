@@ -30,6 +30,12 @@ class FluidOrderPanel extends StatefulWidget {
   final double? recordedWeightKg;
   final DateTime? weightRecordedAt;
   final bool? isPaediatric;
+
+  /// %TBSA carried over from the detailed injury map, when a burn has been
+  /// shaded there. Seeds the burn field; the prescriber can still override
+  /// it, because the map only knows what somebody drew.
+  final double? initialTbsaPercent;
+
   final List<FluidRecord> recentRecords;
   final List<MedicationOrder> activeOrders;
   final String? editingOrderId;
@@ -48,6 +54,7 @@ class FluidOrderPanel extends StatefulWidget {
     this.recordedWeightKg,
     this.weightRecordedAt,
     this.isPaediatric,
+    this.initialTbsaPercent,
     this.recentRecords = const [],
     this.activeOrders = const [],
     this.editingOrderId,
@@ -87,6 +94,13 @@ class _FluidOrderPanelState extends State<FluidOrderPanel> {
 
   bool _byWeight = false;
   bool _weightEstimated = false;
+
+  final _tbsa = TextEditingController();
+  final _burnGiven = TextEditingController();
+
+  /// When the burn happened. The first 8 hours of Parkland run from here,
+  /// not from now, so this is the field that decides the rate.
+  DateTime? _burnTime;
   bool _filter = true;
   bool _consent = false;
   FluidCategory _replaceOutput = FluidCategory.nasogastric;
@@ -96,6 +110,7 @@ class _FluidOrderPanelState extends State<FluidOrderPanel> {
 
   List<TextEditingController> get _controllers => [
         _volume, _rate, _duration, _mlPerKg, _weight, _potassium, _ratio, _window,
+        _tbsa, _burnGiven,
         _deficitPercent, _deficitHours, _repeats, _reassess, _justification, _units,
         _unitVolume, _crossmatchId, _aboRh, _indication, _emergencyReason, _litresDrained,
       ];
@@ -207,6 +222,20 @@ class _FluidOrderPanelState extends State<FluidOrderPanel> {
         _units.text = '1';
         _unitVolume.text = _fmt(_product!.volumesMl.first);
         _duration.text = '120';
+      case FluidPurpose.burnResuscitation:
+        _product = FluidFormulary.byName("Ringer's Lactate", widget.products) ??
+            FluidFormulary.forPurpose(
+                    FluidPurpose.burnResuscitation, widget.products)
+                .firstOrNull ??
+            _product;
+        // Seeded from the injury map when it knows, and from now otherwise —
+        // a wrong burn time is worse than an obviously unset one, so it is
+        // left for the prescriber to confirm.
+        _tbsa.text = widget.initialTbsaPercent == null
+            ? ''
+            : _fmt(widget.initialTbsaPercent!);
+        _burnTime = null;
+        _reassess.text = 'Urine output, peripheral perfusion, lactate';
       case FluidPurpose.nutrition:
         break;
     }
@@ -234,6 +263,14 @@ class _FluidOrderPanelState extends State<FluidOrderPanel> {
       replacementWindowHours: _purpose == FluidPurpose.replacement ? _int(_window) : null,
       deficitPercent: _purpose == FluidPurpose.deficit ? _num(_deficitPercent) : null,
       deficitHours: _purpose == FluidPurpose.deficit ? _int(_deficitHours) : null,
+      tbsaPercent:
+          _purpose == FluidPurpose.burnResuscitation ? _num(_tbsa) : null,
+      burnTime:
+          _purpose == FluidPurpose.burnResuscitation ? _burnTime : null,
+      burnFluidGivenMl:
+          _purpose == FluidPurpose.burnResuscitation ? _num(_burnGiven) : null,
+      burnPaediatric: _purpose == FluidPurpose.burnResuscitation &&
+          (widget.isPaediatric ?? false),
       justification: _str(_justification),
       reassessCriteria: _purpose == FluidPurpose.bolus ? _str(_reassess) : null,
       maxRepeats: _purpose == FluidPurpose.bolus ? _int(_repeats) : null,
@@ -559,6 +596,72 @@ class _FluidOrderPanelState extends State<FluidOrderPanel> {
     ];
   }
 
+  List<Widget> _burnFields(FluidOrderDraft d) {
+    final burn = d.burnResuscitationAt(_now);
+    return [
+      _weightSection(),
+      const SizedBox(height: 12),
+      _row([
+        _numberField(_tbsa, 'Burn extent', suffix: '% TBSA',
+            key: const Key('fluid-tbsa'),
+            helper: widget.initialTbsaPercent == null
+                ? 'Rule of Nines'
+                : 'From the injury map'),
+        _burnTimeField(),
+      ]),
+      const SizedBox(height: 12),
+      _numberField(_burnGiven, 'Given since the burn', suffix: 'mL',
+          key: const Key('fluid-burn-given'),
+          helper: 'Pre-hospital and resus fluid, deducted from the first 8 h'),
+      if (burn != null && burn.currentRateMlPerHr != null) ...[
+        const SizedBox(height: 8),
+        _computed(
+          'Parkland ${_fmt(burn.totalFirst24hMl.roundToDouble())} mL over 24 h '
+          'from the burn — ${_fmt(burn.firstHalfMl.roundToDouble())} mL in the '
+          'first 8 h. ${burn.phase}: '
+          '${_fmt(burn.currentRateMlPerHr!.roundToDouble())} mL/hr now.',
+        ),
+      ],
+    ];
+  }
+
+  Widget _burnTimeField() {
+    final value = _burnTime;
+    return OutlinedButton.icon(
+      key: const Key('fluid-burn-time'),
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size(0, 56),
+        alignment: Alignment.centerLeft,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+      ),
+      icon: const Icon(LucideIcons.clock, size: 16),
+      label: Text(
+        value == null
+            ? 'Time of burn'
+            : DateFormat('d MMM, HH:mm').format(value),
+        overflow: TextOverflow.ellipsis,
+      ),
+      onPressed: () async {
+        final now = _now;
+        final date = await showDatePicker(
+          context: context,
+          initialDate: value ?? now,
+          firstDate: now.subtract(const Duration(days: 3)),
+          lastDate: now,
+        );
+        if (date == null || !mounted) return;
+        final time = await showTimePicker(
+          context: context,
+          initialTime: TimeOfDay.fromDateTime(value ?? now),
+        );
+        if (time == null || !mounted) return;
+        setState(() => _burnTime = DateTime(
+            date.year, date.month, date.day, time.hour, time.minute));
+        _emit();
+      },
+    );
+  }
+
   List<Widget> _linePatencyFields() {
     return [
       _row([
@@ -784,6 +887,7 @@ class _FluidOrderPanelState extends State<FluidOrderPanel> {
           FluidPurpose.volumeExpansion => _volumeExpansionFields(d),
           FluidPurpose.transfusion => _transfusionFields(d),
           FluidPurpose.nutrition => const <Widget>[],
+          FluidPurpose.burnResuscitation => _burnFields(d),
         },
         const SizedBox(height: 16),
         _warningList(),

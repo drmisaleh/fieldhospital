@@ -48,6 +48,8 @@ class FluidPurposeBadge extends StatelessWidget {
       FluidPurpose.nutrition => ('Parenteral Nutrition', LucideIcons.droplets, const Color(0xFF16A34A)),
       FluidPurpose.transfusion => ('Transfusion', LucideIcons.droplet, const Color(0xFFDC2626)),
       FluidPurpose.maintenance => ('Maintenance Fluid', LucideIcons.droplets, const Color(0xFF0891B2)),
+      FluidPurpose.burnResuscitation =>
+        ('Burn Resuscitation', LucideIcons.flame, const Color(0xFFEA580C)),
     };
   }
 

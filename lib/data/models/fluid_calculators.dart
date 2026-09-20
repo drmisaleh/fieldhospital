@@ -36,6 +36,7 @@ enum PrescribingMode {
           FluidPurpose.bolus,
           FluidPurpose.replacement,
           FluidPurpose.deficit,
+          FluidPurpose.burnResuscitation,
           FluidPurpose.linePatency,
         ];
       case PrescribingMode.bloodAndColloids:
@@ -281,6 +282,12 @@ class FluidFormulary {
             .toList();
       case FluidPurpose.nutrition:
         return const [];
+      case FluidPurpose.burnResuscitation:
+        // Ringer's lactate or equivalent; a hypotonic or dextrose solution
+        // has no place in the first 24 hours of a burn.
+        return active
+            .where((p) => p.fluidClass == FluidClass.crystalloidIsotonic)
+            .toList();
       case FluidPurpose.maintenance:
       case FluidPurpose.bolus:
       case FluidPurpose.replacement:
@@ -551,6 +558,13 @@ class FluidOrderDraft {
   final int? replacementWindowHours;
   final double? deficitPercent;
   final int? deficitHours;
+
+  /// Burn resuscitation: the extent, when the burn happened, and how much
+  /// has gone in already. See [FluidCalc.parkland].
+  final double? tbsaPercent;
+  final DateTime? burnTime;
+  final double? burnFluidGivenMl;
+  final bool burnPaediatric;
   final String? justification;
   final String? reassessCriteria;
   final int? maxRepeats;
@@ -572,6 +586,10 @@ class FluidOrderDraft {
     this.replacementWindowHours,
     this.deficitPercent,
     this.deficitHours,
+    this.tbsaPercent,
+    this.burnTime,
+    this.burnFluidGivenMl,
+    this.burnPaediatric = false,
     this.justification,
     this.reassessCriteria,
     this.maxRepeats,
@@ -586,7 +604,8 @@ class FluidOrderDraft {
       purpose == FluidPurpose.maintenance ||
       purpose == FluidPurpose.deficit ||
       purpose == FluidPurpose.linePatency ||
-      purpose == FluidPurpose.nutrition;
+      purpose == FluidPurpose.nutrition ||
+      purpose == FluidPurpose.burnResuscitation;
 
   /// The volume the order gives: mL/kg x weight when dosed by weight, the
   /// deficit for a deficit correction, units x volume per unit for blood.
@@ -602,6 +621,9 @@ class FluidOrderDraft {
       final kg = weightKg;
       return pct != null && kg != null ? FluidCalc.deficitVolumeMl(pct, kg) : null;
     }
+    if (purpose == FluidPurpose.burnResuscitation) {
+      return burnResuscitation?.totalFirst24hMl;
+    }
     final perKg = doseMlPerKg;
     if (perKg != null) {
       final kg = weightKg;
@@ -610,6 +632,39 @@ class FluidOrderDraft {
     return volumeMl;
   }
 
+  /// Whether the order's arithmetic depends on the patient's weight, and so
+  /// whether the weight used has to be stored alongside it.
+  bool get _usesWeight =>
+      doseMlPerKg != null ||
+      purpose == FluidPurpose.deficit ||
+      purpose == FluidPurpose.burnResuscitation;
+
+  /// Parkland for this draft, or null if it is not a burn order or is
+  /// missing what the formula needs.
+  ///
+  /// Recomputed from [burnTime] rather than stored, because the rate it
+  /// gives depends on how long ago the burn was — the answer at 10:00 is not
+  /// the answer at 14:00.
+  BurnResuscitation? burnResuscitationAt(DateTime asOf) {
+    if (purpose != FluidPurpose.burnResuscitation) return null;
+    final kg = weightKg;
+    final tbsa = tbsaPercent;
+    final when = burnTime;
+    if (kg == null || tbsa == null || when == null) return null;
+    return FluidCalc.parkland(
+      weightKg: kg,
+      tbsaPercent: tbsa,
+      burnTime: when,
+      asOf: asOf,
+      givenMl: burnFluidGivenMl ?? 0,
+      paediatric: burnPaediatric,
+    );
+  }
+
+  /// Parkland as of now.
+  BurnResuscitation? get burnResuscitation =>
+      burnResuscitationAt(DateTime.now());
+
   /// The pump rate: as set for a continuous fluid, the deficit over its
   /// hours, else the volume over the duration (one unit, for blood).
   double? get effectiveRateMlPerHr {
@@ -617,6 +672,9 @@ class FluidOrderDraft {
       final volume = effectiveVolumeMl;
       final hours = deficitHours;
       return volume != null && hours != null && hours > 0 ? volume / hours : null;
+    }
+    if (purpose == FluidPurpose.burnResuscitation) {
+      return burnResuscitation?.currentRateMlPerHr;
     }
     if (isContinuous) return rateMlPerHr;
     if (purpose == FluidPurpose.replacement) return null;
@@ -628,6 +686,9 @@ class FluidOrderDraft {
 
   /// The volume run in over a day, for the 24-hour intake check.
   double? get dayVolumeMl {
+    if (purpose == FluidPurpose.burnResuscitation) {
+      return burnResuscitation?.totalFirst24hMl;
+    }
     if (isContinuous) {
       final rate = effectiveRateMlPerHr;
       if (rate == null) return null;
@@ -678,6 +739,9 @@ class FluidOrderDraft {
       replacementWindowHours: profile?.replacementWindowHours ?? order.schedule.intervalHours,
       deficitPercent: profile?.deficitPercent,
       deficitHours: profile?.deficitHours,
+      tbsaPercent: profile?.tbsaPercent,
+      burnTime: profile?.burnTime,
+      burnFluidGivenMl: profile?.burnFluidGivenMl,
       justification: profile?.justification,
       reassessCriteria: profile?.reassessCriteria,
       maxRepeats: profile?.maxRepeats,
@@ -735,6 +799,22 @@ class FluidOrderDraft {
               '${b.aboRhRequirement != null ? ', ${b.aboRhRequirement}' : ''}.');
           if (b.filterRequired) parts.add('Blood-giving set with filter.');
           if (b.emergencyReason != null) parts.add('Emergency release: ${b.emergencyReason}.');
+        }
+      case FluidPurpose.burnResuscitation:
+        final burn = burnResuscitation;
+        if (burn != null) {
+          parts.add('Parkland for ${_fmt(burn.tbsaPercent)}% TBSA at '
+              '${_fmt(burn.weightKg)} kg: ${_fmt(burn.totalFirst24hMl)} mL '
+              'over 24 h from the burn — ${_fmt(burn.firstHalfMl)} mL in the '
+              'first 8 h, ${_fmt(burn.secondHalfMl)} mL over the next 16 h.');
+          final now = burn.currentRateMlPerHr;
+          if (now != null) {
+            parts.add('${burn.phase}: run ${_fmt(now)} mL/hr now.');
+          }
+          parts.add('Titrate to urine output '
+              '${burn.weightKg > 0 ? '(${_fmt(burn.weightKg * (burnPaediatric ? 1 : 0.5))} mL/hr)' : ''}'
+              '; the formula is a starting point, not a prescription to '
+              'follow blindly.');
         }
       case FluidPurpose.maintenance:
       case FluidPurpose.linePatency:
@@ -877,10 +957,8 @@ class FluidOrderDraft {
             ? durationMinutes
             : null,
         doseMlPerKg: doseMlPerKg,
-        weightKgUsed: doseMlPerKg != null || purpose == FluidPurpose.deficit ? weightKg : null,
-        weightRecordedAt: doseMlPerKg != null || purpose == FluidPurpose.deficit
-            ? weightRecordedAt
-            : null,
+        weightKgUsed: _usesWeight ? weightKg : null,
+        weightRecordedAt: _usesWeight ? weightRecordedAt : null,
         weightEstimated: weightEstimated,
         maxRepeats: maxRepeats,
         reassessCriteria: reassessCriteria,
@@ -890,6 +968,9 @@ class FluidOrderDraft {
         replacementWindowHours: purpose == FluidPurpose.replacement ? replacementWindowHours : null,
         deficitPercent: deficitPercent,
         deficitHours: deficitHours,
+        tbsaPercent: tbsaPercent,
+        burnTime: burnTime,
+        burnFluidGivenMl: burnFluidGivenMl,
         justification: justification,
         concentrationPercent: product?.concentrationPercent,
         blood: blood,
@@ -926,11 +1007,27 @@ class FluidSafety {
     if (d.product == null && d.purpose != FluidPurpose.transfusion) {
       block('Choose a fluid.');
     }
-    final needsWeight = d.doseMlPerKg != null || d.purpose == FluidPurpose.deficit;
+    if (d.purpose == FluidPurpose.burnResuscitation) {
+      if (d.tbsaPercent == null || d.tbsaPercent! <= 0) {
+        block('Enter %TBSA — shade the burn on the detailed injury map, or '
+            'type it here.');
+      }
+      if (d.burnTime == null) {
+        block('Enter the time of the burn. The first 8 hours run from then, '
+            'not from arrival.');
+      }
+      w.addAll(d.burnResuscitationAt(now)?.warnings ?? const []);
+    }
+
+    final needsWeight = d.doseMlPerKg != null ||
+        d.purpose == FluidPurpose.deficit ||
+        d.purpose == FluidPurpose.burnResuscitation;
     if (needsWeight && d.weightKg == null) {
       block('A weight is needed for a weight-based order. Enter a measured or estimated weight.');
     }
-    if (d.isContinuous && d.purpose != FluidPurpose.deficit &&
+    if (d.isContinuous &&
+        d.purpose != FluidPurpose.deficit &&
+        d.purpose != FluidPurpose.burnResuscitation &&
         (d.rateMlPerHr == null || d.rateMlPerHr! <= 0)) {
       block('Enter a rate in mL/hr.');
     }

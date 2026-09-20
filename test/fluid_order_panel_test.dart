@@ -15,6 +15,61 @@ void main() {
     addTearDown(tester.view.reset);
   }
 
+  testWidgets('a burn order seeds its TBSA from the injury map and computes a rate',
+      (tester) async {
+    await bigScreen(tester);
+    FluidOrderDraft? draft;
+    List<FluidWarning> warnings = const [];
+    final burnTime = DateTime.now().subtract(const Duration(hours: 2));
+
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: FluidOrderPanel(
+            mode: PrescribingMode.ivFluid,
+            recordedWeightKg: 70,
+            weightRecordedAt: DateTime.now().subtract(const Duration(hours: 1)),
+            initialTbsaPercent: 30,
+            onChanged: (d, w) {
+              draft = d;
+              warnings = w;
+            },
+          ),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Burn Resuscitation'));
+    await tester.pumpAndSettle();
+
+    // The extent carries over from what was shaded on the body map.
+    expect(find.byKey(const Key('fluid-tbsa')), findsOneWidget);
+    expect(draft!.tbsaPercent, 30);
+
+    // Until the burn's time is known the order is blocked, because the rate
+    // depends on how long ago it happened.
+    expect(draft!.burnTime, isNull);
+    expect(
+      warnings.any((w) => w.blocks && w.message.contains('time of the burn')),
+      isTrue,
+    );
+
+    // Supply it the way the picker would, and the formula runs.
+    final withTime = FluidOrderDraft(
+      purpose: draft!.purpose,
+      product: draft!.product,
+      weightKg: draft!.weightKg,
+      tbsaPercent: draft!.tbsaPercent,
+      burnTime: burnTime,
+    );
+    final burn = withTime.burnResuscitationAt(DateTime.now());
+    expect(burn!.totalFirst24hMl, closeTo(8400, 1));
+    expect(burn.currentRateMlPerHr, closeTo(4200 / 6, 1));
+    expect(FluidSafety.check(withTime, now: DateTime.now())
+        .where((w) => w.blocks), isEmpty);
+  });
+
   testWidgets('a bolus by weight shows its volume and pump rate, and reports the draft',
       (tester) async {
     await bigScreen(tester);
