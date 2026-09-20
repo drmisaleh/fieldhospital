@@ -16,6 +16,7 @@ import '../controllers/patient_controller.dart';
 import '../../../../data/models/fluid_mar.dart';
 import '../../../../data/models/fluid_record.dart';
 import '../../../../data/models/medication_models.dart';
+import '../../../../data/models/fluid_calculators.dart';
 import '../../../../data/models/transfusion.dart';
 import '../../../../data/models/vital_entry.dart';
 
@@ -220,6 +221,61 @@ class FluidMarSection extends StatelessWidget {
     );
   }
 
+  /// Tells the nurse when a burn order's rate is due to step, and to what.
+  ///
+  /// It does not change the rate. Parkland is a starting estimate titrated
+  /// against urine output, so a rate that moved on its own would both
+  /// overwrite a deliberate clinical decision and land on the administration
+  /// record with nobody's name against it.
+  List<Widget> _burnPhaseBanner(MedicationOrder order, DateTime at) {
+    final change = BurnSchedule.forOrder(order, at);
+    if (change == null) return const [];
+    final colour = change.windowClosed
+        ? const Color(0xFFDC2626)
+        : const Color(0xFFEA580C);
+    final running = change.runningRateMlPerHr;
+    final indicated = change.indicatedRateMlPerHr;
+    return [
+      const SizedBox(height: 8),
+      Container(
+        key: ValueKey('burn-phase-${order.id}'),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: colour.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: colour.withValues(alpha: 0.5)),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(LucideIcons.flame, size: 16, color: colour),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                change.windowClosed
+                    ? 'Burn resuscitation: 24 hours since the burn '
+                        '(${DateFormat('HH:mm').format(change.at)}). Parkland '
+                        'no longer applies — review against urine output and '
+                        'clinical state.'
+                    : 'Burn resuscitation: first 8 hours ended '
+                        '${DateFormat('HH:mm').format(change.at)}. Parkland '
+                        'indicates '
+                        '${indicated == null ? '-' : '${_fmt(indicated.roundToDouble())} mL/hr'}'
+                        '${running == null ? '' : ', pump is at ${_fmt(running.roundToDouble())} mL/hr'}'
+                        '. Titrate to urine output.',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: colour,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ];
+  }
+
   Widget _bagRow(MedicationOrder order, BagProgress bag, DateTime at) {
     final running = order.infusionState?.status == 'running';
     final dueSoon = running && bag.isDueSoon(at);
@@ -242,6 +298,7 @@ class FluidMarSection extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _title(order, bag.rateMlPerHr != null ? '${_fmt(bag.rateMlPerHr!)} mL/hr' : ''),
+          ..._burnPhaseBanner(order, at),
           const SizedBox(height: 8),
           ClipRRect(
             borderRadius: BorderRadius.circular(4),

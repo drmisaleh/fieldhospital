@@ -540,6 +540,125 @@ class BurnResuscitation {
   double get elapsedHours => elapsed.inMinutes / 60.0;
 }
 
+/// A rate change that has fallen due on a running burn order.
+class BurnPhaseChange {
+  /// When the phase turned over.
+  final DateTime at;
+
+  /// What the phase is now, for display.
+  final String phase;
+
+  /// What Parkland indicates from here, or null at the 24-hour mark, where
+  /// the formula stops having an answer.
+  final double? indicatedRateMlPerHr;
+
+  /// What the pump is still set to.
+  final double? runningRateMlPerHr;
+
+  const BurnPhaseChange({
+    required this.at,
+    required this.phase,
+    required this.indicatedRateMlPerHr,
+    required this.runningRateMlPerHr,
+  });
+
+  /// Whether the formula's window has closed rather than merely moved on.
+  bool get windowClosed => indicatedRateMlPerHr == null;
+}
+
+/// When a burn order's rate is due to change, and by how much.
+///
+/// Parkland is a step function: the first half runs over the 8 hours from
+/// the burn and the second over the 16 after that, so a running order that
+/// was set in the first phase is running too fast once the second begins.
+///
+/// Nothing here changes a rate. A rate that changed itself would appear on
+/// the administration record with nobody's name against it, and the formula
+/// is explicitly a starting point to be titrated against urine output — so
+/// the deviation that matters is a *scheduled* one, and the answer to it is
+/// to tell somebody, not to act.
+class BurnSchedule {
+  BurnSchedule._();
+
+  /// The end of the first half, 8 hours after the burn.
+  static DateTime firstPhaseEnd(DateTime burnTime) =>
+      burnTime.add(const Duration(hours: 8));
+
+  /// The end of the formula's reach, 24 hours after the burn.
+  static DateTime windowEnd(DateTime burnTime) =>
+      burnTime.add(const Duration(hours: 24));
+
+  /// The boundaries a burn order steps through, in order.
+  static List<DateTime> boundaries(DateTime burnTime) =>
+      [firstPhaseEnd(burnTime), windowEnd(burnTime)];
+
+  /// The change due now, or null if none is.
+  ///
+  /// [rateSetAt] is when the running rate was last set — any start, resume,
+  /// titration or bag change. A boundary that passed before that has already
+  /// been acted on, whatever the nurse chose to set; one that passed after it
+  /// has not been, and is what this reports. Acknowledgement therefore needs
+  /// no state of its own: changing the rate clears it.
+  /// The change due on a running order, read from what the order stores.
+  ///
+  /// Null when the order is not a burn, is not running, or was prescribed
+  /// without the inputs the formula needs.
+  static BurnPhaseChange? forOrder(MedicationOrder order, DateTime now) {
+    final profile = order.fluidProfile;
+    if (profile?.purpose != FluidPurpose.burnResuscitation) return null;
+    final burnTime = profile?.burnTime;
+    final tbsa = profile?.tbsaPercent;
+    final weight = profile?.weightKgUsed;
+    if (burnTime == null || tbsa == null || weight == null) return null;
+
+    final infusion = order.infusionState;
+    if (infusion?.status != 'running') return null;
+
+    return dueChange(
+      burnTime: burnTime,
+      now: now,
+      rateSetAt: infusion?.runningSince,
+      runningRateMlPerHr: infusion?.rateMlPerHr,
+      burn: FluidCalc.parkland(
+        weightKg: weight,
+        tbsaPercent: tbsa,
+        burnTime: burnTime,
+        asOf: now,
+        // What the pump has actually delivered, on top of whatever was
+        // given before the order started. Using the prescribed figure alone
+        // would ask for the whole formula again at hour nine, having
+        // forgotten the first half went in through this very infusion.
+        givenMl: (profile?.burnFluidGivenMl ?? 0) +
+            (infusion?.totalVolumeInfusedMl ?? 0),
+      ),
+    );
+  }
+
+  static BurnPhaseChange? dueChange({
+    required DateTime burnTime,
+    required DateTime now,
+    DateTime? rateSetAt,
+    double? runningRateMlPerHr,
+    BurnResuscitation? burn,
+  }) {
+    DateTime? crossed;
+    for (final boundary in boundaries(burnTime)) {
+      final passed = !boundary.isAfter(now);
+      final unacted = rateSetAt == null || boundary.isAfter(rateSetAt);
+      if (passed && unacted) crossed = boundary;
+    }
+    if (crossed == null) return null;
+
+    final closed = !crossed.isBefore(windowEnd(burnTime));
+    return BurnPhaseChange(
+      at: crossed,
+      phase: closed ? 'Past 24 hours' : 'Second phase (8-24h)',
+      indicatedRateMlPerHr: closed ? null : burn?.currentRateMlPerHr,
+      runningRateMlPerHr: runningRateMlPerHr,
+    );
+  }
+}
+
 /// A fluid or blood prescription as the fluid panel holds it, before it
 /// becomes a [MedicationOrder].
 class FluidOrderDraft {
