@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'body_region.dart';
 import 'clinical_service.dart';
 import 'patient.dart';
 
@@ -15,34 +16,186 @@ enum MciAgeBand {
   const MciAgeBand(this.approximateAge, this.displayName);
 }
 
+/// A mark on the body map.
+///
+/// Normalised to the figure's box — 0,0 is its top-left and 1,1 its
+/// bottom-right — never device pixels or SVG units, so a stored mark
+/// survives the figure being rescaled or redrawn.
+class InjuryPoint {
+  final double x;
+  final double y;
+
+  const InjuryPoint(this.x, this.y);
+
+  Map<String, dynamic> toMap() => {'x': x, 'y': y};
+
+  factory InjuryPoint.fromMap(Map<String, dynamic> map) => InjuryPoint(
+        (map['x'] as num?)?.toDouble() ?? 0,
+        (map['y'] as num?)?.toDouble() ?? 0,
+      );
+
+  @override
+  bool operator ==(Object other) =>
+      other is InjuryPoint && other.x == x && other.y == y;
+
+  @override
+  int get hashCode => Object.hash(x, y);
+}
+
+/// A shaded area — a burn, a degloved or raw patch.
+///
+/// [outline] is a simplified polygon in the same normalised coordinates as
+/// [InjuryPoint]; it is deliberately not the raw stroke, which would grow
+/// without bound. [coverage] is what each region contributes, keyed by
+/// region code and valued 0..1, and is what a %TBSA calculation reads.
+class InjuryArea {
+  final List<InjuryPoint> outline;
+  final Map<String, double> coverage;
+
+  const InjuryArea({this.outline = const [], this.coverage = const {}});
+
+  Map<String, dynamic> toMap() => {
+        'outline': outline.map((p) => p.toMap()).toList(),
+        'coverage': coverage,
+      };
+
+  factory InjuryArea.fromMap(Map<String, dynamic> map) => InjuryArea(
+        outline: (map['outline'] as List? ?? const [])
+            .whereType<Map>()
+            .map((e) => InjuryPoint.fromMap(Map<String, dynamic>.from(e)))
+            .toList(),
+        coverage: {
+          for (final e in (map['coverage'] as Map? ?? const {}).entries)
+            e.key.toString(): (e.value as num).toDouble(),
+        },
+      );
+
+  bool get isEmpty => outline.isEmpty && coverage.isEmpty;
+
+  @override
+  bool operator ==(Object other) =>
+      other is InjuryArea &&
+      _listEquals(other.outline, outline) &&
+      _mapEquals(other.coverage, coverage);
+
+  @override
+  int get hashCode => Object.hash(
+        Object.hashAll(outline),
+        Object.hashAllUnordered(coverage.entries.map((e) => (e.key, e.value))),
+      );
+}
+
+bool _listEquals(List<InjuryPoint> a, List<InjuryPoint> b) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
+}
+
+bool _mapEquals(Map<String, double> a, Map<String, double> b) {
+  if (a.length != b.length) return false;
+  for (final e in a.entries) {
+    if (b[e.key] != e.value) return false;
+  }
+  return true;
+}
+
 class AnatomicalInjury {
+  /// Stable region code, e.g. 'anterior.shoulder.right'. See [BodyRegions].
+  ///
+  /// A coarse zone from rapid intake or a fine region from detailed
+  /// documentation; both are valid. Null only for legacy records whose free
+  /// text could not be resolved to a region.
+  final String? regionCode;
+
+  /// The region as originally recorded. Retained so a legacy row that never
+  /// mapped to a code still reads correctly, and so nothing is lost.
   final String bodyRegion;
+
   final bool isPosterior;
   final String finding;
 
+  /// Where on the figure, when somebody had time to be precise.
+  final InjuryPoint? point;
+
+  /// The extent of a burn or raw area, when one was shaded.
+  final InjuryArea? area;
+
   const AnatomicalInjury({
     required this.bodyRegion,
+    this.regionCode,
     this.isPosterior = false,
     required this.finding,
+    this.point,
+    this.area,
   });
 
+  /// Records an injury against a known region, keeping the code, the display
+  /// name and the view consistent with one another.
+  factory AnatomicalInjury.at(
+    BodyRegion region, {
+    required String finding,
+    InjuryPoint? point,
+    InjuryArea? area,
+  }) =>
+      AnatomicalInjury(
+        bodyRegion: region.displayName,
+        regionCode: region.code,
+        isPosterior: region.isPosterior,
+        finding: finding,
+        point: point,
+        area: area,
+      );
+
+  /// The catalogue entry for [regionCode], or null if there isn't one.
+  BodyRegion? get region => BodyRegions.byCode(regionCode);
+
+  /// The coarse zone this rolls up to, for grouping and for %TBSA.
+  BodyRegion? get zone =>
+      regionCode == null ? null : BodyRegions.zoneOf(regionCode!);
+
+  /// Prefers the catalogue's wording, so renaming a region reaches records
+  /// already stored against its code.
+  String get regionLabel => region?.displayName ?? bodyRegion;
+
   /// How this reads on screen and in a summary line.
-  String get label => '$bodyRegion${isPosterior ? " (Back)" : ""}: $finding';
+  String get label =>
+      '$regionLabel${isPosterior ? " (Back)" : ""}: $finding';
 
   @override
   String toString() => label;
 
   Map<String, dynamic> toMap() => {
         'bodyRegion': bodyRegion,
+        if (regionCode != null) 'regionCode': regionCode,
         'isPosterior': isPosterior,
         'finding': finding,
+        if (point != null) 'point': point!.toMap(),
+        if (area != null) 'area': area!.toMap(),
       };
 
-  factory AnatomicalInjury.fromMap(Map<String, dynamic> map) => AnatomicalInjury(
-        bodyRegion: map['bodyRegion'] ?? map['body_region'] ?? '',
-        isPosterior: map['isPosterior'] ?? map['is_posterior'] ?? false,
-        finding: map['finding'] ?? '',
-      );
+  factory AnatomicalInjury.fromMap(Map<String, dynamic> map) {
+    final stored = map['regionCode'] ?? map['region_code'];
+    final bodyRegion = map['bodyRegion'] ?? map['body_region'] ?? '';
+    // A row written before codes existed still resolves, so nothing has to
+    // wait on the backfill.
+    final code = stored ?? BodyRegions.fromLegacyName(bodyRegion)?.code;
+    final point = map['point'];
+    final area = map['area'];
+    return AnatomicalInjury(
+      bodyRegion: bodyRegion,
+      regionCode: code,
+      isPosterior: map['isPosterior'] ?? map['is_posterior'] ?? false,
+      finding: map['finding'] ?? '',
+      point: point is Map
+          ? InjuryPoint.fromMap(Map<String, dynamic>.from(point))
+          : null,
+      area: area is Map
+          ? InjuryArea.fromMap(Map<String, dynamic>.from(area))
+          : null,
+    );
+  }
 
   /// Encodes a list for the encounters.anatomical_injuries jsonb column.
   static List<Map<String, dynamic>> toWire(List<AnatomicalInjury> injuries) =>
@@ -82,13 +235,16 @@ class AnatomicalInjury {
       if (trimmed.isEmpty) continue;
       final colon = trimmed.indexOf(':');
       if (colon <= 0) {
+        // 'General' never named a region, so it resolves to no code.
         injuries.add(AnatomicalInjury(bodyRegion: 'General', finding: trimmed));
         continue;
       }
       final region = trimmed.substring(0, colon).trim();
       final back = RegExp(r'\(back\)', caseSensitive: false);
+      final name = region.replaceAll(back, '').trim();
       injuries.add(AnatomicalInjury(
-        bodyRegion: region.replaceAll(back, '').trim(),
+        bodyRegion: name,
+        regionCode: BodyRegions.fromLegacyName(name)?.code,
         isPosterior: back.hasMatch(region),
         finding: trimmed.substring(colon + 1).trim(),
       ));
@@ -110,11 +266,15 @@ class AnatomicalInjury {
   bool operator ==(Object other) =>
       other is AnatomicalInjury &&
       other.bodyRegion == bodyRegion &&
+      other.regionCode == regionCode &&
       other.isPosterior == isPosterior &&
-      other.finding == finding;
+      other.finding == finding &&
+      other.point == point &&
+      other.area == area;
 
   @override
-  int get hashCode => Object.hash(bodyRegion, isPosterior, finding);
+  int get hashCode =>
+      Object.hash(bodyRegion, regionCode, isPosterior, finding, point, area);
 }
 
 class MciIntakeDraft {

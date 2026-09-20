@@ -5,13 +5,17 @@ import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
 import 'package:icrc_fieldhospital/data/models/mci_intake.dart';
 
 void main() {
+  // Codes included because reading a record resolves one, so a fixture
+  // without them would never compare equal to what comes back.
   const gsw = AnatomicalInjury(
     bodyRegion: 'Upper Back',
+    regionCode: 'posterior.upper_back.center',
     isPosterior: true,
     finding: 'Gunshot (GSW)',
   );
   const tourniquet = AnatomicalInjury(
     bodyRegion: 'Right Leg',
+    regionCode: 'zone.anterior.lower_limb.right',
     finding: 'Tourniquet Applied',
   );
 
@@ -27,6 +31,7 @@ void main() {
       // the record. Both must now round trip untouched.
       const awkward = AnatomicalInjury(
         bodyRegion: 'Chest',
+        regionCode: 'anterior.chest.center',
         finding: 'Penetrating fragment; entry 2cm: no exit wound',
       );
       final back = AnatomicalInjury.parseNullableList(
@@ -47,7 +52,11 @@ void main() {
         '[{"bodyRegion":"Chest","isPosterior":false,"finding":"Blast / Burn"}]',
       );
       expect(back, [
-        const AnatomicalInjury(bodyRegion: 'Chest', finding: 'Blast / Burn'),
+        const AnatomicalInjury(
+          bodyRegion: 'Chest',
+          regionCode: 'anterior.chest.center',
+          finding: 'Blast / Burn',
+        ),
       ]);
     });
   });

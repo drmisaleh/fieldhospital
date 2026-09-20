@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import '../../../../data/models/body_region.dart';
 import '../../../../data/models/mci_intake.dart';
 
 /// A tappable, simplified anatomical body map (front / back) drawn with
@@ -24,6 +25,9 @@ class BodyMapRegion {
     required this.tile,
     required this.path,
   });
+
+  /// The catalogue entry this region records against, resolved from [name].
+  BodyRegion? get region => BodyRegions.fromLegacyName(name);
 }
 
 class BodyMapPainter extends CustomPainter {
