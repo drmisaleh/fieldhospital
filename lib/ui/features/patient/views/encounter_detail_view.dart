@@ -521,7 +521,8 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
 
                   final isMciEncounter = encounter.mciIncidentId != null ||
                       (encounter.casualtyTag != null &&
-                          encounter.casualtyTag!.trim().isNotEmpty);
+                          encounter.casualtyTag!.trim().isNotEmpty) ||
+                      activePatient.isUnidentified;
                   final isDeepLinkedToOtherTab =
                       widget.tab != EncounterTab.overview &&
                           widget.tab != EncounterTab.orders;
@@ -560,8 +561,10 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                         onPressed: () {
                           if (context.canPop()) {
                             context.pop();
-                          } else if (isMciEncounter) {
+                          } else if (encounter.mciIncidentId != null) {
                             context.go(Routes.MCI_PORTAL);
+                          } else if (encounter.type == ServiceType.er) {
+                            context.go(Routes.ER_PORTAL);
                           } else if (patient != null) {
                             context.go(AppLinks.patient(patient.id));
                           } else {
@@ -2566,7 +2569,10 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
     final suggestions =
         canEdit ? ctrl.suggestedModulesFor(encounter, patient) : const <ClinicalModule>[];
     final addable = ClinicalModule.values
-        .where((m) => m.definition.availableFor(patient) && !modules.contains(m))
+        .where((m) =>
+            m.definition.supportsService(encounter.type) &&
+            m.definition.availableFor(patient) &&
+            !modules.contains(m))
         .toList();
 
     final hasTeam = encounter.serviceLineId != null;

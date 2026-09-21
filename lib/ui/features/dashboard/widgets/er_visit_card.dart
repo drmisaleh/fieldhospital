@@ -15,6 +15,7 @@ import '../../../../data/models/patient.dart';
 import '../../../../app/routes/app_links.dart';
 import 'care_unit_config_panels.dart';
 import '../../patient/widgets/maternity/maternity_views.dart';
+import '../../mci/widgets/merge_mci_patient_dialog.dart';
 
 class ErVisitCard extends StatelessWidget {
   final ClinicalService visit;
@@ -40,9 +41,16 @@ class ErVisitCard extends StatelessWidget {
     final isVisitActive = visit.dischargeDateTime == null;
     final canEdit = authCtrl.can(AppPermissions.editEncounter);
 
+    final isUnidentified = patient?.isUnidentified == true ||
+        (visit.casualtyTag != null && visit.casualtyTag!.isNotEmpty);
+
     final accentColor =
         visit.triageLevel?.color ??
-        (isVisitActive ? const Color(0xFFEF4444) : const Color(0xFF10B981));
+        (isVisitActive
+            ? (isUnidentified
+                ? const Color(0xFFD97706)
+                : const Color(0xFFEF4444))
+            : const Color(0xFF10B981));
 
     // Calculate disposition info for discharged/completed visits
     String disposition = 'Discharged Home';
@@ -192,16 +200,22 @@ class ErVisitCard extends StatelessWidget {
                                     ),
                                   ),
                                   child: Center(
-                                    child: Text(
-                                      (patient?.name.isNotEmpty == true)
-                                          ? patient!.name[0].toUpperCase()
-                                          : 'P',
-                                      style: TextStyle(
-                                        color: accentColor,
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 15,
-                                      ),
-                                    ),
+                                    child: isUnidentified
+                                        ? const Icon(
+                                            LucideIcons.userX,
+                                            color: Color(0xFFD97706),
+                                            size: 18,
+                                          )
+                                        : Text(
+                                            (patient?.name.isNotEmpty == true)
+                                                ? patient!.name[0].toUpperCase()
+                                                : 'P',
+                                            style: TextStyle(
+                                              color: accentColor,
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 15,
+                                            ),
+                                          ),
                                   ),
                                 ),
                                 const SizedBox(width: 10),
@@ -230,6 +244,8 @@ class ErVisitCard extends StatelessWidget {
                               crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
                                 _buildStatusPill(isVisitActive),
+                                if (isUnidentified)
+                                  _buildUnidentifiedBadge(visit, patient),
                                 if (visit.erRoomId != null)
                                   ErRoomChipById(id: visit.erRoomId!),
                                 CareTeamChip(encounter: visit),
@@ -256,16 +272,22 @@ class ErVisitCard extends StatelessWidget {
                                     ),
                                   ),
                                   child: Center(
-                                    child: Text(
-                                      (patient?.name.isNotEmpty == true)
-                                          ? patient!.name[0].toUpperCase()
-                                          : 'P',
-                                      style: TextStyle(
-                                        color: accentColor,
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 16,
-                                      ),
-                                    ),
+                                    child: isUnidentified
+                                        ? const Icon(
+                                            LucideIcons.userX,
+                                            color: Color(0xFFD97706),
+                                            size: 20,
+                                          )
+                                        : Text(
+                                            (patient?.name.isNotEmpty == true)
+                                                ? patient!.name[0].toUpperCase()
+                                                : 'P',
+                                            style: TextStyle(
+                                              color: accentColor,
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 16,
+                                            ),
+                                          ),
                                   ),
                                 ),
                                 const SizedBox(width: 12),
@@ -298,6 +320,11 @@ class ErVisitCard extends StatelessWidget {
                                         crossAxisAlignment:
                                             WrapCrossAlignment.center,
                                         children: [
+                                          if (isUnidentified)
+                                            _buildUnidentifiedBadge(
+                                              visit,
+                                              patient,
+                                            ),
                                           if (visit.icrcId != null &&
                                               visit.icrcId!.isNotEmpty)
                                             _buildIcrcBadge(
@@ -444,6 +471,50 @@ class ErVisitCard extends StatelessWidget {
                                           }
                                         },
                                       ),
+                                      if (patient?.isUnidentified == true)
+                                        OutlinedButton.icon(
+                                          icon: const Icon(
+                                            LucideIcons.userCheck,
+                                            size: 14,
+                                            color: Color(0xFFD97706),
+                                          ),
+                                          label: const Text(
+                                            'Identify Patient',
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              color: Color(0xFFD97706),
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                          style: OutlinedButton.styleFrom(
+                                            side: const BorderSide(
+                                              color: Color(0xFFD97706),
+                                              width: 1.2,
+                                            ),
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 10,
+                                              vertical: 6,
+                                            ),
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(8),
+                                            ),
+                                          ),
+                                          onPressed: () {
+                                            showMergeMciPatientDialog(
+                                              context,
+                                              patient!,
+                                              onMerged: () {
+                                                AppToast.show(
+                                                  title: 'Patient Identified',
+                                                  message:
+                                                      'Unidentified record merged successfully.',
+                                                  type: ToastType.success,
+                                                );
+                                              },
+                                            );
+                                          },
+                                        ),
                                       // Ends the visit the one way there is:
                                       // carry out its disposition order, or
                                       // order it first.
@@ -527,6 +598,53 @@ class ErVisitCard extends StatelessWidget {
                                 Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
+                                    if (patient?.isUnidentified == true)
+                                      Padding(
+                                        padding: const EdgeInsets.only(right: 8),
+                                        child: OutlinedButton.icon(
+                                          icon: const Icon(
+                                            LucideIcons.userCheck,
+                                            size: 13,
+                                            color: Color(0xFFD97706),
+                                          ),
+                                          label: const Text(
+                                            'Identify Patient',
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              color: Color(0xFFD97706),
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                          style: OutlinedButton.styleFrom(
+                                            side: const BorderSide(
+                                              color: Color(0xFFD97706),
+                                              width: 1.2,
+                                            ),
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 8,
+                                              vertical: 4,
+                                            ),
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(6),
+                                            ),
+                                          ),
+                                          onPressed: () {
+                                            showMergeMciPatientDialog(
+                                              context,
+                                              patient!,
+                                              onMerged: () {
+                                                AppToast.show(
+                                                  title: 'Patient Identified',
+                                                  message:
+                                                      'Unidentified record merged successfully.',
+                                                  type: ToastType.success,
+                                                );
+                                              },
+                                            );
+                                          },
+                                        ),
+                                      ),
                                     if (authCtrl.user.value?.isAdmin == true)
                                       Tooltip(
                                         message: 'Cancel Visit End (Admin)',
@@ -659,6 +777,55 @@ class ErVisitCard extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildUnidentifiedBadge(ClinicalService visit, Patient? patient) {
+    final tag = (visit.casualtyTag != null && visit.casualtyTag!.isNotEmpty)
+        ? visit.casualtyTag!
+        : (patient?.nationalId ?? '');
+    final desc = patient?.unidentifiedLabel;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: const Color(0xFFD97706).withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(
+          color: const Color(0xFFD97706).withValues(alpha: 0.35),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(LucideIcons.userX, size: 12, color: Color(0xFFD97706)),
+          const SizedBox(width: 4),
+          Text(
+            tag.isNotEmpty ? 'Unidentified • #$tag' : 'Unidentified',
+            style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.bold,
+              color: Color(0xFFD97706),
+            ),
+          ),
+          if (desc != null && desc.trim().isNotEmpty) ...[
+            const SizedBox(width: 6),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 160),
+              child: Text(
+                '($desc)',
+                style: TextStyle(
+                  fontSize: 10,
+                  fontStyle: FontStyle.italic,
+                  color: const Color(0xFFD97706).withValues(alpha: 0.85),
+                ),
+                overflow: TextOverflow.ellipsis,
+                maxLines: 1,
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

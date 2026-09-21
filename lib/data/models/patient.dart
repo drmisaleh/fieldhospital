@@ -152,6 +152,10 @@ class Patient {
     String? allergies,
     String? customId,
     String? createdBy,
+    bool isUnidentified = false,
+    bool dobIsEstimated = false,
+    String? unidentifiedLabel,
+    bool createdViaRapidIntake = false,
   }) {
     final now = DateTime.now();
     
@@ -166,6 +170,10 @@ class Patient {
       updatedAt: now,
       bloodGroup: bloodGroup,
       allergies: allergies,
+      isUnidentified: isUnidentified,
+      dobIsEstimated: dobIsEstimated,
+      unidentifiedLabel: unidentifiedLabel,
+      createdViaRapidIntake: createdViaRapidIntake,
       createdBy: createdBy,
     );
   }

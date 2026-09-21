@@ -88,6 +88,8 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
 
   // Workflow state
   bool _isCreatingNewPatient = false;
+  bool _isCreatingUnidentifiedPatient = false;
+  String? _casualtyTag;
   Patient? _selectedPatient;
 
   // Search
@@ -102,6 +104,14 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
   DateTime? _dob;
   Gender _gender = Gender.male;
   String? _bloodGroup;
+
+  // Unidentified Patient Form Controllers
+  final _unidentifiedPatientFormKey = GlobalKey<FormState>();
+  final _unidentifiedTagCtrl = TextEditingController();
+  final _unidentifiedDescCtrl = TextEditingController();
+  final _unidentifiedAgeCtrl = TextEditingController(text: '30');
+  Gender _unidentifiedGender = Gender.male;
+  bool _isRegisteringUnidentified = false;
 
   // Visit Form Controllers & State
   // Visit Form Controllers & State
@@ -221,6 +231,9 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
     _arrivalModeDetailsCtrl.dispose();
     _arrivalMobilityDetailsCtrl.dispose();
     _accompaniedByDetailsCtrl.dispose();
+    _unidentifiedTagCtrl.dispose();
+    _unidentifiedDescCtrl.dispose();
+    _unidentifiedAgeCtrl.dispose();
     super.dispose();
   }
 
@@ -299,8 +312,73 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
       }
     }
     setState(() {
+      _isCreatingUnidentifiedPatient = false;
       _isCreatingNewPatient = true;
     });
+  }
+
+  void _openUnidentifiedPatientForm() {
+    _unidentifiedTagCtrl.clear();
+    _unidentifiedDescCtrl.clear();
+    _unidentifiedAgeCtrl.text = '30';
+    _unidentifiedGender = Gender.male;
+    setState(() {
+      _isCreatingNewPatient = false;
+      _isCreatingUnidentifiedPatient = true;
+    });
+  }
+
+  Future<void> _handleRegisterUnidentifiedPatient() async {
+    if (!_unidentifiedPatientFormKey.currentState!.validate()) return;
+    if (_isRegisteringUnidentified) return;
+
+    setState(() => _isRegisteringUnidentified = true);
+    try {
+      final now = DateTime.now();
+      final ageStr = _unidentifiedAgeCtrl.text.trim();
+      final age = int.tryParse(ageStr) ?? 30;
+      final estimatedDob = DateTime(now.year - age, 1, 1);
+
+      String tag = _unidentifiedTagCtrl.text.trim().toUpperCase();
+      if (tag.isEmpty) {
+        final monthStr = [
+          'JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN',
+          'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'
+        ][now.month - 1];
+        final randSeq = (now.millisecondsSinceEpoch % 900 + 100).toString();
+        tag = 'UND-${now.day.toString().padLeft(2, '0')}$monthStr-$randSeq';
+      }
+
+      final desc = _unidentifiedDescCtrl.text.trim();
+
+      final newPatient = await patientCtrl.registerPatient(
+        name: 'Unidentified $tag',
+        dateOfBirth: estimatedDob,
+        nationalId: tag,
+        gender: _unidentifiedGender,
+        phoneNumbers: const [],
+        isUnidentified: true,
+        dobIsEstimated: true,
+        unidentifiedLabel: desc.isNotEmpty ? desc : null,
+        createdViaRapidIntake: true,
+      );
+
+      if (newPatient != null) {
+        if (mounted) {
+          setState(() {
+            _selectedPatient = newPatient;
+            _casualtyTag = tag;
+            _isCreatingUnidentifiedPatient = false;
+            _serviceLineId = null;
+            _resuggestErRoom();
+          });
+        }
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isRegisteringUnidentified = false);
+      }
+    }
   }
 
   Future<void> _handleRegisterNewPatient() async {
@@ -331,6 +409,7 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
         if (mounted) {
           setState(() {
             _selectedPatient = newPatient;
+            _casualtyTag = null;
             _isCreatingNewPatient = false;
             _serviceLineId = null;
             _resuggestErRoom();
@@ -398,6 +477,9 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
       if (_isCreatingNewPatient) {
         await _handleRegisterNewPatient();
         if (_selectedPatient == null) return;
+      } else if (_isCreatingUnidentifiedPatient) {
+        await _handleRegisterUnidentifiedPatient();
+        if (_selectedPatient == null) return;
       } else {
         AppToast.snackbar(
           'Patient Required',
@@ -458,6 +540,9 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
         createdBy: currentUserId,
         icrcId: icrcId,
         triageLevel: _canTriage ? _triageLevel : null,
+        casualtyTag: _selectedPatient!.isUnidentified
+            ? (_casualtyTag ?? _selectedPatient!.nationalId)
+            : null,
         referralSource: referralVal,
         referredHospitalName: referredHospital,
         arrivalMode: modeVal,
@@ -704,23 +789,28 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
 
   Widget _buildPatientSection(ThemeData theme, bool isDark, Color cardBorder) {
     if (_selectedPatient != null) {
+      final isUnidentified = _selectedPatient!.isUnidentified;
+      final patientAccent = isUnidentified
+          ? const Color(0xFFD97706)
+          : const Color(0xFFEF4444);
+
       // Selected Patient Card
       return Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          color: const Color(0xFFEF4444).withValues(alpha: 0.08),
+          color: patientAccent.withValues(alpha: 0.08),
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
-            color: const Color(0xFFEF4444).withValues(alpha: 0.3),
+            color: patientAccent.withValues(alpha: 0.3),
           ),
         ),
         child: Row(
           children: [
             CircleAvatar(
-              backgroundColor: const Color(0xFFEF4444).withValues(alpha: 0.2),
-              child: const Icon(
-                LucideIcons.userCheck,
-                color: Color(0xFFEF4444),
+              backgroundColor: patientAccent.withValues(alpha: 0.2),
+              child: Icon(
+                isUnidentified ? LucideIcons.userX : LucideIcons.userCheck,
+                color: patientAccent,
               ),
             ),
             const SizedBox(width: 14),
@@ -728,18 +818,61 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    _selectedPatient!.name,
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          _selectedPatient!.name,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.bold,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      if (isUnidentified) ...[
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFD97706),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: const Text(
+                            'UNIDENTIFIED',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    'National ID: ${_selectedPatient!.nationalId.isNotEmpty ? _selectedPatient!.nationalId : "N/A"}  •  ${_selectedPatient!.ageString}  •  ${_selectedPatient!.gender.displayName}',
+                    isUnidentified
+                        ? 'Tag: ${_casualtyTag ?? _selectedPatient!.nationalId}  •  Est. Age: ${_selectedPatient!.ageString}  •  ${_selectedPatient!.gender.displayName}'
+                        : 'National ID: ${_selectedPatient!.nationalId.isNotEmpty ? _selectedPatient!.nationalId : "N/A"}  •  ${_selectedPatient!.ageString}  •  ${_selectedPatient!.gender.displayName}',
                     style: const TextStyle(fontSize: 12, color: Colors.grey),
                   ),
-                  if (_selectedPatient!.phoneNumbers.isNotEmpty) ...[
+                  if (isUnidentified &&
+                      (_selectedPatient!.unidentifiedLabel?.isNotEmpty ?? false)) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      'Markers: ${_selectedPatient!.unidentifiedLabel!}',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontStyle: FontStyle.italic,
+                        color: Color(0xFFD97706),
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ] else if (_selectedPatient!.phoneNumbers.isNotEmpty) ...[
                     const SizedBox(height: 2),
                     Text(
                       'Phone: ${_selectedPatient!.phoneNumbers.join(", ")}',
@@ -753,6 +886,7 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
               onPressed: () {
                 setState(() {
                   _selectedPatient = null;
+                  _casualtyTag = null;
                 });
               },
               icon: const Icon(LucideIcons.refreshCw, size: 14),
@@ -937,6 +1071,158 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
       );
     }
 
+    if (_isCreatingUnidentifiedPatient) {
+      // Inline Unidentified Patient Form
+      return Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: const Color(0xFFD97706).withValues(alpha: 0.4),
+          ),
+        ),
+        child: Form(
+          key: _unidentifiedPatientFormKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(6),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFD97706).withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: const Icon(
+                          LucideIcons.userX,
+                          size: 18,
+                          color: Color(0xFFD97706),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Text(
+                        'Create Unidentified Patient File',
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
+                  TextButton.icon(
+                    onPressed: () {
+                      setState(() {
+                        _isCreatingUnidentifiedPatient = false;
+                      });
+                    },
+                    icon: const Icon(LucideIcons.search, size: 14),
+                    label: const Text(
+                      'Back to Search',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextFormField(
+                      controller: _unidentifiedTagCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Physical Wristband Tag # (Optional)',
+                        hintText: 'e.g. UND-01 or auto-generated',
+                        prefixIcon: Icon(LucideIcons.tag, size: 18),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextFormField(
+                      controller: _unidentifiedAgeCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'Estimated Age (Years) *',
+                        hintText: 'e.g. 30',
+                        prefixIcon: Icon(LucideIcons.calendar, size: 18),
+                      ),
+                      validator: (val) {
+                        if (val == null || val.trim().isEmpty) return 'Required';
+                        final num = int.tryParse(val.trim());
+                        if (num == null || num < 0 || num > 130) {
+                          return 'Valid age (0-130)';
+                        }
+                        return null;
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<Gender>(
+                initialValue: _unidentifiedGender,
+                decoration: const InputDecoration(
+                  labelText: 'Estimated Gender',
+                  prefixIcon: Icon(LucideIcons.users, size: 18),
+                ),
+                items: Gender.values.map((g) {
+                  return DropdownMenuItem(
+                    value: g,
+                    child: Text(g.displayName),
+                  );
+                }).toList(),
+                onChanged: (g) {
+                  if (g != null) setState(() => _unidentifiedGender = g);
+                },
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _unidentifiedDescCtrl,
+                maxLines: 2,
+                decoration: const InputDecoration(
+                  labelText: 'Physical Description / Distinctive Markers (Optional)',
+                  hintText: 'e.g. Unconscious male, approx 30s, red jacket, tattoo on left forearm',
+                  prefixIcon: Icon(LucideIcons.sparkles, size: 18),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Align(
+                alignment: Alignment.centerRight,
+                child: ElevatedButton.icon(
+                  onPressed: _isRegisteringUnidentified
+                      ? null
+                      : _handleRegisterUnidentifiedPatient,
+                  icon: _isRegisteringUnidentified
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(LucideIcons.check, size: 16),
+                  label: const Text('Save & Select Patient'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFFD97706),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 12,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     // Search Patient Interface
     final results = _filteredPatients;
 
@@ -959,21 +1245,43 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
                   fontWeight: FontWeight.bold,
                 ),
               ),
-              ElevatedButton.icon(
-                onPressed: _openNewPatientForm,
-                icon: const Icon(LucideIcons.userPlus, size: 14),
-                label: const Text(
-                  'New Patient File',
-                  style: TextStyle(fontSize: 12),
-                ),
-                style: ElevatedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 8,
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ElevatedButton.icon(
+                    onPressed: _openNewPatientForm,
+                    icon: const Icon(LucideIcons.userPlus, size: 14),
+                    label: const Text(
+                      'New Patient File',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 8,
+                      ),
+                      backgroundColor: const Color(0xFFEF4444),
+                      foregroundColor: Colors.white,
+                    ),
                   ),
-                  backgroundColor: const Color(0xFFEF4444),
-                  foregroundColor: Colors.white,
-                ),
+                  const SizedBox(width: 8),
+                  ElevatedButton.icon(
+                    onPressed: _openUnidentifiedPatientForm,
+                    icon: const Icon(LucideIcons.userX, size: 14),
+                    label: const Text(
+                      'Unidentified Patient',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 8,
+                      ),
+                      backgroundColor: const Color(0xFFD97706),
+                      foregroundColor: Colors.white,
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
@@ -1013,10 +1321,22 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
                       style: const TextStyle(fontSize: 13, color: Colors.grey),
                     ),
                     const SizedBox(height: 8),
-                    TextButton.icon(
-                      onPressed: _openNewPatientForm,
-                      icon: const Icon(LucideIcons.plus, size: 14),
-                      label: const Text('Register this patient now'),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      alignment: WrapAlignment.center,
+                      children: [
+                        TextButton.icon(
+                          onPressed: _openNewPatientForm,
+                          icon: const Icon(LucideIcons.plus, size: 14),
+                          label: const Text('Register this patient now'),
+                        ),
+                        TextButton.icon(
+                          onPressed: _openUnidentifiedPatientForm,
+                          icon: const Icon(LucideIcons.userX, size: 14),
+                          label: const Text('Register as Unidentified'),
+                        ),
+                      ],
                     ),
                   ],
                 ),

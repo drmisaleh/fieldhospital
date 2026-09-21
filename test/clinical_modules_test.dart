@@ -407,4 +407,108 @@ void main() {
       );
     });
   });
+
+  group('Care service scoping of clinical modules (ER, OPD, Inpatient)', () {
+    late MockDatabaseService db;
+    late PatientController ctrl;
+
+    setUp(() async {
+      Get.reset();
+      db = MockDatabaseService();
+      Get.put<DatabaseService>(db);
+      ctrl = Get.put(PatientController(PatientRepository(db)));
+      await _seedLines(db, [
+        _line('sl-mixed', 'Multi-Specialty',
+            capabilities: const [
+              ClinicalModule.trauma,
+              ClinicalModule.burns,
+              ClinicalModule.stomaClosure,
+              ClinicalModule.stumpRevision,
+              ClinicalModule.maternity,
+            ]),
+      ]);
+    });
+
+    tearDown(Get.reset);
+
+    test('ClinicalModuleDefinition supportsService matches clinical policy', () {
+      expect(ClinicalModule.trauma.supportsService(ServiceType.er), isTrue);
+      expect(ClinicalModule.trauma.supportsService(ServiceType.admission), isTrue);
+      expect(ClinicalModule.trauma.supportsService(ServiceType.opd), isFalse);
+
+      expect(ClinicalModule.burns.supportsService(ServiceType.er), isTrue);
+      expect(ClinicalModule.burns.supportsService(ServiceType.admission), isTrue);
+      expect(ClinicalModule.burns.supportsService(ServiceType.opd), isFalse);
+
+      expect(ClinicalModule.stomaClosure.supportsService(ServiceType.opd), isTrue);
+      expect(ClinicalModule.stomaClosure.supportsService(ServiceType.admission), isTrue);
+      expect(ClinicalModule.stomaClosure.supportsService(ServiceType.er), isFalse);
+
+      expect(ClinicalModule.stumpRevision.supportsService(ServiceType.opd), isTrue);
+      expect(ClinicalModule.stumpRevision.supportsService(ServiceType.admission), isTrue);
+      expect(ClinicalModule.stumpRevision.supportsService(ServiceType.er), isFalse);
+
+      expect(ClinicalModule.maternity.supportsService(ServiceType.er), isTrue);
+      expect(ClinicalModule.maternity.supportsService(ServiceType.opd), isTrue);
+      expect(ClinicalModule.maternity.supportsService(ServiceType.admission), isTrue);
+
+      expect(ClinicalModule.pediatrics.supportsService(ServiceType.er), isTrue);
+      expect(ClinicalModule.pediatrics.supportsService(ServiceType.opd), isTrue);
+      expect(ClinicalModule.pediatrics.supportsService(ServiceType.admission), isTrue);
+    });
+
+    test('an ER encounter filters out stoma and stump revision even if on service line', () {
+      final woman = _patient(Gender.female);
+      final erEnc = ClinicalService(
+        id: 'e-er',
+        patientId: woman.id,
+        type: ServiceType.er,
+        timestamp: _created,
+        serviceLineId: 'sl-mixed',
+      );
+
+      final modules = ctrl.modulesFor(erEnc, woman);
+      expect(modules, contains(ClinicalModule.maternity));
+      expect(modules, contains(ClinicalModule.burns));
+      expect(modules, contains(ClinicalModule.trauma));
+      expect(modules, isNot(contains(ClinicalModule.stomaClosure)));
+      expect(modules, isNot(contains(ClinicalModule.stumpRevision)));
+    });
+
+    test('an OPD encounter filters out trauma and burns even if on service line', () {
+      final woman = _patient(Gender.female);
+      final opdEnc = ClinicalService(
+        id: 'e-opd',
+        patientId: woman.id,
+        type: ServiceType.opd,
+        timestamp: _created,
+        serviceLineId: 'sl-mixed',
+      );
+
+      final modules = ctrl.modulesFor(opdEnc, woman);
+      expect(modules, contains(ClinicalModule.maternity));
+      expect(modules, contains(ClinicalModule.stomaClosure));
+      expect(modules, contains(ClinicalModule.stumpRevision));
+      expect(modules, isNot(contains(ClinicalModule.trauma)));
+      expect(modules, isNot(contains(ClinicalModule.burns)));
+    });
+
+    test('an Inpatient admission encounter shows all service line modules', () {
+      final woman = _patient(Gender.female);
+      final inpatEnc = ClinicalService(
+        id: 'e-inpat',
+        patientId: woman.id,
+        type: ServiceType.admission,
+        timestamp: _created,
+        serviceLineId: 'sl-mixed',
+      );
+
+      final modules = ctrl.modulesFor(inpatEnc, woman);
+      expect(modules, contains(ClinicalModule.maternity));
+      expect(modules, contains(ClinicalModule.stomaClosure));
+      expect(modules, contains(ClinicalModule.stumpRevision));
+      expect(modules, contains(ClinicalModule.burns));
+      expect(modules, contains(ClinicalModule.trauma));
+    });
+  });
 }

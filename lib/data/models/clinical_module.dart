@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../app/routes/app_links.dart';
+import 'clinical_service.dart' show ServiceType;
 import 'patient.dart';
 
 /// A documentation layer a chart can carry: the specialised tab, order sets
@@ -63,6 +64,10 @@ enum ClinicalModule {
       modules.map((m) => m.wire).toList();
 
   ClinicalModuleDefinition get definition => ClinicalModuleDefinition.of(this);
+
+  /// Whether this module is valid for [serviceType].
+  bool supportsService(ServiceType serviceType) =>
+      definition.supportsService(serviceType);
 }
 
 /// The longitudinal, patient-scoped record a module is a lens onto. A module
@@ -112,6 +117,10 @@ class ClinicalModuleDefinition {
   /// longitudinal record behind it.
   final ClinicalPathwayKind? pathway;
 
+  /// The care services (ER, OPD, Inpatient Admission) where this module is
+  /// clinically appropriate.
+  final Set<ServiceType> supportedServices;
+
   /// Whether this module may ever be attached to this patient. A hard gate,
   /// not advice: maternity records on a man's chart are a data error.
   final bool Function(Patient patient) availableFor;
@@ -129,9 +138,35 @@ class ClinicalModuleDefinition {
     required this.accent,
     this.tab,
     this.pathway,
+    this.supportedServices = const {
+      ServiceType.er,
+      ServiceType.opd,
+      ServiceType.admission,
+    },
     required this.availableFor,
     required this.suggestsFor,
   });
+
+  /// Whether this module is clinically valid for [serviceType].
+  bool supportsService(ServiceType serviceType) =>
+      supportedServices.contains(serviceType);
+
+  /// Human-readable summary of where this module operates (e.g. 'ER • Inpatient').
+  String get serviceScopeSummary {
+    if (supportedServices.length == ServiceType.values.length) {
+      return 'All Services';
+    }
+    return supportedServices.map((s) {
+      switch (s) {
+        case ServiceType.er:
+          return 'ER';
+        case ServiceType.opd:
+          return 'OPD';
+        case ServiceType.admission:
+          return 'Inpatient';
+      }
+    }).join(' • ');
+  }
 
   static ClinicalModuleDefinition of(ClinicalModule module) =>
       _registry[module]!;
@@ -139,6 +174,10 @@ class ClinicalModuleDefinition {
   /// Every module, in enum order.
   static List<ClinicalModuleDefinition> get all =>
       ClinicalModule.values.map(of).toList();
+
+  /// Modules valid for [serviceType], in enum order.
+  static List<ClinicalModuleDefinition> forService(ServiceType serviceType) =>
+      all.where((d) => d.supportsService(serviceType)).toList();
 }
 
 // ---------------------------------------------------------------------------
@@ -178,6 +217,11 @@ const Map<ClinicalModule, ClinicalModuleDefinition> _registry = {
     accent: Color(0xFFDB2777),
     tab: EncounterTab.maternity,
     pathway: ClinicalPathwayKind.pregnancy,
+    supportedServices: {
+      ServiceType.er,
+      ServiceType.opd,
+      ServiceType.admission,
+    },
     availableFor: _femaleOnly,
     suggestsFor: _suggestsMaternity,
   ),
@@ -189,6 +233,10 @@ const Map<ClinicalModule, ClinicalModuleDefinition> _registry = {
     accent: Color(0xFF0891B2),
     tab: EncounterTab.stoma,
     pathway: ClinicalPathwayKind.stoma,
+    supportedServices: {
+      ServiceType.opd,
+      ServiceType.admission,
+    },
     availableFor: _anyPatient,
     suggestsFor: _suggestsStoma,
   ),
@@ -200,6 +248,10 @@ const Map<ClinicalModule, ClinicalModuleDefinition> _registry = {
     accent: Color(0xFF7C3AED),
     tab: EncounterTab.stump,
     pathway: ClinicalPathwayKind.stump,
+    supportedServices: {
+      ServiceType.opd,
+      ServiceType.admission,
+    },
     availableFor: _anyPatient,
     suggestsFor: _suggestsStump,
   ),
@@ -210,6 +262,10 @@ const Map<ClinicalModule, ClinicalModuleDefinition> _registry = {
     icon: LucideIcons.flame,
     accent: Color(0xFFEA580C),
     tab: EncounterTab.burns,
+    supportedServices: {
+      ServiceType.er,
+      ServiceType.admission,
+    },
     availableFor: _anyPatient,
     suggestsFor: _never,
   ),
@@ -222,6 +278,11 @@ const Map<ClinicalModule, ClinicalModuleDefinition> _registry = {
     description: 'Growth, feeding and nutritional status',
     icon: LucideIcons.toyBrick,
     accent: Color(0xFF0284C7),
+    supportedServices: {
+      ServiceType.er,
+      ServiceType.opd,
+      ServiceType.admission,
+    },
     availableFor: _anyPatient,
     suggestsFor: _never,
   ),
@@ -231,6 +292,10 @@ const Map<ClinicalModule, ClinicalModuleDefinition> _registry = {
     description: 'Injury pattern, scoring and damage control',
     icon: LucideIcons.siren,
     accent: Color(0xFFDC2626),
+    supportedServices: {
+      ServiceType.er,
+      ServiceType.admission,
+    },
     availableFor: _anyPatient,
     suggestsFor: _never,
   ),

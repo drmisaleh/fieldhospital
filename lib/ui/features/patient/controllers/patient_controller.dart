@@ -156,6 +156,7 @@ class PatientController extends GetxController {
         };
     return ClinicalModule.values
         .where(effective.contains)
+        .where((m) => m.definition.supportsService(encounter.type))
         .where((m) => patient == null || m.definition.availableFor(patient))
         .toList();
   }
@@ -180,6 +181,7 @@ class PatientController extends GetxController {
     final active = modulesFor(encounter, patient).toSet();
     return ClinicalModule.values.where((m) {
       if (active.contains(m)) return false;
+      if (!m.definition.supportsService(encounter.type)) return false;
       if (!m.definition.availableFor(patient)) return false;
       if (dismissedModuleSuggestions.contains(_suggestionKey(encounter.id, m))) {
         return false;
@@ -396,6 +398,10 @@ class PatientController extends GetxController {
     required List<String> phoneNumbers,
     String? bloodGroup,
     String? createdBy,
+    bool isUnidentified = false,
+    bool dobIsEstimated = false,
+    String? unidentifiedLabel,
+    bool createdViaRapidIntake = false,
   }) async {
     try {
       isLoading.value = true;
@@ -412,6 +418,10 @@ class PatientController extends GetxController {
         phoneNumbers: phoneNumbers,
         bloodGroup: bloodGroup,
         createdBy: effectiveCreatedBy,
+        isUnidentified: isUnidentified,
+        dobIsEstimated: dobIsEstimated,
+        unidentifiedLabel: unidentifiedLabel,
+        createdViaRapidIntake: createdViaRapidIntake,
       );
 
       final patientId = await _patientRepo.addPatient(newPatient);

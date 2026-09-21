@@ -734,10 +734,9 @@ class _MetricsDashboardTab extends StatelessWidget {
 // -------------------------------------------------------------
 
 enum _SettingsCategory {
-  inpatient,
-  ambulatory,
+  services,
+  clinicalLines,
   system,
-  all,
 }
 
 class _SettingsTab extends StatefulWidget {
@@ -748,7 +747,7 @@ class _SettingsTab extends StatefulWidget {
 }
 
 class _SettingsTabState extends State<_SettingsTab> {
-  _SettingsCategory _selectedCategory = _SettingsCategory.inpatient;
+  _SettingsCategory _selectedCategory = _SettingsCategory.services;
 
   @override
   Widget build(BuildContext context) {
@@ -820,7 +819,7 @@ class _SettingsTabState extends State<_SettingsTab> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Configure hospital care units, bed capacities, workstation preferences, and system parameters.',
+                      'Configure hospital care services, service lines, clinical modules, pathways, and system parameters.',
                       style: TextStyle(
                         fontSize: 13,
                         color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
@@ -833,28 +832,23 @@ class _SettingsTabState extends State<_SettingsTab> {
           ),
           const SizedBox(height: 20),
 
-          // Category Navigation TabBar
+          // Category Navigation TabBar (3 tabs: Services, Service Lines & Modules, System)
           AppTabBar<_SettingsCategory>(
             items: const [
               AppTabItem(
-                value: _SettingsCategory.inpatient,
-                label: 'Inpatient & Surgery',
-                icon: LucideIcons.bed,
+                value: _SettingsCategory.services,
+                label: 'Services (OPD, ER, Inpatient)',
+                icon: LucideIcons.hospital,
               ),
               AppTabItem(
-                value: _SettingsCategory.ambulatory,
-                label: 'Ambulatory & ER',
-                icon: LucideIcons.stethoscope,
+                value: _SettingsCategory.clinicalLines,
+                label: 'Service Lines, Modules & Pathways',
+                icon: LucideIcons.layers,
               ),
               AppTabItem(
                 value: _SettingsCategory.system,
                 label: 'System & Device',
                 icon: LucideIcons.sliders,
-              ),
-              AppTabItem(
-                value: _SettingsCategory.all,
-                label: 'All Settings',
-                icon: LucideIcons.layoutGrid,
               ),
             ],
             selectedValue: _selectedCategory,
@@ -862,26 +856,26 @@ class _SettingsTabState extends State<_SettingsTab> {
           ),
           const SizedBox(height: 24),
 
-          // Inpatient & Surgery Section
-          if (_selectedCategory == _SettingsCategory.inpatient || _selectedCategory == _SettingsCategory.all) ...[
-            _buildWardConfigPanel(context, theme, isDark),
-            const SizedBox(height: 24),
-            _buildOTConfigPanel(context, theme, isDark),
-            if (_selectedCategory == _SettingsCategory.all) const SizedBox(height: 24),
-          ],
-
-          // Ambulatory & Emergency Section
-          if (_selectedCategory == _SettingsCategory.ambulatory || _selectedCategory == _SettingsCategory.all) ...[
+          // 1. Care Services Section (OPD, ER, Inpatient & Surgery)
+          if (_selectedCategory == _SettingsCategory.services) ...[
             _buildOutpatientClinicConfigPanel(context, theme, isDark),
             const SizedBox(height: 24),
             const ErRoomConfigPanel(),
             const SizedBox(height: 24),
-            const ServiceLineConfigPanel(),
-            if (_selectedCategory == _SettingsCategory.all) const SizedBox(height: 24),
+            _buildWardConfigPanel(context, theme, isDark),
+            const SizedBox(height: 24),
+            _buildOTConfigPanel(context, theme, isDark),
           ],
 
-          // System & Device Section
-          if (_selectedCategory == _SettingsCategory.system || _selectedCategory == _SettingsCategory.all) ...[
+          // 2. Service Lines, Clinical Modules & Pathways Section
+          if (_selectedCategory == _SettingsCategory.clinicalLines) ...[
+            const ServiceLineConfigPanel(),
+            const SizedBox(height: 24),
+            const ClinicalModulesConfigPanel(),
+          ],
+
+          // 3. System & Device Section
+          if (_selectedCategory == _SettingsCategory.system) ...[
             _buildThemeSettingsCard(context, theme, isDark),
             const SizedBox(height: 24),
             const SharedDeviceSettingsCard(),
