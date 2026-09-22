@@ -91,6 +91,12 @@ class MhpssSession {
   /// booked visit.
   final String? encounterId;
 
+  /// The group this contact happened in, when it happened in one.
+  ///
+  /// The contact itself stays visible to the treating team like any other.
+  /// The roster — who else was in the room — does not.
+  final String? groupSessionId;
+
   final DateTime contactAt;
   final MhpssContactType contactType;
   final MhpssAttendance attendance;
@@ -131,6 +137,7 @@ class MhpssSession {
     required this.episodeId,
     required this.patientId,
     this.encounterId,
+    this.groupSessionId,
     required this.contactAt,
     this.contactType = MhpssContactType.individualSupport,
     this.attendance = MhpssAttendance.attended,
@@ -149,6 +156,10 @@ class MhpssSession {
 
   bool get isFreestanding => encounterId == null || encounterId!.isEmpty;
 
+  /// Whether this contact happened in a group.
+  bool get isGroupContact =>
+      groupSessionId != null && groupSessionId!.isNotEmpty;
+
   /// Whether the risk question was actually put on this contact.
   ///
   /// The database refuses a sealed narrative for a contact where this is
@@ -161,6 +172,7 @@ class MhpssSession {
     String? episodeId,
     String? patientId,
     String? encounterId,
+    String? groupSessionId,
     DateTime? contactAt,
     MhpssContactType? contactType,
     MhpssAttendance? attendance,
@@ -184,6 +196,7 @@ class MhpssSession {
       episodeId: episodeId ?? this.episodeId,
       patientId: patientId ?? this.patientId,
       encounterId: clearEncounterId ? null : (encounterId ?? this.encounterId),
+      groupSessionId: groupSessionId ?? this.groupSessionId,
       contactAt: contactAt ?? this.contactAt,
       contactType: contactType ?? this.contactType,
       attendance: attendance ?? this.attendance,
@@ -209,6 +222,7 @@ class MhpssSession {
       'episodeId': episodeId,
       'patientId': patientId,
       'encounterId': encounterId,
+      'groupSessionId': groupSessionId,
       'contactAt': AppDateTimeUtils.toUtcIsoRequired(contactAt),
       'contactType': contactType.name,
       'attendance': attendance.name,
@@ -238,6 +252,7 @@ class MhpssSession {
       episodeId: (map['episodeId'] ?? map['episode_id'] ?? '').toString(),
       patientId: (map['patientId'] ?? map['patient_id'] ?? '').toString(),
       encounterId: map['encounterId'] ?? map['encounter_id'],
+      groupSessionId: map['groupSessionId'] ?? map['group_session_id'],
       contactAt: AppDateTimeUtils.parseToLocalRequired(
           map['contactAt'] ?? map['contact_at']),
       contactType:

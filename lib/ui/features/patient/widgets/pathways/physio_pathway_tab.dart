@@ -553,6 +553,9 @@ class _SessionLog extends StatelessWidget {
                             [
                               if (!s.attendance.wasSeen)
                                 s.attendance.displayName,
+                              // Worth distinguishing: a class and a one-to-one
+                              // session are different amounts of attention.
+                              if (s.isGroupContact) 'group class',
                               if (s.mobilityLevel != null)
                                 s.mobilityLevel!.displayName,
                               if (s.distanceWalkedM != null)

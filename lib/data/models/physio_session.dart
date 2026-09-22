@@ -190,6 +190,9 @@ class PhysioSession {
   /// encounter corrupts the census every portal and metric reads.
   final String? encounterId;
 
+  /// The group class this session happened in, when it happened in one.
+  final String? groupSessionId;
+
   final DateTime sessionAt;
   final PhysioSessionType sessionType;
   final PhysioAttendance attendance;
@@ -223,6 +226,7 @@ class PhysioSession {
     required this.episodeId,
     required this.patientId,
     this.encounterId,
+    this.groupSessionId,
     required this.sessionAt,
     this.sessionType = PhysioSessionType.treatment,
     this.attendance = PhysioAttendance.attended,
@@ -247,11 +251,16 @@ class PhysioSession {
   /// outpatient case the nullable [encounterId] exists for.
   bool get isFreestanding => encounterId == null || encounterId!.isEmpty;
 
+  /// Whether this session was a group class rather than one-to-one.
+  bool get isGroupContact =>
+      groupSessionId != null && groupSessionId!.isNotEmpty;
+
   PhysioSession copyWith({
     String? id,
     String? episodeId,
     String? patientId,
     String? encounterId,
+    String? groupSessionId,
     DateTime? sessionAt,
     PhysioSessionType? sessionType,
     PhysioAttendance? attendance,
@@ -283,6 +292,7 @@ class PhysioSession {
       episodeId: episodeId ?? this.episodeId,
       patientId: patientId ?? this.patientId,
       encounterId: clearEncounterId ? null : (encounterId ?? this.encounterId),
+      groupSessionId: groupSessionId ?? this.groupSessionId,
       sessionAt: sessionAt ?? this.sessionAt,
       sessionType: sessionType ?? this.sessionType,
       attendance: attendance ?? this.attendance,
@@ -314,6 +324,7 @@ class PhysioSession {
         'episodeId': episodeId,
         'patientId': patientId,
         'encounterId': encounterId,
+        'groupSessionId': groupSessionId,
         'sessionAt': AppDateTimeUtils.toUtcIsoRequired(sessionAt),
         'sessionType': sessionType.name,
         'attendance': attendance.name,
@@ -361,6 +372,7 @@ class PhysioSession {
       episodeId: (map['episodeId'] ?? map['episode_id'] ?? '').toString(),
       patientId: (map['patientId'] ?? map['patient_id'] ?? '').toString(),
       encounterId: map['encounterId'] ?? map['encounter_id'],
+      groupSessionId: map['groupSessionId'] ?? map['group_session_id'],
       sessionAt: AppDateTimeUtils.parseToLocalRequired(
           map['sessionAt'] ?? map['session_at']),
       sessionType:

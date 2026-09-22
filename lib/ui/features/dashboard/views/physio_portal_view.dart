@@ -14,6 +14,7 @@ import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/models/physio_episode.dart';
 import '../../../../data/models/physio_session.dart';
+import '../../../../data/models/therapy_group_session.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../common/widgets/app_toast.dart';
 import '../../patient/controllers/patient_controller.dart';
@@ -36,7 +37,7 @@ class PhysioPortalTab extends StatefulWidget {
   State<PhysioPortalTab> createState() => _PhysioPortalTabState();
 }
 
-enum _PhysioList { referrals, caseload, today }
+enum _PhysioList { referrals, caseload, groups, today }
 
 class _PhysioPortalTabState extends State<PhysioPortalTab> {
   final PatientController patientCtrl = Get.find<PatientController>();
@@ -48,6 +49,7 @@ class _PhysioPortalTabState extends State<PhysioPortalTab> {
   // Memoised in initState, never bound from build.
   late final Stream<List<ConsultationActionOrder>> _referralStream;
   late final Stream<List<PhysioSession>> _todayStream;
+  late final Stream<List<TherapyGroupSession>> _groupStream;
 
   static final _date = DateFormat('d MMM yyyy');
   static final _time = DateFormat('HH:mm');
@@ -68,6 +70,12 @@ class _PhysioPortalTabState extends State<PhysioPortalTab> {
     final now = DateTime.now();
     _todayStream = repo
         .getRecentPhysioSessionsStream(DateTime(now.year, now.month, now.day));
+    // A month back: a class list is read to see what has been running, not
+    // just what ran this morning.
+    _groupStream = repo.getTherapyGroupSessionsStream(
+        TherapyDiscipline.physio,
+        since: DateTime(now.year, now.month, now.day)
+            .subtract(const Duration(days: 30)));
   }
 
   @override
@@ -77,6 +85,7 @@ class _PhysioPortalTabState extends State<PhysioPortalTab> {
       final param = GoRouterState.of(context).uri.queryParameters['list'];
       final wanted = switch (param) {
         'caseload' => _PhysioList.caseload,
+        'groups' => _PhysioList.groups,
         'today' => _PhysioList.today,
         'referrals' => _PhysioList.referrals,
         _ => null,
@@ -162,6 +171,9 @@ class _PhysioPortalTabState extends State<PhysioPortalTab> {
     return StreamBuilder<List<ConsultationActionOrder>>(
       stream: _referralStream,
       builder: (context, referralSnap) {
+        return StreamBuilder<List<TherapyGroupSession>>(
+          stream: _groupStream,
+          builder: (context, groupSnap) {
         return StreamBuilder<List<PhysioSession>>(
           stream: _todayStream,
           builder: (context, todaySnap) {
@@ -177,6 +189,7 @@ class _PhysioPortalTabState extends State<PhysioPortalTab> {
                   .where((r) => _matches(_patientFor(r.patientId), r.reason))
                   .toList();
               final today = (todaySnap.data ?? const []).toList();
+              final groups = (groupSnap.data ?? const []).toList();
 
               return SingleChildScrollView(
                 padding: const EdgeInsets.all(24),
@@ -196,7 +209,8 @@ class _PhysioPortalTabState extends State<PhysioPortalTab> {
                     const SizedBox(height: 20),
                     _metrics(episodes, referrals.length, today.length),
                     const SizedBox(height: 16),
-                    _listPicker(referrals.length, episodes.length, today.length),
+                    _listPicker(referrals.length, episodes.length,
+                        groups.length, today.length),
                     const SizedBox(height: 16),
                     TextField(
                       controller: _searchCtrl,
@@ -214,12 +228,16 @@ class _PhysioPortalTabState extends State<PhysioPortalTab> {
                       ..._buildReferrals(referrals)
                     else if (_list == _PhysioList.caseload)
                       ..._buildCaseload(episodes)
+                    else if (_list == _PhysioList.groups)
+                      ..._buildGroups(groups)
                     else
                       ..._buildToday(today),
                   ],
                 ),
               );
             });
+          },
+        );
           },
         );
       },
@@ -250,12 +268,14 @@ class _PhysioPortalTabState extends State<PhysioPortalTab> {
     );
   }
 
-  Widget _listPicker(int referrals, int caseload, int today) => Wrap(
+  Widget _listPicker(int referrals, int caseload, int groups, int today) =>
+      Wrap(
         spacing: 8,
         runSpacing: 8,
         children: [
           _chip('Referrals ($referrals)', _PhysioList.referrals),
           _chip('Caseload ($caseload)', _PhysioList.caseload),
+          _chip('Groups ($groups)', _PhysioList.groups),
           _chip('Today ($today)', _PhysioList.today),
         ],
       );
@@ -343,6 +363,140 @@ class _PhysioPortalTabState extends State<PhysioPortalTab> {
           onTap: () => _open(e.patientId),
         ),
     ];
+  }
+
+  // --- Groups --------------------------------------------------------------
+
+  List<Widget> _buildGroups(List<TherapyGroupSession> rows) {
+    return [
+      if (_canRecord)
+        Align(
+          alignment: Alignment.centerLeft,
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: FilledButton.tonalIcon(
+              onPressed: _composeGroup,
+              icon: const Icon(LucideIcons.plus, size: 16),
+              label: const Text('Record a class'),
+            ),
+          ),
+        ),
+      if (rows.isEmpty)
+        const _Empty('No classes recorded in the last month.')
+      else
+        for (final g in rows)
+          _Row(
+            accent: _accent,
+            title: g.title,
+            subtitle: [
+              g.groupType.displayName,
+              // The headcount is the number most group work generates, and
+              // often the only one: a class list is the exception.
+              '${g.attendeeCount} attended',
+              if (g.location != null) g.location!,
+            ].join(' \u00b7 '),
+            meta: [
+              _date.format(g.heldAt),
+              if (g.facilitatorName != null) g.facilitatorName!,
+            ].join(' \u00b7 '),
+            onTap: () {},
+          ),
+    ];
+  }
+
+  /// Recording a class takes four fields, because in practice it is done
+  /// standing up after the session with people still leaving the room.
+  Future<void> _composeGroup() async {
+    final titleCtrl = TextEditingController();
+    final countCtrl = TextEditingController(text: '0');
+    final locationCtrl = TextEditingController();
+    var type = TherapyGroupType.gaitClass;
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setLocal) => AlertDialog(
+          title: const Text('Record a class'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: titleCtrl,
+                  decoration: const InputDecoration(
+                      labelText: 'What was it?', isDense: true),
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<TherapyGroupType>(
+                  initialValue: type,
+                  isExpanded: true,
+                  decoration:
+                      const InputDecoration(labelText: 'Kind', isDense: true),
+                  items: TherapyGroupType.forDiscipline(
+                          TherapyDiscipline.physio)
+                      .map((t) => DropdownMenuItem(
+                          value: t,
+                          child: Text(t.displayName,
+                              style: const TextStyle(fontSize: 13))))
+                      .toList(),
+                  onChanged: (v) => setLocal(() => type = v ?? type),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: countCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                      labelText: 'How many came?', isDense: true),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: locationCtrl,
+                  decoration: const InputDecoration(
+                      labelText: 'Where?', isDense: true),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: const Text('Cancel')),
+            FilledButton(
+                onPressed: () => Navigator.of(context).pop(true),
+                child: const Text('Record')),
+          ],
+        ),
+      ),
+    );
+
+    if (saved != true || !mounted) return;
+    final title = titleCtrl.text.trim();
+    if (title.isEmpty) {
+      AppToast.snackbar('Give it a name', 'A class with no name is hard to '
+          'find again.');
+      return;
+    }
+
+    final now = DateTime.now();
+    await patientCtrl.patientRepo.addTherapyGroupSession(TherapyGroupSession(
+      id: '',
+      discipline: TherapyDiscipline.physio,
+      title: title,
+      groupType: type,
+      heldAt: now,
+      location: locationCtrl.text.trim().isEmpty
+          ? null
+          : locationCtrl.text.trim(),
+      attendeeCount: int.tryParse(countCtrl.text.trim()) ?? 0,
+      facilitatorName:
+          Get.isRegistered<AuthController>()
+              ? Get.find<AuthController>().user.value?.name
+              : null,
+      createdAt: now,
+    ));
+    if (!mounted) return;
+    AppToast.snackbar('Class recorded',
+        'Name anyone whose course it counts towards from their chart.');
   }
 
   // --- Today ---------------------------------------------------------------

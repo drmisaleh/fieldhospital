@@ -592,6 +592,10 @@ class _ContactLog extends StatelessWidget {
                     Text(
                       [
                         if (!s.attendance.wasSeen) s.attendance.displayName,
+                        // The fact that this contact was in a group is the
+                        // patient's own record and stays here. Who else was
+                        // in the room is the roster, and does not.
+                        if (s.isGroupContact) 'in a group',
                         if (s.distressLevel != null)
                           s.distressLevel!.displayName,
                         'risk ${s.riskLevel.displayName.toLowerCase()}',

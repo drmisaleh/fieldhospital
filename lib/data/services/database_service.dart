@@ -51,6 +51,7 @@ import '../models/mhpss_episode.dart';
 import '../models/mhpss_session.dart';
 import '../models/mhpss_safety_plan.dart';
 import '../models/mhpss_session_note.dart';
+import '../models/therapy_group_session.dart';
 import '../models/mci_event.dart';
 import '../models/mci_incident.dart';
 import '../models/mci_intake.dart';
@@ -766,6 +767,31 @@ abstract class DatabaseService {
   /// is the point.
   Future<MhpssSessionNote> readMhpssNoteForContact(String sessionId,
       {String context});
+
+  // Group work, shared by both disciplines. Attendance is separate from the
+  // session because the headcount is mandatory and the roster optional.
+  Stream<List<TherapyGroupSession>> getTherapyGroupSessionsStream(
+      TherapyDiscipline discipline, {DateTime? since});
+  Future<String> addTherapyGroupSession(TherapyGroupSession session);
+  Future<void> updateTherapyGroupSession(TherapyGroupSession session);
+  Stream<List<TherapyGroupAttendance>> getTherapyGroupAttendanceStream(
+      String groupSessionId);
+
+  /// Names a patient on a group's roster and writes their own contact.
+  ///
+  /// One call, because a roster entry with no contact on the patient's chart
+  /// and a contact citing a group nobody was in are both states the chart
+  /// cannot render honestly. Idempotent: naming somebody twice while working
+  /// down a list must not double their contact log.
+  ///
+  /// Returns the contact id, or null when there was no episode to hang one
+  /// off — somebody can come to a class without a case file being open.
+  Future<String?> addGroupAttendee({
+    required String groupSessionId,
+    required String patientId,
+    String? episodeId,
+    MhpssRiskLevel? riskLevel,
+  });
   Future<void> updateActionStatus({
     required String collectionName,
     required String actionId,
@@ -3637,6 +3663,8 @@ class MockDatabaseService implements DatabaseService {
   final RxList<MhpssSafetyPlan> _mhpssSafetyPlans = <MhpssSafetyPlan>[].obs;
   final List<MhpssSessionNote> _mhpssNotes = <MhpssSessionNote>[];
   final List<String> mhpssNoteReads = <String>[];
+  final RxList<TherapyGroupSession> _groupSessions = <TherapyGroupSession>[].obs;
+  final RxList<TherapyGroupAttendance> _groupAttendance = <TherapyGroupAttendance>[].obs;
 
   @override
   Stream<List<StomaPathway>> getStomaPathwaysForPatientStream(String patientId) async* {
@@ -6276,6 +6304,110 @@ class MockDatabaseService implements DatabaseService {
       throw StateError('No MHPSS note is recorded for contact $sessionId.');
     }
     return readMhpssNote(note.id, context: context);
+  }
+
+  @override
+  Stream<List<TherapyGroupSession>> getTherapyGroupSessionsStream(
+      TherapyDiscipline discipline, {DateTime? since}) async* {
+    List<TherapyGroupSession> forDiscipline() => _groupSessions
+        .where((g) => g.discipline == discipline)
+        .where((g) => since == null || !g.heldAt.isBefore(since))
+        .toList()
+      ..sort((a, b) => b.heldAt.compareTo(a.heldAt));
+    yield forDiscipline();
+    await for (final _ in _groupSessions.stream) {
+      yield forDiscipline();
+    }
+  }
+
+  @override
+  Future<String> addTherapyGroupSession(TherapyGroupSession session) async {
+    final id = session.id.isEmpty ? _mockId('group') : session.id;
+    _groupSessions.add(session.copyWith(id: id));
+    return id;
+  }
+
+  @override
+  Future<void> updateTherapyGroupSession(TherapyGroupSession session) async {
+    final idx = _groupSessions.indexWhere((g) => g.id == session.id);
+    if (idx != -1) _groupSessions[idx] = session;
+  }
+
+  @override
+  Stream<List<TherapyGroupAttendance>> getTherapyGroupAttendanceStream(
+      String groupSessionId) async* {
+    List<TherapyGroupAttendance> roster() => _groupAttendance
+        .where((a) => a.groupSessionId == groupSessionId)
+        .toList();
+    yield roster();
+    await for (final _ in _groupAttendance.stream) {
+      yield roster();
+    }
+  }
+
+  @override
+  Future<String?> addGroupAttendee({
+    required String groupSessionId,
+    required String patientId,
+    String? episodeId,
+    MhpssRiskLevel? riskLevel,
+  }) async {
+    final group = _groupSessions.firstWhereOrNull((g) => g.id == groupSessionId);
+    if (group == null) {
+      throw StateError('No group session $groupSessionId exists.');
+    }
+
+    // Idempotent, like add_group_attendee(): a facilitator ticking the same
+    // name twice must not double that person's contact log.
+    final already = _groupAttendance.any(
+        (a) => a.groupSessionId == groupSessionId && a.patientId == patientId);
+    if (already) {
+      if (group.discipline == TherapyDiscipline.physio) {
+        return _physioSessions
+            .firstWhereOrNull((s) =>
+                s.groupSessionId == groupSessionId && s.patientId == patientId)
+            ?.id;
+      }
+      return _mhpssSessions
+          .firstWhereOrNull((s) =>
+              s.groupSessionId == groupSessionId && s.patientId == patientId)
+          ?.id;
+    }
+
+    _groupAttendance.add(TherapyGroupAttendance(
+      id: _mockId('attendance'),
+      groupSessionId: groupSessionId,
+      patientId: patientId,
+      episodeId: episodeId,
+      createdAt: DateTime.now(),
+    ));
+
+    if (episodeId == null || episodeId.isEmpty) return null;
+
+    final contactId = _mockId('group_contact');
+    if (group.discipline == TherapyDiscipline.physio) {
+      _physioSessions.add(PhysioSession(
+        id: contactId,
+        episodeId: episodeId,
+        patientId: patientId,
+        groupSessionId: groupSessionId,
+        sessionAt: group.heldAt,
+        sessionType: PhysioSessionType.group,
+        createdAt: DateTime.now(),
+      ));
+    } else {
+      _mhpssSessions.add(MhpssSession(
+        id: contactId,
+        episodeId: episodeId,
+        patientId: patientId,
+        groupSessionId: groupSessionId,
+        contactAt: group.heldAt,
+        contactType: MhpssContactType.group,
+        riskLevel: riskLevel ?? MhpssRiskLevel.notAssessed,
+        createdAt: DateTime.now(),
+      ));
+    }
+    return contactId;
   }
 
   /// The note attached to [sessionId], for tests that need its id. Not part

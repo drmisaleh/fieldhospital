@@ -25,6 +25,7 @@ import '../models/mhpss_episode.dart';
 import '../models/mhpss_session.dart';
 import '../models/mhpss_safety_plan.dart';
 import '../models/mhpss_session_note.dart';
+import '../models/therapy_group_session.dart';
 import '../models/lab_models.dart';
 
 class PatientRepository {
@@ -174,6 +175,27 @@ class PatientRepository {
   Future<MhpssSessionNote> readMhpssNoteForContact(String sessionId,
           {String context = 'chart'}) =>
       _db.readMhpssNoteForContact(sessionId, context: context);
+  Stream<List<TherapyGroupSession>> getTherapyGroupSessionsStream(
+          TherapyDiscipline discipline, {DateTime? since}) =>
+      _db.getTherapyGroupSessionsStream(discipline, since: since);
+  Future<String> addTherapyGroupSession(TherapyGroupSession session) =>
+      _db.addTherapyGroupSession(session);
+  Future<void> updateTherapyGroupSession(TherapyGroupSession session) =>
+      _db.updateTherapyGroupSession(session);
+  Stream<List<TherapyGroupAttendance>> getTherapyGroupAttendanceStream(
+          String groupSessionId) =>
+      _db.getTherapyGroupAttendanceStream(groupSessionId);
+  Future<String?> addGroupAttendee({
+    required String groupSessionId,
+    required String patientId,
+    String? episodeId,
+    MhpssRiskLevel? riskLevel,
+  }) =>
+      _db.addGroupAttendee(
+          groupSessionId: groupSessionId,
+          patientId: patientId,
+          episodeId: episodeId,
+          riskLevel: riskLevel);
 
   Future<void> deleteEncounter(String encounterId) {
     return _db.deleteEncounter(encounterId);

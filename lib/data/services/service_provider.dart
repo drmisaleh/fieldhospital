@@ -51,6 +51,7 @@ import '../models/mhpss_episode.dart';
 import '../models/mhpss_session.dart';
 import '../models/mhpss_safety_plan.dart';
 import '../models/mhpss_session_note.dart';
+import '../models/therapy_group_session.dart';
 import '../models/blood_unit.dart';
 import '../models/blood_compatibility.dart';
 import '../models/blood_donor.dart';
@@ -1373,6 +1374,32 @@ class DelegatingDatabaseService implements DatabaseService {
   Future<MhpssSessionNote> readMhpssNoteForContact(String sessionId,
           {String context = 'chart'}) =>
       _sp.db.readMhpssNoteForContact(sessionId, context: context);
+  @override
+  Stream<List<TherapyGroupSession>> getTherapyGroupSessionsStream(
+          TherapyDiscipline discipline, {DateTime? since}) =>
+      _sp.db.getTherapyGroupSessionsStream(discipline, since: since);
+  @override
+  Future<String> addTherapyGroupSession(TherapyGroupSession session) =>
+      _sp.db.addTherapyGroupSession(session);
+  @override
+  Future<void> updateTherapyGroupSession(TherapyGroupSession session) =>
+      _sp.db.updateTherapyGroupSession(session);
+  @override
+  Stream<List<TherapyGroupAttendance>> getTherapyGroupAttendanceStream(
+          String groupSessionId) =>
+      _sp.db.getTherapyGroupAttendanceStream(groupSessionId);
+  @override
+  Future<String?> addGroupAttendee({
+    required String groupSessionId,
+    required String patientId,
+    String? episodeId,
+    MhpssRiskLevel? riskLevel,
+  }) =>
+      _sp.db.addGroupAttendee(
+          groupSessionId: groupSessionId,
+          patientId: patientId,
+          episodeId: episodeId,
+          riskLevel: riskLevel);
 
   @override
   Future<void> updateActionStatus({

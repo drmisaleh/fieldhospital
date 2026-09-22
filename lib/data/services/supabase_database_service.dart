@@ -48,6 +48,7 @@ import '../models/mhpss_episode.dart';
 import '../models/mhpss_session.dart';
 import '../models/mhpss_safety_plan.dart';
 import '../models/mhpss_session_note.dart';
+import '../models/therapy_group_session.dart';
 import '../models/blood_unit.dart';
 import '../models/blood_compatibility.dart';
 import '../models/blood_donor.dart';
@@ -3537,6 +3538,72 @@ class SupabaseDatabaseService implements DatabaseService {
       'p_context': context,
     });
     return MhpssSessionNote.fromRpc(Map<String, dynamic>.from(row as Map));
+  }
+
+  @override
+  Stream<List<TherapyGroupSession>> getTherapyGroupSessionsStream(
+          TherapyDiscipline discipline, {DateTime? since}) =>
+      _db
+          .from('therapy_group_sessions')
+          .stream(primaryKey: ['id'])
+          .eq('discipline', discipline.wire)
+          .order('held_at', ascending: false)
+          .map((rows) => rows
+              .map((r) => TherapyGroupSession.fromMap(_toModelMap(r),
+                  docId: r['id'] as String))
+              .where((g) => since == null || !g.heldAt.isBefore(since))
+              .toList());
+
+  @override
+  Future<String> addTherapyGroupSession(TherapyGroupSession session) async {
+    final row = _toRow(session.toMap(), drop: {'id', 'updatedAt'});
+    final inserted = await _db
+        .from('therapy_group_sessions')
+        .insert(row)
+        .select('id')
+        .single();
+    return inserted['id'] as String;
+  }
+
+  @override
+  Future<void> updateTherapyGroupSession(TherapyGroupSession session) async {
+    await _db
+        .from('therapy_group_sessions')
+        .update(_toRow(session.toMap(), drop: {'id', 'createdAt'}))
+        .eq('id', session.id);
+  }
+
+  // An MHPSS roster returns nothing to a caller outside MHPSS. That is the
+  // select policy, not a filter here: a client that skipped this call would
+  // still see no rows.
+  @override
+  Stream<List<TherapyGroupAttendance>> getTherapyGroupAttendanceStream(
+          String groupSessionId) =>
+      _db
+          .from('therapy_group_attendance')
+          .stream(primaryKey: ['id'])
+          .eq('group_session_id', groupSessionId)
+          .map((rows) => rows
+              .map((r) => TherapyGroupAttendance.fromMap(_toModelMap(r),
+                  docId: r['id'] as String))
+              .toList());
+
+  @override
+  Future<String?> addGroupAttendee({
+    required String groupSessionId,
+    required String patientId,
+    String? episodeId,
+    MhpssRiskLevel? riskLevel,
+  }) async {
+    // An RPC rather than two inserts: the roster entry and the patient's own
+    // contact land together or not at all.
+    final id = await _db.rpc('add_group_attendee', params: {
+      'p_group_session_id': groupSessionId,
+      'p_patient_id': patientId,
+      'p_episode_id': episodeId,
+      'p_risk_level': riskLevel?.name,
+    });
+    return id as String?;
   }
 
   Stream<List<ClinicalAction>> _medicationOrdersAsActionsStream({
