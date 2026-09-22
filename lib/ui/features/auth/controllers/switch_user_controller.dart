@@ -8,6 +8,7 @@ import '../../../../data/models/staff_credentials.dart';
 import '../../../../data/models/user_profile.dart';
 import '../../../../data/services/badge_auth_client.dart';
 import '../../../../data/services/device_settings.dart';
+import '../../patient/controllers/draft_persistence.dart';
 import 'auth_controller.dart';
 
 /// Where the switch-user flow is.
@@ -275,6 +276,9 @@ class SwitchUserController extends GetxController {
     if (_auth.user.value == null) {
       isLocked.value = false;
       reset();
+      // A draft is clinical text about a named patient, and on a shared device
+      // it would otherwise sit on disk for whoever signs in next.
+      unawaited(DraftPersistence.instance.clearAll());
     }
     restartIdleTimers();
   }
@@ -315,6 +319,9 @@ class SwitchUserController extends GetxController {
     _cancelIdleTimers();
     isLocked.value = false;
     reset();
+    // Before the credentials go, not after: a sign-out that failed partway
+    // must not leave one clinician's unsaved notes for the next to find.
+    await DraftPersistence.instance.clearAll();
     await _auth.logout();
   }
 

@@ -1,6 +1,8 @@
 import 'package:flutter/widgets.dart';
 import 'package:get/get.dart';
 
+import 'draft_persistence.dart';
+
 /// In-progress form input belonging to one open chart.
 ///
 /// Charts are not kept mounted — go_router renders one at a time, which is what
@@ -11,17 +13,51 @@ import 'package:get/get.dart';
 ///
 /// Lives on [PatientSessionController], so drafts are per patient and are
 /// discarded with the chart when its tab closes.
+///
+/// Given a [scope] a draft also outlives the process — a browser refresh, a
+/// crash, a flat battery — through [DraftPersistence]. Without one the store
+/// is memory-only, which is what a transient or test store wants. Only
+/// JSON-encodable values reach disk; see [DraftPersistence] for why, and for
+/// why the lot is cleared on sign-out.
 class FormDraftStore {
+  /// Whose drafts these are on disk — the patient id, since the store is per
+  /// chart. Null keeps everything in memory.
+  final String? scope;
+
+  final DraftPersistence _persistence;
+
   final Map<String, Map<String, Object?>> _byForm = {};
 
   /// Whether any form in this chart holds unsaved input. Drives the tab's
   /// unsaved-work marker and protects the chart from being evicted.
   final RxBool hasUnsavedDrafts = false.obs;
 
+  FormDraftStore({this.scope, DraftPersistence? persistence})
+      : _persistence = persistence ?? DraftPersistence.instance {
+    _restore();
+  }
+
   /// Handle for one form. [formId] must identify the form *and* what it is
   /// editing — `'vitals:$encounterId'`, not `'vitals'` — so two encounters in
   /// one chart do not share a draft.
   FormDraft form(String formId) => FormDraft._(this, formId);
+
+  /// Pull back what the last run left behind. Synchronous, and done before any
+  /// form can bind, so a restored draft is indistinguishable from one typed a
+  /// moment ago — `bindText`'s "a loaded record wins" rule still decides.
+  void _restore() {
+    final s = scope;
+    if (s == null) return;
+    final stored = _persistence.read(s);
+    if (stored.isEmpty) return;
+    _byForm.addAll(stored);
+    _recompute();
+  }
+
+  void _persist() {
+    final s = scope;
+    if (s != null) _persistence.write(s, _byForm);
+  }
 
   Object? _read(String formId, String field) => _byForm[formId]?[field];
 
@@ -36,17 +72,23 @@ class FormDraftStore {
       if (fields != null && fields[field] == value) return;
       (_byForm[formId] ??= {})[field] = value;
     }
+    _persist();
     _recompute();
   }
 
   /// Drop one form's draft — call after a successful save.
   void discard(String formId) {
-    if (_byForm.remove(formId) != null) _recompute();
+    if (_byForm.remove(formId) != null) {
+      _persist();
+      _recompute();
+    }
   }
 
   void discardAll() {
     if (_byForm.isEmpty) return;
     _byForm.clear();
+    final s = scope;
+    if (s != null) _persistence.clear(s);
     _recompute();
   }
 

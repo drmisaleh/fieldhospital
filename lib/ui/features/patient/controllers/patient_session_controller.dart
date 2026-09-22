@@ -54,7 +54,11 @@ class PatientSessionController extends GetxController {
 
   /// In-progress form input for this chart, kept across tab switches and
   /// discarded with the chart. See [FormDraftStore].
-  final FormDraftStore drafts = FormDraftStore();
+  ///
+  /// Scoped to the patient, so what was typed also survives the process going
+  /// away — a refresh, a crash, a flat battery mid-note. A session with no
+  /// patient has nothing to key that by and stays in memory.
+  late final FormDraftStore drafts = FormDraftStore(scope: patientId);
 
   /// Patient-scoped subscriptions, opened once in [onInit].
   final List<StreamSubscription<dynamic>> _patientSubs = [];

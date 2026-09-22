@@ -10,6 +10,7 @@ import 'app/theme/app_theme.dart';
 import 'supabase_options.dart';
 import 'ui/features/auth/widgets/shared_device_host.dart';
 import 'ui/features/common/widgets/app_toast.dart';
+import 'ui/features/patient/controllers/draft_persistence.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -23,6 +24,11 @@ void main() async {
   } catch (e) {
     debugPrint("Supabase configuration not detected or initialized: $e");
   }
+
+  // Unsaved form input from the last run, read off disk before anything can
+  // ask for it: FormDraftStore restores synchronously in its constructor, so
+  // the load has to have happened by the time the first chart opens.
+  await DraftPersistence.instance.warmUp();
 
   // Initialize global bindings
   InitialBinding().dependencies();
