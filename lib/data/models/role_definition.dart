@@ -21,10 +21,13 @@ class RoleDefinition {
     this.updatedAt,
   });
 
-  bool hasPermission(String code) {
-    if (id == AppRoles.admin) return true;
-    return permissions.contains(code);
-  }
+  /// Whether this role holds [code].
+  ///
+  /// [AppRoles.admin] used to return true here for anything at all, which
+  /// meant a misspelled permission silently passed for administrators and a
+  /// grant they did not hold was indistinguishable from one they did. Admin
+  /// now holds its permissions explicitly, in the row, like every other role.
+  bool hasPermission(String code) => permissions.contains(code);
 
   RoleDefinition copyWith({
     String? id,

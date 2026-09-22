@@ -73,11 +73,11 @@ class _MhpssPathwayTabState extends State<MhpssPathwayTab> {
 
   /// Whether this user is inside the seal.
   ///
-  /// canStrict, not can: the ordinary check short-circuits role admin to
-  /// true, and an administrator is outside this seal. The database refuses
-  /// their read either way, so what this prevents is a chart that offers them
-  /// a button opening nothing and tells them they are inside.
-  bool get _isMhpssStaff => _auth.canStrict(AppPermissions.readMhpssNote);
+  /// A plain [AuthController.can] now, because it no longer lets an
+  /// administrator through: 20260922900000 removed that short-circuit from
+  /// both sides. The database is still what decides — this only keeps the
+  /// chart from offering a button it would refuse.
+  bool get _isMhpssStaff => _auth.can(AppPermissions.readMhpssNote);
 
   static final _date = DateFormat('d MMM yyyy');
   static final _dateTime = DateFormat('d MMM, HH:mm');

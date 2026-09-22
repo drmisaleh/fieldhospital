@@ -797,14 +797,32 @@ void main() {
       }
     });
 
-    test('admin holds every permission in the catalogue', () {
+    test('admin holds every permission in the catalogue but one', () {
+      // This used to pass for a reason that had nothing to do with the role's
+      // contents: hasPermission() short-circuited admin to true, so it would
+      // have passed for a permission nobody had ever heard of. 20260922900000
+      // removed that, and admin now holds what its row says.
+      //
+      // It says everything except the seal. An administrator configures the
+      // hospital; they do not read what was said in a counselling session.
       final admin = role(AppRoles.admin);
       for (final permission in AppPermissions.all) {
+        if (permission.code == AppPermissions.readMhpssNote) continue;
         expect(
           admin.hasPermission(permission.code),
           isTrue,
           reason: 'admin is missing ${permission.code}',
         );
+      }
+      expect(admin.hasPermission(AppPermissions.readMhpssNote), isFalse);
+    });
+
+    test('no role passes a permission that does not exist', () {
+      // The bypass made this true for admin of any string at all, so a policy
+      // gating on a misspelled permission admitted them silently.
+      for (final r in MockAuthService.mockRoles) {
+        expect(r.hasPermission('permission_that_does_not_exist'), isFalse,
+            reason: '${r.id} passes an invented permission');
       }
     });
   });

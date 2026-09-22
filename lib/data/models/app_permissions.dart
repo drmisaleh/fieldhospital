@@ -1,11 +1,18 @@
 /// Role ids the system itself depends on.
 ///
-/// Roles are otherwise dynamic rows in `public.roles`, but `admin` is the
-/// bootstrap identity: it bypasses every permission check (in `can()`, in
-/// `RoleDefinition.hasPermission`, and in the database's `has_permission()`),
-/// so it must never be revocable through the roles UI. Referencing it through
-/// this constant keeps that assumption greppable instead of scattering the
-/// literal 'admin' through models, services and views.
+/// Roles are dynamic rows in `public.roles`, `admin` included. It used to be
+/// the exception: it bypassed every permission check, in `can()`, in
+/// `RoleDefinition.hasPermission` and in the database's `has_permission()`.
+/// That was a bootstrap from the days when roles had just become rows, and it
+/// grew into the widest implicit grant in the system — a rule with nothing on
+/// the roles screen to show it, no way to narrow it for one permission, and
+/// nothing to audit. 20260922900000 removed it from all three.
+///
+/// `admin` now holds its permissions explicitly and is subject to the same
+/// checks as everybody else. What it still is, and what this constant is for,
+/// is the identity that manages roles, profiles and users — `is_admin()` in
+/// Postgres and the `isAdmin` checks in the dashboard ask that question, and
+/// they are a different question from "may they do X".
 class AppRoles {
   static const admin = 'admin';
 }
@@ -87,13 +94,17 @@ class AppPermissions {
 
   /// Read a sealed MHPSS session narrative.
   ///
-  /// The only permission in the system checked with `has_permission_strict()`
-  /// rather than `has_permission()`, because the latter short-circuits role
-  /// [AppRoles.admin] to true. Administering a hospital is not counselling in
-  /// it, so the admin bypass that is right for every other permission is
-  /// wrong for this one. Deliberately separate from [recordMhpssSession] as
-  /// well: a clerk may book contacts and mark attendance without reading a
-  /// word of anyone's counselling.
+  /// Checked with `has_permission_strict()` rather than `has_permission()`.
+  ///
+  /// The two now behave identically — 20260922900000 removed the admin
+  /// short-circuit from the ordinary check — and the seal keeps its own
+  /// function anyway, with its own body rather than a wrapper, so that a
+  /// convenience bypass re-added to `has_permission()` cannot reach a
+  /// counselling narrative.
+  ///
+  /// Deliberately separate from [recordMhpssSession] as well: a clerk may
+  /// book contacts and mark attendance without reading a word of anyone's
+  /// counselling.
   ///
   /// It also lifts the confidentiality gate on a hidden MHPSS episode; see
   /// docs/therapies-design.md.

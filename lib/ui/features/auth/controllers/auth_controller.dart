@@ -121,12 +121,19 @@ class AuthController extends GetxController {
     } catch (_) {}
   }
 
-  /// Permission checker: returns true if the current user has the given capability.
-  /// Administrators automatically bypass all permission checks.
+  /// Whether the current user holds [permissionCode].
+  ///
+  /// No role bypasses this, [AppRoles.admin] included. An administrator holds
+  /// what the roles screen says they hold, like everybody else — see
+  /// 20260922900000, which removed the same short-circuit from
+  /// `has_permission()` in Postgres so that the two agree.
+  ///
+  /// A check the client answers differently from the database is worse than
+  /// no check: the screen offers a button the server then refuses, and the
+  /// person holding the tablet learns to distrust both.
   bool can(String permissionCode) {
     final current = user.value;
     if (current == null) return false;
-    if (current.isAdmin) return true;
     // Matrix not loaded (or failed to load) — deny. Callers that must
     // distinguish "not yet known" from "forbidden" should check
     // [permissionsReady].
@@ -134,35 +141,10 @@ class AuthController extends GetxController {
     return rolesMap[current.role]?.hasPermission(permissionCode) ?? false;
   }
 
-  /// Permission check with NO admin bypass — the Dart counterpart of the
-  /// database's `has_permission_strict()`.
-  ///
-  /// [can] short-circuits role [AppRoles.admin] to true, as does
-  /// `RoleDefinition.hasPermission` and as does `has_permission()` in
-  /// Postgres. That is right for every operational permission in this system
-  /// and wrong for exactly one: an MHPSS session note is sealed against the
-  /// administrator too.
-  ///
-  /// Use this only for [AppPermissions.readMhpssNote]. The database refuses
-  /// an admin's read regardless, so what this prevents is subtler than a
-  /// leak: without it the chart offers an administrator a button that opens
-  /// nothing, and tells them they are inside a seal they are not.
-  bool canStrict(String permissionCode) {
-    final current = user.value;
-    if (current == null) return false;
-    if (!rolesLoaded.value) return false;
-    final role = rolesMap[current.role];
-    if (role == null) return false;
-    // Reads the list itself, because RoleDefinition.hasPermission carries
-    // the same admin short-circuit this method exists to avoid.
-    return role.permissions.contains(permissionCode);
-  }
-
   /// Returns true if the current user has AT LEAST ONE of the specified permissions.
   bool canAny(List<String> permissionCodes) {
     final current = user.value;
     if (current == null) return false;
-    if (current.isAdmin) return true;
     return permissionCodes.any((p) => can(p));
   }
 
@@ -170,7 +152,6 @@ class AuthController extends GetxController {
   bool canAll(List<String> permissionCodes) {
     final current = user.value;
     if (current == null) return false;
-    if (current.isAdmin) return true;
     return permissionCodes.every((p) => can(p));
   }
 
