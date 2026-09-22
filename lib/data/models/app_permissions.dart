@@ -54,6 +54,7 @@ class AppPermissions {
   static const signClinicalNote = 'sign_clinical_note';
   static const cosignClinicalNote = 'cosign_clinical_note';
   static const amendClinicalNote = 'amend_clinical_note';
+  static const readSensitiveNote = 'read_sensitive_note';
 
   // --- Medication & Pharmacy ---
   static const prescribeMedication = 'prescribe_medication';
@@ -237,6 +238,12 @@ class AppPermissions {
       label: 'Retract & Amend Clinical Notes',
       category: 'Clinical Decisions',
       description: 'Mark a signed note entered in error, with a recorded reason; the note is retained, never deleted',
+    ),
+    AppPermissionItem(
+      code: readSensitiveNote,
+      label: 'Read Confidential Note Types',
+      category: 'Clinical Decisions',
+      description: 'Open notes whose type is marked confidential. Granted to no role by default, and not inherited by administrators',
     ),
 
     // Medication & Pharmacy

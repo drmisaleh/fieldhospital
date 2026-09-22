@@ -2,7 +2,8 @@
 
 Status: Phase 0 implemented 2026-09-22 in
 `20260923200000_clinical_note_lifecycle.sql`; Phase 1a in
-`20260923300000_clinical_note_versions.sql`. Phase 1b onward proposed. §16
+`20260923300000_clinical_note_versions.sql`; Phase 1b in
+`20260923400000_clinical_note_types.sql`. Phase 2 onward proposed. §16
 records the two decisions still open, and §13 is the order the work lands in.
 
 Phase 0 shipped one thing this document did not originally call for: a
@@ -500,13 +501,39 @@ sweeps every function body for it. It surfaced only by applying the migration
 to a scratch database and exercising a merge afterwards; nothing in Dart would
 have shown it.
 
-**Phase 1b — configurable note types**, proposed:
+**Phase 1b — configurable note types**
+(`20260923400000_clinical_note_types.sql`), done:
 
-- `clinical_note_types`; seed the eight existing codes; migrate
-  `clinical_entries.type` from enum to text + FK.
-- The `read_sensitive_note` select policy from §6, which needs
-  `clinical_note_types.is_sensitive`.
-- `clinical_note_headers` view for the timeline.
+- `clinical_note_types`; the eight in-use codes seeded active, six further
+  types from §5 seeded inactive; `clinical_entries.type` migrated from enum to
+  text with a foreign key, and the enum dropped.
+- The `read_sensitive_note` gate from §6, on the note **and** on its version
+  trail — the trail holds the same payload, so gating one without the other
+  would be a locked door beside an open one. Nothing is marked sensitive yet.
+- `clinical_note_headers` view for the timeline (§27).
+
+Two things this phase had to get right that the design did not anticipate.
+
+**An unknown type must not be relabelled as a known one.**
+`ClinicalEntryType.fromString` fell back to `initialAssessment`. That was
+unreachable while `type` was an enum, but the moment a facility can add a code,
+every note of a new type would have been presented as an initial assessment —
+a clinical claim, made silently, on a record somebody signs. The fallback is
+now `genericNote`, which is what such a note actually is: a title and a
+narrative. The eight Dart payload classes remain the shapes the app can render;
+the catalogue is display and policy metadata, not a schema for arbitrary
+content.
+
+**A Postgres view runs as its owner.** `clinical_note_headers` was written
+without `security_invoker`, so it read `clinical_entries` as the table owner
+and returned the sensitive-typed rows the policy two sections above exists to
+withhold. In the scratch database a doctor without `read_sensitive_note` saw
+one note through the table and two through the view. Worse, the test covering
+it passed — it asserted the *comment* claiming the gate was inherited. The view
+is now `security_invoker`, the migration refuses to deploy without it, and the
+test asserts the reloption. **Assert the mechanism, never the prose describing
+it.** Seven pre-existing blood-bank views share the owner-rights pattern and
+are queued for a separate audit.
 
 ### Phase 2 — The composer shell
 

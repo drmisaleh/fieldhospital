@@ -94,7 +94,17 @@ enum ClinicalEntryType {
     }
     return ClinicalEntryType.values.firstWhere(
       (e) => e.name.toLowerCase() == lower,
-      orElse: () => ClinicalEntryType.initialAssessment,
+      // An unrecognised code is a note type this build has no payload class
+      // for — one a facility added to clinical_note_types after this app was
+      // shipped (20260923400000). It documents through the generic shape, a
+      // title and a narrative, which is what such a note actually is.
+      //
+      // The fallback used to be initialAssessment. While type was a Postgres
+      // enum nothing could reach it, but with a catalogue a facility extends,
+      // it would have quietly relabelled every note of a new type as an
+      // initial assessment — the wrong clinical claim, made silently, on a
+      // record somebody signs.
+      orElse: () => ClinicalEntryType.genericNote,
     );
   }
 }
