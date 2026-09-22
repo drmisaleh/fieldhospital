@@ -44,6 +44,9 @@ import '../models/stump_observation.dart';
 import '../models/physio_episode.dart';
 import '../models/physio_session.dart';
 import '../models/physio_goal.dart';
+import '../models/mhpss_episode.dart';
+import '../models/mhpss_session.dart';
+import '../models/mhpss_safety_plan.dart';
 import '../models/blood_unit.dart';
 import '../models/blood_compatibility.dart';
 import '../models/blood_donor.dart';
@@ -154,6 +157,18 @@ class SupabaseDatabaseService implements DatabaseService {
   // reaches a resting state, and clears it again when one reopens. Sending
   // our own values would let a stale client resurrect a closed episode, or
   // close a reopened one.
+  // What an MHPSS episode row never takes from the app. The guard stamps
+  // updated_at and summary_updated_at, opens and closes ended_at, and
+  // appends the audit entry when an episode is hidden or unhidden --
+  // which is the one entry nobody should be able to write by hand.
+  static const Set<String> _mhpssEpisodeServerKeys = {
+    'id',
+    'updatedAt',
+    'endedAt',
+    'summaryUpdatedAt',
+    'history',
+  };
+
   static const Set<String> _physioEpisodeServerKeys = {
     'id',
     'updatedAt',
@@ -3400,6 +3415,92 @@ class SupabaseDatabaseService implements DatabaseService {
                   docId: r['id'] as String))
               .where((s) => !s.sessionAt.isBefore(since))
               .toList());
+
+  List<MhpssEpisode> _mhpssEpisodeRows(List<Map<String, dynamic>> rows) => rows
+      .map((r) => MhpssEpisode.fromMap(_toModelMap(r), docId: r['id'] as String))
+      .toList()
+    ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+
+  @override
+  Stream<List<MhpssEpisode>> getMhpssEpisodesForPatientStream(
+          String patientId) =>
+      _db
+          .from('mhpss_episodes')
+          .stream(primaryKey: ['id'])
+          .eq('patient_id', patientId)
+          .map(_mhpssEpisodeRows);
+
+  // A confidential episode is not filtered out here. It never arrives: the
+  // select policy in 20260922300000 decides, so a client that skipped this
+  // filter would still see nothing.
+  @override
+  Stream<List<MhpssEpisode>> getOpenMhpssEpisodesStream() => _db
+      .from('mhpss_episodes')
+      .stream(primaryKey: ['id'])
+      .map((rows) => _mhpssEpisodeRows(rows).where((e) => e.isOpen).toList());
+
+  @override
+  Future<String> addMhpssEpisode(MhpssEpisode episode) async {
+    final row = _toRow(episode.toMap(), drop: _mhpssEpisodeServerKeys);
+    final inserted =
+        await _db.from('mhpss_episodes').insert(row).select('id').single();
+    return inserted['id'] as String;
+  }
+
+  @override
+  Future<void> updateMhpssEpisode(MhpssEpisode episode) async {
+    await _db
+        .from('mhpss_episodes')
+        .update(_toRow(episode.toMap(), drop: _mhpssEpisodeServerKeys))
+        .eq('id', episode.id);
+  }
+
+  @override
+  Stream<List<MhpssSession>> getMhpssSessionsStream(String episodeId) => _db
+      .from('mhpss_sessions')
+      .stream(primaryKey: ['id'])
+      .eq('episode_id', episodeId)
+      .order('contact_at')
+      .map((rows) => rows
+          .map((r) =>
+              MhpssSession.fromMap(_toModelMap(r), docId: r['id'] as String))
+          .toList());
+
+  @override
+  Future<String> addMhpssSession(MhpssSession session) async {
+    final row = _toRow(session.toMap(), drop: {'id'});
+    final inserted =
+        await _db.from('mhpss_sessions').insert(row).select('id').single();
+    return inserted['id'] as String;
+  }
+
+  @override
+  Stream<List<MhpssSafetyPlan>> getMhpssSafetyPlansStream(String episodeId) =>
+      _db
+          .from('mhpss_safety_plans')
+          .stream(primaryKey: ['id'])
+          .eq('episode_id', episodeId)
+          .order('created_at', ascending: false)
+          .map((rows) => rows
+              .map((r) => MhpssSafetyPlan.fromMap(_toModelMap(r),
+                  docId: r['id'] as String))
+              .toList());
+
+  @override
+  Future<String> addMhpssSafetyPlan(MhpssSafetyPlan plan) async {
+    final row = _toRow(plan.toMap(), drop: {'id'});
+    final inserted =
+        await _db.from('mhpss_safety_plans').insert(row).select('id').single();
+    return inserted['id'] as String;
+  }
+
+  @override
+  Future<void> updateMhpssSafetyPlan(MhpssSafetyPlan plan) async {
+    await _db
+        .from('mhpss_safety_plans')
+        .update(_toRow(plan.toMap(), drop: {'id'}))
+        .eq('id', plan.id);
+  }
 
   Stream<List<ClinicalAction>> _medicationOrdersAsActionsStream({
     required String eqColumn,

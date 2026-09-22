@@ -47,6 +47,9 @@ import '../models/stump_observation.dart';
 import '../models/physio_episode.dart';
 import '../models/physio_session.dart';
 import '../models/physio_goal.dart';
+import '../models/mhpss_episode.dart';
+import '../models/mhpss_session.dart';
+import '../models/mhpss_safety_plan.dart';
 import '../models/blood_unit.dart';
 import '../models/blood_compatibility.dart';
 import '../models/blood_donor.dart';
@@ -1326,6 +1329,35 @@ class DelegatingDatabaseService implements DatabaseService {
   @override
   Stream<List<PhysioSession>> getRecentPhysioSessionsStream(DateTime since) =>
       _sp.db.getRecentPhysioSessionsStream(since);
+
+  @override
+  Stream<List<MhpssEpisode>> getMhpssEpisodesForPatientStream(
+          String patientId) =>
+      _sp.db.getMhpssEpisodesForPatientStream(patientId);
+  @override
+  Stream<List<MhpssEpisode>> getOpenMhpssEpisodesStream() =>
+      _sp.db.getOpenMhpssEpisodesStream();
+  @override
+  Future<String> addMhpssEpisode(MhpssEpisode episode) =>
+      _sp.db.addMhpssEpisode(episode);
+  @override
+  Future<void> updateMhpssEpisode(MhpssEpisode episode) =>
+      _sp.db.updateMhpssEpisode(episode);
+  @override
+  Stream<List<MhpssSession>> getMhpssSessionsStream(String episodeId) =>
+      _sp.db.getMhpssSessionsStream(episodeId);
+  @override
+  Future<String> addMhpssSession(MhpssSession session) =>
+      _sp.db.addMhpssSession(session);
+  @override
+  Stream<List<MhpssSafetyPlan>> getMhpssSafetyPlansStream(String episodeId) =>
+      _sp.db.getMhpssSafetyPlansStream(episodeId);
+  @override
+  Future<String> addMhpssSafetyPlan(MhpssSafetyPlan plan) =>
+      _sp.db.addMhpssSafetyPlan(plan);
+  @override
+  Future<void> updateMhpssSafetyPlan(MhpssSafetyPlan plan) =>
+      _sp.db.updateMhpssSafetyPlan(plan);
 
   @override
   Future<void> updateActionStatus({

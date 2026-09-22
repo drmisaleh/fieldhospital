@@ -1,0 +1,623 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+import 'package:intl/intl.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+
+import '../../../../../data/models/app_permissions.dart';
+import '../../../../../data/models/clinical_module.dart';
+import '../../../../../data/models/clinical_service.dart';
+import '../../../../../data/models/mhpss_catalog.dart';
+import '../../../../../data/models/mhpss_episode.dart';
+import '../../../../../data/models/mhpss_safety_plan.dart';
+import '../../../../../data/models/mhpss_session.dart';
+import '../../../../../data/models/patient.dart';
+import '../../../../../data/services/database_service.dart';
+import '../../../auth/controllers/auth_controller.dart';
+import '../../../common/widgets/app_toast.dart';
+import '../../controllers/patient_controller.dart';
+import '../charts/pathway_chart_scaffold.dart';
+import 'pathway_lens.dart';
+
+/// The MHPSS lens.
+///
+/// This is the one tab in the app whose content depends on who is looking,
+/// and the difference is deliberate rather than defensive. Everyone sees the
+/// shape of the work: that this patient is being supported, how often, what
+/// the risk is, and what the safety plan says. Only MHPSS staff see what was
+/// said, and in this phase nobody does — the narrative has no table yet.
+///
+/// Where a sealed note will exist, the contact shows a lock rather than
+/// nothing. Absence of a note and absence of permission look identical from
+/// here, and a clinician who cannot tell a complete record from an incomplete
+/// one cannot know to ask.
+class MhpssPathwayTab extends StatefulWidget {
+  final Patient patient;
+  final ClinicalService encounter;
+
+  const MhpssPathwayTab({
+    super.key,
+    required this.patient,
+    required this.encounter,
+  });
+
+  @override
+  State<MhpssPathwayTab> createState() => _MhpssPathwayTabState();
+}
+
+class _MhpssPathwayTabState extends State<MhpssPathwayTab> {
+  final DatabaseService _db = Get.find<DatabaseService>();
+  final AuthController _auth = Get.find<AuthController>();
+
+  String? _selectedEpisodeId;
+
+  String? _boundEpisodeId;
+  StreamSubscription<List<MhpssSession>>? _sessionSub;
+  StreamSubscription<List<MhpssSafetyPlan>>? _planSub;
+  List<MhpssSession> _sessions = const [];
+  List<MhpssSafetyPlan> _plans = const [];
+  Worker? _episodeWorker;
+
+  bool get _canRecord => _auth.can(AppPermissions.recordMhpssSession);
+
+  /// Whether this user is inside the seal. Advisory only — the policy in the
+  /// database is what actually decides, and this merely stops the UI offering
+  /// something it would then be refused.
+  bool get _isMhpssStaff => _auth.can(AppPermissions.readMhpssNote);
+
+  static final _date = DateFormat('d MMM yyyy');
+  static final _dateTime = DateFormat('d MMM, HH:mm');
+
+  @override
+  void initState() {
+    super.initState();
+    final ctrl = Get.find<PatientController>();
+    _rebind(ctrl);
+    _episodeWorker = ever(ctrl.openMhpssEpisodes, (_) => _rebind(ctrl));
+  }
+
+  @override
+  void dispose() {
+    _episodeWorker?.dispose();
+    _sessionSub?.cancel();
+    _planSub?.cancel();
+    super.dispose();
+  }
+
+  MhpssEpisode? _current(PatientController ctrl) {
+    final open = ctrl.openMhpssEpisodesFor(widget.patient.id);
+    if (open.isEmpty) return null;
+    for (final e in open) {
+      if (e.id == _selectedEpisodeId) return e;
+    }
+    return open.first;
+  }
+
+  void _rebind(PatientController ctrl) => _watch(_current(ctrl)?.id);
+
+  void _watch(String? episodeId) {
+    if (_boundEpisodeId == episodeId) return;
+    _boundEpisodeId = episodeId;
+    _sessionSub?.cancel();
+    _planSub?.cancel();
+    _sessionSub = null;
+    _planSub = null;
+    if (episodeId == null) {
+      _sessions = const [];
+      _plans = const [];
+      return;
+    }
+    _sessionSub = _db.getMhpssSessionsStream(episodeId).listen((rows) {
+      if (mounted) setState(() => _sessions = rows);
+    });
+    _planSub = _db.getMhpssSafetyPlansStream(episodeId).listen((rows) {
+      if (mounted) setState(() => _plans = rows);
+    });
+  }
+
+  MhpssSafetyPlan? get _plan {
+    for (final p in _plans) {
+      if (p.hasContent) return p;
+    }
+    return null;
+  }
+
+  Future<void> _startEpisode(PatientController ctrl) async {
+    final now = DateTime.now();
+    await ctrl.patientRepo.addMhpssEpisode(MhpssEpisode(
+      id: '',
+      patientId: widget.patient.id,
+      entryRoute: MhpssEntryRoute.wardRound,
+      openedEncounterId: widget.encounter.id,
+      createdAt: now,
+    ));
+    if (!mounted) return;
+    AppToast.snackbar('MHPSS episode opened',
+        'Record the presenting concern and answer the risk question.');
+  }
+
+  Future<void> _advance(
+      PatientController ctrl, MhpssEpisode episode, MhpssStatus to) async {
+    // The database refuses this outright at imminent risk; catching it here
+    // turns a thrown error into a sentence the counsellor can act on.
+    if (to.isResting && episode.riskLevel == MhpssRiskLevel.imminent) {
+      AppToast.snackbar('Reassess the risk first',
+          'This episode records an imminent risk, so it cannot be closed '
+          'while that still stands.');
+      return;
+    }
+    await ctrl.patientRepo.updateMhpssEpisode(episode.copyWith(status: to));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final def = ClinicalModule.mhpss.definition;
+
+    return Obx(() {
+      final ctrl = Get.find<PatientController>();
+      final open = ctrl.openMhpssEpisodesFor(widget.patient.id);
+
+      if (open.isEmpty) {
+        return SingleChildScrollView(
+          padding: const EdgeInsets.all(16),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1400),
+              child: PathwayEmptyState(
+                module: ClinicalModule.mhpss,
+                explanation:
+                    'No psychosocial support is recorded for this patient. '
+                    'An episode follows them between visits, and what a '
+                    'treating clinician needs from it — the risk and the '
+                    'safety plan — stays visible on this chart.',
+                actionLabel: 'Open an MHPSS episode',
+                onStart: _canRecord ? () => _startEpisode(ctrl) : null,
+              ),
+            ),
+          ),
+        );
+      }
+
+      final episode = _current(ctrl)!;
+      final seen = _sessions.where((s) => s.attendance.wasSeen).length;
+
+      return SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1400),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (open.length > 1)
+                  PathwaySelector<MhpssEpisode>(
+                    pathways: open,
+                    selected: episode,
+                    accent: def.accent,
+                    label: (e) => e.presentingConcerns.isEmpty
+                        ? e.entryRoute.displayName
+                        : MhpssCatalog.labelFor(
+                            MhpssCatalog.concerns, e.presentingConcerns.first),
+                    onSelected: (e) {
+                      setState(() => _selectedEpisodeId = e.id);
+                      _rebind(ctrl);
+                    },
+                  ),
+                PathwayPanel(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      PathwayHeading(
+                        icon: def.icon,
+                        accent: def.accent,
+                        title: 'Psychosocial support',
+                        subtitle: 'Opened ${_date.format(episode.createdAt)} · '
+                            '${episode.entryRoute.displayName.toLowerCase()}',
+                        trailing: [
+                          PathwayChip(episode.status.displayName,
+                              color: def.accent),
+                          if (episode.isConfidential)
+                            const PathwayChip('Confidential',
+                                color: Color(0xFF7C3AED),
+                                icon: LucideIcons.eyeOff),
+                        ],
+                      ),
+                      // Risk leads. It is the one thing on this tab a
+                      // clinician may need at a glance and at speed.
+                      const SizedBox(height: 12),
+                      _RiskBanner(
+                        level: episode.riskLevel,
+                        domains: episode.riskDomains,
+                        hasPlan: _plan != null,
+                      ),
+                      if (episode.presentingConcerns.isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            for (final c in episode.presentingConcerns)
+                              PathwayChip(
+                                MhpssCatalog.labelFor(
+                                    MhpssCatalog.concerns, c),
+                                color: def.accent,
+                              ),
+                          ],
+                        ),
+                      ],
+                      const SizedBox(height: 16),
+                      Wrap(
+                        children: [
+                          PathwayFact('Contacts', '$seen'),
+                          if (_sessions.isNotEmpty)
+                            PathwayFact('Last seen',
+                                _date.format(_sessions.last.contactAt)),
+                          if (episode.nextContactDue != null)
+                            PathwayFact('Next contact',
+                                _date.format(episode.nextContactDue!)),
+                          if (episode.interpreterUsed)
+                            PathwayFact('Interpreter',
+                                episode.language ?? 'Used'),
+                        ],
+                      ),
+                      if (_canRecord) ...[
+                        const SizedBox(height: 16),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (final to in episode.status.next)
+                              OutlinedButton(
+                                onPressed: () => _advance(ctrl, episode, to),
+                                child: Text(to.displayName),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                _SummaryPanel(episode: episode, accent: def.accent),
+                _SafetyPlanPanel(plan: _plan, date: _date),
+                _ContactLog(
+                  sessions: _sessions,
+                  format: _dateTime,
+                  isMhpssStaff: _isMhpssStaff,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    });
+  }
+}
+
+/// The risk, and what is in place about it.
+class _RiskBanner extends StatelessWidget {
+  final MhpssRiskLevel level;
+  final List<String> domains;
+  final bool hasPlan;
+
+  const _RiskBanner({
+    required this.level,
+    required this.domains,
+    required this.hasPlan,
+  });
+
+  Color get _color {
+    switch (level) {
+      case MhpssRiskLevel.imminent:
+        return const Color(0xFFDC2626);
+      case MhpssRiskLevel.concern:
+        return const Color(0xFFF59E0B);
+      case MhpssRiskLevel.none:
+        return const Color(0xFF10B981);
+      case MhpssRiskLevel.notAssessed:
+        return const Color(0xFF64748B);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: _color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: _color.withValues(alpha: 0.4)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                  level.isActionable
+                      ? LucideIcons.triangleAlert
+                      : LucideIcons.shield,
+                  size: 16,
+                  color: _color),
+              const SizedBox(width: 6),
+              Text('Risk: ${level.displayName}',
+                  style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                      color: _color)),
+            ],
+          ),
+          if (level == MhpssRiskLevel.notAssessed)
+            const Padding(
+              padding: EdgeInsets.only(top: 6),
+              child: Text(
+                'Nobody has asked yet. That is not the same as no risk.',
+                style: TextStyle(fontSize: 12, color: Colors.grey),
+              ),
+            ),
+          if (domains.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final d in domains)
+                  PathwayChip(
+                    MhpssCatalog.labelFor(MhpssCatalog.riskDomains, d),
+                    color: _color,
+                  ),
+              ],
+            ),
+          ],
+          if (level.isActionable && !hasPlan)
+            const Padding(
+              padding: EdgeInsets.only(top: 8),
+              child: Text('No safety plan on file.',
+                  style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFFDC2626))),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The summary the counsellor wrote for the chart, or why there isn't one.
+class _SummaryPanel extends StatelessWidget {
+  final MhpssEpisode episode;
+  final Color accent;
+
+  const _SummaryPanel({required this.episode, required this.accent});
+
+  @override
+  Widget build(BuildContext context) {
+    return PathwayPanel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          PathwayHeading(
+            icon: LucideIcons.fileText,
+            accent: accent,
+            title: 'Summary for the treating team',
+            subtitle: episode.consentToShareSummary
+                ? 'Shared with this patient’s agreement'
+                : 'Not shared',
+          ),
+          const SizedBox(height: 12),
+          if (episode.summaryForChart != null)
+            Text(episode.summaryForChart!,
+                style: const TextStyle(fontSize: 13))
+          else if (!episode.consentToShareSummary)
+            // Said plainly rather than left blank. The team should know that
+            // a decision was taken, not wonder whether anyone wrote anything.
+            const PathwayChartEmpty(
+                'This patient has not agreed to a summary being shared. The '
+                'risk and the safety plan are shown regardless.')
+          else
+            const PathwayChartEmpty('No summary has been written yet.'),
+        ],
+      ),
+    );
+  }
+}
+
+class _SafetyPlanPanel extends StatelessWidget {
+  final MhpssSafetyPlan? plan;
+  final DateFormat date;
+
+  const _SafetyPlanPanel({required this.plan, required this.date});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = plan;
+    return PathwayPanel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          PathwayHeading(
+            icon: LucideIcons.shieldCheck,
+            accent: const Color(0xFF10B981),
+            title: 'Safety plan',
+            subtitle: p == null
+                ? 'None on file'
+                : 'Reviewed ${date.format(p.reviewedAt ?? p.createdAt)}',
+            trailing: [
+              if (p != null && p.isStale(DateTime.now()))
+                const PathwayChip('Not reviewed for a month',
+                    color: Color(0xFFF59E0B), icon: LucideIcons.clock),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (p == null)
+            const PathwayChartEmpty(
+                'No safety plan recorded. This section is visible to every '
+                'clinician on purpose: the people who need it are the ones on '
+                'the ward at three in the morning.')
+          else ...[
+            if (p.warningSigns != null)
+              _Field('Warning signs', p.warningSigns!),
+            if (p.copingStrategies != null)
+              _Field('What has helped', p.copingStrategies!),
+            if (p.meansRestriction != null)
+              _Field('Means restriction', p.meansRestriction!),
+            if (p.contacts.isNotEmpty)
+              _Field(
+                'Who to call',
+                p.contacts
+                    .map((c) => [
+                          c.name,
+                          if (c.relationship != null) '(${c.relationship})',
+                          if (c.phone != null) c.phone,
+                          if (c.whereToFind != null) c.whereToFind,
+                        ].join(' '))
+                    .join('\n'),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _Field extends StatelessWidget {
+  final String label;
+  final String value;
+  const _Field(this.label, this.value);
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label.toUpperCase(),
+                style: const TextStyle(
+                    fontSize: 9,
+                    color: Colors.grey,
+                    letterSpacing: 0.6,
+                    fontWeight: FontWeight.w600)),
+            const SizedBox(height: 2),
+            Text(value, style: const TextStyle(fontSize: 13)),
+          ],
+        ),
+      );
+}
+
+/// Every contact, and — where one exists — a lock where the narrative will be.
+class _ContactLog extends StatelessWidget {
+  final List<MhpssSession> sessions;
+  final DateFormat format;
+  final bool isMhpssStaff;
+
+  const _ContactLog({
+    required this.sessions,
+    required this.format,
+    required this.isMhpssStaff,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return PathwayPanel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          PathwayHeading(
+            icon: LucideIcons.messagesSquare,
+            accent: const Color(0xFF64748B),
+            title: 'Contacts',
+            subtitle: '${sessions.length} recorded',
+          ),
+          const SizedBox(height: 12),
+          if (sessions.isEmpty)
+            const PathwayChartEmpty('No contacts recorded on this episode yet.')
+          else
+            for (final s in sessions.reversed)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${format.format(s.contactAt)} · ${s.contactType.displayName}',
+                      style: const TextStyle(
+                          fontSize: 13, fontWeight: FontWeight.w500),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      [
+                        if (!s.attendance.wasSeen) s.attendance.displayName,
+                        if (s.distressLevel != null)
+                          s.distressLevel!.displayName,
+                        'risk ${s.riskLevel.displayName.toLowerCase()}',
+                        if (s.recordedByName != null) s.recordedByName!,
+                        if (s.isFreestanding) 'no encounter',
+                      ].join(' · '),
+                      style:
+                          const TextStyle(fontSize: 12, color: Colors.grey),
+                    ),
+                    if (s.functionalImpact.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          for (final f in s.functionalImpact)
+                            PathwayChip(
+                              MhpssCatalog.labelFor(
+                                  MhpssCatalog.functionalImpact, f),
+                              color: const Color(0xFF64748B),
+                            ),
+                        ],
+                      ),
+                    ],
+                    if (s.pfaActions.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        MhpssCatalog.labelsFor(
+                                MhpssCatalog.pfaActions, s.pfaActions)
+                            .join(' · '),
+                        style: const TextStyle(
+                            fontSize: 12, color: Color(0xFF10B981)),
+                      ),
+                    ],
+                    if (s.hasSealedNote) ...[
+                      const SizedBox(height: 6),
+                      _SealedNotice(isMhpssStaff: isMhpssStaff),
+                    ],
+                  ],
+                ),
+              ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Where the narrative is, and who may read it.
+///
+/// Shown rather than hidden. A clinician who does not know a record exists
+/// cannot ask for it, and cannot tell a complete chart from an incomplete one.
+class _SealedNotice extends StatelessWidget {
+  final bool isMhpssStaff;
+  const _SealedNotice({required this.isMhpssStaff});
+
+  @override
+  Widget build(BuildContext context) => Row(
+        children: [
+          const Icon(LucideIcons.lock, size: 13, color: Color(0xFF6366F1)),
+          const SizedBox(width: 5),
+          Text(
+            isMhpssStaff
+                ? 'Session note recorded'
+                : 'Session note sealed to the MHPSS team',
+            style: const TextStyle(
+                fontSize: 12,
+                fontStyle: FontStyle.italic,
+                color: Color(0xFF6366F1)),
+          ),
+        ],
+      );
+}

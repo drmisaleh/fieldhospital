@@ -47,6 +47,9 @@ import '../models/stump_observation.dart';
 import '../models/physio_episode.dart';
 import '../models/physio_session.dart';
 import '../models/physio_goal.dart';
+import '../models/mhpss_episode.dart';
+import '../models/mhpss_session.dart';
+import '../models/mhpss_safety_plan.dart';
 import '../models/mci_event.dart';
 import '../models/mci_incident.dart';
 import '../models/mci_intake.dart';
@@ -721,6 +724,19 @@ abstract class DatabaseService {
   /// "what was done today", which is the handover question, and is what
   /// physio_sessions_today_idx exists to serve.
   Stream<List<PhysioSession>> getRecentPhysioSessionsStream(DateTime since);
+
+  // MHPSS, open layer only. There is no narrative method here, and no model
+  // that could carry one: the sealed note has its own table and its own
+  // policy, and nothing in this interface reaches it.
+  Stream<List<MhpssEpisode>> getMhpssEpisodesForPatientStream(String patientId);
+  Stream<List<MhpssEpisode>> getOpenMhpssEpisodesStream();
+  Future<String> addMhpssEpisode(MhpssEpisode episode);
+  Future<void> updateMhpssEpisode(MhpssEpisode episode);
+  Stream<List<MhpssSession>> getMhpssSessionsStream(String episodeId);
+  Future<String> addMhpssSession(MhpssSession session);
+  Stream<List<MhpssSafetyPlan>> getMhpssSafetyPlansStream(String episodeId);
+  Future<String> addMhpssSafetyPlan(MhpssSafetyPlan plan);
+  Future<void> updateMhpssSafetyPlan(MhpssSafetyPlan plan);
   Future<void> updateActionStatus({
     required String collectionName,
     required String actionId,
@@ -3587,6 +3603,9 @@ class MockDatabaseService implements DatabaseService {
   final RxList<PhysioEpisode> _physioEpisodes = <PhysioEpisode>[].obs;
   final RxList<PhysioSession> _physioSessions = <PhysioSession>[].obs;
   final RxList<PhysioGoal> _physioGoals = <PhysioGoal>[].obs;
+  final RxList<MhpssEpisode> _mhpssEpisodes = <MhpssEpisode>[].obs;
+  final RxList<MhpssSession> _mhpssSessions = <MhpssSession>[].obs;
+  final RxList<MhpssSafetyPlan> _mhpssSafetyPlans = <MhpssSafetyPlan>[].obs;
 
   @override
   Stream<List<StomaPathway>> getStomaPathwaysForPatientStream(String patientId) async* {
@@ -6096,6 +6115,84 @@ class MockDatabaseService implements DatabaseService {
     await for (final _ in _physioSessions.stream) {
       yield recent();
     }
+  }
+
+  @override
+  Stream<List<MhpssEpisode>> getMhpssEpisodesForPatientStream(
+      String patientId) async* {
+    List<MhpssEpisode> forPatient() =>
+        _mhpssEpisodes.where((e) => e.patientId == patientId).toList();
+    yield forPatient();
+    await for (final _ in _mhpssEpisodes.stream) {
+      yield forPatient();
+    }
+  }
+
+  @override
+  Stream<List<MhpssEpisode>> getOpenMhpssEpisodesStream() async* {
+    List<MhpssEpisode> open() => _mhpssEpisodes.where((e) => e.isOpen).toList();
+    yield open();
+    await for (final _ in _mhpssEpisodes.stream) {
+      yield open();
+    }
+  }
+
+  @override
+  Future<String> addMhpssEpisode(MhpssEpisode episode) async {
+    final id = episode.id.isEmpty ? _mockId('mhpss') : episode.id;
+    _mhpssEpisodes.add(episode.copyWith(id: id));
+    return id;
+  }
+
+  @override
+  Future<void> updateMhpssEpisode(MhpssEpisode episode) async {
+    final idx = _mhpssEpisodes.indexWhere((e) => e.id == episode.id);
+    if (idx != -1) _mhpssEpisodes[idx] = episode;
+  }
+
+  @override
+  Stream<List<MhpssSession>> getMhpssSessionsStream(String episodeId) async* {
+    List<MhpssSession> forEpisode() => _mhpssSessions
+        .where((s) => s.episodeId == episodeId)
+        .toList()
+      ..sort((a, b) => a.contactAt.compareTo(b.contactAt));
+    yield forEpisode();
+    await for (final _ in _mhpssSessions.stream) {
+      yield forEpisode();
+    }
+  }
+
+  @override
+  Future<String> addMhpssSession(MhpssSession session) async {
+    final id = session.id.isEmpty ? _mockId('mhpss_contact') : session.id;
+    _mhpssSessions.add(session.copyWith(id: id));
+    return id;
+  }
+
+  @override
+  Stream<List<MhpssSafetyPlan>> getMhpssSafetyPlansStream(
+      String episodeId) async* {
+    List<MhpssSafetyPlan> forEpisode() => _mhpssSafetyPlans
+        .where((p) => p.episodeId == episodeId)
+        .toList()
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    yield forEpisode();
+    await for (final _ in _mhpssSafetyPlans.stream) {
+      yield forEpisode();
+    }
+  }
+
+  @override
+  Future<String> addMhpssSafetyPlan(MhpssSafetyPlan plan) async {
+    final id = plan.id.isEmpty ? _mockId('mhpss_plan') : plan.id;
+    _mhpssSafetyPlans.add(plan.copyWith(id: id));
+    return id;
+  }
+
+  @override
+  Future<void> updateMhpssSafetyPlan(MhpssSafetyPlan plan) async {
+    final idx = _mhpssSafetyPlans.indexWhere((p) => p.id == plan.id);
+    if (idx != -1) _mhpssSafetyPlans[idx] = plan;
   }
 
   @override

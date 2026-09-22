@@ -21,6 +21,9 @@ import '../models/stump_observation.dart';
 import '../models/physio_episode.dart';
 import '../models/physio_session.dart';
 import '../models/physio_goal.dart';
+import '../models/mhpss_episode.dart';
+import '../models/mhpss_session.dart';
+import '../models/mhpss_safety_plan.dart';
 import '../models/lab_models.dart';
 
 class PatientRepository {
@@ -140,6 +143,25 @@ class PatientRepository {
       _db.getDisciplineReferralsStream(specialtyWire);
   Stream<List<PhysioSession>> getRecentPhysioSessionsStream(DateTime since) =>
       _db.getRecentPhysioSessionsStream(since);
+
+  Stream<List<MhpssEpisode>> getMhpssEpisodesForPatientStream(String patientId) =>
+      _db.getMhpssEpisodesForPatientStream(patientId);
+  Stream<List<MhpssEpisode>> getOpenMhpssEpisodesStream() =>
+      _db.getOpenMhpssEpisodesStream();
+  Future<String> addMhpssEpisode(MhpssEpisode episode) =>
+      _db.addMhpssEpisode(episode);
+  Future<void> updateMhpssEpisode(MhpssEpisode episode) =>
+      _db.updateMhpssEpisode(episode);
+  Stream<List<MhpssSession>> getMhpssSessionsStream(String episodeId) =>
+      _db.getMhpssSessionsStream(episodeId);
+  Future<String> addMhpssSession(MhpssSession session) =>
+      _db.addMhpssSession(session);
+  Stream<List<MhpssSafetyPlan>> getMhpssSafetyPlansStream(String episodeId) =>
+      _db.getMhpssSafetyPlansStream(episodeId);
+  Future<String> addMhpssSafetyPlan(MhpssSafetyPlan plan) =>
+      _db.addMhpssSafetyPlan(plan);
+  Future<void> updateMhpssSafetyPlan(MhpssSafetyPlan plan) =>
+      _db.updateMhpssSafetyPlan(plan);
 
   Future<void> deleteEncounter(String encounterId) {
     return _db.deleteEncounter(encounterId);

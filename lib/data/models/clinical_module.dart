@@ -24,7 +24,8 @@ enum ClinicalModule {
   burns('burns'),
   pediatrics('pediatrics'),
   trauma('trauma'),
-  physiotherapy('physiotherapy');
+  physiotherapy('physiotherapy'),
+  mhpss('mhpss');
 
   const ClinicalModule(this.wire);
 
@@ -73,7 +74,7 @@ enum ClinicalModule {
 
 /// The longitudinal, patient-scoped record a module is a lens onto. A module
 /// with no pathway documents only the visit in front of you.
-enum ClinicalPathwayKind { pregnancy, stoma, stump, physiotherapy }
+enum ClinicalPathwayKind { pregnancy, stoma, stump, physiotherapy, mhpss }
 
 /// The facts a suggestion may consult. Deliberately plain booleans rather
 /// than the models they came from: it keeps this file free of service lines
@@ -89,6 +90,7 @@ class ModuleSuggestionContext {
   final bool hasOpenStomaPathway;
   final bool hasOpenStumpPathway;
   final bool hasOpenPhysioEpisode;
+  final bool hasOpenMhpssEpisode;
 
   const ModuleSuggestionContext({
     this.lineWindowFits = false,
@@ -96,6 +98,7 @@ class ModuleSuggestionContext {
     this.hasOpenStomaPathway = false,
     this.hasOpenStumpPathway = false,
     this.hasOpenPhysioEpisode = false,
+    this.hasOpenMhpssEpisode = false,
   });
 }
 
@@ -221,6 +224,17 @@ bool _suggestsStump(Patient patient, ModuleSuggestionContext context) =>
 bool _suggestsPhysiotherapy(Patient patient, ModuleSuggestionContext context) =>
     context.hasOpenPhysioEpisode || context.hasOpenStumpPathway;
 
+/// A course already running, and nothing else.
+///
+/// Deliberately narrower than physiotherapy's, which reads an open stump as a
+/// standing reason to offer itself. There is no equivalent clinical fact here
+/// that should make the app raise the subject on its own: a chart sprouting
+/// an MHPSS tab because somebody's diagnosis looked distressing would be the
+/// app deciding, in front of whoever is holding the tablet, that this patient
+/// needs a counsellor.
+bool _suggestsMhpss(Patient patient, ModuleSuggestionContext context) =>
+    context.hasOpenMhpssEpisode;
+
 const Map<ClinicalModule, ClinicalModuleDefinition> _registry = {
   ClinicalModule.maternity: ClinicalModuleDefinition(
     module: ClinicalModule.maternity,
@@ -331,5 +345,25 @@ const Map<ClinicalModule, ClinicalModuleDefinition> _registry = {
     },
     availableFor: _anyPatient,
     suggestsFor: _suggestsPhysiotherapy,
+  ),
+  // All three services, unlike physiotherapy. The ER is a real MHPSS
+  // setting -- acute distress, a death told to a family, psychological first
+  // aid after a mass casualty, the survivor of sexual violence who arrives at
+  // night -- and the ER surface gets a first-aid strip rather than this tab.
+  ClinicalModule.mhpss: ClinicalModuleDefinition(
+    module: ClinicalModule.mhpss,
+    displayName: 'MHPSS',
+    description: 'Psychosocial support, risk and safety planning',
+    icon: LucideIcons.heartHandshake,
+    accent: Color(0xFF6366F1),
+    tab: EncounterTab.mhpss,
+    pathway: ClinicalPathwayKind.mhpss,
+    supportedServices: {
+      ServiceType.er,
+      ServiceType.opd,
+      ServiceType.admission,
+    },
+    availableFor: _anyPatient,
+    suggestsFor: _suggestsMhpss,
   ),
 };

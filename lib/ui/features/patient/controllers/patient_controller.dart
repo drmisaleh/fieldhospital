@@ -27,6 +27,7 @@ import '../../../../data/models/clinical_module.dart';
 import '../../../../data/models/stoma_pathway.dart';
 import '../../../../data/models/stump_pathway.dart';
 import '../../../../data/models/physio_episode.dart';
+import '../../../../data/models/mhpss_episode.dart';
 import '../../../../data/models/lab_models.dart';
 
 class PatientController extends GetxController {
@@ -112,6 +113,14 @@ class PatientController extends GetxController {
   /// Every course of physiotherapy still being carried, hospital-wide.
   /// This IS the caseload the portal will read.
   final RxList<PhysioEpisode> openPhysioEpisodes = <PhysioEpisode>[].obs;
+
+  /// Every open MHPSS episode this user is allowed to see.
+  ///
+  /// Confidential episodes are absent unless this user is MHPSS or the named
+  /// safety contact — not filtered here, but never returned by the database.
+  /// So a count taken from this list is already the count this user may know
+  /// about, which is what keeps a badge from disclosing what a list hides.
+  final RxList<MhpssEpisode> openMhpssEpisodes = <MhpssEpisode>[].obs;
 
   MaternityStatus? maternityStatusFor(String patientId) =>
       MaternityStatus.of(patientId, currentPregnancies, openLabours, DateTime.now());
@@ -209,6 +218,8 @@ class PatientController extends GetxController {
           openStumpPathways.any((p) => p.patientId == patient.id),
       hasOpenPhysioEpisode:
           openPhysioEpisodes.any((e) => e.patientId == patient.id),
+      hasOpenMhpssEpisode:
+          openMhpssEpisodes.any((e) => e.patientId == patient.id),
     );
   }
 
@@ -233,6 +244,27 @@ class PatientController extends GetxController {
   List<PhysioEpisode> openPhysioEpisodesFor(String patientId) =>
       openPhysioEpisodes.where((e) => e.patientId == patientId).toList()
         ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+
+  /// This patient's open MHPSS episodes, most recent first.
+  List<MhpssEpisode> openMhpssEpisodesFor(String patientId) =>
+      openMhpssEpisodes.where((e) => e.patientId == patientId).toList()
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+
+  /// The highest risk this user can see on [patientId]'s open episodes.
+  ///
+  /// Null when there is nothing to show — which includes the case where the
+  /// only episode is one this user may not see. A chart that said "risk
+  /// hidden" would disclose the episode the hiding exists to conceal.
+  MhpssRiskLevel? visibleRiskFor(String patientId) {
+    MhpssRiskLevel? worst;
+    for (final e in openMhpssEpisodesFor(patientId)) {
+      if (!e.riskLevel.isActionable) continue;
+      if (worst == null || e.riskLevel.severity > worst.severity) {
+        worst = e.riskLevel;
+      }
+    }
+    return worst;
+  }
 
   /// The open course attached to [stumpPathwayId], when physiotherapy is
   /// already engaged with that limb. What the stump tab asks so it can show a
@@ -353,6 +385,7 @@ class PatientController extends GetxController {
     openStomaPathways.bindStream(_patientRepo.getOpenStomaPathwaysStream());
     openStumpPathways.bindStream(_patientRepo.getOpenStumpPathwaysStream());
     openPhysioEpisodes.bindStream(_patientRepo.getOpenPhysioEpisodesStream());
+    openMhpssEpisodes.bindStream(_patientRepo.getOpenMhpssEpisodesStream());
     fluidProducts.bindStream(_patientRepo.getFluidProductsStream());
     drugProducts.bindStream(_patientRepo.getDrugProductsStream());
     labCatalog.bindStream(_patientRepo.getLabCatalogStream(activeOnly: false));

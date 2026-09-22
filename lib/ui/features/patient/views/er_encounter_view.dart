@@ -19,6 +19,7 @@ import 'package:icrc_fieldhospital/ui/features/patient/controllers/diagnosis_con
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/diagnosis_form_dialog.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/er/er_burns_section.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/widgets/er/er_mhpss_section.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/er/er_fast_disposition_bar.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/er/er_maternity_section.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/er/er_stat_orders_panel.dart';
@@ -896,6 +897,15 @@ class _ErEncounterViewState extends State<ErEncounterView> {
 
     if (modules.contains(ClinicalModule.burns)) {
       widgets.add(ErBurnsSection(
+        encounter: encounter,
+        patient: patient,
+        canEdit: canEdit,
+      ));
+      widgets.add(const SizedBox(height: 16));
+    }
+
+    if (modules.contains(ClinicalModule.mhpss)) {
+      widgets.add(ErMhpssSection(
         encounter: encounter,
         patient: patient,
         canEdit: canEdit,

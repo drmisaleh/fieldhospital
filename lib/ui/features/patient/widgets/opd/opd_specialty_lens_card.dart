@@ -6,6 +6,9 @@ import 'package:icrc_fieldhospital/data/models/stoma_pathway.dart';
 import 'package:icrc_fieldhospital/data/models/stump_pathway.dart';
 import 'package:icrc_fieldhospital/data/models/physio_catalog.dart';
 import 'package:icrc_fieldhospital/data/models/physio_session.dart';
+import 'package:icrc_fieldhospital/data/models/mhpss_catalog.dart';
+import 'package:icrc_fieldhospital/data/models/mhpss_episode.dart';
+import 'package:icrc_fieldhospital/data/models/mhpss_session.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 /// OPD Specialty Lens Card: Dynamically surfaces clinic-specific structured
@@ -50,6 +53,14 @@ class _OpdSpecialtyLensCardState extends State<OpdSpecialtyLensCard> {
   bool _distalLimbPatent = true;
   bool _nutritionAdequate = true;
   bool _surgeonReviewed = false;
+
+  // --- MHPSS STATE ---
+  //
+  // No narrative field, on this surface or any other outside the seal. What
+  // a clinic slot records is how someone is and whether they are safe.
+  MhpssDistressLevel _mhpssDistress = MhpssDistressLevel.settled;
+  MhpssRiskLevel _mhpssRisk = MhpssRiskLevel.notAssessed;
+  final Set<String> _mhpssImpact = {};
 
   // --- PHYSIOTHERAPY STATE ---
   //
@@ -191,6 +202,8 @@ class _OpdSpecialtyLensCardState extends State<OpdSpecialtyLensCard> {
               _buildStumpLens(isDark)
             else if (_selectedModule == ClinicalModule.physiotherapy)
               _buildPhysioLens(isDark)
+            else if (_selectedModule == ClinicalModule.mhpss)
+              _buildMhpssLens(isDark)
             else
               _buildGeneralLens(isDark),
           ],
@@ -639,6 +652,93 @@ class _OpdSpecialtyLensCardState extends State<OpdSpecialtyLensCard> {
     );
   }
 
+  // --- MHPSS LENS ---
+  //
+  // The clinic version of the ER first-aid strip: how this person is, what it
+  // is stopping them doing, and whether they are safe. Functional impact is a
+  // list rather than a score for the reason the whole record is — "cannot
+  // sleep and cannot care for her children" is the finding, and a number
+  // erases which two.
+  Widget _buildMhpssLens(bool isDark) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: DropdownButtonFormField<MhpssDistressLevel>(
+                initialValue: _mhpssDistress,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                    labelText: 'Distress observed',
+                    isDense: true,
+                    border: OutlineInputBorder()),
+                items: MhpssDistressLevel.values
+                    .map((d) => DropdownMenuItem(
+                        value: d,
+                        child: Text(d.displayName,
+                            style: const TextStyle(fontSize: 12))))
+                    .toList(),
+                onChanged: widget.canEdit
+                    ? (val) =>
+                        setState(() => _mhpssDistress = val ?? _mhpssDistress)
+                    : null,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: DropdownButtonFormField<MhpssRiskLevel>(
+                initialValue: _mhpssRisk,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                    labelText: 'Risk',
+                    isDense: true,
+                    border: OutlineInputBorder()),
+                items: MhpssRiskLevel.values
+                    .map((r) => DropdownMenuItem(
+                        value: r,
+                        child: Text(r.displayName,
+                            style: const TextStyle(fontSize: 12))))
+                    .toList(),
+                onChanged: widget.canEdit
+                    ? (val) => setState(() => _mhpssRisk = val ?? _mhpssRisk)
+                    : null,
+              ),
+            ),
+          ],
+        ),
+        if (_mhpssRisk == MhpssRiskLevel.notAssessed)
+          const Padding(
+            padding: EdgeInsets.only(top: 6),
+            child: Text(
+              'Not assessed is not the same as no risk.',
+              style: TextStyle(fontSize: 11, color: Colors.grey),
+            ),
+          ),
+        const SizedBox(height: 12),
+        const Text('What is it stopping them doing?',
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final e in MhpssCatalog.functionalImpact.entries)
+              FilterChip(
+                label: Text(e.value, style: const TextStyle(fontSize: 12)),
+                selected: _mhpssImpact.contains(e.key),
+                onSelected: widget.canEdit
+                    ? (on) => setState(() => on
+                        ? _mhpssImpact.add(e.key)
+                        : _mhpssImpact.remove(e.key))
+                    : null,
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
   Widget _buildGeneralLens(bool isDark) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -697,6 +797,8 @@ class _OpdSpecialtyLensCardState extends State<OpdSpecialtyLensCard> {
         return const Color(0xFF6366F1);
       case ClinicalModule.physiotherapy:
         return const Color(0xFF059669);
+      case ClinicalModule.mhpss:
+        return const Color(0xFF6366F1);
       default:
         return const Color(0xFF2563EB);
     }
@@ -713,6 +815,8 @@ class _OpdSpecialtyLensCardState extends State<OpdSpecialtyLensCard> {
         return LucideIcons.footprints;
       case ClinicalModule.physiotherapy:
         return LucideIcons.activity;
+      case ClinicalModule.mhpss:
+        return LucideIcons.heartHandshake;
       default:
         return LucideIcons.stethoscope;
     }
