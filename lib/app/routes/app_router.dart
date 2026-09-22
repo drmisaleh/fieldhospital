@@ -76,6 +76,7 @@ class AppRouter {
     // carrying" rather than inventing one the role matrix has never heard of.
     Routes.PATHWAYS_PORTAL: AppPermissions.accessInpatientPortal,
     Routes.PHYSIO_PORTAL: AppPermissions.accessPhysioPortal,
+    Routes.MHPSS_PORTAL: AppPermissions.accessMhpssPortal,
     Routes.SETTINGS: AppPermissions.configureFacility,
   };
 
@@ -350,6 +351,13 @@ class AppRouter {
           pageBuilder: (context, state) => NoTransitionPage<void>(
             key: state.pageKey,
             child: DashboardView.physioPortal(),
+          ),
+        ),
+        GoRoute(
+          path: Routes.MHPSS_PORTAL,
+          pageBuilder: (context, state) => NoTransitionPage<void>(
+            key: state.pageKey,
+            child: DashboardView.mhpssPortal(),
           ),
         ),
         GoRoute(

@@ -59,6 +59,7 @@ class WorkspaceShell extends StatelessWidget {
     Routes.BLOOD_BANK: 14,
     Routes.MCI_PORTAL: 15,
     Routes.PHYSIO_PORTAL: 16,
+    Routes.MHPSS_PORTAL: 17,
   };
 
   /// Sidebar index for a location, or null when the location is not a
@@ -387,6 +388,15 @@ class WorkspaceShell extends StatelessWidget {
                       16,
                       LucideIcons.activity,
                       'Physiotherapy',
+                      isCollapsed,
+                      isDrawer: isDrawer,
+                    ),
+                  if (authCtrl.can(AppPermissions.accessMhpssPortal))
+                    _sidebarItem(
+                      context,
+                      17,
+                      LucideIcons.heartHandshake,
+                      'MHPSS',
                       isCollapsed,
                       isDrawer: isDrawer,
                     ),

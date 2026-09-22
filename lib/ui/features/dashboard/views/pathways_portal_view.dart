@@ -12,6 +12,7 @@ import '../../../../data/models/pregnancy.dart';
 import '../../../../data/models/stoma_pathway.dart';
 import '../../../../data/models/stump_pathway.dart';
 import '../../../../data/models/physio_episode.dart';
+import '../../../../data/models/mhpss_episode.dart';
 import '../../patient/controllers/patient_controller.dart';
 
 /// The waiting lists and cohort registries a longitudinal pathway makes possible.
@@ -32,7 +33,7 @@ class PathwaysPortalTab extends StatefulWidget {
   State<PathwaysPortalTab> createState() => _PathwaysPortalTabState();
 }
 
-enum _PathwayList { stoma, stump, maternity, physio }
+enum _PathwayList { stoma, stump, maternity, physio, mhpss }
 
 enum _MaternityPhaseFilter {
   all('All pregnancies'),
@@ -74,6 +75,8 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab> {
           _list = _PathwayList.stoma;
         } else if (listParam == 'physio' && _list != _PathwayList.physio) {
           _list = _PathwayList.physio;
+        } else if (listParam == 'mhpss' && _list != _PathwayList.mhpss) {
+          _list = _PathwayList.mhpss;
         }
       }
     } catch (_) {
@@ -145,7 +148,7 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab> {
             ),
             const SizedBox(height: 20),
             _listPicker(stoma.length, stump.length, maternity.length,
-                _physioRows().length),
+                _physioRows().length, _mhpssRows().length),
             const SizedBox(height: 16),
             TextField(
               controller: _searchCtrl,
@@ -165,6 +168,8 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab> {
               ..._buildStump(stump)
             else if (_list == _PathwayList.physio)
               ..._buildPhysio(_physioRows())
+            else if (_list == _PathwayList.mhpss)
+              ..._buildMhpss(_mhpssRows())
             else
               ..._buildMaternity(maternity),
           ],
@@ -174,7 +179,7 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab> {
   }
 
   Widget _listPicker(int stomaCount, int stumpCount, int maternityCount,
-      int physioCount) {
+      int physioCount, int mhpssCount) {
     return Wrap(
       spacing: 8,
       runSpacing: 8,
@@ -218,7 +223,98 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab> {
               .withValues(alpha: 0.18),
           onSelected: (_) => setState(() => _list = _PathwayList.physio),
         ),
+        ChoiceChip(
+          avatar: Icon(ClinicalModule.mhpss.definition.icon,
+              size: 15, color: ClinicalModule.mhpss.definition.accent),
+          label: Text('MHPSS ($mhpssCount)'),
+          selected: _list == _PathwayList.mhpss,
+          selectedColor:
+              ClinicalModule.mhpss.definition.accent.withValues(alpha: 0.18),
+          onSelected: (_) => setState(() => _list = _PathwayList.mhpss),
+        ),
       ],
+    );
+  }
+
+  // --- MHPSS ---------------------------------------------------------------
+  //
+  // Count and risk band only. This portal is read by the whole hospital, and
+  // "who is the hospital carrying" is a fair question here; "what is wrong
+  // with them" is not, and belongs on the chart of whoever may see it.
+  //
+  // No filtering happens below. A confidential episode never reaches this
+  // list unless the reader is MHPSS or the named safety contact, because the
+  // select policy decides — so the count on the chip is already the count
+  // this reader may know about, and a badge cannot disclose what a list
+  // hides.
+
+  List<MhpssEpisode> _mhpssRows() {
+    final now = DateTime.now();
+    final rows = patientCtrl.openMhpssEpisodes
+        .where((e) => _matches(_patientFor(e.patientId), ''))
+        .toList();
+    rows.sort((a, b) {
+      final byRisk = b.riskLevel.severity.compareTo(a.riskLevel.severity);
+      if (byRisk != 0) return byRisk;
+      final aOver = a.isOverdue(now), bOver = b.isOverdue(now);
+      if (aOver != bOver) return aOver ? -1 : 1;
+      return a.createdAt.compareTo(b.createdAt);
+    });
+    return rows;
+  }
+
+  List<Widget> _buildMhpss(List<MhpssEpisode> rows) {
+    final all = patientCtrl.openMhpssEpisodes;
+    final now = DateTime.now();
+    final imminent =
+        all.where((e) => e.riskLevel == MhpssRiskLevel.imminent).length;
+    final concern =
+        all.where((e) => e.riskLevel == MhpssRiskLevel.concern).length;
+    final overdue = all.where((e) => e.isOverdue(now)).length;
+    final accent = ClinicalModule.mhpss.definition.accent;
+
+    return [
+      _summaryRow([
+        _Tile('Open episodes', '${all.length}', LucideIcons.heartHandshake,
+            accent),
+        _Tile('Imminent risk', '$imminent', LucideIcons.triangleAlert,
+            imminent > 0 ? const Color(0xFFDC2626) : Colors.grey),
+        _Tile('Concern', '$concern', LucideIcons.shield,
+            concern > 0 ? const Color(0xFFF59E0B) : Colors.grey),
+        _Tile('Contact overdue', '$overdue', LucideIcons.clock,
+            overdue > 0 ? const Color(0xFFF59E0B) : Colors.grey),
+      ]),
+      const SizedBox(height: 16),
+      if (rows.isEmpty)
+        const _Empty('No psychosocial episode is being carried.')
+      else
+        for (final e in rows) _mhpssRow(e, accent),
+    ];
+  }
+
+  Widget _mhpssRow(MhpssEpisode episode, Color accent) {
+    final patient = _patientFor(episode.patientId);
+    final risky = episode.riskLevel.isActionable;
+    return _PathwayRow(
+      accent: accent,
+      icon: ClinicalModule.mhpss.definition.icon,
+      title: patient?.name ?? 'Unknown patient',
+      // Deliberately not the presenting concern.
+      subtitle: 'Supported since ${_date.format(episode.createdAt)}',
+      waitedDays: _daysSince(episode.createdAt),
+      chips: [
+        _RowChip(episode.status.displayName, accent, null),
+        if (risky)
+          _RowChip(
+            'Risk: ${episode.riskLevel.displayName.toLowerCase()}',
+            episode.riskLevel == MhpssRiskLevel.imminent
+                ? const Color(0xFFDC2626)
+                : const Color(0xFFF59E0B),
+            LucideIcons.triangleAlert,
+          ),
+      ],
+      onTap: () => _open(episode.patientId, EncounterTab.mhpss),
+      actionIcon: LucideIcons.filePen,
     );
   }
 

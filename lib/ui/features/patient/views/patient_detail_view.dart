@@ -9,6 +9,7 @@ import '../../workspace/widgets/patient_scope.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../surgery/controllers/surgery_controller.dart';
 import '../../../../data/models/patient.dart';
+import '../../../../data/models/mhpss_episode.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/anthropometric_measurement.dart';
 import '../../../../data/models/surgical_record.dart';
@@ -537,6 +538,11 @@ class PatientDetailView extends StatelessWidget {
               ),
             ],
           ),
+          // A safety plan nobody sees at three in the morning is not a safety
+          // plan. This sits beside the allergy banner because it is the same
+          // kind of fact: something a clinician must know before they act,
+          // whatever they opened this chart for.
+          _MhpssRiskBanner(patientId: patient.id),
           const SizedBox(height: 24),
           const Divider(),
           const SizedBox(height: 16),
@@ -3634,5 +3640,65 @@ class EncounterSubEvent {
     if (labRequest != null) return labRequest!.attachments;
     if (radiologyRequest != null) return radiologyRequest!.attachments;
     return const [];
+  }
+}
+
+/// The MHPSS risk band, on the chart header.
+///
+/// Shows nothing at all when there is nothing to show — which includes the
+/// case where the only episode is one this user may not see. A banner reading
+/// "risk hidden" would disclose the episode that hiding exists to conceal,
+/// so silence here is load-bearing rather than lazy.
+///
+/// It names no concern. What is wrong is inside the tab, for whoever may read
+/// it; a chart header is read over shoulders on a ward round.
+class _MhpssRiskBanner extends StatelessWidget {
+  final String patientId;
+
+  const _MhpssRiskBanner({required this.patientId});
+
+  @override
+  Widget build(BuildContext context) {
+    if (!Get.isRegistered<PatientController>()) return const SizedBox.shrink();
+
+    return Obx(() {
+      final risk = Get.find<PatientController>().visibleRiskFor(patientId);
+      if (risk == null) return const SizedBox.shrink();
+
+      final color = risk == MhpssRiskLevel.imminent
+          ? const Color(0xFFDC2626)
+          : const Color(0xFFF59E0B);
+
+      return Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: color.withValues(alpha: 0.4)),
+          ),
+          child: Row(
+            children: [
+              Icon(LucideIcons.triangleAlert, size: 15, color: color),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  risk == MhpssRiskLevel.imminent
+                      ? 'Imminent psychosocial risk. See the MHPSS tab before '
+                          'this patient is left alone.'
+                      : 'A psychosocial risk is recorded. See the MHPSS tab.',
+                  style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: color),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    });
   }
 }
