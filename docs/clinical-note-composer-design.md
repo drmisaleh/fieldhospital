@@ -4,7 +4,8 @@ Status: Phase 0 implemented 2026-09-22 in
 `20260923200000_clinical_note_lifecycle.sql`; Phase 1a in
 `20260923300000_clinical_note_versions.sql`; Phase 1b in
 `20260923400000_clinical_note_types.sql`; Phase 4a in
-`20260923500000_clinical_note_addenda.sql`. Phases 2, 3 and the rest of 4
+`20260923500000_clinical_note_addenda.sql`; Phase 3a in
+`lib/data/models/clinical_narrative.dart`. Phase 2 and the remainder of 3 and 4
 proposed. §16
 records the two decisions still open, and §13 is the order the work lands in.
 
@@ -546,8 +547,32 @@ are queued for a separate audit.
 
 ### Phase 3 — Narrative integrity
 
-- `origin` and `edited` per section (§4.5).
-- Diff-on-regenerate for edited narrative.
+**Phase 3a — provenance and the regeneration rule**
+(`lib/data/models/clinical_narrative.dart`), done. No migration: §4.5 stores
+this inside the note's existing `payload` jsonb, so it needed none.
+
+- `SectionNarrative` carries the structured findings, the narrative, its
+  `origin` (human, generated, dictated, ai, unknown) and whether a clinician
+  has edited it.
+- `ClinicalNarrativeReconciler.regenerate` returns what regeneration *would*
+  do rather than doing it. Untouched generated text is replaced; text a
+  clinician wrote is kept and the new sentence is offered alongside. The
+  structured findings move either way — §13 makes them authoritative, so
+  holding them back to match stale prose would preserve the wrong half.
+- Text from before provenance existed reads as `unknown` and is treated as
+  protected. A note written last month must not have its wording rewritten by
+  a generator the first time somebody opens it, and nobody can say whether a
+  person or a generator produced it.
+- `ClinicalNarrativeGuard` blocks signing while any section holds an
+  unreviewed AI draft, and names the sections. §21 said AI content must be
+  identified; a flag nothing checks is decoration, so this is the check.
+  Editing an AI draft counts as reviewing it — a clinician who rewrote the
+  sentence has evidently read it. Dictation does not block: it is a transcript
+  of something the clinician said.
+
+Still to do in Phase 3: the composer surfacing the diff, and wiring
+`DiagnosisManagementWidget` and `ClinicalActionCenterWidget` into Assessment
+and Plan. Both wait on Phase 2.
 - Wire `DiagnosisManagementWidget` and `ClinicalActionCenterWidget` into
   Assessment and Plan. Wiring, not building.
 
