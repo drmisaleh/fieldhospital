@@ -130,7 +130,7 @@ class AppRouter {
 
     return NoTransitionPage<void>(
       key: _encounterChartKey,
-      child: _EncounterChartDispatcher(
+      child: EncounterChartDispatcher(
         encounterId: encId,
         tab: EncounterTab.fromSlug(tabSlug) ?? EncounterTab.overview,
         forceFullChart: forceFullChart,
@@ -769,12 +769,19 @@ class AppRouter {
   }
 }
 
-class _EncounterChartDispatcher extends StatelessWidget {
+/// Picks the chart a given encounter deserves: the ER and clinic surfaces for
+/// those services, the full record for everything else.
+///
+/// Public so the route tests can assert what a location resolves to — the
+/// invariant that every tab is one page carrying its own [tab] is worth
+/// holding, and cannot be seen through a private type.
+class EncounterChartDispatcher extends StatelessWidget {
   final String? encounterId;
   final EncounterTab tab;
   final bool forceFullChart;
 
-  const _EncounterChartDispatcher({
+  const EncounterChartDispatcher({
+    super.key,
     this.encounterId,
     required this.tab,
     required this.forceFullChart,

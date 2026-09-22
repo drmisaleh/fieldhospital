@@ -11,7 +11,6 @@ import 'package:icrc_fieldhospital/data/repositories/auth_repository.dart';
 import 'package:icrc_fieldhospital/data/services/auth_service.dart';
 import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
 import 'package:icrc_fieldhospital/ui/widgets/authorized.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/views/encounter_detail_view.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/views/clinical_plan_form_view.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_plan_model.dart';
@@ -409,10 +408,19 @@ void main() {
           reason: 'a different key would tear the chart down on a tab click',
         );
 
-        EncounterTab tabOf(Page<dynamic> page) =>
-            ((page as NoTransitionPage).child as EncounterDetailView).tab;
-        expect(tabOf(bare), EncounterTab.overview);
-        expect(tabOf(charts), EncounterTab.charts);
+        // The chart a location resolves to is now chosen at build time from
+        // the encounter's service, so the page holds the dispatcher rather
+        // than a view. What the route still owes is the tab, threaded intact.
+        EncounterChartDispatcher chartOf(Page<dynamic> page) =>
+            (page as NoTransitionPage).child as EncounterChartDispatcher;
+        expect(chartOf(bare).tab, EncounterTab.overview);
+        expect(chartOf(charts).tab, EncounterTab.charts);
+
+        // A tab is a view of the whole record, not of one visit, so naming one
+        // asks for the full chart whatever service the encounter belongs to.
+        // Only the bare link dispatches.
+        expect(chartOf(charts).forceFullChart, isTrue);
+        expect(chartOf(bare).forceFullChart, isFalse);
       },
     );
 
