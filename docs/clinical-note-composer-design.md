@@ -3,7 +3,9 @@
 Status: Phase 0 implemented 2026-09-22 in
 `20260923200000_clinical_note_lifecycle.sql`; Phase 1a in
 `20260923300000_clinical_note_versions.sql`; Phase 1b in
-`20260923400000_clinical_note_types.sql`. Phase 2 onward proposed. §16
+`20260923400000_clinical_note_types.sql`; Phase 4a in
+`20260923500000_clinical_note_addenda.sql`. Phases 2, 3 and the rest of 4
+proposed. §16
 records the two decisions still open, and §13 is the order the work lands in.
 
 Phase 0 shipped one thing this document did not originally call for: a
@@ -551,7 +553,37 @@ are queued for a separate audit.
 
 ### Phase 4 — Addenda, copy-forward, cosign
 
-- `add_note_addendum` and the chart rendering.
+Brought forward ahead of Phases 2 and 3. Phase 0 shipped a signed note with
+exactly one correction path — retract the whole thing — which is right for a
+note written on the wrong patient and far too blunt for a result that arrived
+after signing. That gap is in released code, so it outranked the composer.
+
+**Phase 4a — addenda** (`20260923500000_clinical_note_addenda.sql`), done:
+
+- `add_note_addendum`, creating a child note with `parent_note_id` and a
+  mandatory reason. It contains no `update` of `clinical_entries` at all, and
+  the migration refuses to deploy if one ever appears: "the parent is not
+  touched" is the property §16 chose append-only addenda to preserve.
+- Three refusals — a draft parent (that is editing), a retracted parent (an
+  addendum would imply it still stands), and an addendum to an addendum (a
+  chain would have to be walked to know what a note says).
+- `clinical_entries_addendum_reason_check`, symmetric: a reason without a
+  parent is as wrong as a parent without a reason.
+- The lifecycle finally reaches Dart. Phase 0 added the columns and no model
+  fields, so `ClinicalEntry` did not know a note could be signed.
+  `ClinicalNoteStatus` and eleven fields are read from the row and written
+  back in none of them — `_clinicalEntryServerOwnedKeys` keeps them out of the
+  written row while keeping them out of the payload, which is what an
+  unlisted key falls into.
+- `signClinicalNote`, `cosignClinicalNote`, `markNoteEnteredInError` and
+  `addNoteAddendum` across all three service implementations. The mock
+  reproduces every server refusal, because a mock that accepts what the
+  database rejects teaches the UI the wrong lesson.
+
+Still to do in Phase 4: the chart rendering of parent-plus-addenda, copy-forward
+with the §9 exclusion list, and the cosign queue.
+
+- The chart rendering of parent and addenda.
 - Copy-forward with the exclusion list (§9).
 - Cosign queue via `notification_service`, driven by
   `clinical_note_types.requires_cosign`.

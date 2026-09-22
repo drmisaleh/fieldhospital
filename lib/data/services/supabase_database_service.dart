@@ -291,10 +291,24 @@ class SupabaseDatabaseService implements DatabaseService {
   // payload fields into one `payload jsonb` column tagged by `type`.
   // ===========================================================================
 
+  // Every top-level key of ClinicalEntry.toMap(). What is NOT in this list
+  // falls through to the payload column, so a field added to the model and
+  // forgotten here would be silently buried inside the note body.
   static const List<String> _clinicalEntryCommonKeys = [
     'id', 'encounterId', 'patientId', 'type', 'authorId', 'authorName',
     'authorRole', 'authorDepartment', 'createdAt', 'updatedAt', 'version',
     'previousVersionId',
+    ..._clinicalEntryServerOwnedKeys,
+  ];
+
+  // Read from the row, never written back to it. The lifecycle belongs to
+  // sign_clinical_note() and its two siblings; guard_clinical_entry_write()
+  // raises on any other path, so sending these would at best be pointless and
+  // at worst refuse an otherwise valid save on stale client state.
+  static const List<String> _clinicalEntryServerOwnedKeys = [
+    'status', 'authorProfileId', 'signedBy', 'signedById', 'signedAt',
+    'cosignedBy', 'cosignedById', 'cosignedAt', 'errorReason',
+    'parentNoteId', 'addendumReason', 'createdFromId',
   ];
 
   static Map<String, dynamic> _clinicalEntryToRow(ClinicalEntry entry) {
@@ -319,6 +333,7 @@ class SupabaseDatabaseService implements DatabaseService {
       'previous_version_id': entry.previousVersionId,
       'payload': payload,
     };
+    // Deliberately absent: every key in _clinicalEntryServerOwnedKeys.
   }
 
   static ClinicalEntry _clinicalEntryFromRow(Map<String, dynamic> row) {
@@ -336,6 +351,18 @@ class SupabaseDatabaseService implements DatabaseService {
       'updatedAt': row['updated_at'],
       'version': row['version'],
       'previousVersionId': row['previous_version_id'],
+      'status': row['status'],
+      'authorProfileId': row['author_profile_id'],
+      'signedBy': row['signed_by'],
+      'signedById': row['signed_by_id'],
+      'signedAt': row['signed_at'],
+      'cosignedBy': row['cosigned_by'],
+      'cosignedById': row['cosigned_by_id'],
+      'cosignedAt': row['cosigned_at'],
+      'errorReason': row['error_reason'],
+      'parentNoteId': row['parent_note_id'],
+      'addendumReason': row['addendum_reason'],
+      'createdFromId': row['created_from_id'],
       // The payload's original field key equals ClinicalEntryType's .name
       // exactly (verified against clinical_entry.dart), so `type` doubles
       // as the key to restore it under.
@@ -565,6 +592,53 @@ class SupabaseDatabaseService implements DatabaseService {
     } else {
       await _db.from('clinical_entries').insert(_clinicalEntryToRow(entry));
     }
+  }
+
+  // The four lifecycle transitions are RPCs, not updates. The server stamps
+  // the actor from auth.uid() and the time from its own clock — a signature
+  // carrying a tablet's idea of the time is not one, because the order in
+  // which two clinicians signed is evidentiary.
+
+  @override
+  Future<ClinicalEntry> signClinicalNote(String noteId) async {
+    final row = await _db.rpc('sign_clinical_note', params: {'p_note_id': noteId});
+    return _clinicalEntryFromRow(Map<String, dynamic>.from(row as Map));
+  }
+
+  @override
+  Future<ClinicalEntry> cosignClinicalNote(String noteId) async {
+    final row = await _db.rpc('cosign_clinical_note', params: {'p_note_id': noteId});
+    return _clinicalEntryFromRow(Map<String, dynamic>.from(row as Map));
+  }
+
+  @override
+  Future<ClinicalEntry> markNoteEnteredInError(
+      String noteId, String reason) async {
+    final row = await _db.rpc('mark_note_entered_in_error',
+        params: {'p_note_id': noteId, 'p_reason': reason});
+    return _clinicalEntryFromRow(Map<String, dynamic>.from(row as Map));
+  }
+
+  @override
+  Future<ClinicalEntry> addNoteAddendum({
+    required String parentNoteId,
+    required String reason,
+    ClinicalEntry? content,
+  }) async {
+    // Only the payload travels: the child's identity, author and status are
+    // the server's to decide, and add_note_addendum takes them from the parent
+    // and from auth.uid().
+    final payload = content == null
+        ? <String, dynamic>{}
+        : (_clinicalEntryToRow(content)['payload'] as Map<String, dynamic>? ??
+            <String, dynamic>{});
+
+    final row = await _db.rpc('add_note_addendum', params: {
+      'p_parent_id': parentNoteId,
+      'p_reason': reason,
+      'p_payload': payload,
+    });
+    return _clinicalEntryFromRow(Map<String, dynamic>.from(row as Map));
   }
 
   @override

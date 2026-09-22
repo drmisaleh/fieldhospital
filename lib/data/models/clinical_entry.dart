@@ -5,6 +5,65 @@ import '../../app/utils/app_datetime_utils.dart';
 
 export 'diagnosis_model.dart' show DiagnosisPriority;
 
+/// Where a note is in its lifecycle. Mirrors the `status` column and its check
+/// constraint, added in 20260923200000.
+///
+/// The transitions are not the client's to make: `sign_clinical_note()`,
+/// `cosign_clinical_note()` and `mark_note_entered_in_error()` are the only
+/// things that move a note between these, and a trigger refuses any other
+/// path. Treat every field on this side as read-only.
+///
+/// There is no `amended` state on purpose. An addendum is a separate note
+/// pointing at its parent, and the parent stays `signed` — a status that
+/// changed when a child was added would make the parent mutable again, which
+/// is the thing being prevented.
+enum ClinicalNoteStatus {
+  draft,
+  signed,
+  enteredInError;
+
+  static ClinicalNoteStatus fromString(Object? value) {
+    switch (value?.toString()) {
+      case 'signed':
+        return ClinicalNoteStatus.signed;
+      case 'entered_in_error':
+        return ClinicalNoteStatus.enteredInError;
+      default:
+        return ClinicalNoteStatus.draft;
+    }
+  }
+
+  /// The value the database holds.
+  String get code {
+    switch (this) {
+      case ClinicalNoteStatus.draft:
+        return 'draft';
+      case ClinicalNoteStatus.signed:
+        return 'signed';
+      case ClinicalNoteStatus.enteredInError:
+        return 'entered_in_error';
+    }
+  }
+
+  String get displayName {
+    switch (this) {
+      case ClinicalNoteStatus.draft:
+        return 'Draft';
+      case ClinicalNoteStatus.signed:
+        return 'Signed';
+      case ClinicalNoteStatus.enteredInError:
+        return 'Entered in error';
+    }
+  }
+
+  /// A draft is the only thing anybody may edit, and only its own author.
+  bool get isEditable => this == ClinicalNoteStatus.draft;
+
+  /// Retracted notes are struck through on the chart and left out of clinical
+  /// summaries. They are never deleted.
+  bool get isRetracted => this == ClinicalNoteStatus.enteredInError;
+}
+
 enum ClinicalEntryType {
   initialAssessment,
   fullHxEx,
@@ -767,6 +826,33 @@ class ClinicalEntry {
   final int version;
   final String? previousVersionId;
 
+  // --- Lifecycle, all server-owned -----------------------------------------
+  // Read from the row; never written back. sign_clinical_note() and its two
+  // siblings are the only writers, and guard_clinical_entry_write() raises on
+  // any other path — so a client that sent these would at best be ignored and
+  // at worst be refused.
+  final ClinicalNoteStatus status;
+  final String? authorProfileId;
+  final String? signedBy;
+  final String? signedById;
+  final DateTime? signedAt;
+  final String? cosignedBy;
+  final String? cosignedById;
+  final DateTime? cosignedAt;
+  final String? errorReason;
+
+  /// Set on an addendum, naming the signed note it appends to. The parent is
+  /// never modified by its addenda.
+  final String? parentNoteId;
+
+  /// Why this addendum was written. Null on a note that is not one.
+  final String? addendumReason;
+
+  /// The note this was copied forward from, if it was.
+  final String? createdFromId;
+
+  bool get isAddendum => parentNoteId != null;
+
   // Specific Payloads (one is present depending on type)
   final InitialAssessmentData? initialAssessment;
   final FullHxExData? fullHxEx;
@@ -799,6 +885,18 @@ class ClinicalEntry {
     this.updatedAt,
     this.version = 1,
     this.previousVersionId,
+    this.status = ClinicalNoteStatus.draft,
+    this.authorProfileId,
+    this.signedBy,
+    this.signedById,
+    this.signedAt,
+    this.cosignedBy,
+    this.cosignedById,
+    this.cosignedAt,
+    this.errorReason,
+    this.parentNoteId,
+    this.addendumReason,
+    this.createdFromId,
     this.initialAssessment,
     this.fullHxEx,
     this.diagnosis,
@@ -822,6 +920,18 @@ class ClinicalEntry {
     DateTime? updatedAt,
     int? version,
     String? previousVersionId,
+    ClinicalNoteStatus? status,
+    String? authorProfileId,
+    String? signedBy,
+    String? signedById,
+    DateTime? signedAt,
+    String? cosignedBy,
+    String? cosignedById,
+    DateTime? cosignedAt,
+    String? errorReason,
+    String? parentNoteId,
+    String? addendumReason,
+    String? createdFromId,
     InitialAssessmentData? initialAssessment,
     FullHxExData? fullHxEx,
     DiagnosisData? diagnosis,
@@ -844,6 +954,18 @@ class ClinicalEntry {
       updatedAt: updatedAt ?? this.updatedAt,
       version: version ?? this.version,
       previousVersionId: previousVersionId ?? this.previousVersionId,
+      status: status ?? this.status,
+      authorProfileId: authorProfileId ?? this.authorProfileId,
+      signedBy: signedBy ?? this.signedBy,
+      signedById: signedById ?? this.signedById,
+      signedAt: signedAt ?? this.signedAt,
+      cosignedBy: cosignedBy ?? this.cosignedBy,
+      cosignedById: cosignedById ?? this.cosignedById,
+      cosignedAt: cosignedAt ?? this.cosignedAt,
+      errorReason: errorReason ?? this.errorReason,
+      parentNoteId: parentNoteId ?? this.parentNoteId,
+      addendumReason: addendumReason ?? this.addendumReason,
+      createdFromId: createdFromId ?? this.createdFromId,
       initialAssessment: initialAssessment ?? this.initialAssessment,
       fullHxEx: fullHxEx ?? this.fullHxEx,
       diagnosis: diagnosis ?? this.diagnosis,
@@ -869,6 +991,18 @@ class ClinicalEntry {
       'updatedAt': AppDateTimeUtils.toUtcIso(updatedAt),
       'version': version,
       'previousVersionId': previousVersionId,
+      'status': status.code,
+      'authorProfileId': authorProfileId,
+      'signedBy': signedBy,
+      'signedById': signedById,
+      'signedAt': AppDateTimeUtils.toUtcIso(signedAt),
+      'cosignedBy': cosignedBy,
+      'cosignedById': cosignedById,
+      'cosignedAt': AppDateTimeUtils.toUtcIso(cosignedAt),
+      'errorReason': errorReason,
+      'parentNoteId': parentNoteId,
+      'addendumReason': addendumReason,
+      'createdFromId': createdFromId,
       'initialAssessment': initialAssessment?.toMap(),
       'fullHxEx': fullHxEx?.toMap(),
       'diagnosis': diagnosis?.toMap(),
@@ -896,6 +1030,18 @@ class ClinicalEntry {
       updatedAt: AppDateTimeUtils.parseToLocal(map['updatedAt']),
       version: map['version'] ?? 1,
       previousVersionId: map['previousVersionId'],
+      status: ClinicalNoteStatus.fromString(map['status']),
+      authorProfileId: map['authorProfileId'],
+      signedBy: map['signedBy'],
+      signedById: map['signedById'],
+      signedAt: AppDateTimeUtils.parseToLocal(map['signedAt']),
+      cosignedBy: map['cosignedBy'],
+      cosignedById: map['cosignedById'],
+      cosignedAt: AppDateTimeUtils.parseToLocal(map['cosignedAt']),
+      errorReason: map['errorReason'],
+      parentNoteId: map['parentNoteId'],
+      addendumReason: map['addendumReason'],
+      createdFromId: map['createdFromId'],
       initialAssessment: map['initialAssessment'] != null
           ? InitialAssessmentData.fromMap(Map<String, dynamic>.from(map['initialAssessment']))
           : null,

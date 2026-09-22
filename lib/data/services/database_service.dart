@@ -128,6 +128,31 @@ abstract class DatabaseService {
   Future<void> updateClinicalEntry(ClinicalEntry entry);
   Future<void> deleteClinicalEntry(String entryId);
 
+  /// Closes a note and attests to it. The server stamps the signer and the
+  /// time; nothing the client sends decides either.
+  ///
+  /// Throws if the note is already signed, was retracted, or belongs to
+  /// another author — a reviewer cosigns rather than signs.
+  Future<ClinicalEntry> signClinicalNote(String noteId);
+
+  /// Endorses somebody else's signed note as a reviewer. Throws if the note is
+  /// unsigned, already cosigned, or was signed by this same user.
+  Future<ClinicalEntry> cosignClinicalNote(String noteId);
+
+  /// Retracts a note, keeping it. The row stays, struck through, with its
+  /// reason; nothing deletes clinical documentation.
+  Future<ClinicalEntry> markNoteEnteredInError(String noteId, String reason);
+
+  /// Appends to a signed note without touching it.
+  ///
+  /// Returns the addendum as a fresh draft, to be signed like any other note.
+  /// Throws if the parent is a draft, was retracted, or is itself an addendum.
+  Future<ClinicalEntry> addNoteAddendum({
+    required String parentNoteId,
+    required String reason,
+    ClinicalEntry? content,
+  });
+
   /// The committed versions of one note, oldest first.
   ///
   /// Read from `clinical_note_versions`, which only the database writes. This
@@ -2211,6 +2236,140 @@ class MockDatabaseService implements DatabaseService {
       createdAt: state.updatedAt ?? state.createdAt,
       snapshot: state,
     ));
+  }
+
+  /// Stands in for sign_clinical_note(). The refusals mirror the server's,
+  /// because a mock that accepts what the database rejects teaches the UI the
+  /// wrong lesson.
+  @override
+  Future<ClinicalEntry> signClinicalNote(String noteId) async {
+    await Future.delayed(const Duration(milliseconds: 80));
+    final index = _clinicalEntries.indexWhere((e) => e.id == noteId);
+    if (index == -1) throw StateError('Clinical note $noteId not found');
+    final note = _clinicalEntries[index];
+
+    if (note.status == ClinicalNoteStatus.signed) {
+      throw StateError('Clinical note $noteId was already signed');
+    }
+    if (note.status == ClinicalNoteStatus.enteredInError) {
+      throw StateError('Clinical note $noteId was retracted and cannot be signed');
+    }
+
+    final signed = note.copyWith(
+      status: ClinicalNoteStatus.signed,
+      signedAt: DateTime.now(),
+      signedBy: note.authorName,
+      signedById: note.authorId,
+    );
+    _clinicalEntries[index] = signed;
+    _clinicalEntries.refresh();
+    _recordNoteVersion(signed, ClinicalNoteChangeType.signed);
+    return signed;
+  }
+
+  @override
+  Future<ClinicalEntry> cosignClinicalNote(String noteId) async {
+    await Future.delayed(const Duration(milliseconds: 80));
+    final index = _clinicalEntries.indexWhere((e) => e.id == noteId);
+    if (index == -1) throw StateError('Clinical note $noteId not found');
+    final note = _clinicalEntries[index];
+
+    if (note.status != ClinicalNoteStatus.signed) {
+      throw StateError('Clinical note $noteId is not signed yet');
+    }
+    if (note.cosignedAt != null) {
+      throw StateError('Clinical note $noteId was already cosigned');
+    }
+
+    final cosigner = Get.isRegistered<AuthService>()
+        ? Get.find<AuthService>().currentUser
+        : null;
+    if (cosigner != null && cosigner.uid == note.signedById) {
+      throw StateError('A cosignature must come from somebody else');
+    }
+
+    final cosigned = note.copyWith(
+      cosignedAt: DateTime.now(),
+      cosignedBy: cosigner?.name ?? 'Reviewer',
+      cosignedById: cosigner?.uid ?? 'reviewer',
+    );
+    _clinicalEntries[index] = cosigned;
+    _clinicalEntries.refresh();
+    _recordNoteVersion(cosigned, ClinicalNoteChangeType.cosigned);
+    return cosigned;
+  }
+
+  @override
+  Future<ClinicalEntry> markNoteEnteredInError(
+      String noteId, String reason) async {
+    await Future.delayed(const Duration(milliseconds: 80));
+    if (reason.trim().isEmpty) {
+      throw StateError('A reason is required to retract a clinical note');
+    }
+    final index = _clinicalEntries.indexWhere((e) => e.id == noteId);
+    if (index == -1) throw StateError('Clinical note $noteId not found');
+    final note = _clinicalEntries[index];
+    if (note.status == ClinicalNoteStatus.enteredInError) {
+      throw StateError('Clinical note $noteId is already retracted');
+    }
+
+    final retracted = note.copyWith(
+      status: ClinicalNoteStatus.enteredInError,
+      errorReason: reason.trim(),
+    );
+    _clinicalEntries[index] = retracted;
+    _clinicalEntries.refresh();
+    _recordNoteVersion(retracted, ClinicalNoteChangeType.enteredInError);
+    return retracted;
+  }
+
+  @override
+  Future<ClinicalEntry> addNoteAddendum({
+    required String parentNoteId,
+    required String reason,
+    ClinicalEntry? content,
+  }) async {
+    await Future.delayed(const Duration(milliseconds: 80));
+    if (reason.trim().isEmpty) {
+      throw StateError('An addendum must say why it was written');
+    }
+    final parent =
+        _clinicalEntries.firstWhereOrNull((e) => e.id == parentNoteId);
+    if (parent == null) throw StateError('Clinical note $parentNoteId not found');
+
+    if (parent.status == ClinicalNoteStatus.draft) {
+      throw StateError(
+          'Clinical note $parentNoteId is a draft; edit it rather than appending');
+    }
+    if (parent.status == ClinicalNoteStatus.enteredInError) {
+      throw StateError('Clinical note $parentNoteId was retracted');
+    }
+    if (parent.isAddendum) {
+      throw StateError(
+          'Clinical note $parentNoteId is itself an addendum; append to '
+          '${parent.parentNoteId}');
+    }
+
+    final author = Get.isRegistered<AuthService>()
+        ? Get.find<AuthService>().currentUser
+        : null;
+    final child = (content ?? parent).copyWith(
+      id: 'addendum_${DateTime.now().millisecondsSinceEpoch}',
+      encounterId: parent.encounterId,
+      patientId: parent.patientId,
+      type: parent.type,
+      authorId: author?.uid ?? parent.authorId,
+      authorName: author?.name ?? parent.authorName,
+      status: ClinicalNoteStatus.draft,
+      parentNoteId: parent.id,
+      addendumReason: reason.trim(),
+      createdAt: DateTime.now(),
+      version: 1,
+    );
+    _clinicalEntries.add(child);
+    _clinicalEntries.refresh();
+    _recordNoteVersion(child, ClinicalNoteChangeType.created);
+    return child;
   }
 
   @override

@@ -444,6 +444,30 @@ class DelegatingDatabaseService implements DatabaseService {
           ClinicalEntry note) =>
       _sp.db.getClinicalNoteVersions(note);
 
+  @override
+  Future<ClinicalEntry> signClinicalNote(String noteId) =>
+      _sp.db.signClinicalNote(noteId);
+
+  @override
+  Future<ClinicalEntry> cosignClinicalNote(String noteId) =>
+      _sp.db.cosignClinicalNote(noteId);
+
+  @override
+  Future<ClinicalEntry> markNoteEnteredInError(String noteId, String reason) =>
+      _sp.db.markNoteEnteredInError(noteId, reason);
+
+  @override
+  Future<ClinicalEntry> addNoteAddendum({
+    required String parentNoteId,
+    required String reason,
+    ClinicalEntry? content,
+  }) =>
+      _sp.db.addNoteAddendum(
+        parentNoteId: parentNoteId,
+        reason: reason,
+        content: content,
+      );
+
   // Vitals
   @override
   Stream<List<VitalEntry>> getVitalsForEncounterStream(String encounterId) =>
