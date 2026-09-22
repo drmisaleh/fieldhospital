@@ -14,6 +14,7 @@ import '../models/delivery_record.dart';
 import '../models/antenatal_visit.dart';
 import '../models/er_room.dart';
 import '../models/clinical_entry.dart';
+import '../models/clinical_note_version.dart';
 import '../models/diagnosis_model.dart' hide DiagnosisPriority;
 import '../models/clinical_plan_model.dart';
 import '../models/clinical_action_models.dart';
@@ -126,6 +127,14 @@ abstract class DatabaseService {
   Future<String> addClinicalEntry(ClinicalEntry entry);
   Future<void> updateClinicalEntry(ClinicalEntry entry);
   Future<void> deleteClinicalEntry(String entryId);
+
+  /// The committed versions of one note, oldest first.
+  ///
+  /// Read from `clinical_note_versions`, which only the database writes. This
+  /// replaced `ClinicalEntry.editHistory`, an array the client assembled and
+  /// sent back — so a caller can no longer be handed a history that was
+  /// composed rather than recorded.
+  Future<List<ClinicalNoteVersion>> getClinicalNoteVersions(ClinicalEntry note);
 
   // Vitals
   Stream<List<VitalEntry>> getVitalsForEncounterStream(String encounterId);
@@ -2173,18 +2182,56 @@ class MockDatabaseService implements DatabaseService {
     final index = _clinicalEntries.indexWhere((e) => e.id == entry.id);
     if (index != -1) {
       final existing = _clinicalEntries[index];
-      final historySnapshot = existing.copyWith(editHistory: []);
-      final updatedHistory = [...existing.editHistory, historySnapshot];
-
       final newVersionEntry = entry.copyWith(
         version: existing.version + 1,
         previousVersionId: existing.id,
         updatedAt: DateTime.now(),
-        editHistory: updatedHistory,
       );
       _clinicalEntries[index] = newVersionEntry;
       _clinicalEntries.refresh();
+      // Stands in for snapshot_clinical_entry_version(), which is what writes
+      // a version against Supabase. Recording the state being replaced keeps
+      // the mock's history the same shape the trigger produces.
+      _recordNoteVersion(existing, ClinicalNoteChangeType.edited);
     }
+  }
+
+  /// Mirror of the server trigger, for the in-memory service.
+  final Map<String, List<ClinicalNoteVersion>> _noteVersions = {};
+
+  void _recordNoteVersion(ClinicalEntry state, ClinicalNoteChangeType change) {
+    final trail = _noteVersions.putIfAbsent(state.id, () => []);
+    trail.add(ClinicalNoteVersion(
+      id: 'ver_${state.id}_${trail.length + 1}',
+      noteId: state.id,
+      versionNumber: trail.length + 1,
+      changeType: change,
+      createdBy: state.authorName,
+      createdById: state.authorId,
+      createdAt: state.updatedAt ?? state.createdAt,
+      snapshot: state,
+    ));
+  }
+
+  @override
+  Future<List<ClinicalNoteVersion>> getClinicalNoteVersions(
+      ClinicalEntry note) async {
+    await Future.delayed(const Duration(milliseconds: 50));
+    final trail = [...?_noteVersions[note.id]];
+    // The live row is the newest version; the server holds one for it too.
+    trail.add(ClinicalNoteVersion(
+      id: 'ver_${note.id}_current',
+      noteId: note.id,
+      versionNumber: trail.length + 1,
+      changeType: trail.isEmpty
+          ? ClinicalNoteChangeType.created
+          : ClinicalNoteChangeType.edited,
+      createdBy: note.authorName,
+      createdById: note.authorId,
+      createdAt: note.updatedAt ?? note.createdAt,
+      snapshot: note,
+    ));
+    return trail;
   }
 
   @override

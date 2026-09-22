@@ -11,6 +11,7 @@ import '../models/anthropometric_measurement.dart';
 import '../models/clinical_action_models.dart';
 import '../models/surgical_dossier_models.dart';
 import '../models/clinical_entry.dart';
+import '../models/clinical_note_version.dart';
 import '../models/clinical_plan_model.dart';
 import '../models/clinical_value_interpretation.dart';
 import '../models/clinical_service.dart';
@@ -76,7 +77,7 @@ class SupabaseDatabaseService implements DatabaseService {
   // ===========================================================================
   // Generic camelCase (Dart model) <-> snake_case (Postgres column) row
   // translation. Top-level keys only — JSONB column *values* (schedule,
-  // course, payload, details, history, editHistory, metadata, changes) pass
+  // course, payload, details, history, metadata, changes) pass
   // through completely untouched, keeping whatever internal shape the owning
   // Dart model's own toMap()/fromMap() already expects.
   // ===========================================================================
@@ -293,7 +294,7 @@ class SupabaseDatabaseService implements DatabaseService {
   static const List<String> _clinicalEntryCommonKeys = [
     'id', 'encounterId', 'patientId', 'type', 'authorId', 'authorName',
     'authorRole', 'authorDepartment', 'createdAt', 'updatedAt', 'version',
-    'previousVersionId', 'editHistory',
+    'previousVersionId',
   ];
 
   static Map<String, dynamic> _clinicalEntryToRow(ClinicalEntry entry) {
@@ -316,7 +317,6 @@ class SupabaseDatabaseService implements DatabaseService {
       'updated_at': AppDateTimeUtils.toUtcIso(entry.updatedAt),
       'version': entry.version,
       'previous_version_id': entry.previousVersionId,
-      'edit_history': entry.editHistory.map((e) => e.toMap()).toList(),
       'payload': payload,
     };
   }
@@ -336,7 +336,6 @@ class SupabaseDatabaseService implements DatabaseService {
       'updatedAt': row['updated_at'],
       'version': row['version'],
       'previousVersionId': row['previous_version_id'],
-      'editHistory': row['edit_history'],
       // The payload's original field key equals ClinicalEntryType's .name
       // exactly (verified against clinical_entry.dart), so `type` doubles
       // as the key to restore it under.
@@ -542,17 +541,22 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Future<void> updateClinicalEntry(ClinicalEntry entry) async {
-    final existingRow =
-        await _db.from('clinical_entries').select().eq('id', entry.id).maybeSingle();
+    // The version snapshot is no longer assembled here. 20260923300000 moved
+    // it into snapshot_clinical_entry_version(), which writes it from the row
+    // the database committed — so what a client sends can no longer decide
+    // what the history says. The read-back survives only to carry the version
+    // counter forward, which is display state on the note itself.
+    final existingRow = await _db
+        .from('clinical_entries')
+        .select('version')
+        .eq('id', entry.id)
+        .maybeSingle();
+
     if (existingRow != null) {
-      final existing = _clinicalEntryFromRow(existingRow);
-      final historySnapshot = existing.copyWith(editHistory: []);
-      final updatedHistory = [...existing.editHistory, historySnapshot];
       final newVersionEntry = entry.copyWith(
-        version: existing.version + 1,
-        previousVersionId: existing.id,
+        version: ((existingRow['version'] as num?)?.toInt() ?? 1) + 1,
+        previousVersionId: entry.id,
         updatedAt: DateTime.now(),
-        editHistory: updatedHistory,
       );
       await _db
           .from('clinical_entries')
@@ -561,6 +565,23 @@ class SupabaseDatabaseService implements DatabaseService {
     } else {
       await _db.from('clinical_entries').insert(_clinicalEntryToRow(entry));
     }
+  }
+
+  @override
+  Future<List<ClinicalNoteVersion>> getClinicalNoteVersions(
+      ClinicalEntry note) async {
+    final rows = await _db
+        .from('clinical_note_versions')
+        .select()
+        .eq('note_id', note.id)
+        .order('version_number');
+
+    return (rows as List)
+        .map((row) => ClinicalNoteVersion.fromRow(
+              Map<String, dynamic>.from(row as Map),
+              parent: note,
+            ))
+        .toList();
   }
 
   @override

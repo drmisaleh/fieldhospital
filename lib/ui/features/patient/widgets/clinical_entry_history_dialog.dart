@@ -1,23 +1,51 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:get/get.dart';
 import '../../../../data/models/clinical_entry.dart';
+import '../../../../data/models/clinical_note_version.dart';
+import '../../../../data/services/database_service.dart';
 
 class ClinicalEntryHistoryDialog extends StatelessWidget {
   final ClinicalEntry entry;
 
+  /// The note's committed versions, oldest first, as
+  /// `clinical_note_versions` recorded them. Empty when the trail could not
+  /// be read — see [show].
+  final List<ClinicalNoteVersion> versions;
+
   const ClinicalEntryHistoryDialog({
     super.key,
     required this.entry,
+    this.versions = const [],
   });
 
+  /// Reads the version trail, then opens the dialog.
+  ///
+  /// The history used to travel on the note itself, as
+  /// `ClinicalEntry.editHistory`. 20260923300000 moved it to a table only the
+  /// database writes, so it has to be fetched — which also means it can fail.
+  /// A failure opens the dialog on the live version alone rather than not
+  /// opening it: a clinician asking what a note says now is better served by
+  /// an answer with a caveat than by a dialog that does not appear.
   static Future<void> show({
     required BuildContext context,
     required ClinicalEntry entry,
   }) async {
+    var versions = <ClinicalNoteVersion>[];
+    if (Get.isRegistered<DatabaseService>()) {
+      try {
+        versions =
+            await Get.find<DatabaseService>().getClinicalNoteVersions(entry);
+      } catch (_) {
+        versions = const [];
+      }
+    }
+    if (!context.mounted) return;
     return showDialog(
       context: context,
-      builder: (context) => ClinicalEntryHistoryDialog(entry: entry),
+      builder: (context) =>
+          ClinicalEntryHistoryDialog(entry: entry, versions: versions),
     );
   }
 
@@ -26,8 +54,12 @@ class ClinicalEntryHistoryDialog extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final DateFormat formatter = DateFormat('MMM dd, yyyy • HH:mm');
 
-    // Combine editHistory and current active version in order
-    final allVersions = [...entry.editHistory, entry];
+    // Each version rebuilds the note as it stood, so the snapshots render
+    // with the same widgets the live note does. An unreadable trail falls
+    // back to the live note alone.
+    final allVersions = versions.isEmpty
+        ? [entry]
+        : versions.map((v) => v.snapshot).toList();
 
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),

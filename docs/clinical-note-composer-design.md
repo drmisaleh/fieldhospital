@@ -1,8 +1,9 @@
 # Clinical Note Composer — Design & Plan
 
 Status: Phase 0 implemented 2026-09-22 in
-`20260923200000_clinical_note_lifecycle.sql`; Phases 1-5 proposed. §16 records
-the two decisions still open, and §13 is the order the work lands in.
+`20260923200000_clinical_note_lifecycle.sql`; Phase 1a in
+`20260923300000_clinical_note_versions.sql`. Phase 1b onward proposed. §16
+records the two decisions still open, and §13 is the order the work lands in.
 
 Phase 0 shipped one thing this document did not originally call for: a
 BEFORE UPDATE guard trigger. RLS alone cannot carry the promise that a signed
@@ -464,16 +465,47 @@ Ships alone, before any UI work.
   the lifecycle holds against `security definer` writers that bypass RLS.
 - Add the new permissions to `app_permissions.dart` and the roles matrix.
 
-### Phase 1 — Provenance (`2026xxxx_clinical_note_versions_and_types.sql`)
+### Phase 1 — Provenance
+
+Split in two, because the versions work forces Dart changes and the note-type
+work does not.
+
+**Phase 1a — versions** (`20260923300000_clinical_note_versions.sql`), done:
 
 - `clinical_note_versions`; unnest `edit_history` into it; drop the column.
-- Add `clinical_note_versions` to `merge_mci_patient`, and the
-  `read_sensitive_note` select policy from §6.
+- `snapshot_clinical_entry_version()`, an AFTER trigger. The table carries no
+  insert, update or delete policy, so nothing reachable from the client can
+  write a version.
+- Audit rows for `created` and `edited` (§11); the Phase 0 transitions already
+  write their own, with the retraction reason attached.
+- `ClinicalNoteVersion`, `ClinicalEntry.fromTypedPayload`, and
+  `getClinicalNoteVersions` on the service; the history dialog reads the table
+  rather than the note.
+- The last of the §35 indexes (`type`); the rest landed in Phase 0.
+
+`clinical_note_versions` is **not** added to `merge_mci_patient`, and that
+bullet was a mistake in this document rather than an omission in the build. The
+table is keyed by `note_id` alone and carries no `patient_id`, so it follows
+its note through a merge with nothing to repoint. Denormalising `patient_id`
+would have created exactly the obligation §12 warns about.
+
+One thing Phase 1a had to repair in Phase 0: `guard_clinical_entry_write()`
+named `new.edit_history` among the content columns it refuses to see changed on
+a signed note. plpgsql resolves record fields at run time, so dropping the
+column compiled cleanly and then raised on every later update of a non-draft
+note — including `merge_mci_patient` moving a signed note, the case Phase 0
+went out of its way to preserve. The guard is restated without the term, the
+migration refuses to deploy if any function still names the column, and a test
+sweeps every function body for it. It surfaced only by applying the migration
+to a scratch database and exercising a merge afterwards; nothing in Dart would
+have shown it.
+
+**Phase 1b — configurable note types**, proposed:
+
 - `clinical_note_types`; seed the eight existing codes; migrate
   `clinical_entries.type` from enum to text + FK.
-- Audit triggers into `audit_events` (§11).
-- Indexes on `type`, `author_profile_id`, `status`, and
-  `(encounter_id, created_at desc)`.
+- The `read_sensitive_note` select policy from §6, which needs
+  `clinical_note_types.is_sensitive`.
 - `clinical_note_headers` view for the timeline.
 
 ### Phase 2 — The composer shell

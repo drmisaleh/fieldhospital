@@ -155,7 +155,7 @@ Widget buildEncounterClinicalEntryNode(
                           ),
                         ],
                       ),
-                      if (entry.editHistory.isNotEmpty)
+                      if (entry.version > 1)
                         IconButton(
                           icon: const Icon(LucideIcons.history, size: 16),
                           tooltip: 'View Audit History (v${entry.version})',
@@ -625,7 +625,7 @@ void showEncounterClinicalEntryDetailSheet(
                       ],
                     ),
                   ),
-                  if (entry.editHistory.isNotEmpty)
+                  if (entry.version > 1)
                     IconButton(
                       icon: const Icon(LucideIcons.history, size: 20),
                       tooltip: 'View Audit History (v${entry.version})',

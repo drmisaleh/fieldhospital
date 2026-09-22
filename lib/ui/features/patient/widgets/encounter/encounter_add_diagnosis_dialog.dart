@@ -263,14 +263,12 @@ void showEncounterAddDiagnosisDialog(
                       existingItem.sourceEntry != null &&
                       existingItem.sourceEntryType ==
                           ClinicalEntryType.diagnosis) {
+                    // Neither the version counter nor the history is set
+                    // here any more: updateClinicalEntry bumps the counter,
+                    // and the database records the version itself.
                     final updatedEntry = existingItem.sourceEntry!.copyWith(
                       diagnosis: diagData,
                       updatedAt: DateTime.now(),
-                      version: existingItem.sourceEntry!.version + 1,
-                      editHistory: [
-                        ...existingItem.sourceEntry!.editHistory,
-                        existingItem.sourceEntry!,
-                      ],
                     );
                     Navigator.of(dialogCtx).pop();
                     await patientCtrl.updateClinicalEntry(updatedEntry);

@@ -756,7 +756,6 @@ class ClinicalEntry {
   final DateTime? updatedAt;
   final int version;
   final String? previousVersionId;
-  final List<ClinicalEntry> editHistory;
 
   // Specific Payloads (one is present depending on type)
   final InitialAssessmentData? initialAssessment;
@@ -790,7 +789,6 @@ class ClinicalEntry {
     this.updatedAt,
     this.version = 1,
     this.previousVersionId,
-    this.editHistory = const [],
     this.initialAssessment,
     this.fullHxEx,
     this.diagnosis,
@@ -814,7 +812,6 @@ class ClinicalEntry {
     DateTime? updatedAt,
     int? version,
     String? previousVersionId,
-    List<ClinicalEntry>? editHistory,
     InitialAssessmentData? initialAssessment,
     FullHxExData? fullHxEx,
     DiagnosisData? diagnosis,
@@ -837,7 +834,6 @@ class ClinicalEntry {
       updatedAt: updatedAt ?? this.updatedAt,
       version: version ?? this.version,
       previousVersionId: previousVersionId ?? this.previousVersionId,
-      editHistory: editHistory ?? this.editHistory,
       initialAssessment: initialAssessment ?? this.initialAssessment,
       fullHxEx: fullHxEx ?? this.fullHxEx,
       diagnosis: diagnosis ?? this.diagnosis,
@@ -863,7 +859,6 @@ class ClinicalEntry {
       'updatedAt': AppDateTimeUtils.toUtcIso(updatedAt),
       'version': version,
       'previousVersionId': previousVersionId,
-      'editHistory': editHistory.map((e) => e.toMap()).toList(),
       'initialAssessment': initialAssessment?.toMap(),
       'fullHxEx': fullHxEx?.toMap(),
       'diagnosis': diagnosis?.toMap(),
@@ -891,9 +886,6 @@ class ClinicalEntry {
       updatedAt: AppDateTimeUtils.parseToLocal(map['updatedAt']),
       version: map['version'] ?? 1,
       previousVersionId: map['previousVersionId'],
-      editHistory: (map['editHistory'] as List? ?? [])
-          .map((e) => ClinicalEntry.fromMap(Map<String, dynamic>.from(e)))
-          .toList(),
       initialAssessment: map['initialAssessment'] != null
           ? InitialAssessmentData.fromMap(Map<String, dynamic>.from(map['initialAssessment']))
           : null,
@@ -919,5 +911,41 @@ class ClinicalEntry {
           ? GenericNoteData.fromMap(Map<String, dynamic>.from(map['genericNote']))
           : null,
     );
+  }
+
+  /// Rebuilds a note from a stored payload and its type.
+  ///
+  /// Both `clinical_entries.payload` and `clinical_note_versions.payload` hold
+  /// the one payload object on its own, untagged, because the row's `type`
+  /// already names which of the eight it is — and a type's `.name` is exactly
+  /// the key [fromMap] expects that payload under. That identity is what lets
+  /// a version row, which stores no more than a type and a payload, come back
+  /// as a whole note.
+  ///
+  /// [identity] supplies what a payload cannot carry: the encounter, the
+  /// patient and the authorship recorded on the note itself. [occurredAt] and
+  /// [version] belong to the version being rebuilt, not to the live note.
+  factory ClinicalEntry.fromTypedPayload({
+    required ClinicalEntryType type,
+    required Object? payload,
+    required ClinicalEntry identity,
+    required int version,
+    required DateTime occurredAt,
+    String? authorName,
+  }) {
+    return ClinicalEntry.fromMap({
+      'id': identity.id,
+      'encounterId': identity.encounterId,
+      'patientId': identity.patientId,
+      'type': type.name,
+      'authorId': identity.authorId,
+      'authorName': authorName ?? identity.authorName,
+      'authorRole': identity.authorRole,
+      'authorDepartment': identity.authorDepartment,
+      'createdAt': occurredAt.toIso8601String(),
+      'updatedAt': occurredAt.toIso8601String(),
+      'version': version,
+      if (payload is Map) type.name: Map<String, dynamic>.from(payload),
+    }, docId: identity.id);
   }
 }

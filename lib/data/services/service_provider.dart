@@ -26,6 +26,7 @@ import '../models/delivery_record.dart';
 import '../models/antenatal_visit.dart';
 import '../models/er_room.dart';
 import '../models/clinical_entry.dart';
+import '../models/clinical_note_version.dart';
 import '../models/diagnosis_model.dart' hide DiagnosisPriority;
 import '../models/clinical_plan_model.dart';
 import '../models/clinical_action_models.dart';
@@ -437,6 +438,11 @@ class DelegatingDatabaseService implements DatabaseService {
   @override
   Future<void> deleteClinicalEntry(String entryId) =>
       _sp.db.deleteClinicalEntry(entryId);
+
+  @override
+  Future<List<ClinicalNoteVersion>> getClinicalNoteVersions(
+          ClinicalEntry note) =>
+      _sp.db.getClinicalNoteVersions(note);
 
   // Vitals
   @override
