@@ -50,6 +50,7 @@ import '../models/physio_goal.dart';
 import '../models/mhpss_episode.dart';
 import '../models/mhpss_session.dart';
 import '../models/mhpss_safety_plan.dart';
+import '../models/mhpss_session_note.dart';
 import '../models/blood_unit.dart';
 import '../models/blood_compatibility.dart';
 import '../models/blood_donor.dart';
@@ -1358,6 +1359,20 @@ class DelegatingDatabaseService implements DatabaseService {
   @override
   Future<void> updateMhpssSafetyPlan(MhpssSafetyPlan plan) =>
       _sp.db.updateMhpssSafetyPlan(plan);
+  @override
+  Future<String> recordMhpssContact({
+    required MhpssSession contact,
+    MhpssSessionNote? note,
+  }) =>
+      _sp.db.recordMhpssContact(contact: contact, note: note);
+  @override
+  Future<MhpssSessionNote> readMhpssNote(String noteId,
+          {String context = 'chart'}) =>
+      _sp.db.readMhpssNote(noteId, context: context);
+  @override
+  Future<MhpssSessionNote> readMhpssNoteForContact(String sessionId,
+          {String context = 'chart'}) =>
+      _sp.db.readMhpssNoteForContact(sessionId, context: context);
 
   @override
   Future<void> updateActionStatus({

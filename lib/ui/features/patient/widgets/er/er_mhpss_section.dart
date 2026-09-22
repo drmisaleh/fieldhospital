@@ -79,19 +79,25 @@ class _ErMhpssSectionState extends State<ErMhpssSection> {
               createdAt: now,
             ));
 
-      await ctrl.patientRepo.addMhpssSession(MhpssSession(
-        id: '',
-        episodeId: episodeId,
-        patientId: widget.patient.id,
-        encounterId: widget.encounter.id,
-        contactAt: now,
-        contactType: MhpssContactType.psychologicalFirstAid,
-        distressLevel: _distress,
-        riskLevel: _risk,
-        riskDomains: _riskDomains.toList(),
-        pfaActions: _pfaActions.toList(),
-        createdAt: now,
-      ));
+      // recordMhpssContact rather than addMhpssSession: one write path for
+      // contacts, so the atomic open-plus-sealed route is the only route and
+      // cannot drift from this one. No note is passed here, and none ever
+      // will be from this surface.
+      await ctrl.patientRepo.recordMhpssContact(
+        contact: MhpssSession(
+          id: '',
+          episodeId: episodeId,
+          patientId: widget.patient.id,
+          encounterId: widget.encounter.id,
+          contactAt: now,
+          contactType: MhpssContactType.psychologicalFirstAid,
+          distressLevel: _distress,
+          riskLevel: _risk,
+          riskDomains: _riskDomains.toList(),
+          pfaActions: _pfaActions.toList(),
+          createdAt: now,
+        ),
+      );
 
       // An existing episode may have been opened at a calmer moment. If this
       // contact found a higher risk, the episode has to carry it — the

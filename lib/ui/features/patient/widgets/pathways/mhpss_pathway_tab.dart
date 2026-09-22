@@ -12,6 +12,7 @@ import '../../../../../data/models/mhpss_catalog.dart';
 import '../../../../../data/models/mhpss_episode.dart';
 import '../../../../../data/models/mhpss_safety_plan.dart';
 import '../../../../../data/models/mhpss_session.dart';
+import '../../../../../data/models/mhpss_session_note.dart';
 import '../../../../../data/models/patient.dart';
 import '../../../../../data/services/database_service.dart';
 import '../../../auth/controllers/auth_controller.dart';
@@ -58,6 +59,15 @@ class _MhpssPathwayTabState extends State<MhpssPathwayTab> {
   List<MhpssSession> _sessions = const [];
   List<MhpssSafetyPlan> _plans = const [];
   Worker? _episodeWorker;
+
+  /// Narratives this user has opened, by contact id.
+  ///
+  /// Nothing is prefetched. Each one is a deliberate act that writes a row to
+  /// mhpss_note_access_log, so opening a file leaves a trace and opening all
+  /// of them leaves several — which is the behaviour an access log exists to
+  /// make visible.
+  final Map<String, MhpssSessionNote> _revealed = {};
+  final Set<String> _revealing = {};
 
   bool get _canRecord => _auth.can(AppPermissions.recordMhpssSession);
 
@@ -121,6 +131,30 @@ class _MhpssPathwayTabState extends State<MhpssPathwayTab> {
       if (p.hasContent) return p;
     }
     return null;
+  }
+
+  Future<void> _reveal(String sessionId) async {
+    if (_revealed.containsKey(sessionId) || _revealing.contains(sessionId)) {
+      return;
+    }
+    setState(() => _revealing.add(sessionId));
+    try {
+      final note = await Get.find<PatientController>()
+          .patientRepo
+          .readMhpssNoteForContact(sessionId);
+      if (!mounted) return;
+      setState(() {
+        _revealed[sessionId] = note;
+        _revealing.remove(sessionId);
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _revealing.remove(sessionId));
+      // The database refuses, not the widget. Saying so plainly beats a
+      // silent no-op that looks like a broken button.
+      AppToast.snackbar('Not available',
+          'This note is restricted to the MHPSS team.');
+    }
   }
 
   Future<void> _startEpisode(PatientController ctrl) async {
@@ -284,6 +318,9 @@ class _MhpssPathwayTabState extends State<MhpssPathwayTab> {
                   sessions: _sessions,
                   format: _dateTime,
                   isMhpssStaff: _isMhpssStaff,
+                  revealed: _revealed,
+                  revealing: _revealing,
+                  onReveal: _reveal,
                 ),
               ],
             ),
@@ -511,11 +548,17 @@ class _ContactLog extends StatelessWidget {
   final List<MhpssSession> sessions;
   final DateFormat format;
   final bool isMhpssStaff;
+  final Map<String, MhpssSessionNote> revealed;
+  final Set<String> revealing;
+  final Future<void> Function(String sessionId) onReveal;
 
   const _ContactLog({
     required this.sessions,
     required this.format,
     required this.isMhpssStaff,
+    required this.revealed,
+    required this.revealing,
+    required this.onReveal,
   });
 
   @override
@@ -585,7 +628,12 @@ class _ContactLog extends StatelessWidget {
                     ],
                     if (s.hasSealedNote) ...[
                       const SizedBox(height: 6),
-                      _SealedNotice(isMhpssStaff: isMhpssStaff),
+                      _SealedNotice(
+                        isMhpssStaff: isMhpssStaff,
+                        note: revealed[s.id],
+                        isLoading: revealing.contains(s.id),
+                        onReveal: () => onReveal(s.id),
+                      ),
                     ],
                   ],
                 ),
@@ -602,22 +650,104 @@ class _ContactLog extends StatelessWidget {
 /// cannot ask for it, and cannot tell a complete chart from an incomplete one.
 class _SealedNotice extends StatelessWidget {
   final bool isMhpssStaff;
-  const _SealedNotice({required this.isMhpssStaff});
+  final MhpssSessionNote? note;
+  final bool isLoading;
+  final VoidCallback onReveal;
+
+  const _SealedNotice({
+    required this.isMhpssStaff,
+    required this.note,
+    required this.isLoading,
+    required this.onReveal,
+  });
 
   @override
-  Widget build(BuildContext context) => Row(
+  Widget build(BuildContext context) {
+    const accent = Color(0xFF6366F1);
+    final n = note;
+
+    if (n != null) {
+      return Container(
+        width: double.infinity,
+        margin: const EdgeInsets.only(top: 4),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: accent.withValues(alpha: 0.06),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: accent.withValues(alpha: 0.25)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(LucideIcons.lockOpen, size: 13, color: accent),
+                const SizedBox(width: 5),
+                Text('${n.authorName}\u2019s note',
+                    style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: accent)),
+                if (n.containsProtectionDisclosure) ...[
+                  const SizedBox(width: 8),
+                  const PathwayChip('Protection disclosure',
+                      color: Color(0xFFDC2626),
+                      icon: LucideIcons.triangleAlert),
+                ],
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(n.narrative, style: const TextStyle(fontSize: 13)),
+            if (n.formulation != null) ...[
+              const SizedBox(height: 6),
+              Text(n.formulation!,
+                  style: const TextStyle(
+                      fontSize: 12, fontStyle: FontStyle.italic)),
+            ],
+            if (n.plan != null) ...[
+              const SizedBox(height: 6),
+              Text(n.plan!, style: const TextStyle(fontSize: 12)),
+            ],
+            const SizedBox(height: 6),
+            const Text('This read has been recorded.',
+                style: TextStyle(fontSize: 11, color: Colors.grey)),
+          ],
+        ),
+      );
+    }
+
+    // Not revealed. For everybody else this is where the record ends, and it
+    // says so rather than showing nothing: absence of a note and absence of
+    // permission look identical from here, and a clinician who cannot tell a
+    // complete record from an incomplete one cannot know to ask.
+    if (!isMhpssStaff) {
+      return const Row(
         children: [
-          const Icon(LucideIcons.lock, size: 13, color: Color(0xFF6366F1)),
-          const SizedBox(width: 5),
-          Text(
-            isMhpssStaff
-                ? 'Session note recorded'
-                : 'Session note sealed to the MHPSS team',
-            style: const TextStyle(
-                fontSize: 12,
-                fontStyle: FontStyle.italic,
-                color: Color(0xFF6366F1)),
-          ),
+          Icon(LucideIcons.lock, size: 13, color: accent),
+          SizedBox(width: 5),
+          Text('Session note sealed to the MHPSS team',
+              style: TextStyle(
+                  fontSize: 12,
+                  fontStyle: FontStyle.italic,
+                  color: accent)),
         ],
       );
+    }
+
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: TextButton.icon(
+        onPressed: isLoading ? null : onReveal,
+        icon: Icon(isLoading ? LucideIcons.loader : LucideIcons.lock,
+            size: 13, color: accent),
+        label: Text(
+          isLoading ? 'Opening\u2026' : 'Open the session note',
+          style: const TextStyle(fontSize: 12, color: accent),
+        ),
+        style: TextButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            minimumSize: const Size(0, 30)),
+      ),
+    );
+  }
 }

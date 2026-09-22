@@ -50,6 +50,7 @@ import '../models/physio_goal.dart';
 import '../models/mhpss_episode.dart';
 import '../models/mhpss_session.dart';
 import '../models/mhpss_safety_plan.dart';
+import '../models/mhpss_session_note.dart';
 import '../models/mci_event.dart';
 import '../models/mci_incident.dart';
 import '../models/mci_intake.dart';
@@ -737,6 +738,34 @@ abstract class DatabaseService {
   Stream<List<MhpssSafetyPlan>> getMhpssSafetyPlansStream(String episodeId);
   Future<String> addMhpssSafetyPlan(MhpssSafetyPlan plan);
   Future<void> updateMhpssSafetyPlan(MhpssSafetyPlan plan);
+
+  /// Records a contact, and the narrative of it when there is one, in a
+  /// single transaction. Returns the new contact's id.
+  ///
+  /// One call rather than two inserts: a narrative with no contact behind it,
+  /// or a contact claiming a risk assessment whose note never landed, are
+  /// both states the chart cannot render honestly.
+  Future<String> recordMhpssContact({
+    required MhpssSession contact,
+    MhpssSessionNote? note,
+  });
+
+  /// Reads one sealed narrative, and records that it was read.
+  ///
+  /// Singular and awaited, never a stream. This is the only way the app
+  /// reaches a note: going through the function is what makes the read
+  /// loggable, and fetching many at once is deliberately not easy.
+  ///
+  /// Throws when the caller does not hold read_mhpss_note.
+  Future<MhpssSessionNote> readMhpssNote(String noteId, {String context});
+
+  /// The narrative of one contact, and records that it was read.
+  ///
+  /// What the chart actually calls: it holds the contact it just rendered a
+  /// lock on, and never a note id — there is no listing path to those, which
+  /// is the point.
+  Future<MhpssSessionNote> readMhpssNoteForContact(String sessionId,
+      {String context});
   Future<void> updateActionStatus({
     required String collectionName,
     required String actionId,
@@ -3606,6 +3635,8 @@ class MockDatabaseService implements DatabaseService {
   final RxList<MhpssEpisode> _mhpssEpisodes = <MhpssEpisode>[].obs;
   final RxList<MhpssSession> _mhpssSessions = <MhpssSession>[].obs;
   final RxList<MhpssSafetyPlan> _mhpssSafetyPlans = <MhpssSafetyPlan>[].obs;
+  final List<MhpssSessionNote> _mhpssNotes = <MhpssSessionNote>[];
+  final List<String> mhpssNoteReads = <String>[];
 
   @override
   Stream<List<StomaPathway>> getStomaPathwaysForPatientStream(String patientId) async* {
@@ -6193,6 +6224,67 @@ class MockDatabaseService implements DatabaseService {
   Future<void> updateMhpssSafetyPlan(MhpssSafetyPlan plan) async {
     final idx = _mhpssSafetyPlans.indexWhere((p) => p.id == plan.id);
     if (idx != -1) _mhpssSafetyPlans[idx] = plan;
+  }
+
+  @override
+  Future<String> recordMhpssContact({
+    required MhpssSession contact,
+    MhpssSessionNote? note,
+  }) async {
+    // The database refuses a narrative for a contact whose risk question was
+    // left unanswered. The mock refuses it too, so a test cannot pass here
+    // and fail in the field.
+    if (note != null && !contact.riskWasAssessed) {
+      throw StateError(
+        'Answer the risk question on this contact before recording what was '
+        'said. The seal is around the narrative, not around the danger.',
+      );
+    }
+    final id = contact.id.isEmpty ? _mockId('mhpss_contact') : contact.id;
+    _mhpssSessions.add(contact.copyWith(id: id, hasSealedNote: note != null));
+    if (note != null) {
+      _mhpssNotes.add(MhpssSessionNote(
+        id: _mockId('mhpss_note'),
+        sessionId: id,
+        narrative: note.narrative,
+        formulation: note.formulation,
+        plan: note.plan,
+        containsProtectionDisclosure: note.containsProtectionDisclosure,
+        authorId: note.authorId,
+        authorName: note.authorName,
+        createdAt: DateTime.now(),
+      ));
+    }
+    return id;
+  }
+
+  @override
+  Future<MhpssSessionNote> readMhpssNote(String noteId,
+      {String context = 'chart'}) async {
+    mhpssNoteReads.add(noteId);
+    for (final n in _mhpssNotes) {
+      if (n.id == noteId) return n;
+    }
+    throw StateError('No MHPSS note $noteId exists.');
+  }
+
+  @override
+  Future<MhpssSessionNote> readMhpssNoteForContact(String sessionId,
+      {String context = 'chart'}) async {
+    final note = mhpssNoteForSession(sessionId);
+    if (note == null) {
+      throw StateError('No MHPSS note is recorded for contact $sessionId.');
+    }
+    return readMhpssNote(note.id, context: context);
+  }
+
+  /// The note attached to [sessionId], for tests that need its id. Not part
+  /// of DatabaseService: the app has no bulk path to these on purpose.
+  MhpssSessionNote? mhpssNoteForSession(String sessionId) {
+    for (final n in _mhpssNotes) {
+      if (n.sessionId == sessionId) return n;
+    }
+    return null;
   }
 
   @override

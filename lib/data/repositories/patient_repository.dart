@@ -24,6 +24,7 @@ import '../models/physio_goal.dart';
 import '../models/mhpss_episode.dart';
 import '../models/mhpss_session.dart';
 import '../models/mhpss_safety_plan.dart';
+import '../models/mhpss_session_note.dart';
 import '../models/lab_models.dart';
 
 class PatientRepository {
@@ -162,6 +163,17 @@ class PatientRepository {
       _db.addMhpssSafetyPlan(plan);
   Future<void> updateMhpssSafetyPlan(MhpssSafetyPlan plan) =>
       _db.updateMhpssSafetyPlan(plan);
+  Future<String> recordMhpssContact({
+    required MhpssSession contact,
+    MhpssSessionNote? note,
+  }) =>
+      _db.recordMhpssContact(contact: contact, note: note);
+  Future<MhpssSessionNote> readMhpssNote(String noteId,
+          {String context = 'chart'}) =>
+      _db.readMhpssNote(noteId, context: context);
+  Future<MhpssSessionNote> readMhpssNoteForContact(String sessionId,
+          {String context = 'chart'}) =>
+      _db.readMhpssNoteForContact(sessionId, context: context);
 
   Future<void> deleteEncounter(String encounterId) {
     return _db.deleteEncounter(encounterId);

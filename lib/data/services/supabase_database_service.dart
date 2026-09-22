@@ -47,6 +47,7 @@ import '../models/physio_goal.dart';
 import '../models/mhpss_episode.dart';
 import '../models/mhpss_session.dart';
 import '../models/mhpss_safety_plan.dart';
+import '../models/mhpss_session_note.dart';
 import '../models/blood_unit.dart';
 import '../models/blood_compatibility.dart';
 import '../models/blood_donor.dart';
@@ -3500,6 +3501,42 @@ class SupabaseDatabaseService implements DatabaseService {
         .from('mhpss_safety_plans')
         .update(_toRow(plan.toMap(), drop: {'id'}))
         .eq('id', plan.id);
+  }
+
+  @override
+  Future<String> recordMhpssContact({
+    required MhpssSession contact,
+    MhpssSessionNote? note,
+  }) async {
+    // An RPC rather than two inserts, so the open row and the sealed note
+    // either both land or neither does.
+    final id = await _db.rpc('record_mhpss_contact', params: {
+      'p_contact': _toRow(contact.toMap(), drop: {'id'}),
+      'p_note': note?.toRpcPayload(),
+    });
+    return id as String;
+  }
+
+  @override
+  Future<MhpssSessionNote> readMhpssNote(String noteId,
+      {String context = 'chart'}) async {
+    // Deliberately not a .stream() and not a .select(). The function logs the
+    // read; reaching the table directly would not.
+    final row = await _db.rpc('read_mhpss_note', params: {
+      'p_note_id': noteId,
+      'p_context': context,
+    });
+    return MhpssSessionNote.fromRpc(Map<String, dynamic>.from(row as Map));
+  }
+
+  @override
+  Future<MhpssSessionNote> readMhpssNoteForContact(String sessionId,
+      {String context = 'chart'}) async {
+    final row = await _db.rpc('read_mhpss_note_for_contact', params: {
+      'p_session_id': sessionId,
+      'p_context': context,
+    });
+    return MhpssSessionNote.fromRpc(Map<String, dynamic>.from(row as Map));
   }
 
   Stream<List<ClinicalAction>> _medicationOrdersAsActionsStream({
