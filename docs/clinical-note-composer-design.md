@@ -1,13 +1,40 @@
 # Clinical Note Composer — Design & Plan
 
-Status: Phase 0 implemented 2026-09-22 in
-`20260923200000_clinical_note_lifecycle.sql`; Phase 1a in
-`20260923300000_clinical_note_versions.sql`; Phase 1b in
-`20260923400000_clinical_note_types.sql`; Phase 4a in
-`20260923500000_clinical_note_addenda.sql`; Phase 3a in
-`lib/data/models/clinical_narrative.dart`. Phase 2 and the remainder of 3 and 4
-proposed. §16
-records the two decisions still open, and §13 is the order the work lands in.
+Status: Phases 0, 1a, 1b, 2a, 2b, 3a, 4a, 4b and 4c implemented 2026-09-22/23.
+Phase 5 remains deferred by design. What is left is listed under "Where this
+stands" below; §16 records the two decisions still open, and §13 is the order
+the work landed in.
+
+## Where this stands
+
+| Phase | State |
+|---|---|
+| 0 — lifecycle, signing, RLS | `20260923200000_clinical_note_lifecycle.sql` |
+| 1a — versions | `20260923300000_clinical_note_versions.sql` |
+| 1b — note types, confidential gate | `20260923400000_clinical_note_types.sql` |
+| 2a — composer state machine | `clinical_note_composer_controller.dart` |
+| 2b — composer widget | `clinical_note_composer.dart` — **not wired in** |
+| 3a — narrative provenance | `clinical_narrative.dart`, `20260923600000_…provenance.sql` |
+| 4a — addenda | `20260923500000_clinical_note_addenda.sql` |
+| 4b — copy-forward | `clinical_note_copy_forward.dart` |
+| 4c — cosign queue | `20260923700000_clinical_note_cosign_queue.sql` |
+| — | `20260923650000_fix_retracting_a_signed_note.sql` (Phase 0 bug) |
+
+**Blocked on one decision.** The composer is built and tested but reachable
+from nowhere: `clinical_entry_form_dialog.dart` is untouched and still how
+notes are written. Swapping the documentation entry point is a decision to
+make with clinicians in front of it. Three pieces wait behind it — the chart
+rendering of parent-plus-addenda, the copy-forward picker, and wiring
+`DiagnosisManagementWidget` and `ClinicalActionCenterWidget` into Assessment
+and Plan (Phase 3b).
+
+**Two bugs were found in already-shipped code**, both by exercising a success
+path rather than reading it. `guard_clinical_entry_write()` named a column
+Phase 1a dropped, which would have broken every MCI merge touching a signed
+note; and the Phase 0 signature constraint made every signed note
+unretractable. Neither was visible from Dart, and neither failed a migration.
+The pattern in both: a refusal firing is not the same as the success path
+working.
 
 Phase 0 shipped one thing this document did not originally call for: a
 BEFORE UPDATE guard trigger. RLS alone cannot carry the promise that a signed
