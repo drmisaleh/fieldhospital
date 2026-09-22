@@ -11,6 +11,7 @@ import '../../../../data/models/patient.dart';
 import '../../../../data/models/pregnancy.dart';
 import '../../../../data/models/stoma_pathway.dart';
 import '../../../../data/models/stump_pathway.dart';
+import '../../../../data/models/physio_episode.dart';
 import '../../patient/controllers/patient_controller.dart';
 
 /// The waiting lists and cohort registries a longitudinal pathway makes possible.
@@ -31,7 +32,7 @@ class PathwaysPortalTab extends StatefulWidget {
   State<PathwaysPortalTab> createState() => _PathwaysPortalTabState();
 }
 
-enum _PathwayList { stoma, stump, maternity }
+enum _PathwayList { stoma, stump, maternity, physio }
 
 enum _MaternityPhaseFilter {
   all('All pregnancies'),
@@ -71,6 +72,8 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab> {
           _list = _PathwayList.stump;
         } else if (listParam == 'stoma' && _list != _PathwayList.stoma) {
           _list = _PathwayList.stoma;
+        } else if (listParam == 'physio' && _list != _PathwayList.physio) {
+          _list = _PathwayList.physio;
         }
       }
     } catch (_) {
@@ -141,7 +144,8 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab> {
               style: TextStyle(color: Colors.grey),
             ),
             const SizedBox(height: 20),
-            _listPicker(stoma.length, stump.length, maternity.length),
+            _listPicker(stoma.length, stump.length, maternity.length,
+                _physioRows().length),
             const SizedBox(height: 16),
             TextField(
               controller: _searchCtrl,
@@ -159,6 +163,8 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab> {
               ..._buildStoma(stoma)
             else if (_list == _PathwayList.stump)
               ..._buildStump(stump)
+            else if (_list == _PathwayList.physio)
+              ..._buildPhysio(_physioRows())
             else
               ..._buildMaternity(maternity),
           ],
@@ -167,7 +173,8 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab> {
     });
   }
 
-  Widget _listPicker(int stomaCount, int stumpCount, int maternityCount) {
+  Widget _listPicker(int stomaCount, int stumpCount, int maternityCount,
+      int physioCount) {
     return Wrap(
       spacing: 8,
       runSpacing: 8,
@@ -199,7 +206,101 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab> {
               .withValues(alpha: 0.18),
           onSelected: (_) => setState(() => _list = _PathwayList.maternity),
         ),
+        // Here as well as in its own portal, so a surgeon planning a
+        // discharge can see the rehabilitation burden without holding
+        // access_physio_portal.
+        ChoiceChip(
+          avatar: Icon(ClinicalModule.physiotherapy.definition.icon,
+              size: 15, color: ClinicalModule.physiotherapy.definition.accent),
+          label: Text('Physiotherapy ($physioCount)'),
+          selected: _list == _PathwayList.physio,
+          selectedColor: ClinicalModule.physiotherapy.definition.accent
+              .withValues(alpha: 0.18),
+          onSelected: (_) => setState(() => _list = _PathwayList.physio),
+        ),
       ],
+    );
+  }
+
+  // --- Physiotherapy caseload ---------------------------------------------
+
+  List<PhysioEpisode> _physioRows() {
+    final now = DateTime.now();
+    final rows = patientCtrl.openPhysioEpisodes
+        .where((e) =>
+            _matches(_patientFor(e.patientId), e.primaryNeed.displayName))
+        .toList();
+
+    // Overdue reviews first, then the needs where a delay costs function that
+    // does not come back.
+    int rank(PhysioEpisode e) {
+      if (e.isOverdue(now)) return 0;
+      if (e.primaryNeed == PhysioPrimaryNeed.amputation ||
+          e.primaryNeed == PhysioPrimaryNeed.spinalCordInjury) {
+        return 1;
+      }
+      return 2;
+    }
+
+    rows.sort((a, b) {
+      final byRank = rank(a).compareTo(rank(b));
+      if (byRank != 0) return byRank;
+      return a.createdAt.compareTo(b.createdAt);
+    });
+    return rows;
+  }
+
+  List<Widget> _buildPhysio(List<PhysioEpisode> rows) {
+    final all = patientCtrl.openPhysioEpisodes;
+    final now = DateTime.now();
+    final overdue = all.where((e) => e.isOverdue(now)).length;
+    final limbs = all.where((e) => e.isLimbCourse).length;
+    // Referred or seen once but not yet started: the gap between a referral
+    // being accepted and treatment beginning is the one this list can see.
+    final awaiting = all
+        .where((e) =>
+            e.status == PhysioStatus.referred || e.status == PhysioStatus.assessed)
+        .length;
+    final accent = ClinicalModule.physiotherapy.definition.accent;
+
+    return [
+      _summaryRow([
+        _Tile('Open courses', '${all.length}', LucideIcons.activity, accent),
+        _Tile('Review overdue', '$overdue', LucideIcons.triangleAlert,
+            overdue > 0 ? const Color(0xFFEF4444) : Colors.grey),
+        _Tile('For a residual limb', '$limbs', LucideIcons.personStanding,
+            const Color(0xFF7C3AED)),
+        _Tile('Not yet assessed', '$awaiting', LucideIcons.clock,
+            awaiting > 0 ? const Color(0xFFF59E0B) : Colors.grey),
+      ]),
+      const SizedBox(height: 16),
+      if (rows.isEmpty)
+        const _Empty('No course of physiotherapy is being carried.')
+      else
+        for (final e in rows) _physioRow(e, accent),
+    ];
+  }
+
+  Widget _physioRow(PhysioEpisode episode, Color accent) {
+    final patient = _patientFor(episode.patientId);
+    final overdue = episode.isOverdue(DateTime.now());
+    return _PathwayRow(
+      accent: accent,
+      icon: ClinicalModule.physiotherapy.definition.icon,
+      title: patient?.name ?? 'Unknown patient',
+      subtitle: '${episode.primaryNeed.displayName} · opened '
+          '${_date.format(episode.createdAt)}',
+      waitedDays: _daysSince(episode.createdAt),
+      chips: [
+        _RowChip(episode.status.displayName, accent, null),
+        if (overdue)
+          const _RowChip('Review overdue', Color(0xFFEF4444),
+              LucideIcons.triangleAlert),
+        if (episode.isLimbCourse)
+          const _RowChip('Limb', Color(0xFF7C3AED), LucideIcons.link),
+      ],
+      onTap: () => _open(episode.patientId, EncounterTab.physiotherapy),
+      actionIcon: LucideIcons.filePen,
     );
   }
   // --- Stoma takedown ------------------------------------------------------

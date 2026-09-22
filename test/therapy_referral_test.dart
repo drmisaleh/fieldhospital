@@ -143,6 +143,29 @@ void main() {
       expect(consults.single.specialty, ConsultSpecialty.physiotherapy.wire);
     });
 
+    test('the physiotherapy module brings the post-operative chest bundle',
+        () {
+      // Held back in phase 1 because it had no module to hang off: a burn
+      // belongs to the burns module, but "upper abdominal incision, not
+      // breathing deeply" belongs to no anatomy in this app.
+      final sets = ClinicalPlanTemplates.getModuleOrderSets(
+          [ClinicalModule.physiotherapy]);
+      expect(sets, hasLength(1));
+      expect(sets.single.title, 'Post-operative Chest Physiotherapy');
+
+      final actions = _build(sets.single);
+      final instructions = actions
+          .whereType<NursingInstructionActionOrder>()
+          .map((a) => a.instruction)
+          .join(' ');
+      // The order that makes the other four possible.
+      expect(instructions, contains('30 minutes before'));
+      expect(actions.whereType<MonitoringActionOrder>(), isNotEmpty);
+      // It refers to nobody: physiotherapy is already involved, which is why
+      // the bundle is on that module in the first place.
+      expect(_consults(actions), isEmpty);
+    });
+
     test('a module that is not attached brings nothing', () {
       // getModuleOrderSets gates on attachment precisely so that a burns
       // bundle never appears on a chart that has no burn.

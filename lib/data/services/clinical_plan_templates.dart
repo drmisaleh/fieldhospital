@@ -228,6 +228,7 @@ class ClinicalPlanTemplates {
         ClinicalModule.stomaClosure: [_loopogramWorkup()],
         ClinicalModule.stumpRevision: [_stumpWrappingProtocol()],
         ClinicalModule.burns: [_burnContracturePhysiotherapy()],
+        ClinicalModule.physiotherapy: [_postOperativeChest()],
       };
 
   static OrderSetTemplate _activeLabourBundle() => OrderSetTemplate(
@@ -443,6 +444,74 @@ class ClinicalPlanTemplates {
               reason:
                   'Contracture prevention and pre-prosthetic conditioning',
             ),
+          ];
+        },
+      );
+
+  /// Chest physiotherapy after a laparotomy or a thoracotomy.
+  ///
+  /// Held back when the physiotherapy referral first shipped, because it had
+  /// no module to hang off: a burn belongs to the burns module, but "had an
+  /// upper abdominal incision and is not breathing deeply" belongs to no
+  /// anatomy in this app. It hangs off the physiotherapy module itself, so it
+  /// appears once a course is actually being carried.
+  static OrderSetTemplate _postOperativeChest() => OrderSetTemplate(
+        title: 'Post-operative Chest Physiotherapy',
+        description:
+            'Breathing exercises, sitting out and the analgesia that makes '
+            'both possible',
+        planType: PlanType.initialManagement,
+        matchingDiagnoses: const [],
+        actionBuilder: ({
+          required patientId,
+          required encounterId,
+          required planId,
+          required clinicianName,
+        }) {
+          final now = DateTime.now();
+          NursingInstructionActionOrder nurse(String instruction) =>
+              NursingInstructionActionOrder(
+                id: '',
+                patientId: patientId,
+                encounterId: encounterId,
+                planId: planId,
+                requestedBy: clinicianName,
+                createdAt: now,
+                updatedAt: now,
+                instruction: instruction,
+              );
+          MonitoringActionOrder watch(
+                  String parameter, String frequency, String? instructions) =>
+              MonitoringActionOrder(
+                id: '',
+                patientId: patientId,
+                encounterId: encounterId,
+                planId: planId,
+                requestedBy: clinicianName,
+                createdAt: now,
+                updatedAt: now,
+                priority: ActionPriority.routine,
+                parameter: parameter,
+                frequency: frequency,
+                instructions: instructions,
+              );
+
+          return [
+            nurse('Deep breathing and supported cough hourly while awake, '
+                'with a folded towel held over the wound.'),
+            nurse('Sit out of bed from the first post-operative day unless '
+                'the surgeon has said otherwise.'),
+            // The order that makes the other four possible. A patient who
+            // cannot take a deep breath because it hurts will not, and no
+            // amount of encouragement substitutes for analgesia given before
+            // the session rather than after it.
+            nurse('Give analgesia 30 minutes before each physiotherapy '
+                'session, not afterwards.'),
+            nurse('Walk to the end of the bay and back twice daily once '
+                'standing is tolerated.'),
+            watch('Oxygen saturation', 'Every 4 hours',
+                'Record on air, and say so if oxygen is running.'),
+            watch('Respiratory rate', 'Every 4 hours', null),
           ];
         },
       );

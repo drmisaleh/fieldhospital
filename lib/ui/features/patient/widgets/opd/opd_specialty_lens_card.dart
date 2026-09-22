@@ -4,6 +4,8 @@ import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
 import 'package:icrc_fieldhospital/data/models/patient.dart';
 import 'package:icrc_fieldhospital/data/models/stoma_pathway.dart';
 import 'package:icrc_fieldhospital/data/models/stump_pathway.dart';
+import 'package:icrc_fieldhospital/data/models/physio_catalog.dart';
+import 'package:icrc_fieldhospital/data/models/physio_session.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 /// OPD Specialty Lens Card: Dynamically surfaces clinic-specific structured
@@ -48,6 +50,19 @@ class _OpdSpecialtyLensCardState extends State<OpdSpecialtyLensCard> {
   bool _distalLimbPatent = true;
   bool _nutritionAdequate = true;
   bool _surgeonReviewed = false;
+
+  // --- PHYSIOTHERAPY STATE ---
+  //
+  // Local, like every other lens on this card: these are a structured prompt
+  // for a seven-minute clinic slot, not the record. The course itself is
+  // written on the physiotherapy tab.
+  MobilityLevel _physioMobility = MobilityLevel.walksOneAid;
+  String _physioGaitAid = 'elbowCrutches';
+  int _physioPainOnMovement = 3;
+  PhysioTolerance _physioTolerance = PhysioTolerance.good;
+  bool _physioGoalsOnTrack = true;
+  bool _physioHomeProgramme = false;
+  bool _physioCarerTrained = false;
 
   // --- STUMP / REHAB STATE ---
   AmputationLevel _ampLevel = AmputationLevel.transtibial;
@@ -174,6 +189,8 @@ class _OpdSpecialtyLensCardState extends State<OpdSpecialtyLensCard> {
               _buildStomaLens(isDark)
             else if (_selectedModule == ClinicalModule.stumpRevision)
               _buildStumpLens(isDark)
+            else if (_selectedModule == ClinicalModule.physiotherapy)
+              _buildPhysioLens(isDark)
             else
               _buildGeneralLens(isDark),
           ],
@@ -500,6 +517,128 @@ class _OpdSpecialtyLensCardState extends State<OpdSpecialtyLensCard> {
   }
 
   // --- GENERAL SYSTEMIC LENS ---
+  // --- PHYSIOTHERAPY LENS ---
+  //
+  // Sits beside the stump lens rather than replacing it: in clinic they are
+  // often the same patient seen by two disciplines, and the questions differ.
+  // The stump lens asks what the limb looks like; this asks what the person
+  // can do with it.
+  Widget _buildPhysioLens(bool isDark) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              flex: 2,
+              child: DropdownButtonFormField<MobilityLevel>(
+                initialValue: _physioMobility,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                    labelText: 'Mobility now',
+                    isDense: true,
+                    border: OutlineInputBorder()),
+                items: PhysioCatalog.mobilityLadder
+                    .map((m) => DropdownMenuItem(
+                        value: m,
+                        child: Text(m.displayName,
+                            style: const TextStyle(fontSize: 12))))
+                    .toList(),
+                onChanged: widget.canEdit
+                    ? (val) =>
+                        setState(() => _physioMobility = val ?? _physioMobility)
+                    : null,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: DropdownButtonFormField<String>(
+                initialValue: _physioGaitAid,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                    labelText: 'Walking aid',
+                    isDense: true,
+                    border: OutlineInputBorder()),
+                items: PhysioCatalog.gaitAids.entries
+                    .map((e) => DropdownMenuItem(
+                        value: e.key,
+                        child: Text(e.value,
+                            style: const TextStyle(fontSize: 12))))
+                    .toList(),
+                onChanged: widget.canEdit
+                    ? (val) =>
+                        setState(() => _physioGaitAid = val ?? _physioGaitAid)
+                    : null,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(
+              flex: 2,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Pain on movement: $_physioPainOnMovement/10',
+                      style: const TextStyle(fontSize: 12)),
+                  Slider(
+                    value: _physioPainOnMovement.toDouble(),
+                    min: 0,
+                    max: 10,
+                    divisions: 10,
+                    label: '$_physioPainOnMovement',
+                    onChanged: widget.canEdit
+                        ? (v) => setState(
+                            () => _physioPainOnMovement = v.round())
+                        : null,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: DropdownButtonFormField<PhysioTolerance>(
+                initialValue: _physioTolerance,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                    labelText: 'Tolerance',
+                    isDense: true,
+                    border: OutlineInputBorder()),
+                items: PhysioTolerance.values
+                    .map((t) => DropdownMenuItem(
+                        value: t,
+                        child: Text(t.displayName,
+                            style: const TextStyle(fontSize: 12))))
+                    .toList(),
+                onChanged: widget.canEdit
+                    ? (val) => setState(
+                        () => _physioTolerance = val ?? _physioTolerance)
+                    : null,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 16,
+          children: [
+            _buildCheckbox('Goals on track', _physioGoalsOnTrack,
+                (v) => setState(() => _physioGoalsOnTrack = v)),
+            _buildCheckbox('Home programme given', _physioHomeProgramme,
+                (v) => setState(() => _physioHomeProgramme = v)),
+            // In a field hospital the carer does most of the rehabilitation,
+            // so whether they were taught decides what happens after
+            // discharge.
+            _buildCheckbox('Carer trained', _physioCarerTrained,
+                (v) => setState(() => _physioCarerTrained = v)),
+          ],
+        ),
+      ],
+    );
+  }
+
   Widget _buildGeneralLens(bool isDark) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -556,6 +695,8 @@ class _OpdSpecialtyLensCardState extends State<OpdSpecialtyLensCard> {
         return const Color(0xFF0D9488);
       case ClinicalModule.stumpRevision:
         return const Color(0xFF6366F1);
+      case ClinicalModule.physiotherapy:
+        return const Color(0xFF059669);
       default:
         return const Color(0xFF2563EB);
     }
@@ -570,6 +711,8 @@ class _OpdSpecialtyLensCardState extends State<OpdSpecialtyLensCard> {
         return LucideIcons.circleDot;
       case ClinicalModule.stumpRevision:
         return LucideIcons.footprints;
+      case ClinicalModule.physiotherapy:
+        return LucideIcons.activity;
       default:
         return LucideIcons.stethoscope;
     }

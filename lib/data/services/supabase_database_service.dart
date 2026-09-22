@@ -3369,6 +3369,38 @@ class SupabaseDatabaseService implements DatabaseService {
     return _combineActionStreams([actionsStream, medStream]);
   }
 
+  @override
+  Stream<List<ConsultationActionOrder>> getDisciplineReferralsStream(
+      String specialtyWire) {
+    final wire = specialtyWire.trim().toLowerCase();
+    // .stream() takes a single .eq, so the specialty is matched here rather
+    // than in the query. actions_discipline_referral_idx serves the
+    // server-side counts; this stream is already narrowed to consultations,
+    // which is a small slice of the table.
+    return _db
+        .from('actions')
+        .stream(primaryKey: ['id'])
+        .eq('category', 'consultation')
+        .map((rows) => rows
+            .map(_actionFromRow)
+            .whereType<ConsultationActionOrder>()
+            .where((c) => c.specialty.trim().toLowerCase() == wire)
+            .toList()
+          ..sort((a, b) => a.createdAt.compareTo(b.createdAt)));
+  }
+
+  @override
+  Stream<List<PhysioSession>> getRecentPhysioSessionsStream(DateTime since) =>
+      _db
+          .from('physio_sessions')
+          .stream(primaryKey: ['id'])
+          .order('session_at', ascending: false)
+          .map((rows) => rows
+              .map((r) => PhysioSession.fromMap(_toModelMap(r),
+                  docId: r['id'] as String))
+              .where((s) => !s.sessionAt.isBefore(since))
+              .toList());
+
   Stream<List<ClinicalAction>> _medicationOrdersAsActionsStream({
     required String eqColumn,
     required String eqValue,

@@ -27,6 +27,7 @@ import '../../admin/views/user_management_view.dart';
 import '../widgets/master_data_audit_dialog.dart';
 import '../widgets/care_unit_config_panels.dart';
 import 'pathways_portal_view.dart';
+import 'physio_portal_view.dart';
 import '../../bloodbank/views/blood_bank_portal_view.dart';
 import '../../mci/views/mci_portal_view.dart';
 
@@ -61,6 +62,9 @@ class DashboardView extends StatelessWidget {
 
   factory DashboardView.pathwaysPortal() =>
       const DashboardView(body: PathwaysPortalTab());
+
+  factory DashboardView.physioPortal() =>
+      const DashboardView(body: PhysioPortalTab());
 
   factory DashboardView.settings() =>
       const DashboardView(body: _SettingsTab());

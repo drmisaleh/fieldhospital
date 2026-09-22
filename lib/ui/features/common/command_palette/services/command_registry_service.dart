@@ -183,6 +183,23 @@ class CommandRegistryService extends GetxService {
         ],
         onExecute: () => navigate(Routes.PATHWAYS_PORTAL),
       ),
+      CommandItem(
+        id: 'nav_physio',
+        title: 'Go to Physiotherapy Portal',
+        subtitle: 'Referrals waiting, the caseload, and what was done today',
+        icon: LucideIcons.activity,
+        category: CommandCategory.navigation,
+        keywords: const [
+          'physio',
+          'physiotherapy',
+          'rehab',
+          'rehabilitation',
+          'mobility',
+          'walking',
+          'caseload',
+        ],
+        onExecute: () => navigate(Routes.PHYSIO_PORTAL),
+      ),
       ..._serviceLineCommands(navigate),
       CommandItem(
         id: 'nav_lab',

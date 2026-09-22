@@ -11,6 +11,8 @@ import '../../../../../data/models/clinical_service.dart';
 import '../../../../../data/models/patient.dart';
 import '../../../../../data/models/stump_observation.dart';
 import '../../../../../data/models/stump_pathway.dart';
+import '../../../../../data/models/physio_episode.dart';
+import '../../../../../data/models/physio_session.dart';
 import '../../../../../data/services/database_service.dart';
 import '../../../auth/controllers/auth_controller.dart';
 import '../../../common/widgets/app_toast.dart';
@@ -47,6 +49,13 @@ class _StumpPathwayTabState extends State<StumpPathwayTab> {
   List<StumpObservation> _observations = const [];
   Worker? _pathwayWorker;
 
+  // The other half of the stump <-> physiotherapy link. The limb's record
+  // says what it looks like; the course says what the patient can do with it,
+  // and that is what actually decides prosthetic readiness.
+  String? _boundPhysioEpisodeId;
+  StreamSubscription<List<PhysioSession>>? _physioSub;
+  List<PhysioSession> _physioSessions = const [];
+
   bool get _canRecord =>
       _auth.can(AppPermissions.recordVitals) ||
       _auth.can(AppPermissions.enterProgressNote);
@@ -66,6 +75,7 @@ class _StumpPathwayTabState extends State<StumpPathwayTab> {
   void dispose() {
     _pathwayWorker?.dispose();
     _observationSub?.cancel();
+    _physioSub?.cancel();
     super.dispose();
   }
 
@@ -78,7 +88,35 @@ class _StumpPathwayTabState extends State<StumpPathwayTab> {
     return open.first;
   }
 
-  void _rebind(PatientController ctrl) => _watchObservations(_current(ctrl)?.id);
+  void _rebind(PatientController ctrl) {
+    final pathwayId = _current(ctrl)?.id;
+    _watchObservations(pathwayId);
+    _watchPhysio(pathwayId == null ? null : ctrl.physioEpisodeForStump(pathwayId));
+  }
+
+  void _watchPhysio(PhysioEpisode? episode) {
+    if (_boundPhysioEpisodeId == episode?.id) return;
+    _boundPhysioEpisodeId = episode?.id;
+    _physioSub?.cancel();
+    _physioSub = null;
+    if (episode == null) {
+      _physioSessions = const [];
+      return;
+    }
+    _physioSub = _db.getPhysioSessionsStream(episode.id).listen((rows) {
+      if (mounted) setState(() => _physioSessions = rows);
+    });
+  }
+
+  /// The most recent mobility level recorded on the linked course.
+  MobilityLevel? get _latestMobility {
+    for (final s in _physioSessions.reversed) {
+      if (s.attendance.wasSeen && s.mobilityLevel != null) {
+        return s.mobilityLevel;
+      }
+    }
+    return null;
+  }
 
   void _watchObservations(String? pathwayId) {
     if (_boundPathwayId == pathwayId) return;
@@ -195,6 +233,13 @@ class _StumpPathwayTabState extends State<StumpPathwayTab> {
                           if (_latestCircumference() != null)
                             PathwayFact('Latest circumference',
                                 '${_latestCircumference()!.toStringAsFixed(1)} cm'),
+                          // What the patient can actually do, from the
+                          // physiotherapy course. Absent when no course is
+                          // linked, which is itself worth seeing on a limb
+                          // heading for a socket.
+                          if (_latestMobility != null)
+                            PathwayFact(
+                                'Mobility', _latestMobility!.displayName),
                         ],
                       ),
                       if (_canRecord) ...[

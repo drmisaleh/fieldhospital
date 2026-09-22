@@ -240,6 +240,9 @@ class DashboardController extends GetxController {
       case 13:
         route = Routes.PATHWAYS_PORTAL;
         break;
+      case 16:
+        route = Routes.PHYSIO_PORTAL;
+        break;
       case 14:
         route = Routes.BLOOD_BANK;
         break;

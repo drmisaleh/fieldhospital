@@ -704,6 +704,23 @@ abstract class DatabaseService {
   Stream<List<ClinicalAction>> getActionsForPlanStream(String planId);
   Stream<List<ClinicalAction>> getActionsForEncounterStream(String encounterId);
   Stream<List<ClinicalAction>> getActionsForPatientStream(String patientId);
+
+  /// Open referrals to one discipline, oldest first — the caseload portal's
+  /// queue.
+  ///
+  /// Hospital-wide, unlike the three streams above, because a queue is not
+  /// about one patient. Filtered on the consultation's specialty *wire*
+  /// value, which is why ConsultSpecialty gives the two disciplines stable
+  /// lowercase ones and the dropdown is the only thing that writes them.
+  Stream<List<ConsultationActionOrder>> getDisciplineReferralsStream(
+      String specialtyWire);
+
+  /// Physiotherapy sessions recorded across the hospital since [since].
+  ///
+  /// Hospital-wide and time-bounded rather than per-episode: this answers
+  /// "what was done today", which is the handover question, and is what
+  /// physio_sessions_today_idx exists to serve.
+  Stream<List<PhysioSession>> getRecentPhysioSessionsStream(DateTime since);
   Future<void> updateActionStatus({
     required String collectionName,
     required String actionId,
@@ -6051,6 +6068,34 @@ class MockDatabaseService implements DatabaseService {
     );
 
     return controller.stream;
+  }
+
+  @override
+  Stream<List<ConsultationActionOrder>> getDisciplineReferralsStream(
+      String specialtyWire) async* {
+    final wire = specialtyWire.trim().toLowerCase();
+    List<ConsultationActionOrder> queue() => _clinicalActions
+        .whereType<ConsultationActionOrder>()
+        .where((c) => c.specialty.trim().toLowerCase() == wire)
+        .toList()
+      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    yield queue();
+    await for (final _ in _clinicalActions.stream) {
+      yield queue();
+    }
+  }
+
+  @override
+  Stream<List<PhysioSession>> getRecentPhysioSessionsStream(
+      DateTime since) async* {
+    List<PhysioSession> recent() => _physioSessions
+        .where((s) => !s.sessionAt.isBefore(since))
+        .toList()
+      ..sort((a, b) => b.sessionAt.compareTo(a.sessionAt));
+    yield recent();
+    await for (final _ in _physioSessions.stream) {
+      yield recent();
+    }
   }
 
   @override

@@ -135,6 +135,11 @@ class PatientRepository {
       _db.getPhysioGoalsStream(episodeId);
   Future<String> addPhysioGoal(PhysioGoal goal) => _db.addPhysioGoal(goal);
   Future<void> updatePhysioGoal(PhysioGoal goal) => _db.updatePhysioGoal(goal);
+  Stream<List<ConsultationActionOrder>> getDisciplineReferralsStream(
+          String specialtyWire) =>
+      _db.getDisciplineReferralsStream(specialtyWire);
+  Stream<List<PhysioSession>> getRecentPhysioSessionsStream(DateTime since) =>
+      _db.getRecentPhysioSessionsStream(since);
 
   Future<void> deleteEncounter(String encounterId) {
     return _db.deleteEncounter(encounterId);

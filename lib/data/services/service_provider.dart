@@ -1319,6 +1319,15 @@ class DelegatingDatabaseService implements DatabaseService {
       _sp.db.getActionsForPatientStream(patientId);
 
   @override
+  Stream<List<ConsultationActionOrder>> getDisciplineReferralsStream(
+          String specialtyWire) =>
+      _sp.db.getDisciplineReferralsStream(specialtyWire);
+
+  @override
+  Stream<List<PhysioSession>> getRecentPhysioSessionsStream(DateTime since) =>
+      _sp.db.getRecentPhysioSessionsStream(since);
+
+  @override
   Future<void> updateActionStatus({
     required String collectionName,
     required String actionId,
