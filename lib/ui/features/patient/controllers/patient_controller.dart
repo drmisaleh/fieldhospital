@@ -26,6 +26,7 @@ import '../../../../data/models/fluid_calculators.dart';
 import '../../../../data/models/clinical_module.dart';
 import '../../../../data/models/stoma_pathway.dart';
 import '../../../../data/models/stump_pathway.dart';
+import '../../../../data/models/physio_episode.dart';
 import '../../../../data/models/lab_models.dart';
 
 class PatientController extends GetxController {
@@ -107,6 +108,10 @@ class PatientController extends GetxController {
   /// view over them needs no new plumbing.
   final RxList<StomaPathway> openStomaPathways = <StomaPathway>[].obs;
   final RxList<StumpPathway> openStumpPathways = <StumpPathway>[].obs;
+
+  /// Every course of physiotherapy still being carried, hospital-wide.
+  /// This IS the caseload the portal will read.
+  final RxList<PhysioEpisode> openPhysioEpisodes = <PhysioEpisode>[].obs;
 
   MaternityStatus? maternityStatusFor(String patientId) =>
       MaternityStatus.of(patientId, currentPregnancies, openLabours, DateTime.now());
@@ -202,6 +207,8 @@ class PatientController extends GetxController {
           openStomaPathways.any((p) => p.patientId == patient.id),
       hasOpenStumpPathway:
           openStumpPathways.any((p) => p.patientId == patient.id),
+      hasOpenPhysioEpisode:
+          openPhysioEpisodes.any((e) => e.patientId == patient.id),
     );
   }
 
@@ -218,6 +225,24 @@ class PatientController extends GetxController {
   List<StumpPathway> openStumpPathwaysFor(String patientId) =>
       openStumpPathways.where((p) => p.patientId == patientId).toList()
         ..sort((a, b) => b.amputationDate.compareTo(a.amputationDate));
+
+  /// This patient's open courses of physiotherapy, most recent first.
+  ///
+  /// A list rather than a single value: a transtibial amputation and a
+  /// contralateral burn contracture are two courses with different goals.
+  List<PhysioEpisode> openPhysioEpisodesFor(String patientId) =>
+      openPhysioEpisodes.where((e) => e.patientId == patientId).toList()
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+
+  /// The open course attached to [stumpPathwayId], when physiotherapy is
+  /// already engaged with that limb. What the stump tab asks so it can show a
+  /// mobility level beside the prosthetic decision.
+  PhysioEpisode? physioEpisodeForStump(String stumpPathwayId) {
+    for (final e in openPhysioEpisodes) {
+      if (e.stumpPathwayId == stumpPathwayId) return e;
+    }
+    return null;
+  }
 
   void dismissModuleSuggestion(String encounterId, ClinicalModule module) {
     dismissedModuleSuggestions.add(_suggestionKey(encounterId, module));
@@ -327,6 +352,7 @@ class PatientController extends GetxController {
     openLabours.bindStream(_patientRepo.getOpenLabourRecordsStream());
     openStomaPathways.bindStream(_patientRepo.getOpenStomaPathwaysStream());
     openStumpPathways.bindStream(_patientRepo.getOpenStumpPathwaysStream());
+    openPhysioEpisodes.bindStream(_patientRepo.getOpenPhysioEpisodesStream());
     fluidProducts.bindStream(_patientRepo.getFluidProductsStream());
     drugProducts.bindStream(_patientRepo.getDrugProductsStream());
     labCatalog.bindStream(_patientRepo.getLabCatalogStream(activeOnly: false));

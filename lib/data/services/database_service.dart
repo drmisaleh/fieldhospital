@@ -44,6 +44,9 @@ import '../models/stoma_pathway.dart';
 import '../models/stoma_observation.dart';
 import '../models/stump_pathway.dart';
 import '../models/stump_observation.dart';
+import '../models/physio_episode.dart';
+import '../models/physio_session.dart';
+import '../models/physio_goal.dart';
 import '../models/mci_event.dart';
 import '../models/mci_incident.dart';
 import '../models/mci_intake.dart';
@@ -214,6 +217,19 @@ abstract class DatabaseService {
   Future<void> updateStumpPathway(StumpPathway pathway);
   Stream<List<StumpObservation>> getStumpObservationsStream(String pathwayId);
   Future<String> addStumpObservation(StumpObservation observation);
+
+  // Physiotherapy. Sessions carry a nullable encounterId on purpose: a
+  // physiotherapist sees camp outpatients who have no booked visit, and
+  // demanding an encounter would mean opening sham ones.
+  Stream<List<PhysioEpisode>> getPhysioEpisodesForPatientStream(String patientId);
+  Stream<List<PhysioEpisode>> getOpenPhysioEpisodesStream();
+  Future<String> addPhysioEpisode(PhysioEpisode episode);
+  Future<void> updatePhysioEpisode(PhysioEpisode episode);
+  Stream<List<PhysioSession>> getPhysioSessionsStream(String episodeId);
+  Future<String> addPhysioSession(PhysioSession session);
+  Stream<List<PhysioGoal>> getPhysioGoalsStream(String episodeId);
+  Future<String> addPhysioGoal(PhysioGoal goal);
+  Future<void> updatePhysioGoal(PhysioGoal goal);
 
   Stream<List<LabourRecord>> getLabourRecordsForPatientStream(String patientId);
   Future<String> addLabourRecord(LabourRecord record);
@@ -3551,6 +3567,9 @@ class MockDatabaseService implements DatabaseService {
   final RxList<StomaObservation> _stomaObservations = <StomaObservation>[].obs;
   final RxList<StumpPathway> _stumpPathways = <StumpPathway>[].obs;
   final RxList<StumpObservation> _stumpObservations = <StumpObservation>[].obs;
+  final RxList<PhysioEpisode> _physioEpisodes = <PhysioEpisode>[].obs;
+  final RxList<PhysioSession> _physioSessions = <PhysioSession>[].obs;
+  final RxList<PhysioGoal> _physioGoals = <PhysioGoal>[].obs;
 
   @override
   Stream<List<StomaPathway>> getStomaPathwaysForPatientStream(String patientId) async* {
@@ -3652,6 +3671,84 @@ class MockDatabaseService implements DatabaseService {
     final id = observation.id.isEmpty ? _mockId('stump_obs') : observation.id;
     _stumpObservations.add(observation.copyWith(id: id));
     return id;
+  }
+
+  @override
+  Stream<List<PhysioEpisode>> getPhysioEpisodesForPatientStream(
+      String patientId) async* {
+    List<PhysioEpisode> forPatient() =>
+        _physioEpisodes.where((e) => e.patientId == patientId).toList();
+    yield forPatient();
+    await for (final _ in _physioEpisodes.stream) {
+      yield forPatient();
+    }
+  }
+
+  @override
+  Stream<List<PhysioEpisode>> getOpenPhysioEpisodesStream() async* {
+    List<PhysioEpisode> open() =>
+        _physioEpisodes.where((e) => e.isOpen).toList();
+    yield open();
+    await for (final _ in _physioEpisodes.stream) {
+      yield open();
+    }
+  }
+
+  @override
+  Future<String> addPhysioEpisode(PhysioEpisode episode) async {
+    final id = episode.id.isEmpty ? _mockId('physio') : episode.id;
+    _physioEpisodes.add(episode.copyWith(id: id));
+    return id;
+  }
+
+  @override
+  Future<void> updatePhysioEpisode(PhysioEpisode episode) async {
+    final idx = _physioEpisodes.indexWhere((e) => e.id == episode.id);
+    if (idx != -1) _physioEpisodes[idx] = episode;
+  }
+
+  @override
+  Stream<List<PhysioSession>> getPhysioSessionsStream(String episodeId) async* {
+    List<PhysioSession> forEpisode() => _physioSessions
+        .where((s) => s.episodeId == episodeId)
+        .toList()
+      ..sort((a, b) => a.sessionAt.compareTo(b.sessionAt));
+    yield forEpisode();
+    await for (final _ in _physioSessions.stream) {
+      yield forEpisode();
+    }
+  }
+
+  @override
+  Future<String> addPhysioSession(PhysioSession session) async {
+    final id = session.id.isEmpty ? _mockId('physio_session') : session.id;
+    _physioSessions.add(session.copyWith(id: id));
+    return id;
+  }
+
+  @override
+  Stream<List<PhysioGoal>> getPhysioGoalsStream(String episodeId) async* {
+    List<PhysioGoal> forEpisode() => _physioGoals
+        .where((g) => g.episodeId == episodeId)
+        .toList()
+      ..sort((a, b) => a.setAt.compareTo(b.setAt));
+    yield forEpisode();
+    await for (final _ in _physioGoals.stream) {
+      yield forEpisode();
+    }
+  }
+
+  @override
+  Future<String> addPhysioGoal(PhysioGoal goal) async {
+    final id = goal.id.isEmpty ? _mockId('physio_goal') : goal.id;
+    _physioGoals.add(goal.copyWith(id: id));
+    return id;
+  }
+
+  @override
+  Future<void> updatePhysioGoal(PhysioGoal goal) async {
+    final idx = _physioGoals.indexWhere((g) => g.id == goal.id);
+    if (idx != -1) _physioGoals[idx] = goal;
   }
 
   @override

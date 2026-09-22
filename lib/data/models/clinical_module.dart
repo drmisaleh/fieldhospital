@@ -23,7 +23,8 @@ enum ClinicalModule {
   stumpRevision('stump_revision'),
   burns('burns'),
   pediatrics('pediatrics'),
-  trauma('trauma');
+  trauma('trauma'),
+  physiotherapy('physiotherapy');
 
   const ClinicalModule(this.wire);
 
@@ -72,7 +73,7 @@ enum ClinicalModule {
 
 /// The longitudinal, patient-scoped record a module is a lens onto. A module
 /// with no pathway documents only the visit in front of you.
-enum ClinicalPathwayKind { pregnancy, stoma, stump }
+enum ClinicalPathwayKind { pregnancy, stoma, stump, physiotherapy }
 
 /// The facts a suggestion may consult. Deliberately plain booleans rather
 /// than the models they came from: it keeps this file free of service lines
@@ -87,12 +88,14 @@ class ModuleSuggestionContext {
   final bool hasCurrentPregnancy;
   final bool hasOpenStomaPathway;
   final bool hasOpenStumpPathway;
+  final bool hasOpenPhysioEpisode;
 
   const ModuleSuggestionContext({
     this.lineWindowFits = false,
     this.hasCurrentPregnancy = false,
     this.hasOpenStomaPathway = false,
     this.hasOpenStumpPathway = false,
+    this.hasOpenPhysioEpisode = false,
   });
 }
 
@@ -208,6 +211,16 @@ bool _suggestsStoma(Patient patient, ModuleSuggestionContext context) =>
 bool _suggestsStump(Patient patient, ModuleSuggestionContext context) =>
     context.hasOpenStumpPathway;
 
+/// A course already running, or a residual limb on its way to a prosthesis.
+///
+/// The stump clause is the useful half: StumpStatus ends in prostheticFitting
+/// and rehabilitated, which are this discipline's work, so an open limb is a
+/// standing reason to offer the module. Still only an offer — a patient
+/// admitted with malaria who happens to have an old amputation should not
+/// have a physiotherapy tab appear on that chart uninvited.
+bool _suggestsPhysiotherapy(Patient patient, ModuleSuggestionContext context) =>
+    context.hasOpenPhysioEpisode || context.hasOpenStumpPathway;
+
 const Map<ClinicalModule, ClinicalModuleDefinition> _registry = {
   ClinicalModule.maternity: ClinicalModuleDefinition(
     module: ClinicalModule.maternity,
@@ -300,5 +313,23 @@ const Map<ClinicalModule, ClinicalModuleDefinition> _registry = {
     },
     availableFor: _anyPatient,
     suggestsFor: _never,
+  ),
+  // No ER. A course of rehabilitation cannot start in a resus bay, and chest
+  // physiotherapy on a ventilated patient is inpatient work — so this matches
+  // stomaClosure and stumpRevision rather than burns.
+  ClinicalModule.physiotherapy: ClinicalModuleDefinition(
+    module: ClinicalModule.physiotherapy,
+    displayName: 'Physiotherapy',
+    description: 'Function, goals and the road back to walking',
+    icon: LucideIcons.activity,
+    accent: Color(0xFF059669),
+    tab: EncounterTab.physiotherapy,
+    pathway: ClinicalPathwayKind.physiotherapy,
+    supportedServices: {
+      ServiceType.opd,
+      ServiceType.admission,
+    },
+    availableFor: _anyPatient,
+    suggestsFor: _suggestsPhysiotherapy,
   ),
 };

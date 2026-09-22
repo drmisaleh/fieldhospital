@@ -41,6 +41,9 @@ import '../models/stoma_pathway.dart';
 import '../models/stoma_observation.dart';
 import '../models/stump_pathway.dart';
 import '../models/stump_observation.dart';
+import '../models/physio_episode.dart';
+import '../models/physio_session.dart';
+import '../models/physio_goal.dart';
 import '../models/blood_unit.dart';
 import '../models/blood_compatibility.dart';
 import '../models/blood_donor.dart';
@@ -146,6 +149,17 @@ class SupabaseDatabaseService implements DatabaseService {
   // check, which triggers and verify_medication_order own (20260912100000).
   // Leaving them out means an ordinary save can't undo a pharmacist's check,
   // and the app works against a database that doesn't have them yet.
+  // What a physiotherapy episode row never takes from the app. The guard
+  // trigger stamps updated_at on every change, sets ended_at when a course
+  // reaches a resting state, and clears it again when one reopens. Sending
+  // our own values would let a stale client resurrect a closed episode, or
+  // close a reopened one.
+  static const Set<String> _physioEpisodeServerKeys = {
+    'id',
+    'updatedAt',
+    'endedAt',
+  };
+
   static const Set<String> _orderServerKeys = {
     'id',
     'verificationStatus',
@@ -2005,6 +2019,90 @@ class SupabaseDatabaseService implements DatabaseService {
     final inserted =
         await _db.from('stump_observations').insert(row).select('id').single();
     return inserted['id'] as String;
+  }
+
+  List<PhysioEpisode> _physioEpisodeRows(List<Map<String, dynamic>> rows) => rows
+      .map((r) => PhysioEpisode.fromMap(_toModelMap(r), docId: r['id'] as String))
+      .toList()
+    ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+
+  @override
+  Stream<List<PhysioEpisode>> getPhysioEpisodesForPatientStream(
+          String patientId) =>
+      _db
+          .from('physio_episodes')
+          .stream(primaryKey: ['id'])
+          .eq('patient_id', patientId)
+          .map(_physioEpisodeRows);
+
+  @override
+  Stream<List<PhysioEpisode>> getOpenPhysioEpisodesStream() => _db
+      .from('physio_episodes')
+      .stream(primaryKey: ['id'])
+      .map((rows) => _physioEpisodeRows(rows).where((e) => e.isOpen).toList());
+
+  @override
+  Future<String> addPhysioEpisode(PhysioEpisode episode) async {
+    // updatedAt and endedAt are the guard trigger's to set: it stamps them
+    // when a status moves, and clears endedAt when a finished course reopens.
+    final row = _toRow(episode.toMap(), drop: _physioEpisodeServerKeys);
+    final inserted =
+        await _db.from('physio_episodes').insert(row).select('id').single();
+    return inserted['id'] as String;
+  }
+
+  @override
+  Future<void> updatePhysioEpisode(PhysioEpisode episode) async {
+    await _db
+        .from('physio_episodes')
+        .update(_toRow(episode.toMap(), drop: _physioEpisodeServerKeys))
+        .eq('id', episode.id);
+  }
+
+  @override
+  Stream<List<PhysioSession>> getPhysioSessionsStream(String episodeId) => _db
+      .from('physio_sessions')
+      .stream(primaryKey: ['id'])
+      .eq('episode_id', episodeId)
+      .order('session_at')
+      .map((rows) => rows
+          .map((r) =>
+              PhysioSession.fromMap(_toModelMap(r), docId: r['id'] as String))
+          .toList());
+
+  @override
+  Future<String> addPhysioSession(PhysioSession session) async {
+    final row = _toRow(session.toMap(), drop: {'id'});
+    final inserted =
+        await _db.from('physio_sessions').insert(row).select('id').single();
+    return inserted['id'] as String;
+  }
+
+  @override
+  Stream<List<PhysioGoal>> getPhysioGoalsStream(String episodeId) => _db
+      .from('physio_goals')
+      .stream(primaryKey: ['id'])
+      .eq('episode_id', episodeId)
+      .order('set_at')
+      .map((rows) => rows
+          .map((r) =>
+              PhysioGoal.fromMap(_toModelMap(r), docId: r['id'] as String))
+          .toList());
+
+  @override
+  Future<String> addPhysioGoal(PhysioGoal goal) async {
+    final row = _toRow(goal.toMap(), drop: {'id'});
+    final inserted =
+        await _db.from('physio_goals').insert(row).select('id').single();
+    return inserted['id'] as String;
+  }
+
+  @override
+  Future<void> updatePhysioGoal(PhysioGoal goal) async {
+    await _db
+        .from('physio_goals')
+        .update(_toRow(goal.toMap(), drop: {'id'}))
+        .eq('id', goal.id);
   }
 
   List<Pregnancy> _pregnancyRows(List<Map<String, dynamic>> rows) => rows

@@ -44,6 +44,9 @@ import '../models/stoma_pathway.dart';
 import '../models/stoma_observation.dart';
 import '../models/stump_pathway.dart';
 import '../models/stump_observation.dart';
+import '../models/physio_episode.dart';
+import '../models/physio_session.dart';
+import '../models/physio_goal.dart';
 import '../models/blood_unit.dart';
 import '../models/blood_compatibility.dart';
 import '../models/blood_donor.dart';
@@ -325,6 +328,34 @@ class DelegatingDatabaseService implements DatabaseService {
   @override
   Future<String> addStumpObservation(StumpObservation observation) =>
       _sp.db.addStumpObservation(observation);
+
+  @override
+  Stream<List<PhysioEpisode>> getPhysioEpisodesForPatientStream(
+          String patientId) =>
+      _sp.db.getPhysioEpisodesForPatientStream(patientId);
+  @override
+  Stream<List<PhysioEpisode>> getOpenPhysioEpisodesStream() =>
+      _sp.db.getOpenPhysioEpisodesStream();
+  @override
+  Future<String> addPhysioEpisode(PhysioEpisode episode) =>
+      _sp.db.addPhysioEpisode(episode);
+  @override
+  Future<void> updatePhysioEpisode(PhysioEpisode episode) =>
+      _sp.db.updatePhysioEpisode(episode);
+  @override
+  Stream<List<PhysioSession>> getPhysioSessionsStream(String episodeId) =>
+      _sp.db.getPhysioSessionsStream(episodeId);
+  @override
+  Future<String> addPhysioSession(PhysioSession session) =>
+      _sp.db.addPhysioSession(session);
+  @override
+  Stream<List<PhysioGoal>> getPhysioGoalsStream(String episodeId) =>
+      _sp.db.getPhysioGoalsStream(episodeId);
+  @override
+  Future<String> addPhysioGoal(PhysioGoal goal) => _sp.db.addPhysioGoal(goal);
+  @override
+  Future<void> updatePhysioGoal(PhysioGoal goal) =>
+      _sp.db.updatePhysioGoal(goal);
 
   @override
   Future<void> deleteEncounter(String encounterId) =>

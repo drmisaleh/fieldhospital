@@ -18,6 +18,9 @@ import '../models/stoma_pathway.dart';
 import '../models/stoma_observation.dart';
 import '../models/stump_pathway.dart';
 import '../models/stump_observation.dart';
+import '../models/physio_episode.dart';
+import '../models/physio_session.dart';
+import '../models/physio_goal.dart';
 import '../models/lab_models.dart';
 
 class PatientRepository {
@@ -115,6 +118,23 @@ class PatientRepository {
       _db.getStumpObservationsStream(pathwayId);
   Future<String> addStumpObservation(StumpObservation observation) =>
       _db.addStumpObservation(observation);
+
+  Stream<List<PhysioEpisode>> getPhysioEpisodesForPatientStream(String patientId) =>
+      _db.getPhysioEpisodesForPatientStream(patientId);
+  Stream<List<PhysioEpisode>> getOpenPhysioEpisodesStream() =>
+      _db.getOpenPhysioEpisodesStream();
+  Future<String> addPhysioEpisode(PhysioEpisode episode) =>
+      _db.addPhysioEpisode(episode);
+  Future<void> updatePhysioEpisode(PhysioEpisode episode) =>
+      _db.updatePhysioEpisode(episode);
+  Stream<List<PhysioSession>> getPhysioSessionsStream(String episodeId) =>
+      _db.getPhysioSessionsStream(episodeId);
+  Future<String> addPhysioSession(PhysioSession session) =>
+      _db.addPhysioSession(session);
+  Stream<List<PhysioGoal>> getPhysioGoalsStream(String episodeId) =>
+      _db.getPhysioGoalsStream(episodeId);
+  Future<String> addPhysioGoal(PhysioGoal goal) => _db.addPhysioGoal(goal);
+  Future<void> updatePhysioGoal(PhysioGoal goal) => _db.updatePhysioGoal(goal);
 
   Future<void> deleteEncounter(String encounterId) {
     return _db.deleteEncounter(encounterId);

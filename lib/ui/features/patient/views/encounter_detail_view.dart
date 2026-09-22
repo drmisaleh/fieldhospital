@@ -48,6 +48,7 @@ import '../../../../data/models/clinical_module.dart';
 import '../../dashboard/widgets/care_unit_config_panels.dart';
 import '../widgets/pathways/stoma_pathway_tab.dart';
 import '../widgets/pathways/stump_pathway_tab.dart';
+import '../widgets/pathways/physio_pathway_tab.dart';
 import '../widgets/trauma_tab.dart';
 import '../widgets/pediatrics_tab.dart';
 import '../../mci/widgets/mci_encounter_resuscitation_tab.dart';
@@ -279,6 +280,8 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
         return TraumaTab(patient: patient, encounter: encounter);
       case ClinicalModule.pediatrics:
         return PediatricsTab(patient: patient, encounter: encounter);
+      case ClinicalModule.physiotherapy:
+        return PhysioPathwayTab(patient: patient, encounter: encounter);
     }
   }
 
