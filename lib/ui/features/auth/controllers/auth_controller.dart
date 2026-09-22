@@ -134,6 +134,30 @@ class AuthController extends GetxController {
     return rolesMap[current.role]?.hasPermission(permissionCode) ?? false;
   }
 
+  /// Permission check with NO admin bypass — the Dart counterpart of the
+  /// database's `has_permission_strict()`.
+  ///
+  /// [can] short-circuits role [AppRoles.admin] to true, as does
+  /// `RoleDefinition.hasPermission` and as does `has_permission()` in
+  /// Postgres. That is right for every operational permission in this system
+  /// and wrong for exactly one: an MHPSS session note is sealed against the
+  /// administrator too.
+  ///
+  /// Use this only for [AppPermissions.readMhpssNote]. The database refuses
+  /// an admin's read regardless, so what this prevents is subtler than a
+  /// leak: without it the chart offers an administrator a button that opens
+  /// nothing, and tells them they are inside a seal they are not.
+  bool canStrict(String permissionCode) {
+    final current = user.value;
+    if (current == null) return false;
+    if (!rolesLoaded.value) return false;
+    final role = rolesMap[current.role];
+    if (role == null) return false;
+    // Reads the list itself, because RoleDefinition.hasPermission carries
+    // the same admin short-circuit this method exists to avoid.
+    return role.permissions.contains(permissionCode);
+  }
+
   /// Returns true if the current user has AT LEAST ONE of the specified permissions.
   bool canAny(List<String> permissionCodes) {
     final current = user.value;

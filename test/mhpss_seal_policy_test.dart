@@ -16,6 +16,8 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:icrc_fieldhospital/data/models/app_permissions.dart';
+import 'package:icrc_fieldhospital/data/services/auth_service.dart';
 
 final Directory migrations = Directory('supabase/migrations');
 
@@ -82,6 +84,31 @@ void main() {
       expect(fn!.group(0), isNot(contains("'admin'")),
           reason: 'an admin short-circuit was added to the one function that '
               'exists to not have one');
+    });
+
+    test('the mock admin does not hold it either', () {
+      // The mock's admin is AppPermissions.all minus this one. A mock that
+      // granted it would let a widget test watch an administrator read a
+      // counselling narrative and record that as a pass — the suite would go
+      // green on the exact behaviour the database exists to prevent.
+      final admin = MockAuthService.mockRoles
+          .firstWhere((r) => r.id == AppRoles.admin);
+      // The LIST, not hasPermission(): that method carries the same admin
+      // short-circuit the seal exists to escape, which is why the chart asks
+      // AuthController.canStrict() instead.
+      expect(admin.permissions, isNot(contains(AppPermissions.readMhpssNote)));
+      // And it really is otherwise complete, so this is a deliberate
+      // exclusion rather than a thin fixture.
+      expect(admin.permissions, contains(AppPermissions.recordMhpssSession));
+      expect(admin.permissions, contains(AppPermissions.manageUsers));
+    });
+
+    test('exactly one seeded role holds the seal', () {
+      final holders = MockAuthService.mockRoles
+          .where((r) => r.permissions.contains(AppPermissions.readMhpssNote))
+          .map((r) => r.id)
+          .toList();
+      expect(holders, ['mhpssCounsellor']);
     });
 
     test('the seeded admin role is not granted the permission', () {

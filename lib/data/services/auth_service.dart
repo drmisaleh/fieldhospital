@@ -90,7 +90,16 @@ class MockAuthService implements AuthService {
       name: 'Administrator',
       description: 'Full system access and user/role administration',
       isSystem: true,
-      permissions: AppPermissions.all.map((p) => p.code).toList(),
+      // Every permission except one. 20260922110000_therapy_roles.sql refuses
+      // to apply if the seeded admin ever holds read_mhpss_note, and the
+      // policies on mhpss_session_notes use has_permission_strict() precisely
+      // so that role admin does not pass. A mock that granted it would let a
+      // test watch an administrator read a counselling narrative and call
+      // that a pass.
+      permissions: AppPermissions.all
+          .map((p) => p.code)
+          .where((c) => c != AppPermissions.readMhpssNote)
+          .toList(),
     ),
     const RoleDefinition(
       id: 'doctor',
@@ -218,6 +227,45 @@ class MockAuthService implements AuthService {
       permissions: [
         AppPermissions.accessRadiologyPortal,
         AppPermissions.uploadImaging,
+      ],
+    ),
+    // Mirrors 20260922110000_therapy_roles.sql. These had been seeded in the
+    // database since the therapy referral shipped and were missing here, so
+    // every widget test ran as somebody who could not record either
+    // discipline -- which passes for a screen that hides its controls, and
+    // silently stops testing them.
+    const RoleDefinition(
+      id: 'physiotherapist',
+      name: 'Physiotherapist',
+      description:
+          'Rehabilitation assessment, treatment sessions and functional goals',
+      isSystem: false,
+      permissions: [
+        AppPermissions.accessPhysioPortal,
+        AppPermissions.recordPhysioSession,
+        AppPermissions.accessInpatientPortal,
+        AppPermissions.accessOpdPortal,
+        AppPermissions.enterProgressNote,
+        AppPermissions.createEncounter,
+        AppPermissions.recordVitals,
+      ],
+    ),
+    const RoleDefinition(
+      id: 'mhpssCounsellor',
+      name: 'MHPSS Counsellor',
+      description:
+          'Mental health and psychosocial support: contacts, risk, safety planning',
+      isSystem: false,
+      permissions: [
+        AppPermissions.accessMhpssPortal,
+        AppPermissions.recordMhpssSession,
+        // The seal. The only role that holds it, here as in the seed.
+        AppPermissions.readMhpssNote,
+        AppPermissions.accessInpatientPortal,
+        AppPermissions.accessOpdPortal,
+        AppPermissions.accessErPortal,
+        AppPermissions.enterProgressNote,
+        AppPermissions.createEncounter,
       ],
     ),
   ];
