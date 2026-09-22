@@ -79,6 +79,26 @@ class AppPermissions {
   static const uploadImaging = 'upload_imaging';
   static const accessPharmacyPortal = 'access_pharmacy_portal';
 
+  // --- Rehabilitation & Psychosocial ---
+  static const accessPhysioPortal = 'access_physio_portal';
+  static const recordPhysioSession = 'record_physio_session';
+  static const accessMhpssPortal = 'access_mhpss_portal';
+  static const recordMhpssSession = 'record_mhpss_session';
+
+  /// Read a sealed MHPSS session narrative.
+  ///
+  /// The only permission in the system checked with `has_permission_strict()`
+  /// rather than `has_permission()`, because the latter short-circuits role
+  /// [AppRoles.admin] to true. Administering a hospital is not counselling in
+  /// it, so the admin bypass that is right for every other permission is
+  /// wrong for this one. Deliberately separate from [recordMhpssSession] as
+  /// well: a clerk may book contacts and mark attendance without reading a
+  /// word of anyone's counselling.
+  ///
+  /// It also lifts the confidentiality gate on a hidden MHPSS episode; see
+  /// docs/therapies-design.md.
+  static const readMhpssNote = 'read_mhpss_note';
+
   // --- Blood Bank ---
   /// See the unit registry and what is on the shelf.
   static const accessBloodBank = 'access_blood_bank';
@@ -318,6 +338,41 @@ class AppPermissions {
       label: 'Access Pharmacy Portal',
       category: 'Portals & Diagnostics',
       description: 'View the hospital-wide queue of active prescriptions',
+    ),
+
+    // Rehabilitation & Psychosocial
+    AppPermissionItem(
+      code: accessPhysioPortal,
+      label: 'Access Physiotherapy Portal',
+      category: 'Rehabilitation & Psychosocial',
+      description: 'View the physiotherapy referral queue and active caseload',
+    ),
+    AppPermissionItem(
+      code: recordPhysioSession,
+      label: 'Record Physiotherapy',
+      category: 'Rehabilitation & Psychosocial',
+      description: 'Open rehabilitation episodes, record sessions, and set goals',
+    ),
+    AppPermissionItem(
+      code: accessMhpssPortal,
+      label: 'Access MHPSS Portal',
+      category: 'Rehabilitation & Psychosocial',
+      description: 'View the mental health and psychosocial support caseload',
+    ),
+    AppPermissionItem(
+      code: recordMhpssSession,
+      label: 'Record MHPSS Contact',
+      category: 'Rehabilitation & Psychosocial',
+      description:
+          'Open MHPSS episodes, record contacts, risk and safety plans',
+    ),
+    AppPermissionItem(
+      code: readMhpssNote,
+      label: 'Read Sealed MHPSS Notes',
+      category: 'Rehabilitation & Psychosocial',
+      description:
+          'Read the counselling narrative sealed to the MHPSS team, and see '
+          'confidential episodes. Not implied by the admin role.',
     ),
     AppPermissionItem(
       code: accessBloodBank,

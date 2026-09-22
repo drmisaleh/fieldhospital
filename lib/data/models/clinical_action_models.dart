@@ -1062,6 +1062,73 @@ class BedsideActionOrder extends ClinicalAction {
 }
 
 // 6. Consultation Action
+/// The consult specialties the order form offers.
+///
+/// [wire] is what lands in `actions.details->>'specialty'`; [displayName] is
+/// what a clinician reads. The two are identical for the seven specialties
+/// that predate this split, which is what keeps every row written before it
+/// rendering exactly as it did.
+///
+/// They diverge for the two disciplines that have a queue of their own:
+/// a portal filters on the wire value, so `Physiotherapy` / `physiotherapy` /
+/// `Physio` arriving as three different spellings would silently split that
+/// queue into three. Making the dropdown the only writer, and the wire value
+/// a constant, is what stops it — the same rule `ClinicalModule.wire` follows.
+@immutable
+class ConsultSpecialty {
+  final String wire;
+  final String displayName;
+
+  const ConsultSpecialty(this.wire, this.displayName);
+
+  static const generalSurgery =
+      ConsultSpecialty('General Surgery', 'General Surgery');
+  static const cardiology = ConsultSpecialty('Cardiology', 'Cardiology');
+  static const icu = ConsultSpecialty('ICU', 'ICU');
+  static const orthopedics = ConsultSpecialty('Orthopedics', 'Orthopedics');
+  static const neurology = ConsultSpecialty('Neurology', 'Neurology');
+  static const nephrology = ConsultSpecialty('Nephrology', 'Nephrology');
+  static const infectiousDisease =
+      ConsultSpecialty('Infectious Disease', 'Infectious Disease');
+
+  /// Stable wire values, because a discipline portal filters on them.
+  static const physiotherapy =
+      ConsultSpecialty('physiotherapy', 'Physiotherapy');
+  static const mhpss = ConsultSpecialty('mhpss', 'MHPSS / Psychosocial');
+
+  static const List<ConsultSpecialty> all = [
+    generalSurgery,
+    cardiology,
+    icu,
+    orthopedics,
+    neurology,
+    nephrology,
+    infectiousDisease,
+    physiotherapy,
+    mhpss,
+  ];
+
+  /// The wire values that have a caseload portal behind them.
+  static const Set<String> disciplineWires = {'physiotherapy', 'mhpss'};
+
+  /// Whether [wire] names a referral a discipline portal will queue.
+  static bool isDiscipline(String? wire) =>
+      wire != null && disciplineWires.contains(wire.trim().toLowerCase());
+
+  /// The label for [wire], or [wire] itself when this build knows none.
+  ///
+  /// The fallback is the point: a specialty typed before the dropdown was the
+  /// only writer, or written by a newer build, must still render as itself
+  /// rather than as a blank or a guess.
+  static String labelFor(String wire) {
+    final clean = wire.trim().toLowerCase();
+    for (final s in all) {
+      if (s.wire.toLowerCase() == clean) return s.displayName;
+    }
+    return wire;
+  }
+}
+
 class ConsultationActionOrder extends ClinicalAction {
   final String specialty;
   final String reason;
@@ -1086,7 +1153,7 @@ class ConsultationActionOrder extends ClinicalAction {
     this.consultantNotes,
   }) : super(
          actionCategory: ActionCategory.consultation,
-         title: 'Consultation: $specialty',
+         title: 'Consultation: ${ConsultSpecialty.labelFor(specialty)}',
          description: reason,
        );
 

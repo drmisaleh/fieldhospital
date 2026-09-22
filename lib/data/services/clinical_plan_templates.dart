@@ -227,6 +227,7 @@ class ClinicalPlanTemplates {
         ClinicalModule.maternity: [_activeLabourBundle()],
         ClinicalModule.stomaClosure: [_loopogramWorkup()],
         ClinicalModule.stumpRevision: [_stumpWrappingProtocol()],
+        ClinicalModule.burns: [_burnContracturePhysiotherapy()],
       };
 
   static OrderSetTemplate _activeLabourBundle() => OrderSetTemplate(
@@ -438,9 +439,67 @@ class ClinicalPlanTemplates {
               requestedBy: clinicianName,
               createdAt: now,
               updatedAt: now,
-              specialty: 'Physiotherapy',
+              specialty: ConsultSpecialty.physiotherapy.wire,
               reason:
                   'Contracture prevention and pre-prosthetic conditioning',
+            ),
+          ];
+        },
+      );
+
+  /// Positioning and splinting against burn contracture, and the referral
+  /// that carries it on after the dressing rounds stop.
+  ///
+  /// Hung off the burns module rather than a physiotherapy one because a burn
+  /// is what creates the need and is what the chart already knows about. The
+  /// post-operative chest bundle, which has no module to hang off at all,
+  /// waits for the physiotherapy module itself.
+  static OrderSetTemplate _burnContracturePhysiotherapy() => OrderSetTemplate(
+        title: 'Burn Contracture Prevention',
+        description:
+            'Anti-deformity positioning, splinting and the physiotherapy referral',
+        planType: PlanType.initialManagement,
+        matchingDiagnoses: const [],
+        actionBuilder: ({
+          required patientId,
+          required encounterId,
+          required planId,
+          required clinicianName,
+        }) {
+          final now = DateTime.now();
+          NursingInstructionActionOrder nurse(String instruction) =>
+              NursingInstructionActionOrder(
+                id: '',
+                patientId: patientId,
+                encounterId: encounterId,
+                planId: planId,
+                requestedBy: clinicianName,
+                createdAt: now,
+                updatedAt: now,
+                instruction: instruction,
+              );
+
+          return [
+            nurse('Position in anti-deformity: neck extended, shoulders '
+                'abducted to 90 degrees, elbows extended, hands in the '
+                'intrinsic-plus position, hips neutral, knees extended.'),
+            nurse('Elevate burned limbs above heart level while at rest.'),
+            nurse('Apply resting splints between exercise sessions and '
+                'overnight; check skin under every splint at each dressing '
+                'change.'),
+            nurse('Encourage active movement of every joint crossed by a burn '
+                'at least hourly while awake, analgesia given beforehand.'),
+            ConsultationActionOrder(
+              id: '',
+              patientId: patientId,
+              encounterId: encounterId,
+              planId: planId,
+              requestedBy: clinicianName,
+              createdAt: now,
+              updatedAt: now,
+              specialty: ConsultSpecialty.physiotherapy.wire,
+              reason:
+                  'Contracture prevention, splinting review and scar management',
             ),
           ];
         },

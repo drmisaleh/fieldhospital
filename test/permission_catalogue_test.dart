@@ -14,8 +14,14 @@ import 'package:icrc_fieldhospital/data/models/app_permissions.dart';
 final Directory migrations = Directory('supabase/migrations');
 
 /// Every permission the database gates on, and the files that gate on it.
+///
+/// Matches has_permission() and has_permission_strict() alike. The strict
+/// variant exists because the ordinary one short-circuits role 'admin' to
+/// true, which is wrong for a sealed MHPSS note — but a permission enforced
+/// only by the strict function is just as ungrantable if the roles screen has
+/// never heard of it, so both belong in this sweep.
 Map<String, Set<String>> enforcedInSql() {
-  final pattern = RegExp(r"has_permission\(\s*'([a-z_]+)'\s*\)");
+  final pattern = RegExp(r"has_permission(?:_strict)?\(\s*'([a-z_]+)'\s*\)");
   final found = <String, Set<String>>{};
   for (final file in migrations.listSync().whereType<File>()) {
     if (!file.path.endsWith('.sql')) continue;

@@ -4795,15 +4795,25 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                 labelText: 'Specialty',
                 isDense: true,
               ),
+              // The wire value is what a discipline portal filters on, so
+              // this dropdown is deliberately the only thing that writes one.
+              // A specialty loaded from an older order that the catalogue has
+              // never heard of is appended rather than dropped: silently
+              // losing it would rewrite somebody's order on edit.
               items: [
-                'General Surgery',
-                'Cardiology',
-                'ICU',
-                'Orthopedics',
-                'Neurology',
-                'Nephrology',
-                'Infectious Disease',
-              ].map((s) => DropdownMenuItem(value: s, child: Text(s))).toList(),
+                ...ConsultSpecialty.all.map(
+                  (s) => DropdownMenuItem(
+                    value: s.wire,
+                    child: Text(s.displayName),
+                  ),
+                ),
+                if (!ConsultSpecialty.all
+                    .any((s) => s.wire == _consultSpecialty))
+                  DropdownMenuItem(
+                    value: _consultSpecialty,
+                    child: Text(_consultSpecialty),
+                  ),
+              ],
               onChanged: (v) => setState(() => _consultSpecialty = v!),
             ),
             const SizedBox(height: 8),
