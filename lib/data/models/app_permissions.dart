@@ -51,6 +51,9 @@ class AppPermissions {
   static const addDiagnosis = 'add_diagnosis';
   static const createClinicalPlan = 'create_clinical_plan';
   static const enterProgressNote = 'enter_progress_note';
+  static const signClinicalNote = 'sign_clinical_note';
+  static const cosignClinicalNote = 'cosign_clinical_note';
+  static const amendClinicalNote = 'amend_clinical_note';
 
   // --- Medication & Pharmacy ---
   static const prescribeMedication = 'prescribe_medication';
@@ -216,6 +219,24 @@ class AppPermissions {
       label: 'Enter Progress Notes',
       category: 'Clinical Decisions',
       description: 'Write daily clinical progress notes and assessments',
+    ),
+    AppPermissionItem(
+      code: signClinicalNote,
+      label: 'Sign Clinical Notes',
+      category: 'Clinical Decisions',
+      description: 'Close and attest to your own clinical documentation; a signed note can no longer be edited',
+    ),
+    AppPermissionItem(
+      code: cosignClinicalNote,
+      label: 'Cosign Clinical Notes',
+      category: 'Clinical Decisions',
+      description: "Endorse another clinician's signed note as a supervising reviewer",
+    ),
+    AppPermissionItem(
+      code: amendClinicalNote,
+      label: 'Retract & Amend Clinical Notes',
+      category: 'Clinical Decisions',
+      description: 'Mark a signed note entered in error, with a recorded reason; the note is retained, never deleted',
     ),
 
     // Medication & Pharmacy
