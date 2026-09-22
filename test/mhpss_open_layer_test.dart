@@ -234,14 +234,59 @@ void main() {
   });
 
   group('consent gates the summary and nothing else', () {
-    test('a summary without consent is not a state the model produces', () {
+    test('a summary without consent is not a state the model can hold', () {
       final e = _episode(consent: true, summary: 'Coping better');
       expect(e.summaryForChart, 'Coping better');
-      // Withdrawing consent must also clear the summary; the check constraint
-      // permits the clear but nothing performs it. See open decisions.
-      final withdrawn =
-          e.copyWith(consentToShareSummary: false, clearSummaryForChart: true);
+      expect(e.isSharingSummary, isTrue);
+
+      // No flag needed. Withdrawing consent takes the summary with it,
+      // because a caller who has to remember a second field is a caller who
+      // will one day forget — and the row left behind would go on being
+      // shared with a team the patient had withdrawn it from.
+      final withdrawn = e.copyWith(consentToShareSummary: false);
       expect(withdrawn.summaryForChart, isNull);
+      expect(withdrawn.isSharingSummary, isFalse);
+    });
+
+    test('withdrawConsent says what it does', () {
+      final withdrawn =
+          _episode(consent: true, summary: 'Coping better').withdrawConsent();
+      expect(withdrawn.consentToShareSummary, isFalse);
+      expect(withdrawn.summaryForChart, isNull);
+    });
+
+    test('consenting again does not bring the old summary back', () {
+      final e = _episode(consent: true, summary: 'Coping better')
+          .withdrawConsent()
+          .copyWith(consentToShareSummary: true);
+      expect(e.consentToShareSummary, isTrue);
+      expect(e.summaryForChart, isNull,
+          reason: 'restoring withdrawn text because a flag was flipped twice '
+              'is not a behaviour anybody should have to reason about');
+    });
+
+    test('a summary cannot be attached to an episode without consent', () {
+      final e = _episode(consent: false).copyWith(summaryForChart: 'sneaky');
+      expect(e.summaryForChart, isNull);
+    });
+
+    test('a row that somehow carries both is read as neither', () {
+      // The database cannot produce this, but an older build's cached row or
+      // a hand-written fixture could, and rendering it would show a patient's
+      // words to a team they had withdrawn them from.
+      final back = MhpssEpisode.fromMap({
+        'id': 'ep9',
+        'patient_id': 'p1',
+        'consent_to_share_summary': false,
+        'summary_for_chart': 'should not be readable',
+        'created_at': '2026-09-22T10:30:00Z',
+      });
+      expect(back.summaryForChart, isNull);
+      expect(back.isSharingSummary, isFalse);
+    });
+
+    test('an empty summary is not a shared one', () {
+      expect(_episode(consent: true, summary: '   ').isSharingSummary, isFalse);
     });
 
     test('risk is carried regardless of consent', () {
@@ -250,6 +295,35 @@ void main() {
       expect(e.riskLevel.isActionable, isTrue,
           reason: 'a patient cannot decline to have "do not leave alone" '
               'reach the night nurse');
+    });
+  });
+
+  group('withdrawal is enforced where every path comes through', () {
+    final sql = File(
+      'supabase/migrations/20260922800000_consent_withdrawal.sql',
+    ).readAsStringSync();
+
+    test('the guard clears the summary on withdrawal', () {
+      // Doing this in the app instead would mean a caller has to remember to
+      // send two fields, and one caller will eventually not.
+      expect(sql, contains('new.summary_for_chart := null'));
+      expect(sql, contains('coalesce(old.consent_to_share_summary, false)'));
+      expect(sql, contains('not coalesce(new.consent_to_share_summary, false)'));
+    });
+
+    test('the withdrawal leaves a trace that she asked', () {
+      expect(sql, contains("'field', 'consent_to_share_summary'"));
+      expect(sql, contains("'summaryWithdrawn'"));
+    });
+
+    test('the check constraint is left alone', () {
+      // The guard handles the transition; the constraint still refuses a
+      // summary written while consent is already false. Dropping it and
+      // relying on the trigger would leave the unguarded case open.
+      // Naming it in the prose is fine and intended; changing it is not.
+      expect(sql.toLowerCase(), isNot(contains('drop constraint')));
+      expect(sql.toLowerCase(), isNot(contains('add constraint')));
+      expect(sql.toLowerCase(), isNot(contains('alter table public.mhpss_episodes')));
     });
   });
 

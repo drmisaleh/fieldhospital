@@ -224,6 +224,24 @@ class MhpssEpisode {
   /// Whether the treating team can see anything of this episode at all.
   bool get isVisibleToTreatingTeam => !isConfidential;
 
+  /// The episode after this patient has asked that their summary no longer
+  /// be shared.
+  ///
+  /// The summary goes with the consent. It does not come back if consent is
+  /// given again later — the counsellor writes a new one, because restoring
+  /// text somebody had withdrawn on the strength of a flag being flipped
+  /// twice is not a behaviour anyone should have to reason about.
+  MhpssEpisode withdrawConsent() => copyWith(
+        consentToShareSummary: false,
+        clearSummaryForChart: true,
+      );
+
+  /// Whether a summary is currently being shared with the treating team.
+  bool get isSharingSummary =>
+      consentToShareSummary &&
+      summaryForChart != null &&
+      summaryForChart!.trim().isNotEmpty;
+
   bool isOverdue(DateTime asOf) {
     final due = nextContactDue;
     if (due == null || !isOpen) return false;
@@ -275,7 +293,13 @@ class MhpssEpisode {
       riskDomains: riskDomains ?? this.riskDomains,
       consentToShareSummary:
           consentToShareSummary ?? this.consentToShareSummary,
-      summaryForChart: clearSummaryForChart
+      // A summary cannot outlive the consent it was shared under, so the
+      // model will not build one that does. mhpss_episodes_guard() clears it
+      // on withdrawal and mhpss_summary_requires_consent refuses it
+      // otherwise; a Dart object that could hold the state neither of them
+      // allows would only be a way to be surprised later.
+      summaryForChart: (clearSummaryForChart ||
+              !(consentToShareSummary ?? this.consentToShareSummary))
           ? null
           : (summaryForChart ?? this.summaryForChart),
       summaryUpdatedAt: summaryUpdatedAt ?? this.summaryUpdatedAt,
@@ -343,7 +367,15 @@ class MhpssEpisode {
       consentToShareSummary: (map['consentToShareSummary'] ??
           map['consent_to_share_summary'] ??
           false) as bool,
-      summaryForChart: map['summaryForChart'] ?? map['summary_for_chart'],
+      // Belt and braces. The database cannot hold a summary without consent,
+      // but an older build's cached row or a hand-written fixture could, and
+      // rendering one would show a patient's words to a team they had
+      // withdrawn them from.
+      summaryForChart: ((map['consentToShareSummary'] ??
+                  map['consent_to_share_summary'] ??
+                  false) as bool)
+          ? (map['summaryForChart'] ?? map['summary_for_chart'])
+          : null,
       summaryUpdatedAt: AppDateTimeUtils.parseToLocal(
           map['summaryUpdatedAt'] ?? map['summary_updated_at']),
       isConfidential:
