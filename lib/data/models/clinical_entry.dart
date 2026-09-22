@@ -851,6 +851,19 @@ class ClinicalEntry {
   /// The note this was copied forward from, if it was.
   final String? createdFromId;
 
+  /// Per-section narrative provenance, keyed by payload field.
+  ///
+  /// Held here rather than inside [payload] because the payload is serialised
+  /// by whichever of the eight typed classes matches [type], and each of those
+  /// emits its own known keys and drops the rest — provenance stored beside
+  /// `hpi` would be read once and lost on the next save. It is also not
+  /// payload: the payload is what was documented, this is how the text was
+  /// produced.
+  ///
+  /// A section absent from this map reads as `NarrativeOrigin.unknown`, which
+  /// the composer treats as untouchable.
+  final Map<String, dynamic> narrativeProvenance;
+
   bool get isAddendum => parentNoteId != null;
 
   // Specific Payloads (one is present depending on type)
@@ -897,6 +910,7 @@ class ClinicalEntry {
     this.parentNoteId,
     this.addendumReason,
     this.createdFromId,
+    this.narrativeProvenance = const {},
     this.initialAssessment,
     this.fullHxEx,
     this.diagnosis,
@@ -932,6 +946,7 @@ class ClinicalEntry {
     String? parentNoteId,
     String? addendumReason,
     String? createdFromId,
+    Map<String, dynamic>? narrativeProvenance,
     InitialAssessmentData? initialAssessment,
     FullHxExData? fullHxEx,
     DiagnosisData? diagnosis,
@@ -966,6 +981,7 @@ class ClinicalEntry {
       parentNoteId: parentNoteId ?? this.parentNoteId,
       addendumReason: addendumReason ?? this.addendumReason,
       createdFromId: createdFromId ?? this.createdFromId,
+      narrativeProvenance: narrativeProvenance ?? this.narrativeProvenance,
       initialAssessment: initialAssessment ?? this.initialAssessment,
       fullHxEx: fullHxEx ?? this.fullHxEx,
       diagnosis: diagnosis ?? this.diagnosis,
@@ -1003,6 +1019,7 @@ class ClinicalEntry {
       'parentNoteId': parentNoteId,
       'addendumReason': addendumReason,
       'createdFromId': createdFromId,
+      'narrativeProvenance': narrativeProvenance,
       'initialAssessment': initialAssessment?.toMap(),
       'fullHxEx': fullHxEx?.toMap(),
       'diagnosis': diagnosis?.toMap(),
@@ -1042,6 +1059,9 @@ class ClinicalEntry {
       parentNoteId: map['parentNoteId'],
       addendumReason: map['addendumReason'],
       createdFromId: map['createdFromId'],
+      narrativeProvenance: map['narrativeProvenance'] is Map
+          ? Map<String, dynamic>.from(map['narrativeProvenance'] as Map)
+          : const {},
       initialAssessment: map['initialAssessment'] != null
           ? InitialAssessmentData.fromMap(Map<String, dynamic>.from(map['initialAssessment']))
           : null,

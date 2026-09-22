@@ -297,7 +297,7 @@ class SupabaseDatabaseService implements DatabaseService {
   static const List<String> _clinicalEntryCommonKeys = [
     'id', 'encounterId', 'patientId', 'type', 'authorId', 'authorName',
     'authorRole', 'authorDepartment', 'createdAt', 'updatedAt', 'version',
-    'previousVersionId',
+    'previousVersionId', 'narrativeProvenance',
     ..._clinicalEntryServerOwnedKeys,
   ];
 
@@ -332,6 +332,11 @@ class SupabaseDatabaseService implements DatabaseService {
       'version': entry.version,
       'previous_version_id': entry.previousVersionId,
       'payload': payload,
+      // Written by the client, unlike the server-owned keys below: only the
+      // client knows whether a sentence was typed, dictated, generated or
+      // drafted by a model. The guard trigger freezes it once the note is
+      // signed, which is the property that matters.
+      'narrative_provenance': entry.narrativeProvenance,
     };
     // Deliberately absent: every key in _clinicalEntryServerOwnedKeys.
   }
@@ -363,6 +368,7 @@ class SupabaseDatabaseService implements DatabaseService {
       'parentNoteId': row['parent_note_id'],
       'addendumReason': row['addendum_reason'],
       'createdFromId': row['created_from_id'],
+      'narrativeProvenance': row['narrative_provenance'],
       // The payload's original field key equals ClinicalEntryType's .name
       // exactly (verified against clinical_entry.dart), so `type` doubles
       // as the key to restore it under.

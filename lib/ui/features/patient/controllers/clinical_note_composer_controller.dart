@@ -1,0 +1,382 @@
+import 'dart:async';
+
+import 'package:get/get.dart';
+
+import '../../../../data/models/clinical_entry.dart';
+import '../../../../data/models/clinical_narrative.dart';
+import '../../../../data/services/database_service.dart';
+
+/// What the composer is doing, for the subtle status line §38 asks for.
+///
+/// The point of naming these is that none of them is a dialog. A clinician
+/// mid-sentence should never be interrupted to be told their work was saved.
+enum ComposerStatus {
+  /// Nothing typed since the last checkpoint.
+  idle,
+
+  /// Typed since the last checkpoint. The text is safe on the device; the
+  /// server has not seen it yet.
+  unsaved,
+
+  saving,
+  saved,
+  signing,
+  signed,
+
+  /// A save or a signature failed. [ClinicalNoteComposerController.errorMessage]
+  /// says what, and the draft is still on the device.
+  error,
+}
+
+/// Owns one note while it is being written.
+///
+/// Three things live here rather than in the widget:
+///
+///   * **What may still be done to this note.** A signed note is not editable,
+///     and the server will say so — but finding out by having a save refused
+///     is a poor way to learn it, so the same rule is applied here.
+///   * **When the server is told.** Typing goes to the local draft buffer;
+///     the server sees checkpoints. §29 suggests a 500 ms debounce straight to
+///     Supabase, which is wrong for a satellite link: a keystroke-rate write
+///     loop is a queue of failed requests. See [checkpointDelay].
+///   * **Whether the note may be signed at all**, which is the Phase 3a
+///     narrative guard — an unreviewed AI draft blocks signing (§21).
+class ClinicalNoteComposerController extends GetxController {
+  ClinicalNoteComposerController({
+    required DatabaseService database,
+    required ClinicalEntry note,
+    this.checkpointDelay = const Duration(seconds: 20),
+  })  : _db = database,
+        _note = note.obs;
+
+  final DatabaseService _db;
+  final Rx<ClinicalEntry> _note;
+
+  /// How long after the last keystroke the server is told.
+  ///
+  /// Deliberately long. The local draft is mirrored to disk on its own
+  /// debounce by `DraftPersistence`, which already survives the realistic ways
+  /// typing is lost in a field hospital — a flat battery, a browser refresh, a
+  /// crash. What a shorter delay would buy is a round trip per word on a link
+  /// that may not have one to spare.
+  ///
+  /// A section losing focus, a tab change and closing the composer all
+  /// checkpoint immediately regardless; see [checkpointNow].
+  final Duration checkpointDelay;
+
+  final Rx<ComposerStatus> status = ComposerStatus.idle.obs;
+  final RxnString errorMessage = RxnString();
+
+  /// Per-section narrative provenance, keyed by payload field.
+  final RxMap<String, SectionNarrative> sections =
+      <String, SectionNarrative>{}.obs;
+
+  /// Regenerated text a clinician has not yet accepted or rejected, keyed by
+  /// section. Populated by [applyStructuredChange] when it declines to
+  /// overwrite somebody's words.
+  final RxMap<String, String> pendingNarrative = <String, String>{}.obs;
+
+  Timer? _checkpoint;
+
+  ClinicalEntry get note => _note.value;
+  Rx<ClinicalEntry> get noteRx => _note;
+
+  /// A signed or retracted note is not editable. The server enforces this; so
+  /// does this, so the UI can disable a field rather than let somebody type
+  /// into it and be refused on save.
+  bool get isEditable => note.status.isEditable;
+
+  /// Whether there is work the server has not been told about.
+  bool get hasUnsavedWork =>
+      status.value == ComposerStatus.unsaved ||
+      status.value == ComposerStatus.error;
+
+  /// Why signing is blocked, or null if it is not. §21.
+  String? get signingBlockedReason {
+    if (note.status == ClinicalNoteStatus.signed) {
+      return 'This note was already signed.';
+    }
+    if (note.status == ClinicalNoteStatus.enteredInError) {
+      return 'This note was retracted and cannot be signed.';
+    }
+    if (pendingNarrative.isNotEmpty) {
+      return 'Some sections have regenerated text waiting to be accepted or '
+          'dismissed.';
+    }
+    return ClinicalNarrativeGuard.blockingReason(sections);
+  }
+
+  bool get canSign => signingBlockedReason == null;
+
+  @override
+  void onInit() {
+    super.onInit();
+    _loadSections();
+  }
+
+  @override
+  void onClose() {
+    _checkpoint?.cancel();
+    super.onClose();
+  }
+
+  /// Rebuilds the section map from the note's payload text and the
+  /// provenance recorded beside it.
+  ///
+  /// The two are stored apart: the payload holds what the clinician
+  /// documented, in the shape the eight typed classes expect, and
+  /// `narrative_provenance` holds how each piece of it was produced. A section
+  /// with text but no provenance entry is older documentation, and reads as
+  /// unknown — which [SectionNarrative.isProtected] treats as untouchable.
+  void _loadSections() {
+    final provenance = note.narrativeProvenance;
+    sections.assignAll({
+      for (final entry in note.payload.entries)
+        if (entry.value is String)
+          entry.key: _sectionFrom(entry.key, entry.value as String, provenance),
+    });
+  }
+
+  SectionNarrative _sectionFrom(
+    String key,
+    String text,
+    Map<String, dynamic> provenance,
+  ) {
+    final recorded = provenance[key];
+    if (recorded is! Map) {
+      return SectionNarrative(
+        narrative: text,
+        origin: NarrativeOrigin.unknown,
+      );
+    }
+    // The text itself is authoritative: provenance records how it was made,
+    // not what it says.
+    return SectionNarrative.fromMap(
+      Map<String, dynamic>.from(recorded),
+    ).copyWith(narrative: text);
+  }
+
+  /// The clinician typed into a section's narrative.
+  ///
+  /// Marks the text as theirs, which is what stops a later regeneration
+  /// overwriting it (Phase 3a), and schedules a checkpoint.
+  void onNarrativeTyped(String sectionKey, String text) {
+    if (!isEditable) return;
+    final current = sections[sectionKey] ?? const SectionNarrative();
+    sections[sectionKey] = current.withClinicianEdit(text);
+    // Their own words supersede anything the generator was offering.
+    pendingNarrative.remove(sectionKey);
+    _markDirty();
+  }
+
+  /// Structured findings for a section changed — a chip toggled, an exam card
+  /// answered.
+  ///
+  /// [generate] must be deterministic (§41). If the clinician has not touched
+  /// the narrative it is rewritten; if they have, the new text is held in
+  /// [pendingNarrative] for them to take or leave, and their words stand
+  /// meanwhile.
+  void applyStructuredChange({
+    required String sectionKey,
+    required Map<String, dynamic> structured,
+    required String Function(Map<String, dynamic>) generate,
+  }) {
+    if (!isEditable) return;
+    final current = sections[sectionKey] ?? const SectionNarrative();
+
+    final result = ClinicalNarrativeReconciler.regenerate(
+      section: current,
+      structured: structured,
+      generate: generate,
+    );
+
+    sections[sectionKey] = result.section;
+    if (result.proposed != null) {
+      pendingNarrative[sectionKey] = result.proposed!;
+    } else {
+      pendingNarrative.remove(sectionKey);
+    }
+    _markDirty();
+  }
+
+  /// The clinician took the regenerated wording.
+  void acceptPendingNarrative(String sectionKey) {
+    final proposed = pendingNarrative.remove(sectionKey);
+    if (proposed == null) return;
+    sections[sectionKey] = ClinicalNarrativeReconciler.acceptProposed(
+      sections[sectionKey] ?? const SectionNarrative(),
+      proposed,
+    );
+    _markDirty();
+  }
+
+  /// The clinician kept their own wording.
+  void dismissPendingNarrative(String sectionKey) {
+    if (pendingNarrative.remove(sectionKey) != null) _markDirty();
+  }
+
+  /// Replace a section wholesale — a dictation landing, an AI draft arriving,
+  /// a copy-forward filling one in.
+  ///
+  /// Public because callers should not be reaching into [sections] to do it:
+  /// a direct assignment updates the map without marking the note dirty, and
+  /// the text would sit there un-checkpointed until something else happened
+  /// to trigger a save.
+  void setSection(String sectionKey, SectionNarrative section) {
+    if (!isEditable) return;
+    sections[sectionKey] = section;
+    pendingNarrative.remove(sectionKey);
+    _markDirty();
+  }
+
+  /// A model drafted this section.
+  ///
+  /// §21: the text is marked as AI-authored and unreviewed, which blocks
+  /// signing until a clinician has read it. Never call this for text a person
+  /// wrote — the whole value of the flag is that it is accurate.
+  void applyAiDraft(String sectionKey, String text) {
+    setSection(
+      sectionKey,
+      (sections[sectionKey] ?? const SectionNarrative()).copyWith(
+        narrative: text,
+        origin: NarrativeOrigin.ai,
+        edited: false,
+        reviewed: false,
+      ),
+    );
+  }
+
+  /// Dictated text, transcribed from something the clinician said.
+  void applyDictation(String sectionKey, String text) {
+    setSection(
+      sectionKey,
+      (sections[sectionKey] ?? const SectionNarrative()).copyWith(
+        narrative: text,
+        origin: NarrativeOrigin.dictated,
+        edited: false,
+        reviewed: true,
+      ),
+    );
+  }
+
+  /// An AI draft was read and accepted as it stands (§21).
+  void markSectionReviewed(String sectionKey) {
+    final current = sections[sectionKey];
+    if (current == null) return;
+    sections[sectionKey] = current.withReview();
+    _markDirty();
+  }
+
+  void _markDirty() {
+    status.value = ComposerStatus.unsaved;
+    errorMessage.value = null;
+    _checkpoint?.cancel();
+    _checkpoint = Timer(checkpointDelay, checkpointNow);
+  }
+
+  /// Tell the server now: a section lost focus, the tab changed, the composer
+  /// is closing.
+  Future<void> checkpointNow() async {
+    _checkpoint?.cancel();
+    if (!isEditable) return;
+    if (status.value == ComposerStatus.saving ||
+        status.value == ComposerStatus.signing) {
+      return;
+    }
+    if (status.value != ComposerStatus.unsaved &&
+        status.value != ComposerStatus.error) {
+      return;
+    }
+
+    status.value = ComposerStatus.saving;
+    try {
+      final updated = _note.value.copyWith(
+        updatedAt: DateTime.now(),
+        // Sections are written back into the payload under their own keys.
+        // ClinicalEntry rebuilds the typed payload from them.
+      );
+      await _db.updateClinicalEntry(_withSections(updated));
+      status.value = ComposerStatus.saved;
+    } catch (e) {
+      // The draft is still on the device and still in the local buffer. This
+      // reports the failure without throwing typing away.
+      status.value = ComposerStatus.error;
+      errorMessage.value = 'Could not save to the server. '
+          'Your text is kept on this device. ($e)';
+    }
+  }
+
+  /// Writes the sections back the way they are stored: the text into the
+  /// payload, its provenance into the column beside it.
+  ///
+  /// Writing a SectionNarrative into the payload directly does not work — the
+  /// payload is serialised by the typed class for this note's type, which
+  /// expects a string in each field and would either reject the map or drop
+  /// it on the next save.
+  ClinicalEntry _withSections(ClinicalEntry base) {
+    final payload = Map<String, dynamic>.from(base.payload);
+    final provenance = Map<String, dynamic>.from(base.narrativeProvenance);
+
+    for (final entry in sections.entries) {
+      payload[entry.key] = entry.value.narrative;
+      provenance[entry.key] = entry.value.toMap()..remove('narrative');
+    }
+
+    return ClinicalEntry.fromTypedPayload(
+      type: base.type,
+      payload: payload,
+      identity: base,
+      version: base.version,
+      occurredAt: base.updatedAt ?? base.createdAt,
+    ).copyWith(narrativeProvenance: provenance);
+  }
+
+  /// Close the note and attest to it.
+  ///
+  /// Checkpoints first, so nothing typed since the last one is left out of
+  /// what is being signed. Refuses locally for the reasons the server would
+  /// refuse, so the clinician is told before the dialog rather than after.
+  Future<bool> sign() async {
+    final blocked = signingBlockedReason;
+    if (blocked != null) {
+      errorMessage.value = blocked;
+      status.value = ComposerStatus.error;
+      return false;
+    }
+
+    await checkpointNow();
+    if (status.value == ComposerStatus.error) return false;
+
+    status.value = ComposerStatus.signing;
+    try {
+      _note.value = await _db.signClinicalNote(note.id);
+      status.value = ComposerStatus.signed;
+      errorMessage.value = null;
+      return true;
+    } catch (e) {
+      status.value = ComposerStatus.error;
+      errorMessage.value = 'Could not sign this note. $e';
+      return false;
+    }
+  }
+
+  /// The status line §38 asks for: subtle, and never a dialog.
+  String get statusLabel {
+    switch (status.value) {
+      case ComposerStatus.idle:
+        return note.status == ClinicalNoteStatus.signed ? 'Signed' : '';
+      case ComposerStatus.unsaved:
+        return 'Unsaved changes';
+      case ComposerStatus.saving:
+        return 'Saving…';
+      case ComposerStatus.saved:
+        return 'Saved just now';
+      case ComposerStatus.signing:
+        return 'Signing…';
+      case ComposerStatus.signed:
+        return 'Signed';
+      case ComposerStatus.error:
+        return 'Not saved';
+    }
+  }
+}

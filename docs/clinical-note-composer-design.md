@@ -540,6 +540,35 @@ are queued for a separate audit.
 
 ### Phase 2 — The composer shell
 
+**Phase 2a — the state machine**
+(`lib/ui/features/patient/controllers/clinical_note_composer_controller.dart`),
+done:
+
+- `ComposerStatus` and the subtle status line §38 asks for. None of the states
+  is a dialog: a clinician mid-sentence is never interrupted to be told their
+  work was saved.
+- Editability is enforced here as well as on the server, so the UI can disable
+  a field rather than let somebody type into it and be refused on save.
+- Checkpoints, not keystrokes. §29 suggests a 500 ms debounce straight to
+  Supabase; on a field link that is a queue of failed requests, and the local
+  draft mirror already survives the realistic ways typing is lost. The default
+  is 20 seconds, with an immediate checkpoint on focus loss, tab change and
+  close.
+- A failed save never discards typing. The text stays in the buffer, the
+  status says the server has not got it, and signing is refused until it has —
+  signing what the server has not received would attest to the wrong text.
+- Signing is blocked by an unreviewed AI draft (§21) and by an undecided
+  regeneration, since signing while two versions of a sentence are on offer
+  would attest to whichever happened to be showing.
+- `setSection`, `applyAiDraft` and `applyDictation` are the way sections
+  change. Assigning into the map directly updates it without marking the note
+  dirty, and the text would sit un-checkpointed.
+
+Still to do in Phase 2: the widget itself, and the decision about whether it
+replaces `clinical_entry_form_dialog.dart` or sits beside it.
+
+#### Original plan
+
 - `ClinicalNoteComposer` as an encounter tab, hosting the existing widgets.
 - Server draft checkpoints; status chip.
 - Signing dialog wired to the RPC.
@@ -548,8 +577,25 @@ are queued for a separate audit.
 ### Phase 3 — Narrative integrity
 
 **Phase 3a — provenance and the regeneration rule**
-(`lib/data/models/clinical_narrative.dart`), done. No migration: §4.5 stores
-this inside the note's existing `payload` jsonb, so it needed none.
+(`lib/data/models/clinical_narrative.dart`,
+`20260923600000_clinical_note_narrative_provenance.sql`), done.
+
+§4.5 of this document said provenance would live inside the note's existing
+`payload` jsonb and needed no migration. That was wrong, and the composer's
+round-trip test is what found it: `payload` is not free-form, it is serialised
+by whichever of the eight typed Dart classes matches the note's type, and each
+emits its own known keys and drops the rest. An AI-drafted section came back
+from a save as plain text with no sign it had ever been AI-drafted — which is
+exactly the claim §21 depends on. It has a column of its own now, which is
+also the more honest place for it: the payload is what the clinician
+documented, provenance is a statement about how that text was produced.
+
+That column is written by the client, unlike everything else these phases
+added. Only the client can know whether a sentence was typed, dictated,
+generated or drafted by a model; the server sees a string either way. What the
+server does guarantee is that the claim cannot be changed afterwards — the
+guard trigger counts provenance as content, so a signed note's AI-drafted
+section can never be relabelled as clinician-written.
 
 - `SectionNarrative` carries the structured findings, the narrative, its
   `origin` (human, generated, dictated, ai, unknown) and whether a clinician
