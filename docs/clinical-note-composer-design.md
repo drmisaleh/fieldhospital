@@ -564,8 +564,37 @@ done:
   change. Assigning into the map directly updates it without marking the note
   dirty, and the text would sit un-checkpointed.
 
-Still to do in Phase 2: the widget itself, and the decision about whether it
-replaces `clinical_entry_form_dialog.dart` or sits beside it.
+**Phase 2b — the widget**
+(`lib/ui/features/patient/widgets/clinical_note_composer.dart`), done:
+
+- Takes a controller rather than building one, so the state machine stays
+  independently testable and any host — an encounter tab, a dialog, a full
+  screen — can supply it.
+- Responsive by laying out differently, not by shrinking (§48): narrow is one
+  column with the actions pinned to the bottom, wide adds a section list
+  beside them. Same section widgets in both.
+- The signing dialog (§30), the attribution line (§4: documented-by and
+  signed-by are different questions), the addendum and retraction banners
+  (§31), and the status line (§38) which is never a dialog.
+- The regeneration diff from Phase 3a, showing both the clinician's wording
+  and the proposed text with both answers available — a clinician cannot
+  choose what they cannot see.
+- Provenance is named in words next to an icon, never carried by colour or
+  shape alone (§50).
+
+**Not wired into any route or tab.** `clinical_entry_form_dialog.dart` is
+untouched and still the way notes are written. Swapping the documentation entry
+point is a decision to make with clinicians in front of it, not a side effect
+of building the replacement.
+
+Two Flutter-specific traps this hit, both found by the widget tests:
+assigning to a `TextEditingController` inside `build` notifies its listeners
+and schedules another build, so the widget never settles — external text
+changes are adopted in an `ever` worker instead. And `testWidgets` runs in a
+fake-async zone, so awaiting a service call that uses `Future.delayed` waits
+on a clock that is not running; the tester has to pump instead.
+`checkpointDelay` of `Duration.zero` now disables the automatic checkpoint, so
+no timer outlives a test.
 
 #### Original plan
 

@@ -1,0 +1,637 @@
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+
+import '../../../../data/models/clinical_entry.dart';
+import '../../../../data/models/clinical_narrative.dart';
+import '../controllers/clinical_note_composer_controller.dart';
+
+/// One writable section of a note.
+class ComposerSection {
+  /// The payload field this writes to.
+  final String key;
+  final String title;
+  final String? hint;
+
+  /// Tall sections get a multi-line field; a chief complaint does not need one.
+  final int minLines;
+
+  const ComposerSection({
+    required this.key,
+    required this.title,
+    this.hint,
+    this.minLines = 3,
+  });
+}
+
+/// The clinical note composer (§7).
+///
+/// Deliberately a widget that takes a controller rather than making its own:
+/// the state machine is tested on its own, and a host that already has a
+/// controller — an encounter tab, a dialog, a full screen — passes it in.
+///
+/// Responsive per §48, and not by shrinking one layout: narrow lays the
+/// sections out in a single column with the actions pinned to the bottom,
+/// wide puts a section list beside them. Both are the same section widgets.
+class ClinicalNoteComposer extends StatelessWidget {
+  final ClinicalNoteComposerController controller;
+  final List<ComposerSection> sections;
+
+  /// Shown above the sections — the patient strip, an MCI banner, whatever
+  /// the host wants there.
+  final Widget? header;
+
+  /// Called after a successful signature.
+  final VoidCallback? onSigned;
+
+  const ClinicalNoteComposer({
+    super.key,
+    required this.controller,
+    required this.sections,
+    this.header,
+    this.onSigned,
+  });
+
+  /// The width at which a side list earns its place. Below this it would eat
+  /// the writing area, which is the thing the clinician came for.
+  static const double _wideBreakpoint = 900;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final wide = constraints.maxWidth >= _wideBreakpoint;
+        return Column(
+          children: [
+            _ComposerHeader(controller: controller, custom: header),
+            Expanded(
+              child: wide
+                  ? Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SizedBox(
+                          width: 220,
+                          child: _SectionNav(
+                              controller: controller, sections: sections),
+                        ),
+                        const VerticalDivider(width: 1),
+                        Expanded(child: _SectionList(
+                            controller: controller, sections: sections)),
+                      ],
+                    )
+                  : _SectionList(controller: controller, sections: sections),
+            ),
+            _ComposerActions(controller: controller, onSigned: onSigned),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// Title, and the status line §38 asks for: subtle, inline, never a dialog.
+class _ComposerHeader extends StatelessWidget {
+  final ClinicalNoteComposerController controller;
+  final Widget? custom;
+
+  const _ComposerHeader({required this.controller, this.custom});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Obx(() {
+      final note = controller.note;
+      return Container(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+        decoration: BoxDecoration(
+          border: Border(
+            bottom: BorderSide(color: theme.dividerColor),
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    note.entryTitle,
+                    style: theme.textTheme.titleMedium
+                        ?.copyWith(fontWeight: FontWeight.bold),
+                  ),
+                ),
+                _StatusChip(controller: controller),
+              ],
+            ),
+            const SizedBox(height: 4),
+            _AttributionLine(note: note),
+            if (note.isAddendum) ...[
+              const SizedBox(height: 8),
+              _Banner(
+                icon: LucideIcons.cornerDownRight,
+                tone: _BannerTone.neutral,
+                // §31: an addendum says what it is and why, wherever it is read.
+                text: 'Addendum — ${note.addendumReason ?? ''}',
+              ),
+            ],
+            if (note.status.isRetracted) ...[
+              const SizedBox(height: 8),
+              _Banner(
+                icon: LucideIcons.circleAlert,
+                tone: _BannerTone.danger,
+                text: 'Entered in error — ${note.errorReason ?? ''}',
+              ),
+            ],
+            if (custom != null) ...[const SizedBox(height: 8), custom!],
+          ],
+        ),
+      );
+    });
+  }
+}
+
+/// §4: who documented this, and who signed it, are different questions.
+class _AttributionLine extends StatelessWidget {
+  final ClinicalEntry note;
+
+  const _AttributionLine({required this.note});
+
+  @override
+  Widget build(BuildContext context) {
+    final style = Theme.of(context).textTheme.bodySmall;
+    final parts = <String>[
+      'Documented by ${note.authorName} — ${note.authorRole}',
+      if (note.signedBy != null && note.signedBy!.isNotEmpty)
+        'Signed by ${note.signedBy}',
+      if (note.cosignedBy != null && note.cosignedBy!.isNotEmpty)
+        'Cosigned by ${note.cosignedBy}',
+    ];
+    return Text(parts.join(' · '), style: style);
+  }
+}
+
+class _StatusChip extends StatelessWidget {
+  final ClinicalNoteComposerController controller;
+
+  const _StatusChip({required this.controller});
+
+  @override
+  Widget build(BuildContext context) {
+    return Obx(() {
+      final label = controller.statusLabel;
+      if (label.isEmpty) return const SizedBox.shrink();
+
+      final failed = controller.status.value == ComposerStatus.error;
+      final theme = Theme.of(context);
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (controller.status.value == ComposerStatus.saving ||
+              controller.status.value == ComposerStatus.signing)
+            const Padding(
+              padding: EdgeInsets.only(right: 6),
+              child: SizedBox(
+                width: 12,
+                height: 12,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            ),
+          Text(
+            label,
+            key: const Key('composer-status'),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: failed ? theme.colorScheme.error : null,
+              fontWeight: failed ? FontWeight.bold : null,
+            ),
+          ),
+        ],
+      );
+    });
+  }
+}
+
+class _SectionNav extends StatelessWidget {
+  final ClinicalNoteComposerController controller;
+  final List<ComposerSection> sections;
+
+  const _SectionNav({required this.controller, required this.sections});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView.builder(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      itemCount: sections.length,
+      itemBuilder: (context, i) {
+        final section = sections[i];
+        return Obx(() {
+          final state = controller.sections[section.key];
+          final needsAttention =
+              controller.pendingNarrative.containsKey(section.key) ||
+                  (state?.isUnreviewedAiDraft ?? false);
+          return ListTile(
+            dense: true,
+            title: Text(section.title),
+            // Not colour alone (§50): an icon carries the same meaning.
+            trailing: needsAttention
+                ? const Icon(LucideIcons.circleAlert, size: 16)
+                : (state?.narrative.trim().isNotEmpty ?? false)
+                    ? const Icon(LucideIcons.check, size: 16)
+                    : null,
+          );
+        });
+      },
+    );
+  }
+}
+
+class _SectionList extends StatelessWidget {
+  final ClinicalNoteComposerController controller;
+  final List<ComposerSection> sections;
+
+  const _SectionList({required this.controller, required this.sections});
+
+  @override
+  Widget build(BuildContext context) {
+    // ListView.builder rather than a Column in a scroll view (§28): a note
+    // type with many sections should not build them all to show three.
+    return ListView.builder(
+      padding: const EdgeInsets.all(16),
+      itemCount: sections.length,
+      itemBuilder: (context, i) => RepaintBoundary(
+        child: _SectionEditor(
+          controller: controller,
+          section: sections[i],
+        ),
+      ),
+    );
+  }
+}
+
+/// One section: its text, its provenance, and anything waiting on a decision.
+class _SectionEditor extends StatefulWidget {
+  final ClinicalNoteComposerController controller;
+  final ComposerSection section;
+
+  const _SectionEditor({required this.controller, required this.section});
+
+  @override
+  State<_SectionEditor> createState() => _SectionEditorState();
+}
+
+class _SectionEditorState extends State<_SectionEditor> {
+  late final TextEditingController _text;
+  late final FocusNode _focus;
+  Worker? _sync;
+
+  @override
+  void initState() {
+    super.initState();
+    _text = TextEditingController(
+      text: widget.controller.sections[widget.section.key]?.narrative ?? '',
+    );
+    _focus = FocusNode()..addListener(_onFocusChange);
+
+    // Adopting external changes — a dictation landing, a regeneration being
+    // accepted — happens here rather than in build(). Assigning to a
+    // TextEditingController notifies its listeners, and doing that during a
+    // build schedules another build, which assigns again: the widget never
+    // settles and the frame loop spins forever.
+    _sync = ever(widget.controller.sections, (_) => _adoptExternalText());
+  }
+
+  /// Only while the field is not being typed in, so a clinician is never
+  /// interrupted mid-word.
+  void _adoptExternalText() {
+    if (!mounted || _focus.hasFocus) return;
+    final text =
+        widget.controller.sections[widget.section.key]?.narrative ?? '';
+    if (_text.text != text) _text.text = text;
+  }
+
+  void _onFocusChange() {
+    // Losing focus is a checkpoint (§29): the clinician has moved on from
+    // this section, which is a better moment to tell the server than an
+    // arbitrary timer.
+    if (!_focus.hasFocus) widget.controller.checkpointNow();
+  }
+
+  @override
+  void dispose() {
+    _sync?.dispose();
+    _focus.removeListener(_onFocusChange);
+    _focus.dispose();
+    _text.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final key = widget.section.key;
+
+    return Obx(() {
+      final state =
+          widget.controller.sections[key] ?? const SectionNarrative();
+      final pending = widget.controller.pendingNarrative[key];
+
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    widget.section.title,
+                    style: theme.textTheme.titleSmall
+                        ?.copyWith(fontWeight: FontWeight.w600),
+                  ),
+                ),
+                _OriginBadge(origin: state.origin),
+              ],
+            ),
+            const SizedBox(height: 6),
+            TextField(
+              key: Key('composer-field-$key'),
+              controller: _text,
+              focusNode: _focus,
+              enabled: widget.controller.isEditable,
+              minLines: widget.section.minLines,
+              maxLines: null,
+              decoration: InputDecoration(
+                hintText: widget.section.hint,
+                border: const OutlineInputBorder(),
+              ),
+              onChanged: (value) =>
+                  widget.controller.onNarrativeTyped(key, value),
+            ),
+            if (state.isUnreviewedAiDraft)
+              _AiReviewPrompt(
+                onAccept: () => widget.controller.markSectionReviewed(key),
+              ),
+            if (pending != null)
+              _RegenerationPrompt(
+                proposed: pending,
+                onAccept: () => widget.controller.acceptPendingNarrative(key),
+                onDismiss: () => widget.controller.dismissPendingNarrative(key),
+              ),
+          ],
+        ),
+      );
+    });
+  }
+}
+
+/// §21: AI-drafted text is identified wherever it is read, not just where it
+/// was produced.
+class _OriginBadge extends StatelessWidget {
+  final NarrativeOrigin origin;
+
+  const _OriginBadge({required this.origin});
+
+  @override
+  Widget build(BuildContext context) {
+    if (origin == NarrativeOrigin.human) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    return Tooltip(
+      message: origin.displayName,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            switch (origin) {
+              NarrativeOrigin.ai => LucideIcons.sparkles,
+              NarrativeOrigin.dictated => LucideIcons.mic,
+              NarrativeOrigin.generated => LucideIcons.wand,
+              _ => LucideIcons.clock,
+            },
+            size: 13,
+          ),
+          const SizedBox(width: 4),
+          // Text as well as an icon: §50, no meaning carried by shape alone.
+          Text(origin.displayName, style: theme.textTheme.labelSmall),
+        ],
+      ),
+    );
+  }
+}
+
+/// The diff §12 asks for: the generator has new wording, and the clinician's
+/// own words are in the way. Offered, never imposed.
+class _RegenerationPrompt extends StatelessWidget {
+  final String proposed;
+  final VoidCallback onAccept;
+  final VoidCallback onDismiss;
+
+  const _RegenerationPrompt({
+    required this.proposed,
+    required this.onAccept,
+    required this.onDismiss,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      key: const Key('composer-regeneration-prompt'),
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        border: Border.all(color: theme.dividerColor),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(LucideIcons.wand, size: 14),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'The findings changed. Your wording has been kept.',
+                  style: theme.textTheme.labelMedium,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(proposed, style: theme.textTheme.bodySmall),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            children: [
+              TextButton(
+                key: const Key('composer-accept-regeneration'),
+                onPressed: onAccept,
+                child: const Text('Use this instead'),
+              ),
+              TextButton(
+                key: const Key('composer-dismiss-regeneration'),
+                onPressed: onDismiss,
+                child: const Text('Keep mine'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AiReviewPrompt extends StatelessWidget {
+  final VoidCallback onAccept;
+
+  const _AiReviewPrompt({required this.onAccept});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const Key('composer-ai-review-prompt'),
+      margin: const EdgeInsets.only(top: 8),
+      child: Row(
+        children: [
+          const Icon(LucideIcons.sparkles, size: 14),
+          const SizedBox(width: 6),
+          const Expanded(
+            child: Text('This was drafted by AI and has not been reviewed.'),
+          ),
+          TextButton(
+            key: const Key('composer-mark-reviewed'),
+            onPressed: onAccept,
+            child: const Text('I have read it'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+enum _BannerTone { neutral, danger }
+
+class _Banner extends StatelessWidget {
+  final IconData icon;
+  final String text;
+  final _BannerTone tone;
+
+  const _Banner({required this.icon, required this.text, required this.tone});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colour =
+        tone == _BannerTone.danger ? theme.colorScheme.error : null;
+    return Row(
+      children: [
+        Icon(icon, size: 14, color: colour),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text(text,
+              style: theme.textTheme.bodySmall?.copyWith(color: colour)),
+        ),
+      ],
+    );
+  }
+}
+
+/// Save and Sign, pinned to the bottom so they are reachable on a phone
+/// without scrolling to the end of a long note (§48).
+class _ComposerActions extends StatelessWidget {
+  final ClinicalNoteComposerController controller;
+  final VoidCallback? onSigned;
+
+  const _ComposerActions({required this.controller, this.onSigned});
+
+  Future<void> _confirmAndSign(BuildContext context) async {
+    // §30: concise, and honest about what signing costs.
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Sign clinical note?'),
+        content: const Text(
+          'After signing, this note cannot be edited. A correction is recorded '
+          'as an addendum, which names you and says why.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const Key('composer-confirm-sign'),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Sign'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true) return;
+    final ok = await controller.sign();
+    if (ok) onSigned?.call();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Obx(() {
+      final blocked = controller.signingBlockedReason;
+      final busy = controller.status.value == ComposerStatus.saving ||
+          controller.status.value == ComposerStatus.signing;
+
+      return Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          border: Border(top: BorderSide(color: theme.dividerColor)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (controller.errorMessage.value != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(
+                  controller.errorMessage.value!,
+                  key: const Key('composer-error'),
+                  style: theme.textTheme.bodySmall
+                      ?.copyWith(color: theme.colorScheme.error),
+                ),
+              ),
+            Row(
+              children: [
+                if (blocked != null && controller.isEditable)
+                  Expanded(
+                    child: Text(
+                      blocked,
+                      key: const Key('composer-sign-blocked'),
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  )
+                else
+                  const Spacer(),
+                const SizedBox(width: 8),
+                TextButton(
+                  key: const Key('composer-save'),
+                  onPressed: busy || !controller.isEditable
+                      ? null
+                      : controller.checkpointNow,
+                  child: const Text('Save draft'),
+                ),
+                const SizedBox(width: 8),
+                FilledButton.icon(
+                  key: const Key('composer-sign'),
+                  onPressed: busy || !controller.canSign
+                      ? null
+                      : () => _confirmAndSign(context),
+                  icon: const Icon(LucideIcons.penLine, size: 16),
+                  label: const Text('Sign'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+    });
+  }
+}

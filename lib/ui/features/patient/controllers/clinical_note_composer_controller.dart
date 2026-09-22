@@ -62,6 +62,10 @@ class ClinicalNoteComposerController extends GetxController {
   ///
   /// A section losing focus, a tab change and closing the composer all
   /// checkpoint immediately regardless; see [checkpointNow].
+  ///
+  /// [Duration.zero] disables the automatic checkpoint entirely, leaving the
+  /// host to decide when to save. Widget tests use it so no timer outlives
+  /// the test, and a host that drives saving itself can too.
   final Duration checkpointDelay;
 
   final Rx<ComposerStatus> status = ComposerStatus.idle.obs;
@@ -271,6 +275,7 @@ class ClinicalNoteComposerController extends GetxController {
     status.value = ComposerStatus.unsaved;
     errorMessage.value = null;
     _checkpoint?.cancel();
+    if (checkpointDelay == Duration.zero) return;
     _checkpoint = Timer(checkpointDelay, checkpointNow);
   }
 
