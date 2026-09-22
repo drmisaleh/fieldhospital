@@ -605,13 +605,29 @@ after signing. That gap is in released code, so it outranked the composer.
   reproduces every server refusal, because a mock that accepts what the
   database rejects teaches the UI the wrong lesson.
 
-Still to do in Phase 4: the chart rendering of parent-plus-addenda, copy-forward
-with the §9 exclusion list, and the cosign queue.
+**Phase 4b — copy-forward**
+(`lib/data/models/clinical_note_copy_forward.dart`), done:
 
-- The chart rendering of parent and addenda.
-- Copy-forward with the exclusion list (§9).
-- Cosign queue via `notification_service`, driven by
-  `clinical_note_types.requires_cosign`.
+- `ClinicalNoteCopyForward.from` produces a new draft, never touches the
+  source, and records `createdFromId`.
+- The §19 exclusion list is enforced in the model, not by the picker. A section
+  named there is refused even when the clinician explicitly ticks it, and the
+  result reports it as withheld rather than letting it quietly not appear. A
+  safety rule that depends on a UI remembering to leave a box unticked is not a
+  safety rule. The same sections are left out of `offerableSections`: a
+  checkbox that does nothing is worse than no checkbox.
+- A copy never inherits the signature. §18 requires the clinician to review
+  copied content before signing it as their own, and arriving pre-signed would
+  skip precisely that.
+- Copying a retracted note is refused: it would reinstate content somebody
+  withdrew.
+- `outstandingReview` flags a copied examination. §18 permits copying one, and
+  an examination carried forward is the classic way a note becomes fiction —
+  nobody re-examined the abdomen, but the note says somebody did.
+
+Still to do in Phase 4: the chart rendering of parent-plus-addenda, the
+copy-forward picker UI, and the cosign queue via `notification_service` driven
+by `clinical_note_types.requires_cosign`. All three wait on Phase 2.
 
 ### Phase 5 — Deferred until asked for
 
