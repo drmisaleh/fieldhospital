@@ -60,14 +60,27 @@ class _OpdVitalsIntakeBarState extends State<OpdVitalsIntakeBar> {
   }
 
   void _showQuickVitalsDialog(BuildContext context) {
-    final sysCtrl = TextEditingController(text: widget.latestVitals?.bloodPressure?.split('/').firstOrNull ?? '120');
-    final diaCtrl = TextEditingController(text: widget.latestVitals?.bloodPressure?.split('/').lastOrNull ?? '80');
-    final hrCtrl = TextEditingController(text: widget.latestVitals?.heartRate?.toString() ?? '75');
-    final tempCtrl = TextEditingController(text: widget.latestVitals?.temperature?.toString() ?? '36.8');
-    final rrCtrl = TextEditingController(text: widget.latestVitals?.respiratoryRate?.toString() ?? '16');
-    final spo2Ctrl = TextEditingController(text: widget.latestVitals?.spo2?.toString() ?? '98');
-    final wtCtrl = TextEditingController(text: widget.latestVitals?.weight?.toString() ?? '68');
-    final htCtrl = TextEditingController(text: _heightCm?.toStringAsFixed(0) ?? '165');
+    // Every field starts empty, and none carries a prior reading over.
+    //
+    // A form that opens already holding 120/80, a pulse of 75 and 68 kg can be
+    // saved in two taps, and what lands in the chart is indistinguishable from
+    // eight observations somebody made — signed by a named clinician who made
+    // none of them. Weight is the sharpest: it feeds Parkland, paediatric
+    // dosing and maintenance fluids, so a defaulted 68 kg on a child is wrong
+    // in a way that reaches the bedside.
+    //
+    // Last visit's numbers are no safer a default. Recording them again today
+    // is the same fabrication, only harder to spot. What was measured before
+    // is already on the bar behind this dialog, which is where a comparison
+    // belongs.
+    final sysCtrl = TextEditingController();
+    final diaCtrl = TextEditingController();
+    final hrCtrl = TextEditingController();
+    final tempCtrl = TextEditingController();
+    final rrCtrl = TextEditingController();
+    final spo2Ctrl = TextEditingController();
+    final wtCtrl = TextEditingController();
+    final htCtrl = TextEditingController();
 
     showDialog(
       context: context,
@@ -172,13 +185,37 @@ class _OpdVitalsIntakeBarState extends State<OpdVitalsIntakeBar> {
           TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancel')),
           ElevatedButton(
             onPressed: () async {
-              final bp = '${sysCtrl.text.trim()}/${diaCtrl.text.trim()}';
+              final sys = int.tryParse(sysCtrl.text.trim());
+              final dia = int.tryParse(diaCtrl.text.trim());
               final hr = int.tryParse(hrCtrl.text.trim());
               final temp = double.tryParse(tempCtrl.text.trim());
               final rr = int.tryParse(rrCtrl.text.trim());
               final spo2 = int.tryParse(spo2Ctrl.text.trim());
               final wt = double.tryParse(wtCtrl.text.trim());
               final ht = double.tryParse(htCtrl.text.trim());
+
+              // A pressure is one reading, not two numbers. Half of one says
+              // nothing, and '120/' or '/80' in the chart is worse than a gap.
+              final bp = (sys != null && dia != null) ? '$sys/$dia' : null;
+
+              // An untouched field is an observation not taken. Writing a row
+              // of nulls would put a timestamped set of vitals on the chart
+              // that records nothing at all.
+              final measuredSomething = bp != null ||
+                  hr != null ||
+                  temp != null ||
+                  rr != null ||
+                  spo2 != null ||
+                  wt != null;
+              if (!measuredSomething) {
+                AppToast.snackbar(
+                  'Nothing to Record',
+                  'Enter at least one measurement before saving.',
+                  backgroundColor: const Color(0xFFF59E0B),
+                  colorText: Colors.white,
+                );
+                return;
+              }
 
               final auth = Get.find<AuthController>();
               final patientCtrl = Get.find<PatientController>();
@@ -194,7 +231,11 @@ class _OpdVitalsIntakeBarState extends State<OpdVitalsIntakeBar> {
                 respiratoryRate: rr,
                 spo2: spo2,
                 weight: wt,
-                takenBy: auth.user.value?.name ?? 'Clinic Nurse',
+                // Whoever is signed in took these. There is no fallback name:
+                // a generic one reads like an attribution while telling you
+                // nothing, and an observation nobody is accountable for should
+                // look unattributed rather than plausible.
+                takenBy: auth.user.value?.name,
               );
 
               await patientCtrl.addVitalEntry(entry);
@@ -202,7 +243,9 @@ class _OpdVitalsIntakeBarState extends State<OpdVitalsIntakeBar> {
                 Navigator.of(ctx).pop();
               }
               if (mounted) {
-                setState(() => _heightCm = ht);
+                // Height is not a vital sign and is not saved with them; it is
+                // kept only so the bar can work out a BMI.
+                if (ht != null && ht > 0) setState(() => _heightCm = ht);
                 AppToast.snackbar('Vitals Saved', 'Clinic vitals recorded successfully', backgroundColor: const Color(0xFF10B981), colorText: Colors.white);
               }
             },
@@ -210,7 +253,22 @@ class _OpdVitalsIntakeBarState extends State<OpdVitalsIntakeBar> {
           ),
         ],
       ),
-    );
+    ).whenComplete(() {
+      // These belong to the dialog, not to the State, so there is no dispose()
+      // that would reach them — every open would otherwise leak eight.
+      for (final c in [
+        sysCtrl,
+        diaCtrl,
+        hrCtrl,
+        tempCtrl,
+        rrCtrl,
+        spo2Ctrl,
+        wtCtrl,
+        htCtrl,
+      ]) {
+        c.dispose();
+      }
+    });
   }
 
   Widget _buildVitalPill({
