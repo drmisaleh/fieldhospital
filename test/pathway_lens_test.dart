@@ -106,12 +106,11 @@ void main() {
       expect(_visibleTabs(const []).length, 6);
     });
 
-    test('a module with no tab written yet adds none', () {
-      expect(
-        _visibleTabs(const [ClinicalModule.pediatrics, ClinicalModule.trauma]),
-        hasLength(6),
-        reason: 'a slug without a page would be a link that lies',
-      );
+    test('pediatrics and trauma add their tabs now that their pages are implemented', () {
+      final tabs = _visibleTabs(const [ClinicalModule.pediatrics, ClinicalModule.trauma]);
+      expect(tabs, hasLength(8));
+      expect(tabs.contains(EncounterTab.pediatrics), isTrue);
+      expect(tabs.contains(EncounterTab.trauma), isTrue);
     });
 
     test('burns adds one, now that it has a page', () {
@@ -140,7 +139,6 @@ void main() {
 
   group('The pathway lens', () {
     late MockDatabaseService db;
-    late PatientController ctrl;
 
     Future<void> harness(WidgetTester tester, Widget child) async {
       tester.view.physicalSize = const Size(1200, 1800);
@@ -156,7 +154,7 @@ void main() {
         email: 't@x.org',
         role: 'doctor',
       );
-      ctrl = Get.put(PatientController(PatientRepository(db)));
+      Get.put(PatientController(PatientRepository(db)));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
 

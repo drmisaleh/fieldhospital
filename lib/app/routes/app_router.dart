@@ -7,9 +7,13 @@ import '../../ui/features/auth/controllers/auth_controller.dart';
 import '../../ui/features/auth/views/login_view.dart';
 import '../../ui/features/auth/views/user_profile_view.dart';
 import '../../ui/features/dashboard/views/dashboard_view.dart';
+import '../../ui/features/dashboard/controllers/dashboard_controller.dart';
 import '../../ui/features/patient/views/patient_detail_view.dart';
 import '../../ui/features/patient/views/patient_timeline_view.dart';
 import '../../ui/features/patient/views/encounter_detail_view.dart';
+import '../../ui/features/patient/views/er_encounter_view.dart';
+import '../../ui/features/patient/views/opd_encounter_view.dart';
+import '../../data/models/clinical_service.dart';
 import '../../ui/features/patient/views/encounter_form_view.dart';
 import '../../ui/features/patient/views/vitals_form_view.dart';
 import '../../ui/features/patient/views/anthropometrics_history_view.dart';
@@ -115,15 +119,22 @@ class AppRouter {
   static const _encounterChartKey =
       ValueKey<String>('/encounters/:encounterId');
 
-  static Page<void> _encounterChart(GoRouterState state) =>
-      NoTransitionPage<void>(
-        key: _encounterChartKey,
-        child: EncounterDetailView(
-          encounterId: state.pathParameters['encounterId'],
-          tab: EncounterTab.fromSlug(state.pathParameters['tab']) ??
-              EncounterTab.overview,
-        ),
-      );
+  static Page<void> _encounterChart(GoRouterState state) {
+    final encId = state.pathParameters['encounterId'];
+    final tabSlug = state.pathParameters['tab'];
+    final viewParam = state.uri.queryParameters['view'];
+    final forceFullChart =
+        viewParam == 'full' || viewParam == 'inpatient' || tabSlug != null;
+
+    return NoTransitionPage<void>(
+      key: _encounterChartKey,
+      child: _EncounterChartDispatcher(
+        encounterId: encId,
+        tab: EncounterTab.fromSlug(tabSlug) ?? EncounterTab.overview,
+        forceFullChart: forceFullChart,
+      ),
+    );
+  }
 
   static GlobalKey<NavigatorState> get rootNavigatorKey => Get.key;
 
@@ -739,5 +750,61 @@ class AppRouter {
       ]);
     }
     return ChangeNotifier();
+  }
+}
+
+class _EncounterChartDispatcher extends StatelessWidget {
+  final String? encounterId;
+  final EncounterTab tab;
+  final bool forceFullChart;
+
+  const _EncounterChartDispatcher({
+    this.encounterId,
+    required this.tab,
+    required this.forceFullChart,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (forceFullChart) {
+      return EncounterDetailView(
+        encounterId: encounterId,
+        tab: tab,
+      );
+    }
+
+    final routerState = GoRouterState.of(context);
+    final routerExtra = routerState.extra as Map<String, dynamic>?;
+    final staticEncounter = routerExtra?['encounter'] as ClinicalService?;
+
+    final dashCtrl = Get.isRegistered<DashboardController>()
+        ? Get.find<DashboardController>()
+        : Get.put(DashboardController(), permanent: true);
+
+    return Obx(() {
+      final enc = (encounterId != null
+              ? dashCtrl.allEncounters.firstWhereOrNull((e) => e.id == encounterId)
+              : null) ??
+          staticEncounter;
+
+      if (enc != null && enc.type == ServiceType.er) {
+        return ErEncounterView(
+          encounterId: encounterId,
+          staticEncounter: enc,
+        );
+      }
+
+      if (enc != null && enc.type == ServiceType.opd) {
+        return OpdEncounterView(
+          encounterId: encounterId,
+          staticEncounter: enc,
+        );
+      }
+
+      return EncounterDetailView(
+        encounterId: encounterId,
+        tab: tab,
+      );
+    });
   }
 }

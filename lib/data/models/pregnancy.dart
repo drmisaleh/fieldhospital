@@ -166,6 +166,8 @@ class Pregnancy {
     Rhesus? rhesus,
     List<String>? riskFactors,
     String? notes,
+    DateTime? updatedAt,
+    DateTime? endedAt,
     bool clearLmp = false,
     bool clearEdd = false,
   }) {
@@ -185,8 +187,8 @@ class Pregnancy {
       riskFactors: riskFactors ?? this.riskFactors,
       notes: notes ?? this.notes,
       createdAt: createdAt,
-      updatedAt: updatedAt,
-      endedAt: endedAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      endedAt: endedAt ?? this.endedAt,
     );
   }
 

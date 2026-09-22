@@ -1,0 +1,206 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
+import 'package:icrc_fieldhospital/data/models/clinical_module.dart';
+import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
+import 'package:icrc_fieldhospital/data/models/patient.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/widgets/er/er_burns_section.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/widgets/er/er_fast_disposition_bar.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/widgets/er/er_maternity_section.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/widgets/er/er_stat_orders_panel.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/widgets/er/er_trauma_section.dart';
+
+Patient _patient({int ageYears = 30, Gender gender = Gender.male}) {
+  return Patient(
+    id: 'p-er-1',
+    name: 'Emergency Patient',
+    dateOfBirth: DateTime.now().subtract(Duration(days: 365 * ageYears)),
+    nationalId: 'N-ER-1',
+    gender: gender,
+    phoneNumbers: const [],
+    createdAt: DateTime.now(),
+    updatedAt: DateTime.now(),
+  );
+}
+
+ClinicalService _encounter({List<ClinicalModule>? modules}) {
+  return ClinicalService(
+    id: 'enc-er-1',
+    patientId: 'p-er-1',
+    type: ServiceType.er,
+    timestamp: DateTime.now().subtract(const Duration(minutes: 42)),
+    triageLevel: ErTriageLevel.immediate,
+    modules: modules,
+  );
+}
+
+void main() {
+  group('ER Fast Disposition Station', () {
+    testWidgets('renders rapid routing buttons for emergency dispositions', (tester) async {
+      tester.view.physicalSize = const Size(1200, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      final patient = _patient();
+      final encounter = _encounter();
+
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: ErFastDispositionBar(
+            encounter: encounter,
+            patient: patient,
+            canEdit: true,
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      expect(find.text('ER Disposition Station'), findsOneWidget);
+      expect(find.text('Admit to Ward'), findsOneWidget);
+      expect(find.text('Emergency OR'), findsOneWidget);
+      expect(find.text('Transfer / Refer'), findsOneWidget);
+      expect(find.text('Discharge Home'), findsOneWidget);
+      expect(find.text('Deceased'), findsOneWidget);
+    });
+  });
+
+  group('ER Bedside STAT Orders Panel', () {
+    testWidgets('renders quick preset order packs and order tracking', (tester) async {
+      tester.view.physicalSize = const Size(1200, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      final patient = _patient();
+      final encounter = _encounter();
+      final List<ClinicalAction> actions = [
+        BedsideActionOrder(
+          id: 'act-1',
+          encounterId: encounter.id,
+          patientId: patient.id,
+          planId: 'plan-1',
+          interventionName: 'Normal Saline 0.9% 1000 mL STAT Bolus',
+          priority: ActionPriority.stat,
+          status: 'ordered',
+          createdAt: DateTime.now(),
+          updatedAt: DateTime.now(),
+        ),
+      ];
+
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: ErStatOrdersPanel(
+              encounter: encounter,
+              patient: patient,
+              actions: actions,
+              canEdit: true,
+            ),
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Emergency STAT Order Packs'), findsOneWidget);
+      expect(find.text('All'), findsOneWidget);
+      expect(find.text('Fluids'), findsOneWidget);
+      expect(find.text('Analgesia'), findsOneWidget);
+      expect(find.text('Antibiotics'), findsOneWidget);
+      expect(find.text('Labs'), findsOneWidget);
+      expect(find.text('Imaging'), findsOneWidget);
+
+      // Verify active bedside actions are listed
+      expect(find.text('Normal Saline 0.9% 1000 mL STAT Bolus'), findsOneWidget);
+      expect(find.text('STAT'), findsOneWidget);
+    });
+  });
+
+  group('ER Trauma Section', () {
+    testWidgets('renders ATLS <C>ABCDE primary survey steps', (tester) async {
+      tester.view.physicalSize = const Size(1200, 1200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      final patient = _patient();
+      final encounter = _encounter(modules: [ClinicalModule.trauma]);
+
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: ErTraumaSection(
+              encounter: encounter,
+              patient: patient,
+              canEdit: true,
+            ),
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Trauma Assessment'), findsOneWidget);
+      expect(find.text('ATLS <C>ABCDE'), findsOneWidget);
+      expect(find.textContaining('<C> Hemorrhage'), findsOneWidget);
+      expect(find.textContaining('A Airway'), findsOneWidget);
+      expect(find.textContaining('B Breathing'), findsOneWidget);
+      expect(find.textContaining('C Circulation'), findsOneWidget);
+      expect(find.textContaining('D Disability'), findsOneWidget);
+      expect(find.textContaining('E Exposure'), findsOneWidget);
+    });
+  });
+
+  group('ER Burns Resuscitation Section', () {
+    testWidgets('calculates Parkland fluid requirement based on weight and TBSA', (tester) async {
+      tester.view.physicalSize = const Size(1200, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      final patient = _patient(ageYears: 25);
+      final encounter = _encounter(modules: [ClinicalModule.burns]);
+
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: ErBurnsSection(
+              encounter: encounter,
+              patient: patient,
+              canEdit: true,
+            ),
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Burns & Fluid Resuscitation'), findsOneWidget);
+      expect(find.text('Parkland Fluid Protocol'), findsOneWidget);
+      expect(find.textContaining('4 mL × kg × %TBSA'), findsOneWidget);
+    });
+  });
+
+  group('ER Maternity Section', () {
+    testWidgets('renders obstetric triage and vital monitoring', (tester) async {
+      tester.view.physicalSize = const Size(1200, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      final patient = _patient(ageYears: 24, gender: Gender.female);
+      final encounter = _encounter(modules: [ClinicalModule.maternity]);
+
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: ErMaternitySection(
+              encounter: encounter,
+              patient: patient,
+              canEdit: true,
+              onOpenFullMaternity: () {},
+            ),
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Obstetric Emergency Triage'), findsOneWidget);
+      expect(find.text('Partograph'), findsOneWidget);
+      expect(find.text('Emergency Obstetric Red Flags'), findsOneWidget);
+    });
+  });
+}

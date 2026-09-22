@@ -14,7 +14,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:icrc_fieldhospital/app/routes/app_router.dart';
 import 'package:icrc_fieldhospital/app/routes/app_routes.dart';
+import 'package:icrc_fieldhospital/data/models/labour_record.dart';
 import 'package:icrc_fieldhospital/data/models/patient.dart';
+import 'package:icrc_fieldhospital/data/models/pregnancy.dart';
 import 'package:icrc_fieldhospital/data/models/stoma_pathway.dart';
 import 'package:icrc_fieldhospital/data/models/stump_pathway.dart';
 import 'package:icrc_fieldhospital/data/models/surgical_procedure.dart'
@@ -41,10 +43,34 @@ Patient _patient(String id, String name) => Patient(
       name: name,
       dateOfBirth: DateTime(1990, 1, 1),
       nationalId: 'N-$id',
-      gender: Gender.male,
+      gender: Gender.female,
       phoneNumbers: const [],
       createdAt: _now,
       updatedAt: _now,
+    );
+
+Pregnancy _pregnancy(
+  String id,
+  String patientId, {
+  DateTime? edd,
+  DateTime? lmp,
+  List<String> riskFactors = const [],
+  PregnancyStatus status = PregnancyStatus.active,
+  Rhesus? rhesus,
+  String? bloodGroup,
+}) =>
+    Pregnancy(
+      id: id,
+      patientId: patientId,
+      status: status,
+      edd: edd,
+      lmp: lmp,
+      riskFactors: riskFactors,
+      rhesus: rhesus,
+      bloodGroup: bloodGroup,
+      gravida: 3,
+      para: 2,
+      createdAt: _now,
     );
 
 StomaPathway _stoma(
@@ -226,6 +252,276 @@ void main() {
       final slow = tester.getTopLeft(find.text('Slow Progress')).dy;
       expect(revision, lessThan(slow),
           reason: 'a limb needing revision blocks everything downstream');
+    });
+  });
+
+  group('The maternity and antenatal care cohort registry', () {
+    late MockDatabaseService db;
+
+    Future<void> pump(WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1280, 2000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      db = MockDatabaseService();
+      Get.put<DatabaseService>(db);
+      final auth = Get.put(AuthController(AuthRepository(MockAuthService())));
+      auth.user.value = UserProfile(
+        uid: 'u1',
+        name: 'Test Midwife',
+        email: 'm@x.org',
+        role: 'midwife',
+      );
+      Get.put(PatientController(PatientRepository(db)));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      await tester.pumpWidget(
+        const MaterialApp(home: Scaffold(body: PathwaysPortalTab())),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump();
+    }
+
+    Future<String> seedPatient(WidgetTester tester, String name) async {
+      late String id;
+      await tester.runAsync(() async {
+        id = await db.addPatient(_patient('seed${_seedSeq++}', name));
+      });
+      return id;
+    }
+
+    Future<void> seed(WidgetTester tester, Future<void> Function() body) async {
+      await tester.runAsync(() async {
+        await body();
+        await Future.delayed(const Duration(milliseconds: 100));
+      });
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump();
+    }
+
+    setUp(Get.reset);
+    tearDown(Get.reset);
+
+    testWidgets('shows empty state when no active pregnancy matches', (tester) async {
+      await pump(tester);
+      await tester.tap(find.textContaining('Maternity & ANC ('));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(find.text('No active pregnancy matches the current filters.'), findsOneWidget);
+    });
+
+    testWidgets('lists active pregnancy with gestation and EDD', (tester) async {
+      await pump(tester);
+      final p1 = await seedPatient(tester, 'Amina Yusuf');
+      final edd = DateTime.now().add(const Duration(days: 42));
+      await seed(tester, () => db.addPregnancy(_pregnancy('preg1', p1, edd: edd)));
+
+      await tester.tap(find.textContaining('Maternity & ANC ('));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(find.textContaining('Amina Yusuf'), findsOneWidget);
+      expect(find.textContaining('EDD:'), findsOneWidget);
+      expect(find.text('ACTIVE PREGNANCIES'), findsOneWidget);
+    });
+
+    testWidgets('ranks active labour above high-risk and routine pregnancies', (tester) async {
+      await pump(tester);
+      final pRoutine = await seedPatient(tester, 'Routine Mother');
+      final pRisk = await seedPatient(tester, 'High Risk Mother');
+      final pLabour = await seedPatient(tester, 'Labouring Mother');
+
+      await seed(tester, () => db.addPregnancy(_pregnancy('pr1', pRoutine,
+          edd: DateTime.now().add(const Duration(days: 80)))));
+      await seed(tester, () => db.addPregnancy(_pregnancy('pr2', pRisk,
+          edd: DateTime.now().add(const Duration(days: 40)),
+          riskFactors: const ['Pre-eclampsia', 'Previous caesarean section'])));
+      await seed(tester, () => db.addPregnancy(_pregnancy('pr3', pLabour,
+          edd: DateTime.now().add(const Duration(days: 2)))));
+      await seed(tester, () => db.addLabourRecord(LabourRecord(
+        id: 'lab1',
+        pregnancyId: 'pr3',
+        encounterId: 'enc-labour',
+        patientId: pLabour,
+        createdAt: _now,
+      )));
+
+      await tester.tap(find.textContaining('Maternity & ANC ('));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(find.text('In Active Labour'), findsWidgets);
+      final labourY = tester.getTopLeft(find.textContaining('Labouring Mother')).dy;
+      final riskY = tester.getTopLeft(find.textContaining('High Risk Mother')).dy;
+      final routineY = tester.getTopLeft(find.textContaining('Routine Mother')).dy;
+
+      expect(labourY, lessThan(riskY),
+          reason: 'active labour must appear before high risk');
+      expect(riskY, lessThan(routineY),
+          reason: 'high risk must appear before routine');
+    });
+
+    testWidgets('filters cohort by high risk and term chips', (tester) async {
+      await pump(tester);
+      final pRoutine = await seedPatient(tester, 'Routine Pregnancy');
+      final pRisk = await seedPatient(tester, 'Complicated Pregnancy');
+
+      await seed(tester, () async {
+        await db.addPregnancy(_pregnancy('pr1', pRoutine,
+            edd: DateTime.now().add(const Duration(days: 120))));
+        await db.addPregnancy(_pregnancy('pr2', pRisk,
+            edd: DateTime.now().add(const Duration(days: 50)),
+            riskFactors: const ['Hypertension / pre-eclampsia']));
+      });
+
+      await tester.tap(find.textContaining('Maternity & ANC ('));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(find.textContaining('Routine Pregnancy'), findsOneWidget);
+      expect(find.textContaining('Complicated Pregnancy'), findsOneWidget);
+
+      // Filter by High Risk
+      await tester.tap(find.text('High risk'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(find.textContaining('Complicated Pregnancy'), findsOneWidget);
+      expect(find.textContaining('Routine Pregnancy'), findsNothing);
+    });
+  });
+
+  group('Pathway quick action dialogs', () {
+    late MockDatabaseService db;
+
+    Future<void> pump(WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1280, 2000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      db = MockDatabaseService();
+      Get.put<DatabaseService>(db);
+      final auth = Get.put(AuthController(AuthRepository(MockAuthService())));
+      auth.user.value = UserProfile(
+        uid: 'u1',
+        name: 'Test Surgeon',
+        email: 't@x.org',
+        role: 'surgeon',
+      );
+      Get.put(PatientController(PatientRepository(db)));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      await tester.pumpWidget(
+        const MaterialApp(home: Scaffold(body: PathwaysPortalTab())),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump();
+    }
+
+    Future<String> seedPatient(WidgetTester tester, String name) async {
+      late String id;
+      await tester.runAsync(() async {
+        id = await db.addPatient(_patient('seed${_seedSeq++}', name));
+      });
+      return id;
+    }
+
+    Future<void> seed(WidgetTester tester, Future<void> Function() body) async {
+      await tester.runAsync(body);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump();
+    }
+
+    setUp(Get.reset);
+    tearDown(Get.reset);
+
+    testWidgets('stoma row action button opens update dialog and saves', (tester) async {
+      await pump(tester);
+      final p1 = await seedPatient(tester, 'Action Test Stoma');
+      await seed(tester, () => db.addStomaPathway(_stoma('st-act', p1, daysAgo: 60)));
+
+      expect(find.text('Action Test Stoma'), findsOneWidget);
+      // Find the action button on the pathway row
+      final actionButton = find.byTooltip('Update Record');
+      expect(actionButton, findsOneWidget);
+
+      await tester.tap(actionButton);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.textContaining('Update Stoma Pathway'), findsOneWidget);
+      expect(find.text('Save'), findsOneWidget);
+
+      await tester.tap(find.text('Save'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.textContaining('Update Stoma Pathway'), findsNothing);
+    });
+
+    testWidgets('stump row action button opens update dialog and saves', (tester) async {
+      await pump(tester);
+      final p1 = await seedPatient(tester, 'Action Test Stump');
+      await seed(tester, () => db.addStumpPathway(StumpPathway(
+        id: 'sp-act',
+        patientId: p1,
+        status: StumpStatus.scarMaturation,
+        laterality: Laterality.left,
+        amputationDate: DateTime.now().subtract(const Duration(days: 45)),
+        createdAt: _now,
+      )));
+
+      await tester.tap(find.textContaining('Prosthetic fitting ('));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(find.text('Action Test Stump'), findsOneWidget);
+      final actionButton = find.byTooltip('Update Record');
+      expect(actionButton, findsOneWidget);
+
+      await tester.tap(actionButton);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.textContaining('Update Residual Limb'), findsOneWidget);
+      expect(find.text('Save'), findsOneWidget);
+
+      await tester.tap(find.text('Save'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.textContaining('Update Residual Limb'), findsNothing);
+    });
+
+    testWidgets('pregnancy row action button opens update dialog and saves', (tester) async {
+      await pump(tester);
+      final p1 = await seedPatient(tester, 'Action Test Mother');
+      await seed(tester, () => db.addPregnancy(_pregnancy('preg-act', p1,
+          edd: DateTime.now().add(const Duration(days: 60)))));
+
+      await tester.tap(find.textContaining('Maternity & ANC ('));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(find.textContaining('Action Test Mother'), findsOneWidget);
+      final actionButton = find.byTooltip('Update Record');
+      expect(actionButton, findsOneWidget);
+
+      await tester.tap(actionButton);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.textContaining('Update Maternity Care'), findsOneWidget);
+      expect(find.text('Save'), findsOneWidget);
+
+      await tester.tap(find.text('Save'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.textContaining('Update Maternity Care'), findsNothing);
     });
   });
 }

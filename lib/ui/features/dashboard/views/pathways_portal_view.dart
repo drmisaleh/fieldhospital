@@ -8,21 +8,22 @@ import '../../../../app/routes/app_links.dart';
 import '../../../../data/models/clinical_module.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/patient.dart';
+import '../../../../data/models/pregnancy.dart';
 import '../../../../data/models/stoma_pathway.dart';
 import '../../../../data/models/stump_pathway.dart';
 import '../../patient/controllers/patient_controller.dart';
 
-/// The waiting lists a longitudinal pathway makes possible.
+/// The waiting lists and cohort registries a longitudinal pathway makes possible.
 ///
 /// Every other portal answers "who is in front of me now". This one answers
 /// the question an encounter-scoped record cannot: who is the hospital still
 /// carrying between visits. A stoma formed at a laparotomy in January is
-/// nobody's problem on any ward until somebody books its takedown, and until
-/// now nothing in the app could list those patients at all.
+/// nobody's problem on any ward until somebody books its takedown, a residual
+/// limb on its way to a prosthesis outlives every dressing clinic, and a pregnancy
+/// outlives any single antenatal consultation or labour visit.
 ///
-/// The order is the point. Patients whose contrast study came back clear can
-/// be booked today and come first; after them, whoever has waited longest.
-/// That is the order a surgeon builds a list in.
+/// The order is clinical priority: bookable stomas first, complicated stumps first,
+/// active labour and high-risk pregnancies first.
 class PathwaysPortalTab extends StatefulWidget {
   const PathwaysPortalTab({super.key});
 
@@ -30,7 +31,19 @@ class PathwaysPortalTab extends StatefulWidget {
   State<PathwaysPortalTab> createState() => _PathwaysPortalTabState();
 }
 
-enum _PathwayList { stoma, stump }
+enum _PathwayList { stoma, stump, maternity }
+
+enum _MaternityPhaseFilter {
+  all('All pregnancies'),
+  highRisk('High risk'),
+  term('Term / Due soon'),
+  inLabour('Active labour'),
+  thirdTrimester('3rd trimester (≥28w)'),
+  earlierTrimesters('1st & 2nd trimester');
+
+  final String displayName;
+  const _MaternityPhaseFilter(this.displayName);
+}
 
 class _PathwaysPortalTabState extends State<PathwaysPortalTab> {
   final PatientController patientCtrl = Get.find<PatientController>();
@@ -42,8 +55,28 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab> {
   /// null = every phase.
   StomaStatus? _stomaPhase;
   StumpStatus? _stumpPhase;
+  _MaternityPhaseFilter _maternityPhase = _MaternityPhaseFilter.all;
 
   static final _date = DateFormat('d MMM yyyy');
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    try {
+      final listParam = GoRouterState.of(context).uri.queryParameters['list'];
+      if (listParam != null) {
+        if (listParam == 'maternity' && _list != _PathwayList.maternity) {
+          _list = _PathwayList.maternity;
+        } else if (listParam == 'stump' && _list != _PathwayList.stump) {
+          _list = _PathwayList.stump;
+        } else if (listParam == 'stoma' && _list != _PathwayList.stoma) {
+          _list = _PathwayList.stoma;
+        }
+      }
+    } catch (_) {
+      // Safe fallback when mounted without GoRouter (e.g. isolated widget tests).
+    }
+  }
 
   @override
   void dispose() {
@@ -92,28 +125,29 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab> {
     return Obx(() {
       final stoma = _stomaRows();
       final stump = _stumpRows();
+      final maternity = _maternityRows();
 
       return SingleChildScrollView(
         padding: const EdgeInsets.all(24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('Pathways', style: theme.textTheme.headlineMedium),
+            Text('Pathways & Registries', style: theme.textTheme.headlineMedium),
             const SizedBox(height: 8),
             const Text(
-              'Patients the hospital is still carrying between visits: stomas '
-              'waiting to be closed, and residual limbs on their way to a '
-              'prosthesis.',
+              'Hospital-wide longitudinal registries carrying patients between encounters: '
+              'stomas awaiting takedown, residual limbs undergoing prosthetic rehabilitation, '
+              'and active antenatal pregnancies.',
               style: TextStyle(color: Colors.grey),
             ),
             const SizedBox(height: 20),
-            _listPicker(stoma.length, stump.length),
+            _listPicker(stoma.length, stump.length, maternity.length),
             const SizedBox(height: 16),
             TextField(
               controller: _searchCtrl,
               onChanged: (v) => setState(() => _query = v.trim()),
               decoration: InputDecoration(
-                hintText: 'Search by patient name or ID',
+                hintText: 'Search by patient name, ID, or clinical notes',
                 prefixIcon: const Icon(LucideIcons.search, size: 18),
                 isDense: true,
                 border: OutlineInputBorder(
@@ -123,15 +157,17 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab> {
             const SizedBox(height: 16),
             if (_list == _PathwayList.stoma)
               ..._buildStoma(stoma)
+            else if (_list == _PathwayList.stump)
+              ..._buildStump(stump)
             else
-              ..._buildStump(stump),
+              ..._buildMaternity(maternity),
           ],
         ),
       );
     });
   }
 
-  Widget _listPicker(int stomaCount, int stumpCount) {
+  Widget _listPicker(int stomaCount, int stumpCount, int maternityCount) {
     return Wrap(
       spacing: 8,
       runSpacing: 8,
@@ -154,10 +190,18 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab> {
               .withValues(alpha: 0.18),
           onSelected: (_) => setState(() => _list = _PathwayList.stump),
         ),
+        ChoiceChip(
+          avatar: Icon(ClinicalModule.maternity.definition.icon,
+              size: 15, color: ClinicalModule.maternity.definition.accent),
+          label: Text('Maternity & ANC ($maternityCount)'),
+          selected: _list == _PathwayList.maternity,
+          selectedColor: ClinicalModule.maternity.definition.accent
+              .withValues(alpha: 0.18),
+          onSelected: (_) => setState(() => _list = _PathwayList.maternity),
+        ),
       ],
     );
   }
-
   // --- Stoma takedown ------------------------------------------------------
 
   List<StomaPathway> _stomaRows() {
@@ -244,6 +288,8 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab> {
         _clearanceChip(pathway.clearanceStatus),
       ],
       onTap: () => _open(pathway.patientId, EncounterTab.stoma),
+      actionIcon: LucideIcons.fileCheck2,
+      onActionTap: () => _showUpdateStomaStudyDialog(context, pathway),
     );
   }
 
@@ -351,6 +397,568 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab> {
               const Color(0xFFEF4444), null),
       ],
       onTap: () => _open(pathway.patientId, EncounterTab.stump),
+      actionIcon: LucideIcons.filePen,
+      onActionTap: () => _showUpdateStumpDialog(context, pathway),
+    );
+  }
+
+  // --- Maternity & Antenatal Care Registry ---------------------------------
+
+  List<Pregnancy> _maternityRows() {
+    final now = DateTime.now();
+    final rows = patientCtrl.currentPregnancies.where((p) {
+      if (!p.isActive) return false;
+      final inLabour = patientCtrl.openLabours.any(
+          (l) => l.pregnancyId == p.id || l.patientId == p.patientId);
+      final gestationDays = p.gestationDaysOn(now) ?? 0;
+      final daysToEdd = p.effectiveEdd
+          ?.difference(DateTime(now.year, now.month, now.day))
+          .inDays;
+
+      switch (_maternityPhase) {
+        case _MaternityPhaseFilter.all:
+          break;
+        case _MaternityPhaseFilter.highRisk:
+          if (p.riskFactors.isEmpty) return false;
+          break;
+        case _MaternityPhaseFilter.term:
+          final isTerm =
+              gestationDays >= 259 || (daysToEdd != null && daysToEdd <= 14);
+          if (!isTerm) return false;
+          break;
+        case _MaternityPhaseFilter.inLabour:
+          if (!inLabour) return false;
+          break;
+        case _MaternityPhaseFilter.thirdTrimester:
+          if (gestationDays < 196) return false;
+          break;
+        case _MaternityPhaseFilter.earlierTrimesters:
+          if (gestationDays >= 196) return false;
+          break;
+      }
+
+      final searchExtra =
+          '${p.riskFactors.join(" ")} ${p.notes ?? ""} ${p.bloodGroup ?? ""}';
+      return _matches(_patientFor(p.patientId), searchExtra);
+    }).toList();
+
+    // Sort order:
+    // 1. In active labour first
+    // 2. High risk next
+    // 3. Near term (by earliest EDD)
+    // 4. By creation date
+    rows.sort((a, b) {
+      final aLabour = patientCtrl.openLabours
+          .any((l) => l.pregnancyId == a.id || l.patientId == a.patientId);
+      final bLabour = patientCtrl.openLabours
+          .any((l) => l.pregnancyId == b.id || l.patientId == b.patientId);
+      if (aLabour != bLabour) return aLabour ? -1 : 1;
+
+      final aRisk = a.riskFactors.isNotEmpty;
+      final bRisk = b.riskFactors.isNotEmpty;
+      if (aRisk != bRisk) return aRisk ? -1 : 1;
+
+      final aEdd = a.effectiveEdd;
+      final bEdd = b.effectiveEdd;
+      if (aEdd != null && bEdd != null) {
+        return aEdd.compareTo(bEdd);
+      } else if (aEdd != null) {
+        return -1;
+      } else if (bEdd != null) {
+        return 1;
+      }
+
+      return b.createdAt.compareTo(a.createdAt);
+    });
+
+    return rows;
+  }
+
+  List<Widget> _buildMaternity(List<Pregnancy> rows) {
+    final all =
+        patientCtrl.currentPregnancies.where((p) => p.isActive).toList();
+    final now = DateTime.now();
+    final highRiskCount = all.where((p) => p.riskFactors.isNotEmpty).length;
+    final termCount = all.where((p) {
+      final days = p.gestationDaysOn(now) ?? 0;
+      final daysToEdd = p.effectiveEdd
+          ?.difference(DateTime(now.year, now.month, now.day))
+          .inDays;
+      return days >= 259 || (daysToEdd != null && daysToEdd <= 14);
+    }).length;
+    final inLabourCount = all.where((p) => patientCtrl.openLabours
+        .any((l) => l.pregnancyId == p.id || l.patientId == p.patientId)).length;
+    final accent = ClinicalModule.maternity.definition.accent;
+
+    return [
+      _summaryRow([
+        _Tile('Active Pregnancies', '${all.length}', LucideIcons.baby, accent),
+        _Tile('High Risk', '$highRiskCount', LucideIcons.triangleAlert,
+            const Color(0xFFEF4444)),
+        _Tile('Term / Due Soon', '$termCount', LucideIcons.calendarClock,
+            const Color(0xFFF59E0B)),
+        _Tile('In Active Labour', '$inLabourCount', LucideIcons.activity,
+            inLabourCount > 0 ? const Color(0xFF10B981) : Colors.grey),
+      ]),
+      const SizedBox(height: 16),
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (final f in _MaternityPhaseFilter.values)
+            _phaseChip(f.displayName, _maternityPhase == f,
+                () => setState(() => _maternityPhase = f), accent),
+        ],
+      ),
+      const SizedBox(height: 16),
+      if (rows.isEmpty)
+        const _Empty('No active pregnancy matches the current filters.')
+      else
+        for (final p in rows) _pregnancyRow(p, accent),
+    ];
+  }
+
+  Widget _pregnancyRow(Pregnancy pregnancy, Color accent) {
+    final patient = _patientFor(pregnancy.patientId);
+    final now = DateTime.now();
+    final inLabour = patientCtrl.openLabours.any(
+        (l) => l.pregnancyId == pregnancy.id || l.patientId == pregnancy.patientId);
+    final gestation = pregnancy.gestationLabelOn(now);
+    final daysToEdd = pregnancy.effectiveEdd
+        ?.difference(DateTime(now.year, now.month, now.day))
+        .inDays;
+
+    String eddText;
+    if (pregnancy.effectiveEdd != null) {
+      if (daysToEdd == null) {
+        eddText = 'EDD: ${_date.format(pregnancy.effectiveEdd!)}';
+      } else if (daysToEdd < 0) {
+        eddText = 'EDD: ${_date.format(pregnancy.effectiveEdd!)} (${-daysToEdd}d overdue)';
+      } else if (daysToEdd == 0) {
+        eddText = 'EDD: Today';
+      } else {
+        eddText = 'EDD: ${_date.format(pregnancy.effectiveEdd!)} (in ${daysToEdd}d)';
+      }
+    } else {
+      eddText = 'EDD: Unset';
+    }
+
+    final subtitle = [
+      'Gestation: ${gestation ?? "Unknown"}',
+      eddText,
+      if (pregnancy.obstetricSummary.isNotEmpty) pregnancy.obstetricSummary,
+    ].join(' · ');
+
+    final isRhNegative = pregnancy.rhesus == Rhesus.negative;
+
+    return _PathwayRow(
+      accent: accent,
+      icon: inLabour ? LucideIcons.activity : LucideIcons.baby,
+      title: patient != null
+          ? '${patient.name} (${patient.age}y) · ${patient.nationalId}'
+          : 'Unknown patient',
+      subtitle: subtitle,
+      trailingValue: inLabour ? 'LABOUR' : (gestation ?? '--'),
+      trailingLabel: inLabour ? 'ACTIVE' : 'GESTATION',
+      trailingColor: inLabour
+          ? const Color(0xFF10B981)
+          : (pregnancy.riskFactors.isNotEmpty ? const Color(0xFFEF4444) : null),
+      chips: [
+        if (inLabour)
+          const _RowChip('In Active Labour', Color(0xFF10B981), LucideIcons.activity),
+        if (pregnancy.obstetricSummary.isNotEmpty)
+          _RowChip(pregnancy.obstetricSummary, accent, null),
+        if (pregnancy.bloodGroup != null || pregnancy.rhesus != null)
+          _RowChip(
+            '${pregnancy.bloodGroup ?? ""}${pregnancy.rhesus != null ? " ${pregnancy.rhesus!.displayName}" : ""}'
+                .trim(),
+            isRhNegative ? const Color(0xFFEF4444) : Colors.grey,
+            isRhNegative ? LucideIcons.alertCircle : null,
+          ),
+        for (final rf in pregnancy.riskFactors)
+          _RowChip(rf, const Color(0xFFEF4444), LucideIcons.triangleAlert),
+      ],
+      onTap: () => _open(pregnancy.patientId, EncounterTab.maternity),
+      actionIcon: LucideIcons.edit3,
+      onActionTap: () => _showUpdatePregnancyDialog(context, pregnancy),
+    );
+  }
+
+  // --- Quick Action Dialogs ------------------------------------------------
+
+  void _showUpdateStomaStudyDialog(BuildContext context, StomaPathway pathway) {
+    final patient = _patientFor(pathway.patientId);
+    StomaStatus selectedStatus = pathway.status;
+    DistalClearance selectedClearance = pathway.clearanceStatus;
+    final notesCtrl = TextEditingController(text: pathway.notes ?? '');
+
+    showDialog(
+      context: context,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Row(
+            children: [
+              Icon(ClinicalModule.stomaClosure.definition.icon,
+                  size: 20, color: ClinicalModule.stomaClosure.definition.accent),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Update Stoma Pathway · ${patient?.name ?? "Patient"}',
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                ),
+              ),
+            ],
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Pathway Status',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 4),
+                DropdownButtonFormField<StomaStatus>(
+                  initialValue: selectedStatus,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  items: StomaStatus.values
+                      .map((s) => DropdownMenuItem(
+                            value: s,
+                            child: Text(s.displayName, style: const TextStyle(fontSize: 13)),
+                          ))
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) setDialogState(() => selectedStatus = v);
+                  },
+                ),
+                const SizedBox(height: 14),
+                const Text('Distal Loopogram Clearance',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 4),
+                DropdownButtonFormField<DistalClearance>(
+                  initialValue: selectedClearance,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  items: DistalClearance.values
+                      .map((c) => DropdownMenuItem(
+                            value: c,
+                            child: Text(c.displayName, style: const TextStyle(fontSize: 13)),
+                          ))
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) {
+                      setDialogState(() {
+                        selectedClearance = v;
+                        if (v == DistalClearance.clear && selectedStatus == StomaStatus.awaitingContrastStudy) {
+                          selectedStatus = StomaStatus.readyForTakedown;
+                        }
+                      });
+                    }
+                  },
+                ),
+                const SizedBox(height: 14),
+                const Text('Clinical Notes',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 4),
+                TextField(
+                  controller: notesCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    hintText: 'e.g. contrast study normal, anastomosis patent',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogCtx).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final updated = pathway.copyWith(
+                  status: selectedStatus,
+                  clearanceStatus: selectedClearance,
+                  notes: notesCtrl.text.trim().isEmpty ? pathway.notes : notesCtrl.text.trim(),
+                  updatedAt: DateTime.now(),
+                );
+                await patientCtrl.patientRepo.updateStomaPathway(updated);
+                if (context.mounted) {
+                  Navigator.of(dialogCtx).pop();
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Stoma takedown status updated.'),
+                      backgroundColor: Color(0xFF10B981),
+                    ),
+                  );
+                }
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showUpdateStumpDialog(BuildContext context, StumpPathway pathway) {
+    final patient = _patientFor(pathway.patientId);
+    StumpStatus selectedStatus = pathway.status;
+    bool boneProminence = pathway.boneProminencePresent;
+    int phantomPain = pathway.phantomPainSeverity ?? 0;
+    final notesCtrl = TextEditingController(text: pathway.notes ?? '');
+
+    showDialog(
+      context: context,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Row(
+            children: [
+              Icon(ClinicalModule.stumpRevision.definition.icon,
+                  size: 20, color: ClinicalModule.stumpRevision.definition.accent),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Update Residual Limb · ${patient?.name ?? "Patient"}',
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                ),
+              ),
+            ],
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Rehab Phase',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 4),
+                DropdownButtonFormField<StumpStatus>(
+                  initialValue: selectedStatus,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  items: StumpStatus.values
+                      .map((s) => DropdownMenuItem(
+                            value: s,
+                            child: Text(s.displayName, style: const TextStyle(fontSize: 13)),
+                          ))
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) setDialogState(() => selectedStatus = v);
+                  },
+                ),
+                const SizedBox(height: 14),
+                SwitchListTile(
+                  title: const Text('Bone Prominence Present',
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                  subtitle: const Text('Spur or protrusion blocking fitting',
+                      style: TextStyle(fontSize: 11, color: Colors.grey)),
+                  value: boneProminence,
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  onChanged: (v) => setDialogState(() {
+                    boneProminence = v;
+                    if (v && selectedStatus != StumpStatus.revisionRequired) {
+                      selectedStatus = StumpStatus.revisionRequired;
+                    }
+                  }),
+                ),
+                const SizedBox(height: 10),
+                Text('Phantom Pain Severity: $phantomPain/10',
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                Slider(
+                  value: phantomPain.toDouble(),
+                  min: 0,
+                  max: 10,
+                  divisions: 10,
+                  label: '$phantomPain',
+                  activeColor: phantomPain >= 7
+                      ? const Color(0xFFEF4444)
+                      : ClinicalModule.stumpRevision.definition.accent,
+                  onChanged: (v) => setDialogState(() => phantomPain = v.round()),
+                ),
+                const SizedBox(height: 10),
+                const Text('Clinical Notes',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 4),
+                TextField(
+                  controller: notesCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    hintText: 'e.g. good conical shape, referred to ICRC limb centre',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogCtx).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final updated = pathway.copyWith(
+                  status: selectedStatus,
+                  boneProminencePresent: boneProminence,
+                  phantomPainSeverity: phantomPain,
+                  notes: notesCtrl.text.trim().isEmpty ? pathway.notes : notesCtrl.text.trim(),
+                  updatedAt: DateTime.now(),
+                );
+                await patientCtrl.patientRepo.updateStumpPathway(updated);
+                if (context.mounted) {
+                  Navigator.of(dialogCtx).pop();
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Residual limb status updated.'),
+                      backgroundColor: Color(0xFF10B981),
+                    ),
+                  );
+                }
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showUpdatePregnancyDialog(BuildContext context, Pregnancy pregnancy) {
+    final patient = _patientFor(pregnancy.patientId);
+    PregnancyStatus selectedStatus = pregnancy.status;
+    final List<String> selectedRisks = List<String>.from(pregnancy.riskFactors);
+    final notesCtrl = TextEditingController(text: pregnancy.notes ?? '');
+
+    showDialog(
+      context: context,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Row(
+            children: [
+              Icon(ClinicalModule.maternity.definition.icon,
+                  size: 20, color: ClinicalModule.maternity.definition.accent),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Update Maternity Care · ${patient?.name ?? "Patient"}',
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                ),
+              ),
+            ],
+          ),
+          content: SizedBox(
+            width: 480,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Pregnancy Status',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 4),
+                  DropdownButtonFormField<PregnancyStatus>(
+                    initialValue: selectedStatus,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    items: PregnancyStatus.values
+                        .map((s) => DropdownMenuItem(
+                              value: s,
+                              child: Text(s.displayName, style: const TextStyle(fontSize: 13)),
+                            ))
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) setDialogState(() => selectedStatus = v);
+                    },
+                  ),
+                  const SizedBox(height: 14),
+                  const Text('High-Risk Obstetric Flags',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: Pregnancy.commonRiskFactors.map((rf) {
+                      final has = selectedRisks.contains(rf);
+                      return FilterChip(
+                        label: Text(rf, style: const TextStyle(fontSize: 11)),
+                        selected: has,
+                        selectedColor: const Color(0xFFEF4444).withValues(alpha: 0.18),
+                        checkmarkColor: const Color(0xFFEF4444),
+                        onSelected: (sel) => setDialogState(() {
+                          if (sel) {
+                            selectedRisks.add(rf);
+                          } else {
+                            selectedRisks.remove(rf);
+                          }
+                        }),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 14),
+                  const Text('Clinical Notes',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 4),
+                  TextField(
+                    controller: notesCtrl,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      hintText: 'e.g. cephalic, normal fetal movement, booking ultrasound verified',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogCtx).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final updated = pregnancy.copyWith(
+                  status: selectedStatus,
+                  riskFactors: selectedRisks,
+                  notes: notesCtrl.text.trim().isEmpty ? pregnancy.notes : notesCtrl.text.trim(),
+                  updatedAt: DateTime.now(),
+                  endedAt: selectedStatus != PregnancyStatus.active ? DateTime.now() : null,
+                );
+                await patientCtrl.patientRepo.updatePregnancy(updated);
+                if (context.mounted) {
+                  Navigator.of(dialogCtx).pop();
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Maternity record updated.'),
+                      backgroundColor: Color(0xFF10B981),
+                    ),
+                  );
+                }
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -478,26 +1086,37 @@ class _PathwayRow extends StatelessWidget {
   final IconData icon;
   final String title;
   final String subtitle;
-  final int waitedDays;
+  final int? waitedDays;
+  final String? trailingValue;
+  final String? trailingLabel;
+  final Color? trailingColor;
   final List<Widget> chips;
   final VoidCallback onTap;
+  final VoidCallback? onActionTap;
+  final IconData? actionIcon;
 
   const _PathwayRow({
     required this.accent,
     required this.icon,
     required this.title,
     required this.subtitle,
-    required this.waitedDays,
+    this.waitedDays,
+    this.trailingValue,
+    this.trailingLabel,
+    this.trailingColor,
     required this.chips,
     required this.onTap,
+    this.onActionTap,
+    this.actionIcon,
   });
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    // Six months is when a takedown stops being a plan and starts being a
-    // patient nobody has looked at.
-    final stale = waitedDays >= 180;
+    final stale = (waitedDays ?? 0) >= 180;
+    final val = trailingValue ?? (waitedDays != null ? '$waitedDays' : '--');
+    final lbl = trailingLabel ?? 'DAYS WAITING';
+    final col = trailingColor ?? (stale ? const Color(0xFFEF4444) : null);
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
@@ -549,19 +1168,28 @@ class _PathwayRow extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.end,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text('$waitedDays',
+                    Text(val,
                         style: TextStyle(
-                            fontSize: 20,
+                            fontSize: 18,
                             fontWeight: FontWeight.bold,
-                            color: stale ? const Color(0xFFEF4444) : null)),
-                    const Text('DAYS WAITING',
-                        style: TextStyle(
+                            color: col)),
+                    Text(lbl,
+                        style: const TextStyle(
                             fontSize: 8.5,
                             color: Colors.grey,
                             letterSpacing: 0.5,
                             fontWeight: FontWeight.w600)),
                   ],
                 ),
+                if (onActionTap != null) ...[
+                  const SizedBox(width: 8),
+                  IconButton(
+                    icon: Icon(actionIcon ?? LucideIcons.settings2, size: 16),
+                    onPressed: onActionTap,
+                    tooltip: 'Update Record',
+                    visualDensity: VisualDensity.compact,
+                  ),
+                ],
               ],
             ),
           ),

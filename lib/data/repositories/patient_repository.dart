@@ -202,6 +202,8 @@ class PatientRepository {
   Future<void> updateErRoom(ErRoom room) => _db.updateErRoom(room);
 
   Stream<List<Pregnancy>> getCurrentPregnanciesStream() => _db.getCurrentPregnanciesStream();
+  Future<String> addPregnancy(Pregnancy pregnancy) => _db.addPregnancy(pregnancy);
+  Future<void> updatePregnancy(Pregnancy pregnancy) => _db.updatePregnancy(pregnancy);
   Stream<List<LabourRecord>> getOpenLabourRecordsStream() => _db.getOpenLabourRecordsStream();
 
   Stream<List<FluidProduct>> getFluidProductsStream() => _db.getFluidProductsStream();

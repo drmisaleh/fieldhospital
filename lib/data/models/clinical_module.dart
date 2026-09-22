@@ -278,6 +278,7 @@ const Map<ClinicalModule, ClinicalModuleDefinition> _registry = {
     description: 'Growth, feeding and nutritional status',
     icon: LucideIcons.toyBrick,
     accent: Color(0xFF0284C7),
+    tab: EncounterTab.pediatrics,
     supportedServices: {
       ServiceType.er,
       ServiceType.opd,
@@ -292,6 +293,7 @@ const Map<ClinicalModule, ClinicalModuleDefinition> _registry = {
     description: 'Injury pattern, scoring and damage control',
     icon: LucideIcons.siren,
     accent: Color(0xFFDC2626),
+    tab: EncounterTab.trauma,
     supportedServices: {
       ServiceType.er,
       ServiceType.admission,
