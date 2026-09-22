@@ -700,9 +700,43 @@ after signing. That gap is in released code, so it outranked the composer.
   an examination carried forward is the classic way a note becomes fiction —
   nobody re-examined the abdomen, but the note says somebody did.
 
-Still to do in Phase 4: the chart rendering of parent-plus-addenda, the
-copy-forward picker UI, and the cosign queue via `notification_service` driven
-by `clinical_note_types.requires_cosign`. All three wait on Phase 2.
+**Phase 4c — the cosign queue**
+(`20260923700000_clinical_note_cosign_queue.sql`), done:
+
+- `clinical_notes_awaiting_cosign`: signed, of a type whose `requires_cosign`
+  is set, not yet cosigned. Driven by the catalogue rather than listing every
+  signed note — a queue that lists everything is a queue nobody reads.
+  `security_invoker`, so a reader sees only the notes their own policies
+  allow.
+- `sign_clinical_note` restated to notify everyone holding
+  `cosign_clinical_note`, minus the signer. A failed notification is caught
+  and warned rather than failing the signature: the signature is the clinical
+  record, the notification is a convenience, and the queue view finds the note
+  either way.
+
+**And a Phase 0 bug it found** (`20260923650000_fix_retracting_a_signed_note.sql`).
+The signature constraint was written as an equality:
+
+```sql
+check ((status = 'signed') = (signed_at is not null and signed_by_id is not null))
+```
+
+Retracting a signed note moves status to `entered_in_error` and leaves the
+signature in place — correctly, because the record should go on showing who
+attested to what was later withdrawn. The constraint then read
+`(false) = (true)` and refused the update, so **every signed note has been
+unretractable since Phase 0**, and `mark_note_entered_in_error` only ever
+worked on drafts. A note written on the wrong patient could not be taken back.
+It is an implication now: a draft carries no signature, a signed note carries a
+whole one, a retracted note keeps whatever it had.
+
+It survived Phase 0's own verification because that exercised
+`mark_note_entered_in_error` only far enough to watch it refuse a blank reason.
+A refusal firing is not the same as the success path working — worth
+remembering for the remaining phases.
+
+Still to do in Phase 4: the chart rendering of parent-plus-addenda and the
+copy-forward picker UI. Both wait on Phase 2 being wired in.
 
 ### Phase 5 — Deferred until asked for
 
