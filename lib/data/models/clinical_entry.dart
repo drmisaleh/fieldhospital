@@ -1069,6 +1069,17 @@ class ClinicalEntry {
     );
   }
 
+  /// This note's payload as stored: the one typed payload object, untagged.
+  ///
+  /// The row keeps exactly this under `payload`, because `type` already names
+  /// which of the eight it is. Callers that need to read or filter a note's
+  /// content without switching on all eight fields use this.
+  Map<String, dynamic> get payload {
+    final full = toMap();
+    final value = full[type.name];
+    return value is Map ? Map<String, dynamic>.from(value) : <String, dynamic>{};
+  }
+
   /// Rebuilds a note from a stored payload and its type.
   ///
   /// Both `clinical_entries.payload` and `clinical_note_versions.payload` hold
