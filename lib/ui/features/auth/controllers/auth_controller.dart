@@ -179,6 +179,26 @@ class AuthController extends GetxController {
   /// [usersError] can say so rather than looking inert.
   final RxBool isRetryingUsers = false.obs;
 
+  /// True while [retryRolesCache] is in flight.
+  final RxBool isRetryingRoles = false.obs;
+
+  /// Re-fetches the permission matrix.
+  ///
+  /// Worth offering separately from [retryUsersCache] because the failure is
+  /// worse than an unreadable name: [can] denies while the matrix is
+  /// missing, so a clinician is not short of labels, they are short of
+  /// actions they actually hold - and nothing on screen distinguishes that
+  /// from not being allowed.
+  Future<void> retryRolesCache() async {
+    if (isRetryingRoles.value) return;
+    isRetryingRoles.value = true;
+    try {
+      await loadRolesCache();
+    } finally {
+      isRetryingRoles.value = false;
+    }
+  }
+
   /// Re-reads the staff list and re-opens the feed.
   ///
   /// Both halves of the failure - the list that could not be read and the
