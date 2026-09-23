@@ -116,17 +116,50 @@ class AuthController extends GetxController {
   /// The live staff list. One subscription for the whole app.
   StreamSubscription<List<UserProfile>>? _usersSubscription;
 
-  /// Ids that a completed lookup did not find.
+  /// Ids a completed lookup did not find, and when it failed to find them.
   ///
   /// An id that is not in profiles - someone since deleted, or a name written
   /// where an id belongs - misses the cache on every rebuild. Without this it
   /// sent a fetch every time, which is why selecting a chart tab put a
   /// request on the wire.
   ///
-  /// Remembering a negative answer is only safe because of [_watchUsers]: if
-  /// the profile ever does appear, the feed says so and [_absorbUsers] clears
-  /// it. Nothing here expires on a timer.
-  final Set<String> _unknownUserIds = <String>{};
+  /// A negative answer only stands while [_feedHealthy]: the feed is what
+  /// would take it back, by announcing the profile if it ever appears. With
+  /// the feed down nothing can correct this, so the timestamp is what keeps
+  /// the entry from becoming permanent - see [_shouldSkipLookup].
+  final Map<String, DateTime> _unknownUserIds = <String, DateTime>{};
+
+  /// How long a "no such profile" answer is trusted while the feed is down.
+  ///
+  /// Short enough that a clinician registered mid-shift appears without a
+  /// restart, long enough that an id which genuinely does not exist is not
+  /// re-read on every rebuild.
+  static const Duration _unknownRetryInterval = Duration(minutes: 2);
+
+  /// Whether the feed is currently delivering.
+  ///
+  /// Not decoration: it is the premise the negative cache rests on. False
+  /// until the first emission arrives, and again from the moment the stream
+  /// errors or ends.
+  bool _feedHealthy = false;
+
+  Timer? _feedRetryTimer;
+  Timer? _staleRefreshTimer;
+  int _feedRetryAttempt = 0;
+
+  /// Backoff between resubscribe attempts, and the interval at which the
+  /// staff list is re-read while the feed is down.
+  ///
+  /// A field hospital's link drops; the app should not need a restart to
+  /// notice that it has come back.
+  static const List<Duration> _feedRetryDelays = [
+    Duration(seconds: 2),
+    Duration(seconds: 5),
+    Duration(seconds: 15),
+    Duration(seconds: 30),
+    Duration(minutes: 1),
+  ];
+  static const Duration _staleRefreshInterval = Duration(minutes: 5);
 
   /// Ids with a lookup already in flight, so a screen rebuilding while it
   /// waits asks once rather than once per build.
@@ -163,6 +196,7 @@ class AuthController extends GetxController {
     _usersSubscription?.cancel();
     _usersSubscription = _authRepo.watchAllUsers().listen(
       (users) {
+        _onFeedAlive();
         _absorbUsers(users);
         usersError.value = null;
       },
@@ -171,8 +205,52 @@ class AuthController extends GetxController {
         // what it already holds, and a miss still falls back to a per-id
         // read, so names resolve either way.
         usersError.value = '$e';
+        _onFeedLost();
       },
+      // A stream that simply ends looks like nothing at all from here. Left
+      // unhandled it stopped the watch for the life of the process, and the
+      // staff list quietly stopped being current.
+      onDone: _onFeedLost,
     );
+  }
+
+  /// The feed is delivering again.
+  void _onFeedAlive() {
+    _feedRetryAttempt = 0;
+    _feedRetryTimer?.cancel();
+    _feedRetryTimer = null;
+    _staleRefreshTimer?.cancel();
+    _staleRefreshTimer = null;
+    if (_feedHealthy) return;
+    _feedHealthy = true;
+    // We were blind for some interval. Whatever we concluded was missing in
+    // that time was concluded without anything able to correct it, so none of
+    // it is trusted now.
+    _unknownUserIds.clear();
+  }
+
+  /// The feed errored or ended.
+  void _onFeedLost() {
+    _feedHealthy = false;
+    _scheduleFeedRetry();
+    // Until it is back, nothing announces a rename, a role change or a
+    // deactivation. Re-reading the list occasionally is what keeps a cached
+    // profile from going stale for the rest of the session.
+    _staleRefreshTimer ??= Timer.periodic(_staleRefreshInterval, (_) {
+      if (_feedHealthy) return;
+      loadUsersCache();
+    });
+  }
+
+  void _scheduleFeedRetry() {
+    if (_feedRetryTimer != null) return;
+    final delay = _feedRetryDelays[
+        _feedRetryAttempt.clamp(0, _feedRetryDelays.length - 1)];
+    _feedRetryAttempt++;
+    _feedRetryTimer = Timer(delay, () {
+      _feedRetryTimer = null;
+      _watchUsers();
+    });
   }
 
   void _absorbUsers(List<UserProfile> users) {
@@ -258,6 +336,19 @@ class AuthController extends GetxController {
       userCache.values.where((u) => u.role.toLowerCase() == role.toLowerCase()).toList()
         ..sort((a, b) => a.name.compareTo(b.name));
 
+  /// Whether a previous "no such profile" answer still stands for [uid].
+  ///
+  /// With the feed live it stands indefinitely, because the feed is what
+  /// would take it back. With the feed down it stands only briefly: a
+  /// clinician registered while the link is out would otherwise show as a
+  /// raw id until someone restarted the app.
+  bool _shouldSkipLookup(String uid) {
+    final missedAt = _unknownUserIds[uid];
+    if (missedAt == null) return false;
+    if (_feedHealthy) return true;
+    return DateTime.now().difference(missedAt) < _unknownRetryInterval;
+  }
+
   /// Looks up one id the cache has never seen.
   ///
   /// This replaced a refresh of the whole profiles table. That refresh was
@@ -265,14 +356,15 @@ class AuthController extends GetxController {
   /// the next rebuild, so an id it could never resolve re-read every profile
   /// in the hospital for as long as the screen stayed open.
   Future<void> _resolveUserOnMiss(String uid) async {
-    if (_unknownUserIds.contains(uid)) return;
+    if (_shouldSkipLookup(uid)) return;
     if (!_pendingUserLookups.add(uid)) return;
     try {
       final profile = await _authRepo.getUserById(uid);
       if (profile != null) {
         userCache[uid] = profile;
+        _unknownUserIds.remove(uid);
       } else {
-        _unknownUserIds.add(uid);
+        _unknownUserIds[uid] = DateTime.now();
       }
     } catch (_) {
       // Deliberately not recorded as unknown: a request that failed says
@@ -285,6 +377,8 @@ class AuthController extends GetxController {
 
   @override
   void onClose() {
+    _feedRetryTimer?.cancel();
+    _staleRefreshTimer?.cancel();
     _usersSubscription?.cancel();
     super.onClose();
   }

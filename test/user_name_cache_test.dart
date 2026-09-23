@@ -30,6 +30,17 @@ class _CountingAuthService extends MockAuthService {
   /// Stands in for the realtime feed announcing a change.
   void pushFeed() => _feed.add(List<UserProfile>.from(profiles));
 
+  /// Stands in for the link dropping under the feed.
+  void breakFeed() => _feed.addError(StateError('realtime feed lost'));
+
+  /// An emission that does not carry the whole table.
+  ///
+  /// The Supabase stream sends every row each time, so in practice absorbing
+  /// an emission is itself a re-sync. This is here to hold the controller to
+  /// the weaker promise, so that the reconnect path is covered on its own
+  /// rather than by a side effect of that.
+  void pushFeedRows(List<UserProfile> rows) => _feed.add(rows);
+
   @override
   Future<List<UserProfile>> getAllUsers() async {
     allUsersCalls++;
@@ -134,6 +145,85 @@ void main() {
       expect(service.byIdCalls, afterFirstMiss,
           reason: 'the feed already carried the profile, so nothing needed '
               'to be fetched to resolve the name');
+    });
+  });
+
+  group('when the feed drops', () {
+    test('says the staff list is unavailable', () async {
+      service.pushFeed();
+      await _settle();
+      expect(auth.usersError.value, isNull);
+
+      service.breakFeed();
+      await _settle();
+
+      expect(auth.usersError.value, isNotNull,
+          reason: 'a silent failure here leaves every name on every chart '
+              'showing a raw id with nothing to explain why');
+    });
+
+    test('still resolves an id it has never seen', () async {
+      service.pushFeed();
+      await _settle();
+      service.breakFeed();
+      await _settle();
+
+      service.profiles.add(
+        UserProfile(
+          uid: 'u-offline',
+          name: 'Dr. Offline',
+          email: 'offline@example.invalid',
+          role: 'doctor',
+          roleDisplayName: 'Doctor',
+        ),
+      );
+
+      expect(auth.getUserName('u-offline'), 'u-offline');
+      await _settle();
+      expect(auth.getUserName('u-offline'), 'Dr. Offline',
+          reason: 'the per-id read is what keeps names working while the '
+              'feed is down');
+    });
+
+    test('discards what it concluded while blind, even if the returning '
+        'emission does not mention it', () async {
+      service.pushFeed();
+      await _settle();
+
+      // Concluded missing while the feed was live, so it stands.
+      expect(auth.getUserName('u-late'), 'u-late');
+      await _settle();
+      final afterMiss = service.byIdCalls;
+      auth.getUserName('u-late');
+      await _settle();
+      expect(service.byIdCalls, afterMiss,
+          reason: 'while the feed is live it would announce the profile, so '
+              'the negative answer needs no re-checking');
+
+      service.breakFeed();
+      await _settle();
+
+      // Registered while the link was out. The row is fetchable by id, but
+      // the emission that brings the feed back does not carry it - so only
+      // discarding the negative answer can resolve this name.
+      service.profiles.add(
+        UserProfile(
+          uid: 'u-late',
+          name: 'Dr. Late',
+          email: 'late@example.invalid',
+          role: 'doctor',
+          roleDisplayName: 'Doctor',
+        ),
+      );
+      service.pushFeedRows(const []);
+      await _settle();
+
+      expect(auth.getUserName('u-late'), 'u-late');
+      await _settle();
+      expect(auth.getUserName('u-late'), 'Dr. Late',
+          reason: 'anything concluded missing while blind was concluded with '
+              'nothing able to correct it, so a returning feed discards it '
+              'and lets the id be asked about again');
     });
   });
 }

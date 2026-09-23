@@ -422,8 +422,13 @@ class MockAuthService implements AuthService {
   }
 
   @override
-  Stream<List<UserProfile>> watchAllUsers() =>
-      Stream.value(List<UserProfile>.from(mockStaff));
+  Stream<List<UserProfile>> watchAllUsers() async* {
+    yield List<UserProfile>.from(mockStaff);
+    // Then stay open, as the real feed does. A stream that ended here would
+    // be indistinguishable from a dropped link, and every screen built on
+    // the mock would sit in the resubscribe backoff.
+    await Completer<void>().future;
+  }
 
   @override
   Future<UserProfile?> getUserById(String uid) async {
