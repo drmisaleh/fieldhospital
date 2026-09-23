@@ -177,7 +177,28 @@ class _SurfaceGridState<A> extends State<SurfaceGrid<A>> {
         ),
       );
     }
-    if (row.slack > 0) cells.add(Spacer(flex: row.slack));
+    if (row.slack > 0) {
+      final controller = widget.controller;
+      final editing = controller != null && controller.editMode.value;
+      cells.add(
+        Expanded(
+          flex: row.slack,
+          // In read mode the gap is simply empty. In edit mode it is the
+          // affordance for "put it here, on this row" — without it, getting a
+          // card onto a row that has space means dropping it on a neighbour and
+          // hoping the insert lands where you wanted.
+          child: editing
+              ? _SlackDropZone(
+                  onDropped: (draggedKey) => _onDroppedAfter(
+                    controller,
+                    draggedKey,
+                    row.placements.last.placementKey,
+                  ),
+                )
+              : const SizedBox.shrink(),
+        ),
+      );
+    }
 
     // Cards on a row keep their own heights rather than being stretched to
     // match, which is also what the tab did before this grid existed.
@@ -225,11 +246,21 @@ class _SurfaceGridState<A> extends State<SurfaceGrid<A>> {
               placement: placement,
               columns: columns,
               width: placement.colSpan * columnWidth,
+              columnWidth: columnWidth,
               onDropped: (draggedKey) =>
                   _onDropped(controller, draggedKey, placement.placementKey),
               onRemove: w.removable
                   ? () => _onRemove(controller, placement.placementKey)
                   : null,
+              // A pinned card owns its whole row, so its width is not on offer.
+              // Its height still is: how much of an allergy list is shown at a
+              // glance is a reasonable thing to want more of.
+              onColSpan: w.pinnedFirst
+                  ? null
+                  : (span) => _onSpan(controller, placement.placementKey,
+                      colSpan: span),
+              onRowSpan: (span) => _onSpan(
+                  controller, placement.placementKey, rowSpan: span),
               child: sized,
             )
           : sized,
@@ -251,9 +282,73 @@ class _SurfaceGridState<A> extends State<SurfaceGrid<A>> {
     controller.move(from, to);
   }
 
+  /// Drops [draggedKey] immediately after [afterKey].
+  void _onDroppedAfter(
+    SurfaceLayoutController controller,
+    String draggedKey,
+    String afterKey,
+  ) {
+    final layout = controller.layout.value;
+    final from = layout.indexOfPlacement(draggedKey);
+    final after = layout.indexOfPlacement(afterKey);
+    if (from < 0 || after < 0) return;
+    controller.move(from, after + 1);
+  }
+
+  void _onSpan(
+    SurfaceLayoutController controller,
+    String key, {
+    int? colSpan,
+    int? rowSpan,
+  }) {
+    final at = controller.layout.value.indexOfPlacement(key);
+    if (at < 0) return;
+    if (colSpan != null) controller.setColSpan(at, colSpan);
+    if (rowSpan != null) controller.setRowSpan(at, rowSpan);
+  }
+
   void _onRemove(SurfaceLayoutController controller, String key) {
     final at = controller.layout.value.indexOfPlacement(key);
     if (at < 0) return;
     controller.remove(at);
+  }
+}
+
+/// The dashed gap at the end of a part-filled row.
+class _SlackDropZone extends StatelessWidget {
+  final ValueChanged<String> onDropped;
+
+  const _SlackDropZone({required this.onDropped});
+
+  @override
+  Widget build(BuildContext context) {
+    const accent = Color(0xFF2563EB);
+    return DragTarget<String>(
+      onAcceptWithDetails: (d) => onDropped(d.data),
+      builder: (context, candidate, rejected) {
+        final active = candidate.isNotEmpty;
+        return Container(
+          height: kSurfaceRowUnit,
+          margin: const EdgeInsets.only(left: 16),
+          decoration: BoxDecoration(
+            color: active ? accent.withValues(alpha: 0.12) : null,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: accent.withValues(alpha: active ? 0.7 : 0.25),
+              width: active ? 2 : 1,
+            ),
+          ),
+          alignment: Alignment.center,
+          child: Text(
+            active ? 'Drop here' : 'Space',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: accent.withValues(alpha: active ? 1 : 0.6),
+            ),
+          ),
+        );
+      },
+    );
   }
 }

@@ -3,6 +3,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../../data/models/surface_layout.dart';
 import '../models/surface_widget.dart';
+import 'surface_resize_handle.dart';
 
 /// A card in edit mode: pick it up, drop it somewhere else, take it off.
 ///
@@ -27,6 +28,16 @@ class SurfaceWidgetFrame extends StatelessWidget {
   /// moved rather than an arbitrary rectangle.
   final double width;
 
+  /// Pixels one column is worth, so a resize drag can be read in columns.
+  final double columnWidth;
+
+  /// Commits a new column span. Null for a card whose width is not the
+  /// clinician's to change.
+  final ValueChanged<int>? onColSpan;
+
+  /// Commits a new row span.
+  final ValueChanged<int>? onRowSpan;
+
   /// Another placement was dropped on this one.
   final ValueChanged<String> onDropped;
 
@@ -39,8 +50,11 @@ class SurfaceWidgetFrame extends StatelessWidget {
     required this.child,
     required this.columns,
     required this.width,
+    required this.columnWidth,
     required this.onDropped,
     this.onRemove,
+    this.onColSpan,
+    this.onRowSpan,
   });
 
   /// What follows the pointer.
@@ -123,6 +137,41 @@ class SurfaceWidgetFrame extends StatelessWidget {
         return Stack(
           children: [
             framed,
+            if (onColSpan != null)
+              Positioned(
+                right: 0,
+                top: 0,
+                bottom: 0,
+                child: Center(
+                  child: SurfaceResizeHandle(
+                    key: ValueKey('surface_width_${placement.placementKey}'),
+                    axis: Axis.horizontal,
+                    unit: columnWidth,
+                    span: placement.colSpan,
+                    minSpan: meta.minColSpan,
+                    maxSpan: meta.maxColSpan,
+                    outOf: columns,
+                    onCommit: onColSpan!,
+                  ),
+                ),
+              ),
+            if (onRowSpan != null)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: Center(
+                  child: SurfaceResizeHandle(
+                    key: ValueKey('surface_height_${placement.placementKey}'),
+                    axis: Axis.vertical,
+                    unit: kSurfaceRowUnit,
+                    span: placement.rowSpan,
+                    minSpan: meta.minRowSpan,
+                    maxSpan: meta.maxRowSpan,
+                    onCommit: onRowSpan!,
+                  ),
+                ),
+              ),
             if (candidate.isNotEmpty)
               Positioned(
                 left: 0,
