@@ -490,6 +490,18 @@ produces one upsert; the pinned card has no handle and no remove control.
 
 **Stage 6 — gallery** and the one-time new-widget announcement.
 
+> **Stage 6 landed.** The gallery lists **everything** registered and permitted, including what is
+> already on the surface, marked "Already on this view" — rather than hiding those. A clinician who
+> thinks they have lost a card goes looking for it there, and a list it is absent from tells them the
+> wrong thing.
+>
+> Adding closes the dialog, rings the new card for about a second and a half, and scrolls it into view.
+> The ring is on a timer rather than left on: a permanent highlight stops meaning anything, and a card
+> appended to the bottom of a surface several screens tall is one nobody finds.
+>
+> `suitsRoles` orders the list and earns a "Recommended for you" chip. It is **not** a gate, and the
+> tests assert that another role still sees the same widget — permissions gate, role hints do not.
+
 **Stage 7 — a second surface.** Register the dashboard home's cards as `dashboard_home`. **This is the
 acceptance test for the core: if it needs any change under `widget_surface/`, the core was wrong.**
 

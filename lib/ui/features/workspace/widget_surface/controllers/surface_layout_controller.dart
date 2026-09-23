@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:get/get.dart';
 
@@ -74,6 +76,15 @@ class SurfaceLayoutController extends GetxController {
   final Rx<({int index, SurfacePlacement placement})?> lastRemoved =
       Rx<({int index, SurfacePlacement placement})?>(null);
 
+  /// A placement to draw attention to, briefly, after it is added.
+  ///
+  /// A card appearing silently at the bottom of a long surface is a card the
+  /// clinician does not find. Cleared on a timer rather than left on, because a
+  /// permanent highlight stops meaning anything.
+  final Rx<String?> highlightedPlacementKey = Rx<String?>(null);
+
+  Timer? _highlightTimer;
+
   Worker? _userWatcher;
 
   AuthController? get _auth =>
@@ -141,8 +152,29 @@ class SurfaceLayoutController extends GetxController {
   @override
   void onClose() {
     _userWatcher?.dispose();
+    _highlightTimer?.cancel();
     super.onClose();
   }
+
+  void _highlight(String placementKey) {
+    _highlightTimer?.cancel();
+    highlightedPlacementKey.value = placementKey;
+    _highlightTimer = Timer(const Duration(milliseconds: 1600), () {
+      _highlightTimer = null;
+      if (!isClosed) highlightedPlacementKey.value = null;
+    });
+  }
+
+  /// Widgets that could be added, for the gallery.
+  ///
+  /// Everything registered, including what is already placed — the gallery says
+  /// which rather than hiding them, so a clinician looking for a card they think
+  /// they lost is told it is already there.
+  List<SurfaceWidgetMeta> get galleryCandidates => registry.metas;
+
+  /// Whether [widgetId] is currently on the surface.
+  bool isPlaced(String widgetId) =>
+      layout.value.placements.any((p) => p.widgetId == widgetId);
 
   /// Re-resolves for whoever is signed in now.
   void onUserChanged() {
@@ -302,12 +334,14 @@ class SurfaceLayoutController extends GetxController {
         placements.any((p) => p.widgetId == widgetId)) {
       return;
     }
-    placements.add(meta.defaultPlacement(
+    final added = meta.defaultPlacement(
       instanceId: meta.repeatable
           ? DateTime.now().microsecondsSinceEpoch.toString()
           : null,
-    ));
+    );
+    placements.add(added);
     lastRemoved.value = null;
+    _highlight(added.placementKey);
     _commit(
       placements,
       removedIds: {...layout.value.removedIds}..remove(widgetId),

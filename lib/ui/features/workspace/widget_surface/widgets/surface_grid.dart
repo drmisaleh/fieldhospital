@@ -234,13 +234,18 @@ class _SurfaceGridState<A> extends State<SurfaceGrid<A>> {
 
     final controller = widget.controller;
     final editing = controller != null && controller.editMode.value;
+    final highlighted =
+        controller?.highlightedPlacementKey.value == placement.placementKey;
 
     // A key per placement so that reordering moves this subtree rather than
     // rebuilding it — which matters because the bodies are expensive and some
     // hold their own tab state.
     return KeyedSubtree(
       key: ValueKey('surface_card_${placement.placementKey}'),
-      child: editing
+      child: _maybeHighlight(
+        highlighted,
+        placement.placementKey,
+        editing
           ? SurfaceWidgetFrame(
               meta: w,
               placement: placement,
@@ -264,6 +269,20 @@ class _SurfaceGridState<A> extends State<SurfaceGrid<A>> {
               child: sized,
             )
           : sized,
+      ),
+    );
+  }
+
+  /// Rings a card that has just been added, and scrolls it into view.
+  ///
+  /// A card appended to the bottom of a surface several screens tall is one the
+  /// clinician does not find. The ring fades on the controller's own timer: a
+  /// highlight that stays on stops meaning anything.
+  Widget _maybeHighlight(bool on, String placementKey, Widget child) {
+    if (!on) return child;
+    return _HighlightedCard(
+      key: ValueKey('surface_highlight_$placementKey'),
+      child: child,
     );
   }
 
@@ -349,6 +368,46 @@ class _SlackDropZone extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+/// Draws attention to a card, once, and gets it on screen.
+class _HighlightedCard extends StatefulWidget {
+  final Widget child;
+
+  const _HighlightedCard({super.key, required this.child});
+
+  @override
+  State<_HighlightedCard> createState() => _HighlightedCardState();
+}
+
+class _HighlightedCardState extends State<_HighlightedCard> {
+  @override
+  void initState() {
+    super.initState();
+    // Post-frame: this card has only just been laid out, and there is nothing to
+    // scroll to until it has been.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final box = context.findRenderObject();
+      if (box == null) return;
+      Scrollable.ensureVisible(
+        context,
+        alignment: 0.2,
+        duration: const Duration(milliseconds: 300),
+      );
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFF2563EB), width: 2),
+      ),
+      child: widget.child,
     );
   }
 }

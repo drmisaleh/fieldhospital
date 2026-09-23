@@ -11,6 +11,7 @@ import '../../../../common/command_palette/models/command_item.dart';
 import '../../../../common/command_palette/services/command_registry_service.dart';
 import '../../../../workspace/widget_surface/controllers/surface_layout_controller.dart';
 import '../../../../workspace/widget_surface/widgets/surface_edit_bar.dart';
+import '../../../../workspace/widget_surface/widgets/surface_gallery_dialog.dart';
 import '../../../../workspace/widget_surface/widgets/surface_grid.dart';
 import '../../../../workspace/widget_surface/widgets/surface_layout_notice.dart';
 import '../../../controllers/patient_controller.dart';
@@ -154,7 +155,18 @@ class _EncounterOverviewTabState extends State<EncounterOverviewTab> {
                   SurfaceLayoutNotice(controller: _layoutCtrl),
                   SurfaceNewWidgetNotice(controller: _layoutCtrl),
                   SurfaceCustomiseButton(controller: _layoutCtrl),
-                  SurfaceEditBar(controller: _layoutCtrl),
+                  SurfaceEditBar(
+                    controller: _layoutCtrl,
+                    onAddWidget: () => showSurfaceGallery<EncounterOverviewArgs>(
+                      context: context,
+                      registry: registry,
+                      controller: _layoutCtrl,
+                      // The gallery needs these to answer "is there anything in
+                      // this one right now" — it reads visibleWhen, never a body.
+                      args: args,
+                      currentRoleId: widget.authCtrl.user.value?.role,
+                    ),
+                  ),
                   // Reads only the arrangement and the edit flag. The chart
                   // above rebuilds on every vitals, orders and administrations
                   // tick; none of those change a layout, so this Obx must not be
