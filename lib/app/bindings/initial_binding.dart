@@ -13,6 +13,9 @@ import '../../data/repositories/patient_repository.dart';
 import '../../data/repositories/surgery_repository.dart';
 import '../../data/repositories/roster_repository.dart';
 import '../../ui/features/auth/controllers/auth_controller.dart';
+import '../../ui/features/patient/widgets/encounter/overview/encounter_overview_widgets.dart';
+import '../../ui/features/workspace/widget_surface/controllers/surface_layout_primer.dart';
+import '../../ui/features/workspace/widget_surface/models/surface_widget.dart';
 import '../../ui/features/auth/controllers/switch_user_controller.dart';
 import '../../ui/features/patient/controllers/patient_controller.dart';
 import '../../ui/features/patient/controllers/patient_session_registry.dart';
@@ -61,6 +64,12 @@ class InitialBinding extends Bindings {
     unawaited(Get.put<DeviceSettings>(DeviceSettings(), permanent: true).load());
     Get.put<BadgeAuthClient>(SupabaseBadgeAuthClient(), permanent: true);
     Get.put<SwitchUserController>(SwitchUserController(), permanent: true);
+
+    // Per-user screen arrangements. After AuthController and SwitchUserController,
+    // because the primer watches the signed-in user and clears the cache when it
+    // changes — which on a shared tablet is a badge switch, not a sign-out.
+    SurfaceRegistries.register(EncounterOverviewWidgets.instance);
+    Get.put<SurfaceLayoutPrimer>(SurfaceLayoutPrimer(), permanent: true);
     Get.put<PatientController>(PatientController(Get.find<PatientRepository>()), permanent: true);
     Get.put<SurgeryController>(SurgeryController(Get.find<SurgeryRepository>()), permanent: true);
     Get.put<DashboardController>(DashboardController(), permanent: true);

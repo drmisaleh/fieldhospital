@@ -42,6 +42,14 @@ abstract class SurfaceLayoutStore {
   /// Forgets the saved arrangement so the role default applies again.
   Future<void> reset(String surfaceKey);
 
+  /// Whether anything is waiting to be written.
+  ///
+  /// Exists so that sign-out and badge-switch can skip [flush] entirely when
+  /// there is nothing to send. Those paths are timed against a lock screen and a
+  /// session swap, and an await that always costs a turn of the event loop —
+  /// even one that resolves immediately — delays them for no reason.
+  bool get hasPendingWrites;
+
   /// Sends any pending write now. Called when edit mode closes, and before the
   /// credentials go on sign-out.
   Future<void> flush();
@@ -71,6 +79,9 @@ class RemoteSurfaceLayoutStore implements SurfaceLayoutStore {
       Get.isRegistered<SurfaceLayoutRepository>()
           ? Get.find<SurfaceLayoutRepository>()
           : null;
+
+  @override
+  bool get hasPendingWrites => _pending.isNotEmpty || _flushTimer != null;
 
   @override
   bool isPrimed(String surfaceKey) => _primed.contains(surfaceKey);

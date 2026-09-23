@@ -15,7 +15,9 @@ import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.
 import 'package:icrc_fieldhospital/ui/features/auth/controllers/switch_user_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/auth/widgets/shared_device_host.dart';
 import 'package:icrc_fieldhospital/ui/features/auth/widgets/switch_user_panel.dart';
+import 'package:icrc_fieldhospital/data/models/surface_layout.dart';
 import 'package:icrc_fieldhospital/ui/features/workspace/controllers/tabs_controller.dart';
+import 'package:icrc_fieldhospital/ui/features/workspace/widget_surface/controllers/surface_layout_store.dart';
 import 'package:icrc_fieldhospital/ui/widgets/authorized.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -69,6 +71,44 @@ ValueChanged<String>? _fakeCameraSees;
 Widget _fakeScanner(BuildContext context, bool front, ValueChanged<String> onDetected) {
   _fakeCameraSees = onDetected;
   return const Center(child: Text('camera'));
+}
+
+/// Records whether the outgoing clinician's pending screen arrangement was sent
+/// before their session ended.
+class _SpySurfaceLayoutStore implements SurfaceLayoutStore {
+  bool pending = false;
+  int flushes = 0;
+  int clears = 0;
+
+  @override
+  bool get hasPendingWrites => pending;
+
+  @override
+  Future<void> flush() async {
+    flushes++;
+    pending = false;
+  }
+
+  @override
+  void clearAll() => clears++;
+
+  @override
+  Object? errorFor(String surfaceKey) => null;
+
+  @override
+  bool isPrimed(String surfaceKey) => false;
+
+  @override
+  Future<void> prime(String surfaceKey) async {}
+
+  @override
+  SurfaceLayout? read(String surfaceKey) => null;
+
+  @override
+  Future<void> reset(String surfaceKey) async {}
+
+  @override
+  void write(SurfaceLayout layout) => pending = true;
 }
 
 void main() {
@@ -394,6 +434,50 @@ void main() {
       await tester.pump();
       expect(h.auth.user.value!.uid, 'doctor1');
       expect(find.text('Prescribe'), findsOneWidget);
+    });
+  });
+
+  group('a pending screen arrangement', () {
+    late _SpySurfaceLayoutStore spy;
+    final real = SurfaceLayoutStore.instance;
+
+    setUp(() {
+      spy = _SpySurfaceLayoutStore();
+      SurfaceLayoutStore.instance = spy;
+    });
+
+    tearDown(() => SurfaceLayoutStore.instance = real);
+
+    test('is sent before the credentials go on sign-out', () async {
+      final h = await _harness();
+      spy.pending = true;
+
+      await h.ctrl.signOut();
+
+      expect(spy.flushes, 1,
+          reason: 'a write left queued past sign-out would either be lost or '
+              "land under the next clinician's token");
+    });
+
+    test('is sent before a badge switch replaces the session', () async {
+      final h = await _harness();
+      await h.ctrl.onScanned(h.nurseBadge.qrData);
+      spy.pending = true;
+
+      await _typePin(h.ctrl, '2580');
+
+      expect(spy.flushes, 1);
+    });
+
+    test('costs nothing when there is nothing queued', () async {
+      // The guard exists because sign-out is racing a lock screen. If it ever
+      // stops guarding, this passes and the one above fails — not both.
+      final h = await _harness();
+      spy.pending = false;
+
+      await h.ctrl.signOut();
+
+      expect(spy.flushes, 0);
     });
   });
 }

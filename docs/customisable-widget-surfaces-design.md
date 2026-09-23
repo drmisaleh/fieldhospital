@@ -425,6 +425,28 @@ honours a saved layout, but nothing can create one — so the shipped value of t
 **Verify:** nurse and doctor differ; an unknown role gets `universalDefault`; a forced fetch failure
 shows the notice and refuses edit mode; a `schema_version: 99` row is ignored and not overwritten.
 
+> **Stage 3 landed**, with three changes to the sketch above.
+>
+> **`reconcile` is a free function, not a method on `SurfaceLayout`.** It needs registry metadata, and
+> `lib/data/models` must not import from `lib/ui`. It lives in
+> `widget_surface/models/surface_reconciliation.dart` and is pure, which is what lets every rule in
+> §3.9 be asserted without a controller or a database.
+>
+> **Clearing the cache on a user switch is done by a `SurfaceLayoutPrimer` service watching
+> `AuthController.user`, not by the sign-out path.** The reason is the gap §3.8 already noted:
+> `submitPin` calls `adoptBadgeSession`, so a shared-device switch goes from clinician A to clinician B
+> **without ever passing through null**, and `switch_user_controller._onUserChanged` only clears on
+> null. A watcher catches both transitions in one place. The *flush* still has to live in the two paths
+> that change credentials, because a watcher fires after the change — too late to write under the
+> outgoing clinician's token.
+>
+> **That flush is guarded by `hasPendingWrites` rather than always awaited.** Awaiting it
+> unconditionally cost a turn of the event loop on every sign-out, and broke four existing
+> `switch_user_test` cases whose pump budgets are timed against the lock screen and the session swap.
+> Those tests were right and were not loosened. The guard is itself a hazard — if it ever
+> under-reports, a clinician's last edit is silently lost — so it is pinned from both sides: a pending
+> write **is** flushed on sign-out and on badge switch, and an empty one costs nothing.
+
 **Stage 4 — edit mode:** reorder, remove, undo, the locks, debounced save.
 **Verify:** the `tab_strip_reorder_test` drag idiom reorders with no exception; a burst of mutations
 produces one upsert; the pinned card has no handle and no remove control.

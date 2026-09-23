@@ -207,6 +207,27 @@ void main() {
     expect(db.writes, 0);
   });
 
+  test('hasPendingWrites tracks exactly what flush would send', () async {
+    // Sign-out and badge-switch skip the flush when this is false, so if it ever
+    // under-reports, a clinician's last edit is silently lost.
+    expect(store.hasPendingWrites, isFalse);
+
+    store.write(_layout('s'));
+    expect(store.hasPendingWrites, isTrue);
+
+    await store.flush();
+    expect(store.hasPendingWrites, isFalse);
+    expect(db.writes, 1);
+  });
+
+  test('a write still in its debounce window counts as pending', () {
+    // The window is where a write spends most of its life, and it is exactly
+    // when a clinician is most likely to walk away from the tablet.
+    store.write(_layout('s'));
+
+    expect(store.hasPendingWrites, isTrue);
+  });
+
   test('the default instance is the remote store', () {
     expect(SurfaceLayoutStore.instance, isA<RemoteSurfaceLayoutStore>());
   });

@@ -9,6 +9,7 @@ import '../../../../data/models/user_profile.dart';
 import '../../../../data/services/badge_auth_client.dart';
 import '../../../../data/services/device_settings.dart';
 import '../../patient/controllers/draft_persistence.dart';
+import '../../workspace/widget_surface/controllers/surface_layout_store.dart';
 import 'auth_controller.dart';
 
 /// Where the switch-user flow is.
@@ -230,6 +231,13 @@ class SwitchUserController extends GetxController {
         deviceId: deviceId,
         previousAccessToken: _auth.currentAccessToken,
       );
+      // A badge switch replaces the session outright, so the outgoing
+      // clinician's pending layout write has to go now or not at all. Guarded
+      // for the same reason as in signOut: the switch is what the person at the
+      // tablet is waiting for.
+      if (SurfaceLayoutStore.instance.hasPendingWrites) {
+        await SurfaceLayoutStore.instance.flush();
+      }
       final profile = await _auth.adoptBadgeSession(session);
       isLocked.value = false;
       pendingPinChange.value = session.mustChangePin;
@@ -322,6 +330,17 @@ class SwitchUserController extends GetxController {
     // Before the credentials go, not after: a sign-out that failed partway
     // must not leave one clinician's unsaved notes for the next to find.
     await DraftPersistence.instance.clearAll();
+    // Same reasoning, opposite direction: a pending layout write has to land
+    // under its own author's token, so it is sent before the session ends
+    // rather than dropped. The cache itself is cleared by SurfaceLayoutPrimer,
+    // which watches the user.
+    //
+    // Guarded rather than awaited unconditionally: a hard idle sign-out is
+    // racing a lock screen, and there is no reason to spend a turn of the event
+    // loop on a flush with nothing in it.
+    if (SurfaceLayoutStore.instance.hasPendingWrites) {
+      await SurfaceLayoutStore.instance.flush();
+    }
     await _auth.logout();
   }
 
