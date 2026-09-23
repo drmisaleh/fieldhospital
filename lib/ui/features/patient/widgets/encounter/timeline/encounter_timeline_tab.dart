@@ -19,6 +19,7 @@ import '../encounter_order_dialogs.dart';
 import 'encounter_clinical_entry_card.dart';
 import 'encounter_order_timeline_cards.dart';
 import 'encounter_surgical_card.dart';
+import '../../clinical_note_composer_sheet.dart';
 
 /// The whole encounter in one chronological column: notes, orders, results,
 /// drugs given, vitals taken.
@@ -60,6 +61,29 @@ class _EncounterTimelineTabState extends State<EncounterTimelineTab> {
   bool get canEdit => widget.canEdit;
   PatientController get patientCtrl => widget.patientCtrl;
   AuthController get authCtrl => widget.authCtrl;
+
+  void _openNewSmartNote(BuildContext context) {
+    final user = authCtrl.user.value;
+    final draft = ClinicalEntry(
+      id: '',
+      encounterId: encounter.id,
+      patientId: patient.id,
+      type: ClinicalEntryType.genericNote,
+      authorId: user?.uid ?? 'clinician',
+      authorName: user?.displayName ?? 'Clinician',
+      authorRole: user?.role ?? 'doctor',
+      status: ClinicalNoteStatus.draft,
+      createdAt: DateTime.now(),
+      genericNote: GenericNoteData(
+        title: 'Clinical Progress Note',
+        content: '',
+      ),
+    );
+    ClinicalNoteComposerSheet.show(
+      context: context,
+      note: draft,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -207,6 +231,44 @@ class _EncounterTimelineTabState extends State<EncounterTimelineTab> {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
+                  // Compose Free-text Note with SmartTools
+                  FilledButton.icon(
+                    key: const Key('btn-compose-smart-note'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFF0D9488), // Medical Teal
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                    icon: const Icon(LucideIcons.penLine, size: 15),
+                    label: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'Compose Note',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        SizedBox(width: 4),
+                        Icon(LucideIcons.sparkles, size: 13),
+                      ],
+                    ),
+                    onPressed: () {
+                      if (!canEdit) {
+                        showEncounterPermissionDenied();
+                        return;
+                      }
+                      _openNewSmartNote(context);
+                    },
+                  ),
+
                   // Clinical Note Entry Menu
                   PopupMenuButton<ClinicalEntryType>(
                     icon: Container(

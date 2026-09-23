@@ -226,16 +226,23 @@ Widget buildEncounterClinicalEntryNode(
                       // composer, for every note type. Offered whatever the
                       // note's status: a signed note is where an addendum
                       // starts, and a retracted one still wants reading.
-                      IconButton(
-                        key: const Key('entry-open-composer'),
-                        icon: const Icon(LucideIcons.penLine, size: 16),
-                        tooltip: entry.status.isEditable
-                            ? 'Review & sign'
-                            : 'Review, add an addendum',
-                        visualDensity: VisualDensity.compact,
-                        onPressed: () => ClinicalNoteComposerSheet.show(
-                          context: context,
-                          note: entry,
+                      Container(
+                        margin: const EdgeInsets.symmetric(horizontal: 2),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF0D9488).withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: IconButton(
+                          key: const Key('entry-open-composer'),
+                          icon: const Icon(LucideIcons.penLine, size: 16, color: Color(0xFF0D9488)),
+                          tooltip: entry.status.isEditable
+                              ? 'Review & sign (SmartTools)'
+                              : 'Review, add an addendum (SmartTools)',
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () => ClinicalNoteComposerSheet.show(
+                            context: context,
+                            note: entry,
+                          ),
                         ),
                       ),
                       // Structured authoring still belongs to the per-type

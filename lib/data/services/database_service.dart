@@ -57,6 +57,7 @@ import '../models/mci_event.dart';
 import '../models/mci_incident.dart';
 import '../models/mci_intake.dart';
 import '../models/triage_event.dart';
+import '../models/smart_tools/smart_phrase.dart';
 
 abstract class DatabaseService {
   Stream<List<Patient>> getPatientsStream();
@@ -127,6 +128,12 @@ abstract class DatabaseService {
   Future<String> addClinicalEntry(ClinicalEntry entry);
   Future<void> updateClinicalEntry(ClinicalEntry entry);
   Future<void> deleteClinicalEntry(String entryId);
+
+  Stream<List<SmartPhrase>> getSmartPhrasesStream();
+  Future<List<SmartPhrase>> getSmartPhrasesOnce();
+  Future<String> addSmartPhrase(SmartPhrase phrase);
+  Future<void> updateSmartPhrase(SmartPhrase phrase);
+  Future<void> deleteSmartPhrase(String id);
 
   /// Closes a note and attests to it. The server stamps the signer and the
   /// time; nothing the client sends decides either.
@@ -1110,6 +1117,8 @@ class MockDatabaseService implements DatabaseService {
   final RxList<Patient> _patients = <Patient>[].obs;
   final RxList<ClinicalService> _encounters = <ClinicalService>[].obs;
   final RxList<ClinicalEntry> _clinicalEntries = <ClinicalEntry>[].obs;
+  final RxList<SmartPhrase> _smartPhrases =
+      <SmartPhrase>[...SmartPhraseCatalog.defaults].obs;
   final RxList<VitalEntry> _vitals = <VitalEntry>[].obs;
   final RxList<SurgeryActionOrder> _surgicalRecords =
       <SurgeryActionOrder>[].obs;
@@ -2401,6 +2410,48 @@ class MockDatabaseService implements DatabaseService {
       _clinicalEntries.removeWhere((e) => e.id == entryId);
       _clinicalEntries.refresh();
     }
+  }
+
+  @override
+  Stream<List<SmartPhrase>> getSmartPhrasesStream() async* {
+    yield List.unmodifiable(_smartPhrases);
+    await for (final _ in _smartPhrases.stream) {
+      yield List.unmodifiable(_smartPhrases);
+    }
+  }
+
+  @override
+  Future<List<SmartPhrase>> getSmartPhrasesOnce() async =>
+      List.unmodifiable(_smartPhrases);
+
+  @override
+  Future<String> addSmartPhrase(SmartPhrase phrase) async {
+    final id = phrase.id.isNotEmpty
+        ? phrase.id
+        : 'phrase_${DateTime.now().millisecondsSinceEpoch}';
+    final created = phrase.copyWith(
+      id: id,
+      createdAt: DateTime.now(),
+      updatedAt: DateTime.now(),
+    );
+    _smartPhrases.add(created);
+    _smartPhrases.refresh();
+    return id;
+  }
+
+  @override
+  Future<void> updateSmartPhrase(SmartPhrase phrase) async {
+    final index = _smartPhrases.indexWhere((p) => p.id == phrase.id);
+    if (index != -1) {
+      _smartPhrases[index] = phrase.copyWith(updatedAt: DateTime.now());
+      _smartPhrases.refresh();
+    }
+  }
+
+  @override
+  Future<void> deleteSmartPhrase(String id) async {
+    _smartPhrases.removeWhere((p) => p.id == id);
+    _smartPhrases.refresh();
   }
 
   @override

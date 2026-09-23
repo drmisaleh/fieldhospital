@@ -1,0 +1,171 @@
+import '../../models/patient.dart';
+import '../../models/vital_entry.dart';
+
+/// Context provided to [SmartLinkResolver] to dynamically interpolate live
+/// patient and encounter data into templates.
+class SmartLinkContext {
+  final Patient? patient;
+  final VitalEntry? latestVitals;
+  final String? triageCategory;
+  final String? chiefComplaint;
+  final List<String> allergies;
+  final List<String> activeMedications;
+  final String? clinicianName;
+  final DateTime? now;
+
+  const SmartLinkContext({
+    this.patient,
+    this.latestVitals,
+    this.triageCategory,
+    this.chiefComplaint,
+    this.allergies = const [],
+    this.activeMedications = const [],
+    this.clinicianName,
+    this.now,
+  });
+
+  /// Formats all available vitals into a concise single-line or multi-line summary.
+  String formatVitalsSummary() {
+    final v = latestVitals;
+    if (v == null) return 'No vitals recorded';
+
+    final parts = <String>[];
+    if (v.bloodPressure != null && v.bloodPressure!.isNotEmpty) {
+      parts.add('BP: ${v.bloodPressure} mmHg');
+    }
+    if (v.heartRate != null) {
+      parts.add('HR: ${v.heartRate} bpm');
+    }
+    if (v.respiratoryRate != null) {
+      parts.add('RR: ${v.respiratoryRate}/min');
+    }
+    if (v.spo2 != null) {
+      parts.add('SpO2: ${v.spo2}%');
+    }
+    if (v.temperature != null) {
+      parts.add('Temp: ${v.temperature!.toStringAsFixed(1)}°C');
+    }
+    if (v.painLevel != null) {
+      parts.add('Pain: ${v.painLevel}/10');
+    }
+    if (v.bloodGlucoseLevel != null) {
+      parts.add('Glucose: ${v.bloodGlucoseLevel} mg/dL');
+    }
+    if (v.consciousLevel != null && v.consciousLevel!.isNotEmpty) {
+      parts.add('AVPU: ${v.consciousLevel}');
+    }
+
+    return parts.isEmpty ? 'Vitals pending' : parts.join(' | ');
+  }
+}
+
+/// Dynamic token interpolation engine (§SmartLinks).
+///
+/// Converts `@TOKEN@` tokens (e.g. `@NAME@`, `@VITALS@`, `@AGE@`) into current
+/// live clinical data without manual copying and pasting.
+abstract final class SmartLinkResolver {
+  static final RegExp _tokenRegex = RegExp(r'@([A-Z0-9_]+)@');
+
+  /// Interpolates all recognized `@TOKEN@` strings in [template] using [context].
+  static String resolve(String template, SmartLinkContext context) {
+    if (!template.contains('@')) return template;
+
+    final currentTime = context.now ?? DateTime.now();
+
+    return template.replaceAllMapped(_tokenRegex, (match) {
+      final token = match.group(1);
+      switch (token) {
+        case 'NAME':
+          final p = context.patient;
+          if (p == null) return 'Patient';
+          if (p.isUnidentified) {
+            return p.unidentifiedLabel ?? 'Unidentified Casualty';
+          }
+          return p.name.isEmpty ? 'Unknown Name' : p.name;
+
+        case 'AGE':
+          final p = context.patient;
+          if (p == null) return 'Age unknown';
+          return p.ageString;
+
+        case 'GENDER':
+          final p = context.patient;
+          if (p == null) return 'Gender unknown';
+          return p.gender.displayName;
+
+        case 'DOB':
+          final p = context.patient;
+          if (p == null) return 'DOB unknown';
+          final d = p.dateOfBirth;
+          final formatted =
+              '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+          return p.dobIsEstimated ? '~$formatted (est.)' : formatted;
+
+        case 'BLOOD_GROUP':
+          final bg = context.patient?.bloodGroup;
+          return (bg != null && bg.isNotEmpty) ? bg : 'Unknown';
+
+        case 'ALLERGIES':
+          final pAllergies = context.patient?.allergies;
+          if (context.allergies.isNotEmpty) {
+            return context.allergies.join(', ');
+          }
+          if (pAllergies != null && pAllergies.trim().isNotEmpty) {
+            return pAllergies.trim();
+          }
+          return 'NKDA (No known drug allergies)';
+
+        case 'MEDS':
+        case 'MEDICATIONS':
+          if (context.activeMedications.isNotEmpty) {
+            return context.activeMedications.join('; ');
+          }
+          return 'No active medications';
+
+        case 'VITALS':
+          return context.formatVitalsSummary();
+
+        case 'BP':
+          return context.latestVitals?.bloodPressure ?? 'BP pending';
+
+        case 'HR':
+          final hr = context.latestVitals?.heartRate;
+          return hr != null ? '$hr bpm' : 'HR pending';
+
+        case 'RR':
+          final rr = context.latestVitals?.respiratoryRate;
+          return rr != null ? '$rr/min' : 'RR pending';
+
+        case 'SPO2':
+          final spo2 = context.latestVitals?.spo2;
+          return spo2 != null ? '$spo2%' : 'SpO2 pending';
+
+        case 'TEMP':
+          final t = context.latestVitals?.temperature;
+          return t != null ? '${t.toStringAsFixed(1)}°C' : 'Temp pending';
+
+        case 'TRIAGE':
+          return context.triageCategory ?? 'Standard';
+
+        case 'CHIEF_COMPLAINT':
+          return (context.chiefComplaint != null &&
+                  context.chiefComplaint!.trim().isNotEmpty)
+              ? context.chiefComplaint!.trim()
+              : 'As reported';
+
+        case 'DATE':
+          return '${currentTime.year}-${currentTime.month.toString().padLeft(2, '0')}-${currentTime.day.toString().padLeft(2, '0')}';
+
+        case 'TIME':
+          return '${currentTime.hour.toString().padLeft(2, '0')}:${currentTime.minute.toString().padLeft(2, '0')}';
+
+        case 'CLINICIAN':
+          return context.clinicianName ?? 'Attending Clinician';
+
+        default:
+          // Preserve unrecognized tokens so user or subsequent filters can see them
+          return match.group(0)!;
+      }
+    });
+  }
+}

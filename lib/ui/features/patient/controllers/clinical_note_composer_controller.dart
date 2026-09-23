@@ -5,6 +5,8 @@ import 'package:get/get.dart';
 import '../../../../data/models/clinical_entry.dart';
 import '../../../../data/models/clinical_narrative.dart';
 import '../../../../data/services/database_service.dart';
+import '../../../../data/services/smart_tools/smart_tools_guard.dart';
+import '../../../../data/models/smart_tools/smart_phrase.dart';
 
 /// What the composer is doing, for the subtle status line §38 asks for.
 ///
@@ -47,7 +49,9 @@ class ClinicalNoteComposerController extends GetxController {
     required ClinicalEntry note,
     this.checkpointDelay = const Duration(seconds: 20),
   })  : _db = database,
-        _note = note.obs;
+        _note = note.obs {
+    _initSmartPhrases();
+  }
 
   final DatabaseService _db;
   final Rx<ClinicalEntry> _note;
@@ -80,6 +84,10 @@ class ClinicalNoteComposerController extends GetxController {
   /// overwrite somebody's words.
   final RxMap<String, String> pendingNarrative = <String, String>{}.obs;
 
+  /// Reactive catalog of smart phrases combining defaults and database phrases.
+  final RxList<SmartPhrase> smartPhrases = <SmartPhrase>[].obs;
+  StreamSubscription<List<SmartPhrase>>? _smartPhrasesSub;
+
   Timer? _checkpoint;
 
   ClinicalEntry get note => _note.value;
@@ -107,7 +115,13 @@ class ClinicalNoteComposerController extends GetxController {
       return 'Some sections have regenerated text waiting to be accepted or '
           'dismissed.';
     }
-    return ClinicalNarrativeGuard.blockingReason(sections);
+    final narrativeBlock = ClinicalNarrativeGuard.blockingReason(sections);
+    if (narrativeBlock != null) return narrativeBlock;
+
+    final sectionTexts = {
+      for (final entry in sections.entries) entry.key: entry.value.narrative,
+    };
+    return SmartToolsGuard.blockingReason(sectionTexts);
   }
 
   bool get canSign => signingBlockedReason == null;
@@ -120,6 +134,7 @@ class ClinicalNoteComposerController extends GetxController {
 
   @override
   void onClose() {
+    _smartPhrasesSub?.cancel();
     _checkpoint?.cancel();
     super.onClose();
   }
@@ -382,6 +397,23 @@ class ClinicalNoteComposerController extends GetxController {
         return 'Signed';
       case ComposerStatus.error:
         return 'Not saved';
+    }
+  }
+
+  void _initSmartPhrases() {
+    smartPhrases.assignAll(SmartPhraseCatalog.defaults);
+    try {
+      _smartPhrasesSub = _db.getSmartPhrasesStream().listen((phrases) {
+        if (phrases.isNotEmpty) {
+          smartPhrases.assignAll(phrases);
+        } else {
+          smartPhrases.assignAll(SmartPhraseCatalog.defaults);
+        }
+      }, onError: (_) {
+        smartPhrases.assignAll(SmartPhraseCatalog.defaults);
+      });
+    } catch (_) {
+      smartPhrases.assignAll(SmartPhraseCatalog.defaults);
     }
   }
 }

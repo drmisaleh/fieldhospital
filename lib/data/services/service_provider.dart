@@ -61,6 +61,7 @@ import '../models/mci_event.dart';
 import '../models/mci_incident.dart';
 import '../models/mci_intake.dart';
 import '../models/triage_event.dart';
+import '../models/smart_tools/smart_phrase.dart';
 
 class ServiceProvider extends GetxController {
   final RxBool isMockMode = false.obs;
@@ -1857,6 +1858,26 @@ class DelegatingDatabaseService implements DatabaseService {
         incidentId: incidentId,
         tag: tag,
       );
+
+  @override
+  Stream<List<SmartPhrase>> getSmartPhrasesStream() =>
+      _sp.db.getSmartPhrasesStream();
+
+  @override
+  Future<List<SmartPhrase>> getSmartPhrasesOnce() =>
+      _sp.db.getSmartPhrasesOnce();
+
+  @override
+  Future<String> addSmartPhrase(SmartPhrase phrase) =>
+      _sp.db.addSmartPhrase(phrase);
+
+  @override
+  Future<void> updateSmartPhrase(SmartPhrase phrase) =>
+      _sp.db.updateSmartPhrase(phrase);
+
+  @override
+  Future<void> deleteSmartPhrase(String id) =>
+      _sp.db.deleteSmartPhrase(id);
 }
 
 class DelegatingStorageService implements StorageService {

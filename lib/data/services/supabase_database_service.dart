@@ -59,6 +59,7 @@ import '../models/mci_event.dart';
 import '../models/mci_incident.dart';
 import '../models/mci_intake.dart';
 import '../models/triage_event.dart';
+import '../models/smart_tools/smart_phrase.dart';
 
 /// Supabase/Postgres implementation of [DatabaseService].
 ///
@@ -4808,5 +4809,73 @@ class SupabaseDatabaseService implements DatabaseService {
       if (tag != null && tag.isNotEmpty) 'p_tag': tag,
     });
     return Map<String, dynamic>.from(res as Map);
+  }
+
+  // ===========================================================================
+  // Smart Phrases (SmartTools Phase 3)
+  // ===========================================================================
+
+  @override
+  Stream<List<SmartPhrase>> getSmartPhrasesStream() {
+    return _db
+        .from('smart_phrases')
+        .stream(primaryKey: ['id'])
+        .order('code')
+        .map((rows) => rows
+            .map((r) => SmartPhrase.fromMap(Map<String, dynamic>.from(r)))
+            .toList());
+  }
+
+  @override
+  Future<List<SmartPhrase>> getSmartPhrasesOnce() async {
+    final rows = await _db
+        .from('smart_phrases')
+        .select()
+        .order('code');
+    return (rows as List)
+        .map((r) => SmartPhrase.fromMap(Map<String, dynamic>.from(r as Map)))
+        .toList();
+  }
+
+  @override
+  Future<String> addSmartPhrase(SmartPhrase phrase) async {
+    final row = phrase.toMap();
+    if (phrase.id.isEmpty) {
+      row.remove('id');
+    }
+    final nowIso = AppDateTimeUtils.toUtcIsoRequired(DateTime.now());
+    row['created_at'] = nowIso;
+    row['updated_at'] = nowIso;
+
+    final user = _db.auth.currentUser;
+    if (user != null && (phrase.createdBy == null || phrase.createdBy!.isEmpty)) {
+      row['created_by'] = user.id;
+    }
+
+    final res = await _db
+        .from('smart_phrases')
+        .insert(row)
+        .select('id')
+        .single();
+    return res['id'] as String;
+  }
+
+  @override
+  Future<void> updateSmartPhrase(SmartPhrase phrase) async {
+    final row = phrase.toMap();
+    row.remove('id');
+    row['updated_at'] = AppDateTimeUtils.toUtcIsoRequired(DateTime.now());
+    await _db
+        .from('smart_phrases')
+        .update(row)
+        .eq('id', phrase.id);
+  }
+
+  @override
+  Future<void> deleteSmartPhrase(String id) async {
+    await _db
+        .from('smart_phrases')
+        .delete()
+        .eq('id', id);
   }
 }

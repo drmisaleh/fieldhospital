@@ -16,6 +16,20 @@ import '../../models/encounter_timeline_models.dart';
 /// timeline can sort. The chart reads its events from here rather than from a
 /// dozen collections, so a new kind of event shows up in one place.
 
+/// The prefix a surgery's name carries in one place and not the other,
+/// stripped before two names are compared.
+///
+/// Compiled once. It used to be built inside the comparison itself, which
+/// runs per action per surgery - a few thousand regex compilations every
+/// time the chart rebuilt.
+final RegExp _surgeryNamePrefix = RegExp(
+  r'^(surgery|surgical procedure|procedure):\s*',
+  caseSensitive: false,
+);
+
+String _normalisedProcedureName(String raw) =>
+    raw.replaceFirst(_surgeryNamePrefix, '').trim().toLowerCase();
+
 List<EncounterEventItem> buildEncounterTimelineEvents(
   BuildContext context,
   ClinicalService encounter,
@@ -114,9 +128,13 @@ List<EncounterEventItem> buildEncounterTimelineEvents(
   }
 
   // 7. Lab Orders & Lab Results
-  final labReqs = patientCtrl.allLabRequests.where(
-    (l) => l.encounterId == encounter.id,
-  );
+  //
+  // Materialised, not left as a lazy `where`: the dedup below asks it a
+  // question per action, and a lazy filter answers each one by walking every
+  // lab request in the hospital again.
+  final labReqs = patientCtrl.allLabRequests
+      .where((l) => l.encounterId == encounter.id)
+      .toList();
   for (final lab in labReqs) {
     events.add(
       EncounterEventItem(
@@ -145,9 +163,9 @@ List<EncounterEventItem> buildEncounterTimelineEvents(
   }
 
   // 8. Radiology Requests
-  final radReqs = patientCtrl.allRadiologyRequests.where(
-    (r) => r.encounterId == encounter.id,
-  );
+  final radReqs = patientCtrl.allRadiologyRequests
+      .where((r) => r.encounterId == encounter.id)
+      .toList();
   for (final rad in radReqs) {
     events.add(
       EncounterEventItem(
@@ -208,49 +226,43 @@ List<EncounterEventItem> buildEncounterTimelineEvents(
   }
 
   // 11. Clinical Actions (Consults, Procedures, Interventions)
+  //
+  // An action that is already on the timeline as a surgery, a lab or an
+  // imaging request must not appear a second time. What counts as "already
+  // there" is the same id, or the same name once both sides are written the
+  // same way.
+  //
+  // Asked as a set lookup rather than a scan per action: these were three
+  // nested loops over hospital-wide lists, and the surgery one compiled two
+  // regexes on every comparison.
+  final surgeryIds = {for (final s in surgeries) s.id};
+  final surgeryNames = {
+    for (final s in surgeries) _normalisedProcedureName(s.procedureName),
+  };
+  final labIds = {for (final l in labReqs) l.id};
+  final labTitles = {for (final l in labReqs) l.title.trim().toLowerCase()};
+  final radIds = {for (final r in radReqs) r.id};
+  final radTitles = {for (final r in radReqs) r.title.trim().toLowerCase()};
+
   final activeActions = actions ?? const <ClinicalAction>[];
   for (final act in activeActions) {
-    // Avoid duplicates if action is already represented in surgeries, labs, or radiology
-    if ((act.actionCategory == ActionCategory.surgery ||
-            act is SurgeryActionOrder) &&
-        surgeries.any((s) {
-          final sName = s.procedureName
-              .replaceFirst(
-                RegExp(
-                  r'^(surgery|surgical procedure|procedure):\s*',
-                  caseSensitive: false,
-                ),
-                '',
-              )
-              .trim()
-              .toLowerCase();
-          final actRawName = act is SurgeryActionOrder
-              ? act.procedureName
-              : act.title;
-          final actName = actRawName
-              .replaceFirst(
-                RegExp(
-                  r'^(surgery|surgical procedure|procedure):\s*',
-                  caseSensitive: false,
-                ),
-                '',
-              )
-              .trim()
-              .toLowerCase();
-          return s.id == act.id || sName == actName;
-        })) {
-      continue;
+    if (act.actionCategory == ActionCategory.surgery ||
+        act is SurgeryActionOrder) {
+      final actName = _normalisedProcedureName(
+        act is SurgeryActionOrder ? act.procedureName : act.title,
+      );
+      if (surgeryIds.contains(act.id) || surgeryNames.contains(actName)) {
+        continue;
+      }
     }
     if (act.actionCategory == ActionCategory.laboratory &&
-        labReqs.any((l) =>
-            l.id == act.id ||
-            l.title.trim().toLowerCase() == act.title.trim().toLowerCase())) {
+        (labIds.contains(act.id) ||
+            labTitles.contains(act.title.trim().toLowerCase()))) {
       continue;
     }
     if (act.actionCategory == ActionCategory.radiology &&
-        radReqs.any((r) =>
-            r.id == act.id ||
-            r.title.trim().toLowerCase() == act.title.trim().toLowerCase())) {
+        (radIds.contains(act.id) ||
+            radTitles.contains(act.title.trim().toLowerCase()))) {
       continue;
     }
 

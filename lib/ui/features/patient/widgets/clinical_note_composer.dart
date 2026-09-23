@@ -1,10 +1,18 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../data/models/clinical_entry.dart';
 import '../../../../data/models/clinical_narrative.dart';
+import '../../../../data/models/smart_tools/smart_phrase.dart';
+import '../../../../data/services/smart_tools/smart_link_resolver.dart';
+import '../../../../data/services/smart_tools/smart_list_parser.dart';
 import '../controllers/clinical_note_composer_controller.dart';
+import 'smart_tools/smart_list_picker_sheet.dart';
+import 'smart_tools/smart_phrase_autocomplete_overlay.dart';
+import 'smart_tools/smart_text_editing_controller.dart';
+import 'smart_tools/smart_tools_action_bar.dart';
 
 /// One writable section of a note.
 class ComposerSection {
@@ -109,10 +117,16 @@ class ClinicalNoteComposer extends StatelessWidget {
   /// Structured editors the host wants inside the composer — an examination
   /// card, an order set. Shown after the free-text sections.
   ///
+  /// Structured editors the host wants inside the composer — an examination
+  /// card, an order set. Shown after the free-text sections.
+  ///
   /// The composer deliberately does not build these itself: they already
   /// exist, they are specific to a note type, and §55 says to reuse the
   /// clinical domain rather than grow a second one beside it.
   final Widget? structuredBody;
+
+  /// Live clinical patient context for resolving @SMARTLINKS@ tokens.
+  final SmartLinkContext? smartLinkContext;
 
   const ClinicalNoteComposer({
     super.key,
@@ -123,6 +137,7 @@ class ClinicalNoteComposer extends StatelessWidget {
     this.onAddAddendum,
     this.onRetract,
     this.structuredBody,
+    this.smartLinkContext,
   });
 
   /// The width at which a side list earns its place. Below this it would eat
@@ -153,6 +168,7 @@ class ClinicalNoteComposer extends StatelessWidget {
                             controller: controller,
                             sections: sections,
                             structuredBody: structuredBody,
+                            smartLinkContext: smartLinkContext,
                           ),
                         ),
                       ],
@@ -161,6 +177,7 @@ class ClinicalNoteComposer extends StatelessWidget {
                       controller: controller,
                       sections: sections,
                       structuredBody: structuredBody,
+                      smartLinkContext: smartLinkContext,
                     ),
             ),
             _ComposerActions(
@@ -335,11 +352,13 @@ class _SectionList extends StatelessWidget {
   final ClinicalNoteComposerController controller;
   final List<ComposerSection> sections;
   final Widget? structuredBody;
+  final SmartLinkContext? smartLinkContext;
 
   const _SectionList({
     required this.controller,
     required this.sections,
     this.structuredBody,
+    this.smartLinkContext,
   });
 
   @override
@@ -358,6 +377,7 @@ class _SectionList extends StatelessWidget {
           child: _SectionEditor(
             controller: controller,
             section: sections[i],
+            smartLinkContext: smartLinkContext,
           ),
         );
       },
@@ -369,25 +389,44 @@ class _SectionList extends StatelessWidget {
 class _SectionEditor extends StatefulWidget {
   final ClinicalNoteComposerController controller;
   final ComposerSection section;
+  final SmartLinkContext? smartLinkContext;
 
-  const _SectionEditor({required this.controller, required this.section});
+  const _SectionEditor({
+    required this.controller,
+    required this.section,
+    this.smartLinkContext,
+  });
 
   @override
   State<_SectionEditor> createState() => _SectionEditorState();
 }
 
 class _SectionEditorState extends State<_SectionEditor> {
-  late final TextEditingController _text;
+  late final SmartTextEditingController _text;
   late final FocusNode _focus;
+  final LayerLink _layerLink = LayerLink();
+  final OverlayPortalController _overlayController = OverlayPortalController();
+  DotTriggerMatch? _currentDotTrigger;
   Worker? _sync;
 
   @override
   void initState() {
     super.initState();
-    _text = TextEditingController(
+    _text = SmartTextEditingController(
       text: widget.controller.sections[widget.section.key]?.narrative ?? '',
     );
-    _focus = FocusNode()..addListener(_onFocusChange);
+    _focus = FocusNode(
+      onKeyEvent: (node, event) {
+        if (event is KeyDownEvent &&
+            event.logicalKey == LogicalKeyboardKey.f2) {
+          _jumpToNextSmartList();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+    )..addListener(_onFocusChange);
+
+    _text.addListener(_onTextChanged);
 
     // Adopting external changes — a dictation landing, a regeneration being
     // accepted — happens here rather than in build(). Assigning to a
@@ -395,6 +434,28 @@ class _SectionEditorState extends State<_SectionEditor> {
     // build schedules another build, which assigns again: the widget never
     // settles and the frame loop spins forever.
     _sync = ever(widget.controller.sections, (_) => _adoptExternalText());
+  }
+
+  void _onTextChanged() {
+    if (!mounted || !widget.controller.isEditable) return;
+    final trigger = _text.getActiveDotTrigger();
+    if (trigger != null) {
+      setState(() {
+        _currentDotTrigger = trigger;
+      });
+      if (!_overlayController.isShowing) {
+        _overlayController.show();
+      }
+    } else {
+      if (_overlayController.isShowing) {
+        _overlayController.hide();
+      }
+      if (_currentDotTrigger != null) {
+        setState(() {
+          _currentDotTrigger = null;
+        });
+      }
+    }
   }
 
   /// Only while the field is not being typed in, so a clinician is never
@@ -407,15 +468,93 @@ class _SectionEditorState extends State<_SectionEditor> {
   }
 
   void _onFocusChange() {
-    // Losing focus is a checkpoint (§29): the clinician has moved on from
-    // this section, which is a better moment to tell the server than an
-    // arbitrary timer.
-    if (!_focus.hasFocus) widget.controller.checkpointNow();
+    if (!_focus.hasFocus) {
+      if (_overlayController.isShowing) {
+        _overlayController.hide();
+      }
+      // Losing focus is a checkpoint (§29): the clinician has moved on from
+      // this section, which is a better moment to tell the server than an
+      // arbitrary timer.
+      widget.controller.checkpointNow();
+    }
+  }
+
+  Future<void> _jumpToNextSmartList() async {
+    final match =
+        SmartListParser.findNext(_text.text, _text.selection.baseOffset);
+    if (match == null) return;
+
+    _text.selection = TextSelection(
+      baseOffset: match.start,
+      extentOffset: match.end,
+    );
+
+    final selected = await SmartListPickerSheet.show(context, match);
+    if (selected != null && mounted) {
+      _text.replaceSmartList(match, selected);
+      widget.controller.onNarrativeTyped(widget.section.key, _text.text);
+    }
+  }
+
+  void _onSelectPhrase(SmartPhrase phrase) {
+    final resolved = SmartLinkResolver.resolve(
+      phrase.content,
+      widget.smartLinkContext ?? const SmartLinkContext(),
+    );
+
+    if (_currentDotTrigger != null) {
+      _text.expandTrigger(_currentDotTrigger!, resolved);
+    } else {
+      final cur = _text.selection.baseOffset < 0
+          ? _text.text.length
+          : _text.selection.baseOffset;
+      final prefix = _text.text.substring(0, cur);
+      final suffix = _text.text.substring(cur);
+      final sep = prefix.isEmpty || prefix.endsWith('\n') ? '' : '\n';
+      final newText = prefix + sep + resolved + suffix;
+      _text.text = newText;
+
+      final firstMatch = SmartListParser.regex.firstMatch(resolved);
+      if (firstMatch != null) {
+        final selStart = prefix.length + sep.length + firstMatch.start;
+        final selEnd = prefix.length + sep.length + firstMatch.end;
+        _text.selection =
+            TextSelection(baseOffset: selStart, extentOffset: selEnd);
+      } else {
+        _text.selection = TextSelection.collapsed(
+            offset: prefix.length + sep.length + resolved.length);
+      }
+    }
+
+    widget.controller.onNarrativeTyped(widget.section.key, _text.text);
+    if (_overlayController.isShowing) {
+      _overlayController.hide();
+    }
+    setState(() {
+      _currentDotTrigger = null;
+    });
+  }
+
+  void _onInsertToken(String token) {
+    final resolved = SmartLinkResolver.resolve(
+      token,
+      widget.smartLinkContext ?? const SmartLinkContext(),
+    );
+    final cur = _text.selection.baseOffset < 0
+        ? _text.text.length
+        : _text.selection.baseOffset;
+    final prefix = _text.text.substring(0, cur);
+    final suffix = _text.text.substring(cur);
+    _text.text = prefix + resolved + suffix;
+    _text.selection =
+        TextSelection.collapsed(offset: prefix.length + resolved.length);
+    widget.controller.onNarrativeTyped(widget.section.key, _text.text);
   }
 
   @override
   void dispose() {
     _sync?.dispose();
+    _text.removeListener(_onTextChanged);
     _focus.removeListener(_onFocusChange);
     _focus.dispose();
     _text.dispose();
@@ -449,20 +588,66 @@ class _SectionEditorState extends State<_SectionEditor> {
                 _OriginBadge(origin: state.origin),
               ],
             ),
-            const SizedBox(height: 6),
-            TextField(
-              key: Key('composer-field-$key'),
-              controller: _text,
-              focusNode: _focus,
-              enabled: widget.controller.isEditable,
-              minLines: widget.section.minLines,
-              maxLines: null,
-              decoration: InputDecoration(
-                hintText: widget.section.hint,
-                border: const OutlineInputBorder(),
+            if (widget.controller.isEditable) ...[
+              const SizedBox(height: 6),
+              SmartToolsActionBar(
+                sectionKey: key,
+                unresolvedCount: SmartListParser.findAll(_text.text).length,
+                availablePhrases: widget.controller.smartPhrases.isNotEmpty
+                    ? widget.controller.smartPhrases
+                    : SmartPhraseCatalog.defaults,
+                onJumpNextSmartList: _jumpToNextSmartList,
+                onSelectPhrase: _onSelectPhrase,
+                onInsertToken: _onInsertToken,
               ),
-              onChanged: (value) =>
-                  widget.controller.onNarrativeTyped(key, value),
+            ],
+            const SizedBox(height: 6),
+            CompositedTransformTarget(
+              link: _layerLink,
+              child: OverlayPortal(
+                controller: _overlayController,
+                overlayChildBuilder: (context) {
+                  if (_currentDotTrigger == null) {
+                    return const SizedBox.shrink();
+                  }
+                  return CompositedTransformFollower(
+                    link: _layerLink,
+                    targetAnchor: Alignment.bottomLeft,
+                    followerAnchor: Alignment.topLeft,
+                    offset: const Offset(0, 4),
+                    child: Align(
+                      alignment: Alignment.topLeft,
+                      child: SmartPhraseAutocompleteOverlay(
+                        trigger: _currentDotTrigger!,
+                        phrases: widget.controller.smartPhrases.isNotEmpty
+                            ? widget.controller.smartPhrases
+                            : SmartPhraseCatalog.defaults,
+                        onSelect: _onSelectPhrase,
+                        onDismiss: () {
+                          _overlayController.hide();
+                          setState(() {
+                            _currentDotTrigger = null;
+                          });
+                        },
+                      ),
+                    ),
+                  );
+                },
+                child: TextField(
+                  key: Key('composer-field-$key'),
+                  controller: _text,
+                  focusNode: _focus,
+                  enabled: widget.controller.isEditable,
+                  minLines: widget.section.minLines,
+                  maxLines: null,
+                  decoration: InputDecoration(
+                    hintText: widget.section.hint,
+                    border: const OutlineInputBorder(),
+                  ),
+                  onChanged: (value) =>
+                      widget.controller.onNarrativeTyped(key, value),
+                ),
+              ),
             ),
             if (state.isUnreviewedAiDraft)
               _AiReviewPrompt(
