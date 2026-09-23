@@ -83,15 +83,96 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
     _marStream = db.getMedicationAdministrationsForEncounterStream(encounterId);
   }
 
-  final RxBool showTrendChart = false.obs;
-  final RxBool showAnthropometricChart = false.obs;
-  final RxString selectedTimelineFilter = 'all'.obs;
-  final RxString selectedDiagnosisFilter = 'all'.obs;
+  /// This encounter and this patient, republished only when their own row
+  /// changes.
+  ///
+  /// The chart used to read `allEncounters` and `patients` inside its own
+  /// Obx, to pick one row out of each. That subscribed it to every encounter
+  /// and every patient in the hospital: admitting anyone, anywhere, rebuilt
+  /// this chart and re-derived its whole timeline. During an MCI that is
+  /// continuous, which is exactly when the chart has to stay responsive.
+  ///
+  /// The lists are watched by [_encounterWorker] and [_patientWorker]
+  /// instead. They do the same lookup, off the build path, and write here
+  /// only when the row they found differs from the one already published.
+  final Rx<ClinicalService?> _encounter = Rx<ClinicalService?>(null);
+  final Rx<Patient?> _patient = Rx<Patient?>(null);
+
+  /// What was published last, in full serialised form.
+  ///
+  /// ClinicalService and Patient define no `==`, and both lists are rebuilt
+  /// from the wire on every emission, so neither identity nor equality can
+  /// answer "did this row change". Comparing `toMap()` can, and is complete
+  /// by construction: no field the chart shows can change without changing
+  /// the map. A hand-listed set of fields would be cheaper and would
+  /// eventually go stale against a field someone adds later - and on a
+  /// chart a stale read is a clinical problem, not a cosmetic one.
+  String? _encounterSignature;
+  String? _patientSignature;
+
+  Worker? _encounterWorker;
+  Worker? _patientWorker;
+
+  /// The route's answer to which chart this is, resolved when dependencies
+  /// change and reused by the workers, which have no context to re-read it.
+  String? _targetEncounterId;
+  ClinicalService? _staticEncounter;
+  Patient? _fallbackPatient;
 
   @override
   void initState() {
     super.initState();
     _tabController = _newTabController();
+
+    final dashCtrl = Get.isRegistered<DashboardController>()
+        ? Get.find<DashboardController>()
+        : Get.put(DashboardController(), permanent: true);
+    final patientCtrl = Get.find<PatientController>();
+
+    // Both lists feed one resolution: the encounter names the patient.
+    _encounterWorker =
+        ever(dashCtrl.allEncounters, (_) => _resolveChartSubject());
+    _patientWorker = ever(patientCtrl.patients, (_) => _resolveChartSubject());
+  }
+
+  /// Finds this chart's encounter and patient in the hospital-wide lists and
+  /// publishes them only if either has changed.
+  ///
+  /// Runs on every emission of either list, so it stays one lookup and two
+  /// string compares. What it replaced, on every one of those emissions, was
+  /// a full rebuild of the chart and a re-derivation of its timeline.
+  void _resolveChartSubject() {
+    if (!mounted) return;
+
+    final dashCtrl = Get.isRegistered<DashboardController>()
+        ? Get.find<DashboardController>()
+        : Get.put(DashboardController(), permanent: true);
+    final patientCtrl = Get.find<PatientController>();
+
+    final encounter = (_targetEncounterId != null
+            ? dashCtrl.allEncounters
+                .firstWhereOrNull((e) => e.id == _targetEncounterId)
+            : null) ??
+        _staticEncounter;
+
+    final targetPatientId = encounter?.patientId ?? _fallbackPatient?.id;
+    final patient = (targetPatientId != null
+            ? patientCtrl.patients
+                .firstWhereOrNull((p) => p.id == targetPatientId)
+            : null) ??
+        _fallbackPatient;
+
+    final encounterSignature = encounter?.toMap().toString();
+    if (encounterSignature != _encounterSignature) {
+      _encounterSignature = encounterSignature;
+      _encounter.value = encounter;
+    }
+
+    final patientSignature = patient?.toMap().toString();
+    if (patientSignature != _patientSignature) {
+      _patientSignature = patientSignature;
+      _patient.value = patient;
+    }
   }
 
   /// A controller on the tab the location names, or on the first tab when
@@ -151,6 +232,13 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
         index >= 0 &&
         index != _tabController.index) {
       _tabController.animateTo(index);
+    }
+    // The same State being pointed at a different chart. The route usually
+    // changes with it, which would reach didChangeDependencies anyway, but
+    // the encounter the workers resolve against is not something to leave
+    // to that: a stale one shows the wrong patient's chart.
+    if (widget.encounterId != oldWidget.encounterId) {
+      _checkAndBindStreams();
     }
   }
 
@@ -228,6 +316,16 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
     final targetId =
         widget.encounterId ?? pathEncId ?? queryEncId ?? staticEncounter?.id;
 
+    // What the workers resolve against. They run outside the widget tree and
+    // cannot read the route themselves.
+    _targetEncounterId = targetId;
+    _staticEncounter = staticEncounter;
+    _fallbackPatient = args?['patient'] as Patient?;
+    // The lists are usually already populated by the time a chart opens, and
+    // no emission is owed to us; resolve once here so the first frame has
+    // its encounter.
+    _resolveChartSubject();
+
     if (targetId != null &&
         targetId.isNotEmpty &&
         _boundEncounterId != targetId) {
@@ -266,6 +364,8 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
 
   @override
   void dispose() {
+    _encounterWorker?.dispose();
+    _patientWorker?.dispose();
     _tabController.dispose();
     super.dispose();
   }
@@ -291,9 +391,6 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
 
   @override
   Widget build(BuildContext context) {
-    final dashCtrl = Get.isRegistered<DashboardController>()
-        ? Get.find<DashboardController>()
-        : Get.put(DashboardController(), permanent: true);
     final patientCtrl = Get.find<PatientController>();
     final authCtrl = Get.find<AuthController>();
     final canEdit = authCtrl.can(AppPermissions.editEncounter);
@@ -309,32 +406,15 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
         navArgs ??
         ((rawArgs is Map<String, dynamic>) ? rawArgs : null);
 
-    final pathEncId = routerState.pathParameters['encounterId'];
-    final queryEncId = routerState.uri.queryParameters['encounterId'];
-    final staticEncounter = args?['encounter'] as ClinicalService?;
-    final targetId =
-        widget.encounterId ?? pathEncId ?? queryEncId ?? staticEncounter?.id;
-
     // The chart has one location now, and it is not under `/patients`, so
     // only an explicit hand-off says the clinician came from the profile.
     final bool isFromPatientProfile = args?['isFromPatientProfile'] == true;
 
     return Obx(() {
-      final encounter =
-          (targetId != null
-              ? dashCtrl.allEncounters.firstWhereOrNull((e) => e.id == targetId)
-              : null) ??
-          staticEncounter;
-
-      final targetPatientId =
-          encounter?.patientId ?? (args?['patient'] as Patient?)?.id;
-      Patient? patient;
-      if (targetPatientId != null) {
-        patient = patientCtrl.patients.firstWhereOrNull(
-          (p) => p.id == targetPatientId,
-        );
-      }
-      patient ??= args?['patient'] as Patient?;
+      // Two reads, and nothing hospital-wide among them. _resolveChartSubject
+      // did the looking up; this rebuilds only when what it found changed.
+      final encounter = _encounter.value;
+      final patient = _patient.value;
 
       if (encounter == null || patient == null) {
         // The StreamBuilders unmount here. Some streams can only be listened
@@ -466,10 +546,11 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                             context.go(Routes.MCI_PORTAL);
                           } else if (encounter.type == ServiceType.er) {
                             context.go(Routes.ER_PORTAL);
-                          } else if (patient != null) {
-                            context.go(AppLinks.patient(patient.id));
                           } else {
-                            context.go(AppLinks.dashboard);
+                            // Nothing below reaches a null patient: the
+                            // builder returns the spinner above until both
+                            // the encounter and the patient have resolved.
+                            context.go(AppLinks.patient(patient.id));
                           }
                         },
                       ),
