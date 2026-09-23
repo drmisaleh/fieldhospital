@@ -1,6 +1,6 @@
 # Customisable Widget Surfaces — Design Document
 
-**Status:** In progress — Stage 1 landed
+**Status:** In progress — Stages 1–5 landed
 **Date:** 2026-09-23
 **Scope:** Let each clinician arrange the widgets on a screen — reorder, resize, remove, re-add from a
 gallery — and build that arrangement machinery once, so any screen can opt in. The encounter chart's
@@ -473,6 +473,20 @@ produces one upsert; the pinned card has no handle and no remove control.
 > throws on every card. It is now a plain child.
 
 **Stage 5 — resize:** column and row handles, preview-then-commit, clamps.
+
+> **Stage 5 landed.** The pinned widget gets a **height** handle but no width handle: it owns its whole
+> row, and a narrowed allergy band is one with something else beside it — but how much of it is visible
+> at a glance is a fair thing to want more of.
+>
+> Releasing a handle without having moved it is not an edit, so brushing one neither saves a layout nor
+> counts as the clinician having arranged something.
+>
+> Worth knowing for anyone writing gesture tests here: a drag recognizer never reports the movement it
+> swallows before accepting, so a test that moves "two columns" actually asks for slightly less and
+> lands on whichever side of the rounding the step size falls. The first version of these tests passed
+> for the width handle and failed for the height one purely on that. `dragHandle` in
+> `test/surface_grid_resize_test.dart` consumes the slop with a separate first hop, which is what makes
+> the span assertions exact rather than lucky.
 
 **Stage 6 — gallery** and the one-time new-widget announcement.
 
