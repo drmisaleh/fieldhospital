@@ -127,6 +127,29 @@ class _SurfaceGridState<A> extends State<SurfaceGrid<A>> {
 
   @override
   Widget build(BuildContext context) {
+    final controller = widget.controller;
+    if (controller == null) {
+      return _content(editing: false, highlightedKey: null);
+    }
+
+    // The observables are read **here**, in the Obx builder, and handed down as
+    // plain values. Both halves of that matter, and getting either wrong looks
+    // exactly like the grid ignoring edit mode:
+    //
+    //  - Reading them further down, in `_buildCard`, subscribes nothing. The
+    //    caller's `Obx` tracks only what its own builder touches, so flipping
+    //    `editMode` rebuilt no grid at all — it took an unrelated change to
+    //    `layout` (a reorder) or a tab switch to make the frames appear.
+    //  - Reading them inside `LayoutBuilder.builder` would not help either, even
+    //    under an `Obx`: that callback runs during layout, long after the `Obx`
+    //    builder returned and stopped listening.
+    return Obx(() => _content(
+          editing: controller.editMode.value,
+          highlightedKey: controller.highlightedPlacementKey.value,
+        ));
+  }
+
+  Widget _content({required bool editing, required String? highlightedKey}) {
     return LayoutBuilder(
       builder: (context, constraints) {
         final columns = AppBreakpoints.columnsFor(constraints.maxWidth);
@@ -140,7 +163,13 @@ class _SurfaceGridState<A> extends State<SurfaceGrid<A>> {
         final children = <Widget>[];
         for (var i = 0; i < rows.length; i++) {
           if (i > 0) children.add(SizedBox(height: widget.gutter));
-          children.add(_buildRow(rows[i], columns, columnWidth));
+          children.add(_buildRow(
+            rows[i],
+            columns,
+            columnWidth,
+            editing: editing,
+            highlightedKey: highlightedKey,
+          ));
         }
 
         return Column(
@@ -165,7 +194,13 @@ class _SurfaceGridState<A> extends State<SurfaceGrid<A>> {
     });
   }
 
-  Widget _buildRow(SurfaceRow row, int columns, double columnWidth) {
+  Widget _buildRow(
+    SurfaceRow row,
+    int columns,
+    double columnWidth, {
+    required bool editing,
+    required String? highlightedKey,
+  }) {
     final cells = <Widget>[];
     for (var i = 0; i < row.placements.length; i++) {
       if (i > 0) cells.add(SizedBox(width: widget.gutter));
@@ -173,13 +208,18 @@ class _SurfaceGridState<A> extends State<SurfaceGrid<A>> {
       cells.add(
         Expanded(
           flex: placement.colSpan,
-          child: _buildCard(placement, columns, columnWidth),
+          child: _buildCard(
+            placement,
+            columns,
+            columnWidth,
+            editing: editing,
+            highlighted: highlightedKey == placement.placementKey,
+          ),
         ),
       );
     }
     if (row.slack > 0) {
       final controller = widget.controller;
-      final editing = controller != null && controller.editMode.value;
       cells.add(
         Expanded(
           flex: row.slack,
@@ -187,7 +227,7 @@ class _SurfaceGridState<A> extends State<SurfaceGrid<A>> {
           // affordance for "put it here, on this row" — without it, getting a
           // card onto a row that has space means dropping it on a neighbour and
           // hoping the insert lands where you wanted.
-          child: editing
+          child: editing && controller != null
               ? _SlackDropZone(
                   onDropped: (draggedKey) => _onDroppedAfter(
                     controller,
@@ -217,7 +257,12 @@ class _SurfaceGridState<A> extends State<SurfaceGrid<A>> {
   }
 
   Widget _buildCard(
-      SurfacePlacement placement, int columns, double columnWidth) {
+    SurfacePlacement placement,
+    int columns,
+    double columnWidth, {
+    required bool editing,
+    required bool highlighted,
+  }) {
     final w = widget.registry.byId(placement.widgetId)!;
     final body = w.build(context, widget.args);
     final height = placement.rowSpan * kSurfaceRowUnit;
@@ -239,9 +284,6 @@ class _SurfaceGridState<A> extends State<SurfaceGrid<A>> {
           );
 
     final controller = widget.controller;
-    final editing = controller != null && controller.editMode.value;
-    final highlighted =
-        controller?.highlightedPlacementKey.value == placement.placementKey;
 
     // A key per placement so that reordering moves this subtree rather than
     // rebuilding it — which matters because the bodies are expensive and some
@@ -251,7 +293,7 @@ class _SurfaceGridState<A> extends State<SurfaceGrid<A>> {
       child: _maybeHighlight(
         highlighted,
         placement.placementKey,
-        editing
+        editing && controller != null
           ? SurfaceWidgetFrame(
               meta: w,
               placement: placement,

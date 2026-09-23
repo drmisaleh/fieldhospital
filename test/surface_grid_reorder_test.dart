@@ -279,6 +279,72 @@ void main() {
     expect(controller.layout.value.removedIds, isNot(contains('beta')));
   });
 
+  group('edit mode reaches the cards', () {
+    // The bug this group exists for: the grid read editMode inside _buildCard,
+    // while the only Obx in the tree was the caller's, which tracked just
+    // layout.value. So toggling edit mode subscribed nothing and rebuilt nothing
+    // — the frames appeared only after something else changed the layout, or
+    // after a tab switch tore the subtree down and rebuilt it.
+    //
+    // Each of these toggles edit mode and NOTHING else, and pumps without
+    // rebuilding the widget, which is what makes them fail against that bug.
+
+    testWidgets('entering edit mode adds the frames without any other change',
+        (tester) async {
+      await pump(tester);
+      expect(find.byIcon(LucideIcons.gripHorizontal), findsNothing);
+
+      controller.enterEdit();
+      await tester.pump();
+
+      expect(find.byIcon(LucideIcons.gripHorizontal), findsWidgets,
+          reason: 'the drag handles must appear on the same frame, not after a '
+              'tab switch');
+      expect(find.byType(Draggable<String>), findsWidgets);
+    });
+
+    testWidgets('leaving edit mode takes the frames away again',
+        (tester) async {
+      controller.enterEdit();
+      await pump(tester);
+      expect(find.byIcon(LucideIcons.gripHorizontal), findsWidgets);
+
+      await controller.exitEdit();
+      await tester.pump();
+
+      expect(find.byIcon(LucideIcons.gripHorizontal), findsNothing,
+          reason: 'Done must clear the chrome immediately too — the bug was '
+              'symmetrical');
+      expect(find.byType(Draggable<String>), findsNothing);
+      expect(find.byKey(const ValueKey('surface_remove_beta')), findsNothing);
+    });
+
+    testWidgets('the remove controls come and go with edit mode',
+        (tester) async {
+      await pump(tester);
+      expect(find.byKey(const ValueKey('surface_remove_beta')), findsNothing);
+
+      controller.enterEdit();
+      await tester.pump();
+      expect(find.byKey(const ValueKey('surface_remove_beta')), findsOneWidget);
+    });
+
+    testWidgets('toggling twice leaves no chrome behind', (tester) async {
+      await pump(tester);
+
+      controller.enterEdit();
+      await tester.pump();
+      await controller.exitEdit();
+      await tester.pump();
+      controller.enterEdit();
+      await tester.pump();
+
+      expect(find.byType(Draggable<String>), findsNWidgets(4),
+          reason: 'four movable cards: the pinned one is never draggable');
+      expect(tester.takeException(), isNull);
+    });
+  });
+
   testWidgets('read mode adds no frames, handles or remove controls',
       (tester) async {
     await pump(tester);

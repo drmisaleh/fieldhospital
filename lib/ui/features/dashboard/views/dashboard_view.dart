@@ -453,6 +453,8 @@ class _MetricsDashboardTabState extends State<_MetricsDashboardTab> {
               currentRoleId: authCtrl.user.value?.role,
             ),
           ),
+          // Tracks the arrangement only; the grid subscribes to edit mode
+          // itself, under its own Obx.
           Obx(
             () => SurfaceGrid<DashboardHomeArgs>(
               registry: registry,

@@ -167,10 +167,16 @@ class _EncounterOverviewTabState extends State<EncounterOverviewTab> {
                       currentRoleId: widget.authCtrl.user.value?.role,
                     ),
                   ),
-                  // Reads only the arrangement and the edit flag. The chart
-                  // above rebuilds on every vitals, orders and administrations
-                  // tick; none of those change a layout, so this Obx must not be
-                  // given a reason to care about them.
+                  // Reads only the arrangement. The chart above rebuilds on
+                  // every vitals, orders and administrations tick; none of those
+                  // change a layout, so this Obx must not be given a reason to
+                  // care about them.
+                  //
+                  // Edit mode is deliberately *not* read here. The grid reads it
+                  // itself, under its own Obx — an earlier version of this
+                  // comment claimed this one covered it, and it did not, so
+                  // entering edit mode changed nothing until something else
+                  // rebuilt the subtree.
                   Obx(
                     () => SurfaceGrid<EncounterOverviewArgs>(
                       registry: registry,

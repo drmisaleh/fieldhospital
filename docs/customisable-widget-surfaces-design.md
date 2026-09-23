@@ -471,6 +471,24 @@ produces one upsert; the pinned card has no handle and no remove control.
 > One bug found by the tests rather than by inspection: the edit frame wrapped the card body in
 > `Flexible`, inside a `Column` whose height is unbounded because a surface grows down the page. That
 > throws on every card. It is now a plain child.
+>
+> **A second bug the tests did not find, and a user did.** Entering edit mode changed nothing on screen;
+> the frames appeared only after switching tabs and back, and Done was just as unresponsive. The grid
+> read `controller.editMode` inside `_buildCard`, while the only `Obx` in the tree was the host
+> surface's, which tracked `layout.value` alone — so flipping the flag subscribed nothing and rebuilt
+> nothing. A reorder happened to work because it also changed `layout`, which is why every existing
+> test passed.
+>
+> There are two ways to get this wrong and the fix has to avoid both. Reading an observable further
+> down the tree than the `Obx` subscribes nothing. **And reading one inside `LayoutBuilder.builder`
+> subscribes nothing either, even directly under an `Obx`** — that callback runs during layout, after
+> the `Obx` builder has returned and stopped listening. So `SurfaceGrid` now reads `editMode` and the
+> highlight key in its own `Obx`, above its `LayoutBuilder`, and threads them down as plain values.
+>
+> The lesson for the next surface: whatever reads an observable must be inside an `Obx` that runs
+> synchronously with the read, and a host surface must **not** try to subscribe on the grid's behalf.
+> Guarded by the `edit mode reaches the cards` group in `test/surface_grid_reorder_test.dart`, whose
+> four cases toggle edit mode and nothing else — all four fail against the old grid.
 
 **Stage 5 — resize:** column and row handles, preview-then-commit, clamps.
 
