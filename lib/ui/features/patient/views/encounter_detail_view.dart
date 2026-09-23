@@ -858,22 +858,26 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                               ),
 
                               // TAB 1: TIMELINE TAB
-                              SingleChildScrollView(
+                              //
+                              // The only tab that scrolls itself. Its feed is
+                              // built on demand, which a page-level scroll
+                              // view would defeat by asking for every event's
+                              // height at once.
+                              Padding(
                                 padding: const EdgeInsets.all(16),
                                 child: Center(
                                   child: ConstrainedBox(
                                     constraints: const BoxConstraints(
                                       maxWidth: 1400,
                                     ),
-                                    child:
-                                        EncounterTimelineTab(
-                                          patient: activePatient,
-                                          encounter: encounter,
-                                          events: timelineEvents,
-                                          canEdit: canEdit,
-                                          patientCtrl: patientCtrl,
-                                          authCtrl: authCtrl,
-                                        ),
+                                    child: EncounterTimelineTab(
+                                      patient: activePatient,
+                                      encounter: encounter,
+                                      events: timelineEvents,
+                                      canEdit: canEdit,
+                                      patientCtrl: patientCtrl,
+                                      authCtrl: authCtrl,
+                                    ),
                                   ),
                                 ),
                               ),
