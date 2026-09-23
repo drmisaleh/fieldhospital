@@ -24,6 +24,61 @@ class ComposerSection {
   });
 }
 
+/// Human titles for the payload fields the eight note types use.
+///
+/// A field with no entry here still gets a section, titled from its own key —
+/// a note type added to the catalogue after this build shipped should be
+/// writable, not invisible.
+const Map<String, String> _sectionTitles = {
+  'chiefComplaint': 'Chief Complaint',
+  'hpi': 'History of Present Illness',
+  'pastMedicalHistory': 'Past Medical History',
+  'allergies': 'Allergies',
+  'currentMedications': 'Current Medications',
+  'initialImpression': 'Initial Impression',
+  'differentialDiagnosis': 'Differential Diagnosis',
+  'subjective': 'Subjective',
+  'objective': 'Objective',
+  'assessment': 'Assessment',
+  'plan': 'Plan',
+  'patientCondition': 'Patient Condition',
+  'title': 'Title',
+  'content': 'Note',
+  'notes': 'Notes',
+  'summary': 'Summary',
+  'recommendations': 'Recommendations',
+};
+
+/// Turns a key like `pastMedicalHistory` into `Past Medical History`.
+String _titleFor(String key) {
+  final known = _sectionTitles[key];
+  if (known != null) return known;
+  final spaced = key.replaceAllMapped(
+    RegExp(r'(?<=[a-z0-9])([A-Z])'),
+    (m) => ' ${m[1]}',
+  );
+  return spaced.isEmpty
+      ? key
+      : spaced[0].toUpperCase() + spaced.substring(1);
+}
+
+/// The text sections of [note], in the order its payload lists them.
+///
+/// Only string fields. A payload also carries structured objects — an
+/// examination, a set of orders — which have their own editors and are not
+/// free text; those are shown by whatever the host puts in `structuredBody`.
+List<ComposerSection> composerSectionsFor(ClinicalEntry note) {
+  return [
+    for (final entry in note.payload.entries)
+      if (entry.value is String)
+        ComposerSection(
+          key: entry.key,
+          title: _titleFor(entry.key),
+          minLines: entry.key == 'title' || entry.key == 'chiefComplaint' ? 1 : 3,
+        ),
+  ];
+}
+
 /// The clinical note composer (§7).
 ///
 /// Deliberately a widget that takes a controller rather than making its own:
@@ -44,12 +99,30 @@ class ClinicalNoteComposer extends StatelessWidget {
   /// Called after a successful signature.
   final VoidCallback? onSigned;
 
+  /// Offered on a signed note. The host creates the addendum — the composer
+  /// does not assume it knows where the new draft should then open.
+  final Future<void> Function(String reason)? onAddAddendum;
+
+  /// Offered on a note that has not already been retracted.
+  final Future<void> Function(String reason)? onRetract;
+
+  /// Structured editors the host wants inside the composer — an examination
+  /// card, an order set. Shown after the free-text sections.
+  ///
+  /// The composer deliberately does not build these itself: they already
+  /// exist, they are specific to a note type, and §55 says to reuse the
+  /// clinical domain rather than grow a second one beside it.
+  final Widget? structuredBody;
+
   const ClinicalNoteComposer({
     super.key,
     required this.controller,
     required this.sections,
     this.header,
     this.onSigned,
+    this.onAddAddendum,
+    this.onRetract,
+    this.structuredBody,
   });
 
   /// The width at which a side list earns its place. Below this it would eat
@@ -75,13 +148,27 @@ class ClinicalNoteComposer extends StatelessWidget {
                               controller: controller, sections: sections),
                         ),
                         const VerticalDivider(width: 1),
-                        Expanded(child: _SectionList(
-                            controller: controller, sections: sections)),
+                        Expanded(
+                          child: _SectionList(
+                            controller: controller,
+                            sections: sections,
+                            structuredBody: structuredBody,
+                          ),
+                        ),
                       ],
                     )
-                  : _SectionList(controller: controller, sections: sections),
+                  : _SectionList(
+                      controller: controller,
+                      sections: sections,
+                      structuredBody: structuredBody,
+                    ),
             ),
-            _ComposerActions(controller: controller, onSigned: onSigned),
+            _ComposerActions(
+              controller: controller,
+              onSigned: onSigned,
+              onAddAddendum: onAddAddendum,
+              onRetract: onRetract,
+            ),
           ],
         );
       },
@@ -247,22 +334,33 @@ class _SectionNav extends StatelessWidget {
 class _SectionList extends StatelessWidget {
   final ClinicalNoteComposerController controller;
   final List<ComposerSection> sections;
+  final Widget? structuredBody;
 
-  const _SectionList({required this.controller, required this.sections});
+  const _SectionList({
+    required this.controller,
+    required this.sections,
+    this.structuredBody,
+  });
 
   @override
   Widget build(BuildContext context) {
     // ListView.builder rather than a Column in a scroll view (§28): a note
     // type with many sections should not build them all to show three.
+    final count = sections.length + (structuredBody != null ? 1 : 0);
     return ListView.builder(
       padding: const EdgeInsets.all(16),
-      itemCount: sections.length,
-      itemBuilder: (context, i) => RepaintBoundary(
-        child: _SectionEditor(
-          controller: controller,
-          section: sections[i],
-        ),
-      ),
+      itemCount: count,
+      itemBuilder: (context, i) {
+        if (i >= sections.length) {
+          return RepaintBoundary(child: structuredBody!);
+        }
+        return RepaintBoundary(
+          child: _SectionEditor(
+            controller: controller,
+            section: sections[i],
+          ),
+        );
+      },
     );
   }
 }
@@ -537,11 +635,77 @@ class _Banner extends StatelessWidget {
 
 /// Save and Sign, pinned to the bottom so they are reachable on a phone
 /// without scrolling to the end of a long note (§48).
+/// Asks for a reason, and will not take an empty one.
+///
+/// Both acts that use this — appending to a signed note and withdrawing one —
+/// are only legible later if the record says why they happened.
+Future<String?> _askForReason(
+  BuildContext context, {
+  required String title,
+  required String body,
+  required String confirmLabel,
+  required String fieldLabel,
+}) async {
+  final controller = TextEditingController();
+  final reason = await showDialog<String>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setState) {
+        final text = controller.text.trim();
+        return AlertDialog(
+          title: Text(title),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(body),
+              const SizedBox(height: 12),
+              TextField(
+                key: const Key('composer-reason-field'),
+                controller: controller,
+                autofocus: true,
+                minLines: 2,
+                maxLines: 4,
+                decoration: InputDecoration(
+                  labelText: fieldLabel,
+                  border: const OutlineInputBorder(),
+                ),
+                onChanged: (_) => setState(() {}),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              key: const Key('composer-reason-confirm'),
+              onPressed:
+                  text.isEmpty ? null : () => Navigator.of(ctx).pop(text),
+              child: Text(confirmLabel),
+            ),
+          ],
+        );
+      },
+    ),
+  );
+  controller.dispose();
+  return reason;
+}
+
 class _ComposerActions extends StatelessWidget {
   final ClinicalNoteComposerController controller;
   final VoidCallback? onSigned;
+  final Future<void> Function(String reason)? onAddAddendum;
+  final Future<void> Function(String reason)? onRetract;
 
-  const _ComposerActions({required this.controller, this.onSigned});
+  const _ComposerActions({
+    required this.controller,
+    this.onSigned,
+    this.onAddAddendum,
+    this.onRetract,
+  });
 
   Future<void> _confirmAndSign(BuildContext context) async {
     // §30: concise, and honest about what signing costs.
@@ -570,6 +734,32 @@ class _ComposerActions extends StatelessWidget {
     if (confirmed != true) return;
     final ok = await controller.sign();
     if (ok) onSigned?.call();
+  }
+
+  Future<void> _addendum(BuildContext context) async {
+    final reason = await _askForReason(
+      context,
+      title: 'Add an addendum',
+      body: 'The signed note is not changed. Your addendum is recorded '
+          'beneath it, under your name.',
+      confirmLabel: 'Add addendum',
+      fieldLabel: 'Why are you adding to this note?',
+    );
+    if (reason == null) return;
+    await onAddAddendum!(reason);
+  }
+
+  Future<void> _retract(BuildContext context) async {
+    final reason = await _askForReason(
+      context,
+      title: 'Mark entered in error?',
+      body: 'The note stays on the chart, struck through, with your reason. '
+          'It is left out of clinical summaries. Nothing is deleted.',
+      confirmLabel: 'Mark entered in error',
+      fieldLabel: 'Why is this being withdrawn?',
+    );
+    if (reason == null) return;
+    await onRetract!(reason);
   }
 
   @override
@@ -611,22 +801,41 @@ class _ComposerActions extends StatelessWidget {
                 else
                   const Spacer(),
                 const SizedBox(width: 8),
-                TextButton(
-                  key: const Key('composer-save'),
-                  onPressed: busy || !controller.isEditable
-                      ? null
-                      : controller.checkpointNow,
-                  child: const Text('Save draft'),
-                ),
-                const SizedBox(width: 8),
-                FilledButton.icon(
-                  key: const Key('composer-sign'),
-                  onPressed: busy || !controller.canSign
-                      ? null
-                      : () => _confirmAndSign(context),
-                  icon: const Icon(LucideIcons.penLine, size: 16),
-                  label: const Text('Sign'),
-                ),
+                // A retracted note offers nothing: it has been withdrawn, and
+                // appending to or re-signing a withdrawal says nothing useful.
+                if (!controller.note.status.isRetracted) ...[
+                  if (onRetract != null)
+                    TextButton(
+                      key: const Key('composer-retract'),
+                      onPressed: busy ? null : () => _retract(context),
+                      child: const Text('Entered in error'),
+                    ),
+                  if (controller.isEditable) ...[
+                    const SizedBox(width: 8),
+                    TextButton(
+                      key: const Key('composer-save'),
+                      onPressed: busy ? null : controller.checkpointNow,
+                      child: const Text('Save draft'),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton.icon(
+                      key: const Key('composer-sign'),
+                      onPressed: busy || !controller.canSign
+                          ? null
+                          : () => _confirmAndSign(context),
+                      icon: const Icon(LucideIcons.penLine, size: 16),
+                      label: const Text('Sign'),
+                    ),
+                  ] else if (onAddAddendum != null) ...[
+                    const SizedBox(width: 8),
+                    FilledButton.icon(
+                      key: const Key('composer-addendum'),
+                      onPressed: busy ? null : () => _addendum(context),
+                      icon: const Icon(LucideIcons.cornerDownRight, size: 16),
+                      label: const Text('Add addendum'),
+                    ),
+                  ],
+                ],
               ],
             ),
           ],

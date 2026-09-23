@@ -13,20 +13,46 @@ the work landed in.
 | 1a — versions | `20260923300000_clinical_note_versions.sql` |
 | 1b — note types, confidential gate | `20260923400000_clinical_note_types.sql` |
 | 2a — composer state machine | `clinical_note_composer_controller.dart` |
-| 2b — composer widget | `clinical_note_composer.dart` — **not wired in** |
+| 2b — composer widget | `clinical_note_composer.dart` |
+| 2c — wired into the chart | `clinical_note_composer_sheet.dart` |
 | 3a — narrative provenance | `clinical_narrative.dart`, `20260923600000_…provenance.sql` |
 | 4a — addenda | `20260923500000_clinical_note_addenda.sql` |
 | 4b — copy-forward | `clinical_note_copy_forward.dart` |
 | 4c — cosign queue | `20260923700000_clinical_note_cosign_queue.sql` |
 | — | `20260923650000_fix_retracting_a_signed_note.sql` (Phase 0 bug) |
 
-**Blocked on one decision.** The composer is built and tested but reachable
-from nowhere: `clinical_entry_form_dialog.dart` is untouched and still how
-notes are written. Swapping the documentation entry point is a decision to
-make with clinicians in front of it. Three pieces wait behind it — the chart
-rendering of parent-plus-addenda, the copy-forward picker, and wiring
-`DiagnosisManagementWidget` and `ClinicalActionCenterWidget` into Assessment
-and Plan (Phase 3b).
+**The composer is wired in.** `ClinicalNoteComposerSheet` opens from the
+timeline card and its detail sheet, for a note of any status, and owns the
+lifecycle: sign, add an addendum, mark entered in error. Until this, all seven
+migrations of note-lifecycle behaviour were reachable from nothing a clinician
+could press.
+
+What it deliberately does **not** take over is structured authoring. The eight
+per-type forms in `clinical_entry_form_dialog.dart` still do that, and
+reimplementing them in order to move a signature button would be a large
+rewrite of working clinical forms for no clinical gain. So the split today is:
+
+- **Lifecycle, for every note type** — the composer.
+- **Structured authoring** — the existing form, and only while the note is a
+  draft. The Edit button is now hidden on a signed note, where it opened a
+  form whose save RLS refuses.
+
+The composer derives its sections from the note's payload rather than knowing
+the eight shapes, so a type added to the catalogue later is writable rather
+than invisible; string fields become sections, structured objects are left to
+their own editors via `structuredBody`.
+
+Authoring migrates per type behind the same sheet. Still to do: the chart
+rendering of parent-plus-addenda as a group, the copy-forward picker, and
+wiring `DiagnosisManagementWidget` and `ClinicalActionCenterWidget` into
+Assessment and Plan (Phase 3b).
+
+**Not verified in a running app.** The web build compiles, serves and renders
+with no console errors, but the app authenticates against a live Supabase
+instance and mock mode is retired, so the composer could not be driven to on
+screen without real credentials against real patient data. Everything below
+the UI is covered by tests; the rendering is covered by widget tests, not by
+having been looked at.
 
 **Two bugs were found in already-shipped code**, both by exercising a success
 path rather than reading it. `guard_clinical_entry_write()` named a column

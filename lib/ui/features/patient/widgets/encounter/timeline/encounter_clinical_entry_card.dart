@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/widgets/clinical_note_composer_sheet.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -19,6 +20,34 @@ import '../encounter_detail_shared.dart';
 /// Collapsed it shows the line a clinician scans for; expanded it shows the
 /// note as it was written. The full record moves to a bottom sheet rather
 /// than growing the card, because a long note buries the entries under it.
+
+/// A word for a note that is not simply signed.
+///
+/// Text, not a colour alone (§50): "Draft" has to be readable in a sunlit
+/// tent and to somebody who cannot distinguish the palette.
+Widget _clinicalEntryStatusChip(ClinicalEntry entry, bool isDark) {
+  final retracted = entry.status.isRetracted;
+  final colour = retracted
+      ? const Color(0xFFDC2626)
+      : (isDark ? Colors.grey[400]! : const Color(0xFF64748B));
+  return Container(
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+    decoration: BoxDecoration(
+      color: colour.withValues(alpha: 0.12),
+      borderRadius: BorderRadius.circular(10),
+      border: Border.all(color: colour.withValues(alpha: 0.4)),
+    ),
+    child: Text(
+      retracted ? 'ENTERED IN ERROR' : entry.status.displayName.toUpperCase(),
+      style: TextStyle(
+        fontSize: 10,
+        fontWeight: FontWeight.w700,
+        letterSpacing: 0.4,
+        color: colour,
+      ),
+    ),
+  );
+}
 
 Widget buildEncounterClinicalEntryNode(
   BuildContext context,
@@ -108,6 +137,23 @@ Widget buildEncounterClinicalEntryNode(
                           letterSpacing: 0.5,
                         ),
                       ),
+                      // Whether a note has been signed is the first thing
+                      // worth knowing about it on a chart: an unsigned note
+                      // is somebody's unfinished work, not a record. Drafts
+                      // are the common case, so only the states that change
+                      // how a note should be read are called out.
+                      if (entry.status != ClinicalNoteStatus.signed) ...[
+                        const SizedBox(width: 8),
+                        _clinicalEntryStatusChip(entry, isDark),
+                      ],
+                      if (entry.isAddendum) ...[
+                        const SizedBox(width: 6),
+                        Icon(
+                          LucideIcons.cornerDownRight,
+                          size: 12,
+                          color: isDark ? Colors.grey[400] : Colors.grey[600],
+                        ),
+                      ],
                       if (entry.version > 1) ...[
                         const SizedBox(width: 8),
                         Container(
@@ -167,7 +213,27 @@ Widget buildEncounterClinicalEntryNode(
                             );
                           },
                         ),
-                      if (canEdit)
+                      // Signing, appending and withdrawing all live in the
+                      // composer, for every note type. Offered whatever the
+                      // note's status: a signed note is where an addendum
+                      // starts, and a retracted one still wants reading.
+                      IconButton(
+                        key: const Key('entry-open-composer'),
+                        icon: const Icon(LucideIcons.penLine, size: 16),
+                        tooltip: entry.status.isEditable
+                            ? 'Review & sign'
+                            : 'Review, add an addendum',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => ClinicalNoteComposerSheet.show(
+                          context: context,
+                          note: entry,
+                        ),
+                      ),
+                      // Structured authoring still belongs to the per-type
+                      // form. It is offered only while the note is a draft:
+                      // a signed one is immutable, and the server refuses the
+                      // update, so an Edit button on it is a dead end.
+                      if (canEdit && entry.status.isEditable)
                         IconButton(
                           icon: const Icon(LucideIcons.edit2, size: 16),
                           tooltip: 'Edit / Create New Version',
@@ -636,7 +702,21 @@ void showEncounterClinicalEntryDetailSheet(
                         );
                       },
                     ),
-                  if (canEdit)
+                  IconButton(
+                    key: const Key('entry-detail-open-composer'),
+                    icon: const Icon(LucideIcons.penLine, size: 20),
+                    tooltip: entry.status.isEditable
+                        ? 'Review & sign'
+                        : 'Review, add an addendum',
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      ClinicalNoteComposerSheet.show(
+                        context: context,
+                        note: entry,
+                      );
+                    },
+                  ),
+                  if (canEdit && entry.status.isEditable)
                     IconButton(
                       icon: const Icon(LucideIcons.edit2, size: 20),
                       tooltip: 'Edit / Create New Version',

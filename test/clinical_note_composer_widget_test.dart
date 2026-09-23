@@ -60,6 +60,8 @@ void main() {
     WidgetTester tester,
     ClinicalEntry n, {
     Size size = const Size(500, 900),
+    Future<void> Function(String)? onAddAddendum,
+    Future<void> Function(String)? onRetract,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
@@ -81,6 +83,8 @@ void main() {
         body: ClinicalNoteComposer(
           controller: controller,
           sections: sections,
+          onAddAddendum: onAddAddendum,
+          onRetract: onRetract,
         ),
       ),
     ));
@@ -97,11 +101,38 @@ void main() {
       );
       expect(field.enabled, isFalse);
 
-      final sign = tester.widget<FilledButton>(
-        find.byKey(const Key('composer-sign')),
-      );
-      expect(sign.onPressed, isNull,
+      // Not merely disabled — absent. A signed note has nothing left to
+      // sign, and the action in its place is the one that does apply.
+      expect(find.byKey(const Key('composer-sign')), findsNothing,
           reason: 'a signed note has nothing left to sign');
+      expect(find.byKey(const Key('composer-save')), findsNothing);
+    });
+
+    testWidgets('and offers an addendum in its place when one is possible',
+        (tester) async {
+      await pump(
+        tester,
+        note(status: ClinicalNoteStatus.signed),
+        onAddAddendum: (_) async {},
+      );
+
+      expect(find.byKey(const Key('composer-addendum')), findsOneWidget,
+          reason: 'appending is how a signed note is corrected');
+    });
+
+    testWidgets('a retracted note offers nothing at all', (tester) async {
+      await pump(
+        tester,
+        note(status: ClinicalNoteStatus.enteredInError),
+        onAddAddendum: (_) async {},
+        onRetract: (_) async {},
+      );
+
+      // Re-signing or appending to a withdrawal says nothing useful, and
+      // withdrawing it twice is meaningless.
+      expect(find.byKey(const Key('composer-sign')), findsNothing);
+      expect(find.byKey(const Key('composer-addendum')), findsNothing);
+      expect(find.byKey(const Key('composer-retract')), findsNothing);
     });
 
     testWidgets('a retraction says so on the note itself', (tester) async {
@@ -284,7 +315,92 @@ void main() {
     });
   });
 
-  group('5. it is laid out for the width it has', () {
+  group('5. a real note derives its own sections', () {
+    // This is the path the sheet uses: it does not know the eight payload
+    // shapes, it asks the note what text fields it has. A note type added to
+    // the catalogue after this build shipped is therefore still writable
+    // rather than invisible.
+    testWidgets('an initial assessment renders its fields, titled',
+        (tester) async {
+      final assessment = ClinicalEntry(
+        id: 'n2',
+        encounterId: 'e1',
+        patientId: 'p1',
+        type: ClinicalEntryType.initialAssessment,
+        authorId: 'u1',
+        authorName: 'Dr A',
+        authorRole: 'doctor',
+        createdAt: DateTime(2026, 9, 23, 9),
+        initialAssessment: InitialAssessmentData(
+          chiefComplaint: 'Abdominal pain for 1 day',
+          hpi: 'Sudden onset colicky pain.',
+          pastMedicalHistory: 'Appendicectomy 2019',
+          physicalExam: PhysicalExamData(generalAppearance: 'Alert'),
+        ),
+      );
+
+      final controller = ClinicalNoteComposerController(
+        database: db,
+        note: assessment,
+        checkpointDelay: Duration.zero,
+      );
+      controller.onInit();
+      addTearDown(controller.onClose);
+
+      tester.view.physicalSize = const Size(600, 1200);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: ClinicalNoteComposer(
+            controller: controller,
+            sections: composerSectionsFor(assessment),
+          ),
+        ),
+      ));
+
+      // camelCase keys become readable titles.
+      expect(find.text('Chief Complaint'), findsOneWidget);
+      expect(find.text('History of Present Illness'), findsOneWidget);
+      expect(find.text('Past Medical History'), findsOneWidget);
+
+      // The text is in the fields, not just the model.
+      expect(find.text('Abdominal pain for 1 day'), findsOneWidget);
+      expect(find.text('Sudden onset colicky pain.'), findsOneWidget);
+    });
+
+    testWidgets('structured objects are not offered as free text',
+        (tester) async {
+      // physicalExam is a PhysicalExamData, not a string. It has its own
+      // editor and must not appear as a textarea holding a map's toString.
+      final assessment = ClinicalEntry(
+        id: 'n3',
+        encounterId: 'e1',
+        patientId: 'p1',
+        type: ClinicalEntryType.initialAssessment,
+        authorId: 'u1',
+        authorName: 'Dr A',
+        authorRole: 'doctor',
+        createdAt: DateTime(2026, 9, 23, 9),
+        initialAssessment: InitialAssessmentData(
+          chiefComplaint: 'Pain',
+          hpi: 'x',
+          pastMedicalHistory: 'y',
+          physicalExam: PhysicalExamData(generalAppearance: 'Alert'),
+        ),
+      );
+
+      final keys = composerSectionsFor(assessment).map((s) => s.key);
+
+      expect(keys, contains('chiefComplaint'));
+      expect(keys, isNot(contains('physicalExam')),
+          reason: 'a structured finding is not free text and has its own '
+              'editor');
+    });
+  });
+
+  group('6. it is laid out for the width it has', () {
     testWidgets('narrow is a single column with no side list', (tester) async {
       await pump(tester, note(), size: const Size(420, 900));
       expect(find.byType(VerticalDivider), findsNothing,
