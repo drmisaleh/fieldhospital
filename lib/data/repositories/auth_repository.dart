@@ -29,6 +29,14 @@ class AuthRepository {
     return _authService.getAllUsers();
   }
 
+  Stream<List<UserProfile>> watchAllUsers() {
+    return _authService.watchAllUsers();
+  }
+
+  Future<UserProfile?> getUserById(String uid) {
+    return _authService.getUserById(uid);
+  }
+
   Future<UserProfile> createUser(UserProfile user, String password) {
     return _authService.createUser(user, password);
   }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -58,6 +60,7 @@ class AuthController extends GetxController {
     }
     loadRolesCache();
     loadUsersCache();
+    _watchUsers();
     _authRepo.onAuthStateChanged.listen((updatedUser) {
       user.value = updatedUser;
       if (updatedUser == null) {
@@ -110,15 +113,74 @@ class AuthController extends GetxController {
     }
   }
 
-  bool _isRefreshingUserCache = false;
+  /// The live staff list. One subscription for the whole app.
+  StreamSubscription<List<UserProfile>>? _usersSubscription;
 
+  /// Ids that a completed lookup did not find.
+  ///
+  /// An id that is not in profiles - someone since deleted, or a name written
+  /// where an id belongs - misses the cache on every rebuild. Without this it
+  /// sent a fetch every time, which is why selecting a chart tab put a
+  /// request on the wire.
+  ///
+  /// Remembering a negative answer is only safe because of [_watchUsers]: if
+  /// the profile ever does appear, the feed says so and [_absorbUsers] clears
+  /// it. Nothing here expires on a timer.
+  final Set<String> _unknownUserIds = <String>{};
+
+  /// Ids with a lookup already in flight, so a screen rebuilding while it
+  /// waits asks once rather than once per build.
+  final Set<String> _pendingUserLookups = <String>{};
+
+  /// Set when the staff list could not be loaded at all.
+  ///
+  /// The cache used to swallow this, which left every name on every chart
+  /// showing a raw id with nothing to explain why.
+  final RxnString usersError = RxnString();
+
+  /// Fills the cache once at startup.
+  ///
+  /// [_watchUsers] would deliver the same rows on its first emission, so on a
+  /// good connection this is a second read of a small table. It is here for
+  /// the connection that is not good: where the websocket cannot be
+  /// established, this is what the staff list falls back to.
   Future<void> loadUsersCache() async {
     try {
       final allUsers = await _authRepo.getAllUsers();
-      for (final u in allUsers) {
-        userCache[u.uid] = u;
-      }
-    } catch (_) {}
+      _absorbUsers(allUsers);
+      usersError.value = null;
+    } catch (e) {
+      usersError.value = '$e';
+    }
+  }
+
+  /// Keeps the cache current from one realtime feed.
+  ///
+  /// The staff list is small and read constantly - every note, order and
+  /// result on a chart carries an author - so it is worth holding all of it
+  /// in memory and being told when it changes, rather than asking per name.
+  void _watchUsers() {
+    _usersSubscription?.cancel();
+    _usersSubscription = _authRepo.watchAllUsers().listen(
+      (users) {
+        _absorbUsers(users);
+        usersError.value = null;
+      },
+      onError: (Object e) {
+        // A dropped feed is not an empty staff list. The cache keeps serving
+        // what it already holds, and a miss still falls back to a per-id
+        // read, so names resolve either way.
+        usersError.value = '$e';
+      },
+    );
+  }
+
+  void _absorbUsers(List<UserProfile> users) {
+    for (final u in users) {
+      userCache[u.uid] = u;
+      // It exists after all, so stop answering for it from memory.
+      _unknownUserIds.remove(u.uid);
+    }
   }
 
   /// Whether the current user holds [permissionCode].
@@ -178,7 +240,10 @@ class AuthController extends GetxController {
     if (currentUserVal != null && currentUserVal.uid == clean) {
       return currentUserVal.name;
     }
-    _refreshUserCacheOnMiss();
+    // Fire and forget: this is called from build and has to answer now. The
+    // cache is reactive, so whatever the lookup finds repaints the name in
+    // place of the id returned here.
+    unawaited(_resolveUserOnMiss(clean));
     return clean;
   }
 
@@ -193,10 +258,35 @@ class AuthController extends GetxController {
       userCache.values.where((u) => u.role.toLowerCase() == role.toLowerCase()).toList()
         ..sort((a, b) => a.name.compareTo(b.name));
 
-  void _refreshUserCacheOnMiss() {
-    if (_isRefreshingUserCache) return;
-    _isRefreshingUserCache = true;
-    loadUsersCache().whenComplete(() => _isRefreshingUserCache = false);
+  /// Looks up one id the cache has never seen.
+  ///
+  /// This replaced a refresh of the whole profiles table. That refresh was
+  /// guarded against running twice at once, but not against running again on
+  /// the next rebuild, so an id it could never resolve re-read every profile
+  /// in the hospital for as long as the screen stayed open.
+  Future<void> _resolveUserOnMiss(String uid) async {
+    if (_unknownUserIds.contains(uid)) return;
+    if (!_pendingUserLookups.add(uid)) return;
+    try {
+      final profile = await _authRepo.getUserById(uid);
+      if (profile != null) {
+        userCache[uid] = profile;
+      } else {
+        _unknownUserIds.add(uid);
+      }
+    } catch (_) {
+      // Deliberately not recorded as unknown: a request that failed says
+      // nothing about whether the profile exists, so a later rebuild is
+      // allowed to try again.
+    } finally {
+      _pendingUserLookups.remove(uid);
+    }
+  }
+
+  @override
+  void onClose() {
+    _usersSubscription?.cancel();
+    super.onClose();
   }
 
   void _showSnackbar(

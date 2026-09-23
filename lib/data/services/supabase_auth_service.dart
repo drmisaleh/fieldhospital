@@ -166,6 +166,20 @@ class SupabaseAuthService implements AuthService {
   }
 
   @override
+  Stream<List<UserProfile>> watchAllUsers() => _db
+      .from('profiles')
+      .stream(primaryKey: ['id'])
+      .map((rows) =>
+          rows.map((row) => UserProfile.fromMap(_rowToProfileMap(row))).toList());
+
+  @override
+  Future<UserProfile?> getUserById(String uid) async {
+    final row = await _db.from('profiles').select().eq('id', uid).maybeSingle();
+    if (row == null) return null;
+    return UserProfile.fromMap(_rowToProfileMap(row));
+  }
+
+  @override
   Future<UserProfile> createUser(UserProfile user, String password) async {
     try {
       final response = await _db.functions.invoke('create-user-account', body: {

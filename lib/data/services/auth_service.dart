@@ -20,6 +20,20 @@ abstract class AuthService {
   );
   Future<UserProfile> updateProfile({String? name, String? photoUrl});
   Future<List<UserProfile>> getAllUsers();
+
+  /// Every profile, re-emitted whenever any of them changes.
+  ///
+  /// The staff list is small and read constantly - every note, order and
+  /// result on a chart is stamped with who did it - so it is held in memory
+  /// and kept current from here, rather than fetched per lookup.
+  Stream<List<UserProfile>> watchAllUsers();
+
+  /// One profile by id, or null if there is no such row.
+  ///
+  /// For the rare id the cache has never seen. Null is an answer, not a
+  /// failure: an author can refer to someone since deleted, or to a name
+  /// written where an id belongs.
+  Future<UserProfile?> getUserById(String uid);
   Future<UserProfile> createUser(UserProfile user, String password);
   Future<UserProfile> updateUser(UserProfile user);
   Future<void> toggleUserActiveStatus(String uid, bool isActive);
@@ -405,6 +419,16 @@ class MockAuthService implements AuthService {
   Future<List<UserProfile>> getAllUsers() async {
     await Future.delayed(const Duration(milliseconds: 200));
     return List<UserProfile>.from(mockStaff);
+  }
+
+  @override
+  Stream<List<UserProfile>> watchAllUsers() =>
+      Stream.value(List<UserProfile>.from(mockStaff));
+
+  @override
+  Future<UserProfile?> getUserById(String uid) async {
+    await Future.delayed(const Duration(milliseconds: 50));
+    return mockStaff.firstWhereOrNull((u) => u.uid == uid);
   }
 
   @override

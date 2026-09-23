@@ -186,6 +186,12 @@ class DelegatingAuthService implements AuthService {
   Future<List<UserProfile>> getAllUsers() => _sp.auth.getAllUsers();
 
   @override
+  Stream<List<UserProfile>> watchAllUsers() => _sp.auth.watchAllUsers();
+
+  @override
+  Future<UserProfile?> getUserById(String uid) => _sp.auth.getUserById(uid);
+
+  @override
   Future<UserProfile> createUser(UserProfile user, String password) =>
       _sp.auth.createUser(user, password);
 
