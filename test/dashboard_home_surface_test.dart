@@ -16,7 +16,10 @@ import 'package:icrc_fieldhospital/data/models/surface_layout.dart';
 import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
 import 'package:icrc_fieldhospital/data/services/auth_service.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
+import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
+import 'package:icrc_fieldhospital/data/repositories/auth_repository.dart';
 import 'package:icrc_fieldhospital/ui/features/dashboard/controllers/dashboard_controller.dart';
+import 'package:icrc_fieldhospital/ui/features/dashboard/views/dashboard_view.dart';
 import 'package:icrc_fieldhospital/ui/features/dashboard/widgets/dashboard_home_widgets.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/encounter/overview/encounter_overview_widgets.dart';
 import 'package:icrc_fieldhospital/ui/features/workspace/widget_surface/models/surface_grid_packing.dart';
@@ -33,6 +36,7 @@ void main() {
     Get.put<DatabaseService>(db);
     Get.put<AuthService>(MockAuthService());
     Get.put<PatientRepository>(PatientRepository(db));
+    Get.put<AuthController>(AuthController(AuthRepository(MockAuthService())));
     Get.put<DashboardController>(DashboardController());
   });
 
@@ -105,6 +109,30 @@ void main() {
       expect(find.text('Monthly Admissions'), findsOneWidget);
     });
 
+    testWidgets('the whole surface lays out at phone width', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(420, 2600));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: SurfaceGrid<DashboardHomeArgs>(
+              registry: registry,
+              args: DashboardHomeArgs(
+                  dashCtrl: Get.find<DashboardController>()),
+              placements: registry.universalDefault,
+              isPermitted: (_) => true,
+            ),
+          ),
+        ),
+      ));
+      await tester.pump();
+
+      expect(tester.takeException(), isNull,
+          reason: 'every tile stacks full width and none overflows');
+    });
+
     testWidgets('every body renders on a row it shares', (tester) async {
       await tester.binding.setSurfaceSize(const Size(1300, 900));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -134,6 +162,8 @@ void main() {
       }
     });
   });
+
+  group('the dashboard page', _pageTests);
 
   group('both surfaces satisfy the same invariants', () {
     // Deliberately a loop over SurfaceRegistryMeta rather than two copies: the
@@ -213,5 +243,57 @@ void main() {
       expect(keys.toSet().length, keys.length,
           reason: 'two surfaces sharing a key would share a saved row');
     });
+  });
+}
+
+/// The dashboard home page itself, not just its registry.
+///
+/// Worth its own group because moving that surface onto the grid restructured
+/// `_MetricsDashboardTab`'s build method — it became stateful, gained a Stack so
+/// the Done control can sit against the viewport, and lost two hardcoded
+/// `GridView.count` blocks. A mistake in that restructuring compiles perfectly
+/// well and only shows up as a layout exception, which nothing else here would
+/// catch: no test pumped this page before.
+void _pageTests() {
+  testWidgets('the dashboard page still lays out', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1400, 2200));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await tester.pumpWidget(GetMaterialApp(home: DashboardView.overview()));
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('it renders the metric tiles through the surface',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1400, 2200));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await tester.pumpWidget(GetMaterialApp(home: DashboardView.overview()));
+    await tester.pump();
+
+    expect(find.byType(SurfaceGrid<DashboardHomeArgs>), findsOneWidget);
+    // The two fixed section headings the grids used to sit under are gone: the
+    // order is the clinician's now, so a heading asserting where things are
+    // would be a lie.
+    expect(find.textContaining('Daily Stats'), findsNothing);
+    expect(find.text('Monthly Cumulative Volume'), findsNothing);
+  });
+
+  testWidgets('it lays out on a tablet-width screen too', (tester) async {
+    // 760 rather than phone width. Below about 500 the page overflows by ~89px
+    // in its greeting and census chrome — the part of this screen the surface
+    // did not touch, and which the old hardcoded grids never exercised either
+    // because they collapsed to a single column there. The surface itself is
+    // clean at 420, which `the dashboard home surface` group above covers by
+    // pumping it on its own. Tracked separately rather than fixed here.
+    await tester.binding.setSurfaceSize(const Size(760, 2600));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await tester.pumpWidget(GetMaterialApp(home: DashboardView.overview()));
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
   });
 }
