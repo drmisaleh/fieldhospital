@@ -88,6 +88,9 @@ class EncounterVitalsAnthropometricsSection extends StatelessWidget {
                   fontSize: 12,
                 ),
                 dividerColor: Colors.transparent,
+                // The labels are Flexible because half a tab strip is
+                // narrower than either label wants; a clipped label still names
+                // its tab, where an overflowing one shows nothing at all.
                 tabs: const [
                   Tab(
                     height: 32,
@@ -96,7 +99,13 @@ class EncounterVitalsAnthropometricsSection extends StatelessWidget {
                       children: [
                         Icon(LucideIcons.activity, size: 14),
                         SizedBox(width: 6),
-                        Text('Vital Signs'),
+                        Flexible(
+                          child: Text(
+                            'Vital Signs',
+                            softWrap: false,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -107,7 +116,13 @@ class EncounterVitalsAnthropometricsSection extends StatelessWidget {
                       children: [
                         Icon(LucideIcons.scale, size: 14),
                         SizedBox(width: 6),
-                        Text('Growth & Body'),
+                        Flexible(
+                          child: Text(
+                            'Growth & Body',
+                            softWrap: false,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -115,33 +130,56 @@ class EncounterVitalsAnthropometricsSection extends StatelessWidget {
               ),
             ),
 
-            // TabBar View Body (Sleek ~210px Height)
-            SizedBox(
-              height: 215,
-              child: TabBarView(
-                physics: const NeverScrollableScrollPhysics(),
-                children: [
-                  // Tab 1: Minimal Vital Signs Grid
-                  _buildMinimalVitalsGrid(
-                    context,
-                    patient,
-                    encounter,
-                    canEdit,
-                    patientCtrl,
-                    isDark,
-                  ),
+            // TabBar View Body. A TabBarView still has to be given a
+            // height, but the number is derived from how many rows the tiles
+            // reflow into rather than hand-set, so a card narrow enough to need
+            // three rows grows one instead of clipping it.
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final vitalsColumns = _metricColumns(constraints.maxWidth, 3);
+                final growthColumns = _metricColumns(constraints.maxWidth, 2);
+                final vitalsRows = _metricRows(
+                  _vitalsMetricCount,
+                  vitalsColumns,
+                );
+                final growthRows = _metricRows(
+                  _growthMetricCount,
+                  growthColumns,
+                );
 
-                  // Tab 2: Minimal Anthropometrics Grid
-                  _buildMinimalAnthropometricsGrid(
-                    context,
-                    patient,
-                    encounter,
-                    canEdit,
-                    patientCtrl,
-                    isDark,
+                return SizedBox(
+                  // One box serves both tabs, so it fits whichever wants more.
+                  height: _metricBodyHeight(
+                    vitalsRows > growthRows ? vitalsRows : growthRows,
                   ),
-                ],
-              ),
+                  child: TabBarView(
+                    physics: const NeverScrollableScrollPhysics(),
+                    children: [
+                      // Tab 1: Minimal Vital Signs Grid
+                      _buildMinimalVitalsGrid(
+                        context,
+                        patient,
+                        encounter,
+                        canEdit,
+                        patientCtrl,
+                        isDark,
+                        vitalsColumns,
+                      ),
+
+                      // Tab 2: Minimal Anthropometrics Grid
+                      _buildMinimalAnthropometricsGrid(
+                        context,
+                        patient,
+                        encounter,
+                        canEdit,
+                        patientCtrl,
+                        isDark,
+                        growthColumns,
+                      ),
+                    ],
+                  ),
+                );
+              },
             ),
           ],
         ),
@@ -157,6 +195,7 @@ Widget _buildMinimalVitalsGrid(
   bool canEdit,
   PatientController patientCtrl,
   bool isDark,
+  int columns,
 ) {
   final vitals = PatientScope.sessionOrFocused(context).selectedEncounterVitals;
   final VitalEntry? newest = vitals.isNotEmpty ? vitals.first : null;
@@ -199,16 +238,22 @@ Widget _buildMinimalVitalsGrid(
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(
-              lastRecordedStr != null
-                  ? 'Recorded: $lastRecordedStr'
-                  : 'No Vitals Recorded',
-              style: TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.w600,
-                color: isDark
-                    ? const Color(0xFF94A3B8)
-                    : const Color(0xFF64748B),
+            // The heading gives way first: the actions beside it are the
+            // part of this row a clinician has to be able to reach.
+            Flexible(
+              child: Text(
+                lastRecordedStr != null
+                    ? 'Recorded: $lastRecordedStr'
+                    : 'No Vitals Recorded',
+                softWrap: false,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w600,
+                  color: isDark
+                      ? const Color(0xFF94A3B8)
+                      : const Color(0xFF64748B),
+                ),
               ),
             ),
             Row(
@@ -249,11 +294,7 @@ Widget _buildMinimalVitalsGrid(
                       ),
                       child: const Row(
                         children: [
-                          Icon(
-                            LucideIcons.plus,
-                            size: 10,
-                            color: Colors.white,
-                          ),
+                          Icon(LucideIcons.plus, size: 10, color: Colors.white),
                           SizedBox(width: 2),
                           Text(
                             'Record',
@@ -298,95 +339,62 @@ Widget _buildMinimalVitalsGrid(
                       ? const Color(0xFF8B5CF6)
                       : const Color(0xFF6366F1));
 
-            return Expanded(
-              child: Column(
-                children: [
-                  Expanded(
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: _buildMinimalMetricTile(
-                            context: context,
-                            label: 'Blood Pressure',
-                            value: bp,
-                            icon: LucideIcons.activity,
-                            color: const Color(0xFFA855F7),
-                            isDark: isDark,
-                            onTap: navigateToVitalForm,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: _buildMinimalMetricTile(
-                            context: context,
-                            label: 'Heart Rate',
-                            value: hr,
-                            icon: LucideIcons.heart,
-                            color: const Color(0xFFEF4444),
-                            isDark: isDark,
-                            onTap: navigateToVitalForm,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: _buildMinimalMetricTile(
-                            context: context,
-                            label: 'Temperature',
-                            value: temp,
-                            icon: LucideIcons.thermometer,
-                            color: const Color(0xFFF97316),
-                            isDark: isDark,
-                            onTap: navigateToVitalForm,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Expanded(
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: _buildMinimalMetricTile(
-                            context: context,
-                            label: 'SpO2 Saturation',
-                            value: spo2,
-                            icon: LucideIcons.percent,
-                            color: const Color(0xFF3B82F6),
-                            isDark: isDark,
-                            onTap: navigateToVitalForm,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: _buildMinimalMetricTile(
-                            context: context,
-                            label: 'Resp. Rate',
-                            value: rr,
-                            icon: LucideIcons.wind,
-                            color: const Color(0xFF14B8A6),
-                            isDark: isDark,
-                            onTap: navigateToVitalForm,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: _buildMinimalMetricTile(
-                            context: context,
-                            label: sixthLabel,
-                            value: sixthValue,
-                            icon: sixthIcon,
-                            color: sixthColor,
-                            isDark: isDark,
-                            onTap: navigateToVitalForm,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+            return _buildMetricGrid(columns, [
+              _buildMinimalMetricTile(
+                context: context,
+                label: 'Blood Pressure',
+                value: bp,
+                icon: LucideIcons.activity,
+                color: const Color(0xFFA855F7),
+                isDark: isDark,
+                onTap: navigateToVitalForm,
               ),
-            );
+              _buildMinimalMetricTile(
+                context: context,
+                label: 'Heart Rate',
+                value: hr,
+                icon: LucideIcons.heart,
+                color: const Color(0xFFEF4444),
+                isDark: isDark,
+                onTap: navigateToVitalForm,
+              ),
+              _buildMinimalMetricTile(
+                context: context,
+                label: 'Temperature',
+                value: temp,
+                icon: LucideIcons.thermometer,
+                color: const Color(0xFFF97316),
+                isDark: isDark,
+                onTap: navigateToVitalForm,
+              ),
+              _buildMinimalMetricTile(
+                context: context,
+                label: 'SpO2 Saturation',
+                value: spo2,
+                icon: LucideIcons.percent,
+                color: const Color(0xFF3B82F6),
+                isDark: isDark,
+                onTap: navigateToVitalForm,
+              ),
+              _buildMinimalMetricTile(
+                context: context,
+                label: 'Resp. Rate',
+                value: rr,
+                icon: LucideIcons.wind,
+                color: const Color(0xFF14B8A6),
+                isDark: isDark,
+                onTap: navigateToVitalForm,
+              ),
+              _buildMinimalMetricTile(
+                context: context,
+                label: sixthLabel,
+                value: sixthValue,
+                icon: sixthIcon,
+                color: sixthColor,
+                isDark: isDark,
+                onTap: navigateToVitalForm,
+              ),
+            ]);
           },
         ),
       ],
@@ -401,8 +409,12 @@ Widget _buildMinimalAnthropometricsGrid(
   bool canEdit,
   PatientController patientCtrl,
   bool isDark,
+  int columns,
 ) {
-  final measurements = PatientScope.sessionOrFocused(context).selectedPatientAnthropometrics.isNotEmpty
+  final measurements =
+      PatientScope.sessionOrFocused(
+        context,
+      ).selectedPatientAnthropometrics.isNotEmpty
       ? PatientScope.sessionOrFocused(context).selectedPatientAnthropometrics
       : patientCtrl.allAnthropometrics
             .where((a) => a.patientId == patient.id)
@@ -448,16 +460,22 @@ Widget _buildMinimalAnthropometricsGrid(
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(
-              lastRecordedStr != null
-                  ? 'Measured: $lastRecordedStr'
-                  : 'No Physical Measurements',
-              style: TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.w600,
-                color: isDark
-                    ? const Color(0xFF94A3B8)
-                    : const Color(0xFF64748B),
+            // The heading gives way first: the actions beside it are the
+            // part of this row a clinician has to be able to reach.
+            Flexible(
+              child: Text(
+                lastRecordedStr != null
+                    ? 'Measured: $lastRecordedStr'
+                    : 'No Physical Measurements',
+                softWrap: false,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w600,
+                  color: isDark
+                      ? const Color(0xFF94A3B8)
+                      : const Color(0xFF64748B),
+                ),
               ),
             ),
             Row(
@@ -498,11 +516,7 @@ Widget _buildMinimalAnthropometricsGrid(
                       ),
                       child: const Row(
                         children: [
-                          Icon(
-                            LucideIcons.plus,
-                            size: 10,
-                            color: Colors.white,
-                          ),
+                          Icon(LucideIcons.plus, size: 10, color: Colors.white),
                           SizedBox(width: 2),
                           Text(
                             'Log',
@@ -522,81 +536,137 @@ Widget _buildMinimalAnthropometricsGrid(
           ],
         ),
         const SizedBox(height: 8),
-        Expanded(
-          child: Column(
-            children: [
+        _buildMetricGrid(columns, [
+          _buildMinimalMetricTile(
+            context: context,
+            label: 'Weight',
+            value: weight,
+            icon: LucideIcons.scale,
+            color: const Color(0xFF3B82F6),
+            isDark: isDark,
+            onTap: navigateToAnthropometricsForm,
+          ),
+          _buildMinimalMetricTile(
+            context: context,
+            label: 'Height',
+            value: height,
+            icon: LucideIcons.ruler,
+            color: const Color(0xFF8B5CF6),
+            isDark: isDark,
+            onTap: navigateToAnthropometricsForm,
+          ),
+          _buildMinimalMetricTile(
+            context: context,
+            label: 'Body Mass Index',
+            value: bmi,
+            icon: LucideIcons.activity,
+            color: const Color(0xFF10B981),
+            badgeText: newest?.bmiCategory,
+            badgeColor: _getBmiColor(newest?.bmiCategory),
+            isDark: isDark,
+            onTap: navigateToAnthropometricsForm,
+          ),
+          _buildMinimalMetricTile(
+            context: context,
+            label: 'MUAC',
+            value: muac,
+            icon: LucideIcons.heartPulse,
+            color: const Color(0xFFF59E0B),
+            badgeText: newest?.muacCategory != null
+                ? (newest!.muacCategory!.contains('SAM')
+                      ? 'SAM'
+                      : (newest.muacCategory!.contains('MAM')
+                            ? 'MAM'
+                            : 'Normal'))
+                : null,
+            badgeColor: _getMuacColor(newest?.muacCategory),
+            isDark: isDark,
+            onTap: navigateToAnthropometricsForm,
+          ),
+        ]),
+      ],
+    ),
+  );
+}
+
+/// How many tiles each grid holds. The body's height is worked out before
+/// either grid is built, so the counts live where both can see them.
+const int _vitalsMetricCount = 6;
+const int _growthMetricCount = 4;
+
+/// Below this a tile's label is squeezed past reading, so the grid drops a
+/// column rather than keep holding the same number across.
+const double _minMetricTileWidth = 150;
+const double _metricTileGap = 6;
+
+/// The padding and heading the grid sits under, both fixed in the grids below.
+const double _metricGridPadding = 10;
+const double _metricHeaderHeight = 20;
+const double _metricHeaderGap = 8;
+
+/// The widest grid [width] has room for, counting down from the [wideColumns]
+/// the design asks for at full width.
+int _metricColumns(double width, int wideColumns) {
+  var columns = wideColumns;
+  while (columns > 1) {
+    final available =
+        width - _metricGridPadding * 2 - _metricTileGap * (columns - 1);
+    if (available / columns >= _minMetricTileWidth) break;
+    columns--;
+  }
+  return columns;
+}
+
+int _metricRows(int tiles, int columns) => (tiles + columns - 1) ~/ columns;
+
+/// The height a body of [rows] tile rows needs.
+///
+/// Two rows come out at exactly the 215px this card was hand-set to, so the
+/// full-width card is unchanged. More rows than that only happen once the card
+/// is too narrow to hold its tiles across, where a shorter tile reads better
+/// than a stretched one anyway.
+double _metricBodyHeight(int rows) {
+  final rowHeight = rows <= 2 ? 80.5 : 52.0;
+  return _metricGridPadding * 2 +
+      _metricHeaderHeight +
+      _metricHeaderGap +
+      rows * rowHeight +
+      (rows - 1) * _metricTileGap;
+}
+
+/// Lays [tiles] out [columns] across, in rows that share the height going
+/// spare.
+///
+/// A short last row is padded with empty slots so its tiles keep the width of
+/// the tiles above them instead of stretching to fill the row.
+Widget _buildMetricGrid(int columns, List<Widget> tiles) {
+  final rows = <Widget>[];
+  for (var i = 0; i < tiles.length; i += columns) {
+    final end = i + columns;
+    final slice = tiles.sublist(i, end > tiles.length ? tiles.length : end);
+    rows.add(
+      Expanded(
+        child: Row(
+          children: [
+            for (var c = 0; c < columns; c++) ...[
+              if (c > 0) const SizedBox(width: _metricTileGap),
               Expanded(
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: _buildMinimalMetricTile(
-                        context: context,
-                        label: 'Weight',
-                        value: weight,
-                        icon: LucideIcons.scale,
-                        color: const Color(0xFF3B82F6),
-                        isDark: isDark,
-                        onTap: navigateToAnthropometricsForm,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: _buildMinimalMetricTile(
-                        context: context,
-                        label: 'Height',
-                        value: height,
-                        icon: LucideIcons.ruler,
-                        color: const Color(0xFF8B5CF6),
-                        isDark: isDark,
-                        onTap: navigateToAnthropometricsForm,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 6),
-              Expanded(
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: _buildMinimalMetricTile(
-                        context: context,
-                        label: 'Body Mass Index',
-                        value: bmi,
-                        icon: LucideIcons.activity,
-                        color: const Color(0xFF10B981),
-                        badgeText: newest?.bmiCategory,
-                        badgeColor: _getBmiColor(newest?.bmiCategory),
-                        isDark: isDark,
-                        onTap: navigateToAnthropometricsForm,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: _buildMinimalMetricTile(
-                        context: context,
-                        label: 'MUAC',
-                        value: muac,
-                        icon: LucideIcons.heartPulse,
-                        color: const Color(0xFFF59E0B),
-                        badgeText: newest?.muacCategory != null
-                            ? (newest!.muacCategory!.contains('SAM')
-                                  ? 'SAM'
-                                  : (newest.muacCategory!.contains('MAM')
-                                        ? 'MAM'
-                                        : 'Normal'))
-                            : null,
-                        badgeColor: _getMuacColor(newest?.muacCategory),
-                        isDark: isDark,
-                        onTap: navigateToAnthropometricsForm,
-                      ),
-                    ),
-                  ],
-                ),
+                child: c < slice.length ? slice[c] : const SizedBox.shrink(),
               ),
             ],
-          ),
+          ],
         ),
+      ),
+    );
+  }
+
+  return Expanded(
+    child: Column(
+      children: [
+        for (var r = 0; r < rows.length; r++) ...[
+          if (r > 0) const SizedBox(height: _metricTileGap),
+          rows[r],
+        ],
       ],
     ),
   );
@@ -711,4 +781,3 @@ Color _getMuacColor(String? category) {
   if (category.contains('MAM')) return Colors.orange;
   return const Color(0xFF10B981);
 }
-
