@@ -43,13 +43,13 @@ final _patient = Patient(
 );
 
 ClinicalService _encounter({DateTime? discharged}) => ClinicalService(
-      id: 'enc-overview-1',
-      patientId: _patient.id,
-      type: ServiceType.admission,
-      timestamp: _created,
-      admissionDateTime: _created,
-      dischargeDateTime: discharged,
-    );
+  id: 'enc-overview-1',
+  patientId: _patient.id,
+  type: ServiceType.admission,
+  timestamp: _created,
+  admissionDateTime: _created,
+  dischargeDateTime: discharged,
+);
 
 void main() {
   late PatientController patientCtrl;
@@ -64,8 +64,12 @@ void main() {
     Get.put<PatientSessionRegistry>(PatientSessionRegistry());
     Get.put<DashboardController>(DashboardController());
     Get.put<SurgeryController>(SurgeryController(SurgeryRepository(db)));
-    authCtrl = Get.put<AuthController>(AuthController(AuthRepository(MockAuthService())));
-    patientCtrl = Get.put<PatientController>(PatientController(Get.find<PatientRepository>()));
+    authCtrl = Get.put<AuthController>(
+      AuthController(AuthRepository(MockAuthService())),
+    );
+    patientCtrl = Get.put<PatientController>(
+      PatientController(Get.find<PatientRepository>()),
+    );
     patientCtrl.patients.assignAll([_patient]);
     patientCtrl.allEncounters.assignAll([_encounter()]);
   });
@@ -93,33 +97,36 @@ void main() {
   }) async {
     await tester.binding.setSurfaceSize(size);
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(GetMaterialApp(
-      home: Scaffold(
-        body: PatientScope(
-          patientId: _patient.id,
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1400),
-                child: child,
+    await tester.pumpWidget(
+      GetMaterialApp(
+        home: Scaffold(
+          body: PatientScope(
+            patientId: _patient.id,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1400),
+                  child: child,
+                ),
               ),
             ),
           ),
         ),
       ),
-    ));
+    );
     await tester.pump();
   }
 
   Widget grid(ClinicalService encounter) => SurfaceGrid<EncounterOverviewArgs>(
-        registry: EncounterOverviewWidgets.instance,
-        args: argsFor(encounter),
-        placements: EncounterOverviewWidgets.instance.universalDefault,
-      );
+    registry: EncounterOverviewWidgets.instance,
+    args: argsFor(encounter),
+    placements: EncounterOverviewWidgets.instance.universalDefault,
+  );
 
-  testWidgets('the default arrangement renders the whole overview',
-      (tester) async {
+  testWidgets('the default arrangement renders the whole overview', (
+    tester,
+  ) async {
     await pumpSurface(tester, child: grid(_encounter()));
 
     expect(tester.takeException(), isNull);
@@ -130,30 +137,34 @@ void main() {
     expect(find.text('PENDING ACTIONS'), findsOneWidget);
   });
 
-  testWidgets('the discharge summary is absent while the patient is still in',
-      (tester) async {
+  testWidgets('the discharge summary is absent while the patient is still in', (
+    tester,
+  ) async {
     await pumpSurface(tester, child: grid(_encounter()));
 
     expect(find.text('Discharge & Disposition Summary'), findsNothing);
   });
 
-  testWidgets('the discharge summary appears once the encounter is closed',
-      (tester) async {
+  testWidgets('the discharge summary appears once the encounter is closed', (
+    tester,
+  ) async {
     await pumpSurface(tester, child: grid(_encounter(discharged: _created)));
 
     expect(find.text('Discharge & Disposition Summary'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('specialty lenses stay out when no module is attached',
-      (tester) async {
+  testWidgets('specialty lenses stay out when no module is attached', (
+    tester,
+  ) async {
     await pumpSurface(tester, child: grid(_encounter()));
 
     expect(find.text('SPECIALTY CARE MODULES'), findsNothing);
   });
 
-  testWidgets('every registered body renders beside another card',
-      (tester) async {
+  testWidgets('every registered body renders beside another card', (
+    tester,
+  ) async {
     // Which widgets share a row is the clinician's choice at runtime, so every
     // body has to survive every arrangement. This is not hypothetical: an
     // earlier version of the grid squared rows up with IntrinsicHeight, which
@@ -170,14 +181,24 @@ void main() {
           registry: registry,
           args: argsFor(encounter),
           placements: [
-            SurfacePlacement(widgetId: w.id, colSpan: 6, rowSpan: w.defaultRowSpan),
+            SurfacePlacement(
+              widgetId: w.id,
+              colSpan: 6,
+              rowSpan: w.defaultRowSpan,
+            ),
             const SurfacePlacement(
-                widgetId: 'visit_metadata', colSpan: 6, rowSpan: 1),
+              widgetId: 'visit_metadata',
+              colSpan: 6,
+              rowSpan: 1,
+            ),
           ],
         ),
       );
-      expect(tester.takeException(), isNull,
-          reason: '${w.id} must render on a row it shares');
+      expect(
+        tester.takeException(),
+        isNull,
+        reason: '${w.id} must render on a row it shares',
+      );
     }
   });
 
@@ -186,26 +207,14 @@ void main() {
     // `LayoutBuilder(isWide: constraints.maxWidth >= 850)`. The grid measures
     // the same inner constraint, and AppBreakpoints.phone is 850 for this
     // reason — so no window width renders differently than it did before.
-    /// Excludes the vitals card below tablet width, and only for that reason:
-    /// `encounter_vitals_section.dart` overflows on a chart narrower than about
-    /// 420 pixels, from its own fixed three-across grid and its tab labels. That
-    /// predates this grid — the width it is handed here is the same width the
-    /// old `Column` handed it — and retiring those fixed sizes is the follow-up
-    /// named in §5.8 of the design doc. Including it would make this test fail
-    /// for a reason that has nothing to do with where the stack point is.
     Future<bool> sideBySide(WidgetTester tester, double surfaceWidth) async {
       final registry = EncounterOverviewWidgets.instance;
-      final placements = surfaceWidth < 500
-          ? registry.universalDefault
-              .where((p) => p.widgetId != 'vitals')
-              .toList()
-          : registry.universalDefault;
       await pumpSurface(
         tester,
         child: SurfaceGrid<EncounterOverviewArgs>(
           registry: registry,
           args: argsFor(_encounter()),
-          placements: placements,
+          placements: registry.universalDefault,
         ),
         size: Size(surfaceWidth, 2400),
       );
@@ -218,8 +227,9 @@ void main() {
       expect(await sideBySide(tester, 1300), isTrue);
     });
 
-    testWidgets('still side by side just above the old threshold',
-        (tester) async {
+    testWidgets('still side by side just above the old threshold', (
+      tester,
+    ) async {
       // 900 less the page's 16px padding each side is 868, over 850.
       expect(await sideBySide(tester, 900), isTrue);
     });
@@ -243,65 +253,78 @@ void main() {
       child: SurfaceGrid<EncounterOverviewArgs>(
         registry: registry,
         args: argsFor(_encounter()),
-        // Vitals left out for the reason given above: its own overflow at this
-        // width would drown out the claim being made here.
-        placements: registry.universalDefault
-            .where((p) => p.widgetId != 'vitals')
-            .toList(),
+        placements: registry.universalDefault,
       ),
       size: const Size(420, 2400),
     );
 
     final card = tester.getSize(
-        find.byKey(const ValueKey('surface_card_pending_actions')));
+      find.byKey(const ValueKey('surface_card_pending_actions')),
+    );
     final page = tester.getSize(find.byType(SingleChildScrollView));
 
-    expect(card.width, closeTo(page.width - 32, 1),
-        reason: 'full width less the page padding, with nothing left over');
-  });
-
-  testWidgets('the surface holds its own arrangement, not the tab\'s old order',
-      (tester) async {
-    // Proves the order really comes from the registry: reverse it and the
-    // rendering follows, which a hardcoded Column could not do.
-    final registry = EncounterOverviewWidgets.instance;
-    final reversed = registry.universalDefault.reversed.toList();
-
-    await pumpSurface(
-      tester,
-      child: SurfaceGrid<EncounterOverviewArgs>(
-        registry: registry,
-        args: argsFor(_encounter()),
-        placements: reversed,
-      ),
+    expect(
+      card.width,
+      closeTo(page.width - 32, 1),
+      reason: 'full width less the page padding, with nothing left over',
     );
-
-    // The two still share a row at 6/6, so the reversal shows up across the
-    // row rather than down the page: pending actions moves to the left.
-    final activity = tester.getTopLeft(find.text('RECENT ACTIVITY'));
-    final pending = tester.getTopLeft(find.text('PENDING ACTIONS'));
-    expect(pending.dx, lessThan(activity.dx),
-        reason: 'reversed order must put pending actions before recent activity');
   });
 
-  test('the pinned widget cannot be removed, and neither can pending actions',
-      () {
-    final required =
-        EncounterOverviewWidgets.instance.nonRemovableMetas.map((m) => m.id);
+  testWidgets(
+    'the surface holds its own arrangement, not the tab\'s old order',
+    (tester) async {
+      // Proves the order really comes from the registry: reverse it and the
+      // rendering follows, which a hardcoded Column could not do.
+      final registry = EncounterOverviewWidgets.instance;
+      final reversed = registry.universalDefault.reversed.toList();
 
-    expect(required, containsAll(<String>['clinical_status', 'pending_actions']));
-    expect(EncounterOverviewWidgets.instance.pinnedMeta?.removable, isFalse);
-  });
+      await pumpSurface(
+        tester,
+        child: SurfaceGrid<EncounterOverviewArgs>(
+          registry: registry,
+          args: argsFor(_encounter()),
+          placements: reversed,
+        ),
+      );
+
+      // The two still share a row at 6/6, so the reversal shows up across the
+      // row rather than down the page: pending actions moves to the left.
+      final activity = tester.getTopLeft(find.text('RECENT ACTIVITY'));
+      final pending = tester.getTopLeft(find.text('PENDING ACTIONS'));
+      expect(
+        pending.dx,
+        lessThan(activity.dx),
+        reason:
+            'reversed order must put pending actions before recent activity',
+      );
+    },
+  );
+
+  test(
+    'the pinned widget cannot be removed, and neither can pending actions',
+    () {
+      final required = EncounterOverviewWidgets.instance.nonRemovableMetas.map(
+        (m) => m.id,
+      );
+
+      expect(
+        required,
+        containsAll(<String>['clinical_status', 'pending_actions']),
+      );
+      expect(EncounterOverviewWidgets.instance.pinnedMeta?.removable, isFalse);
+    },
+  );
 
   test('every widget declares a column minimum it can actually survive', () {
-    // The lens cards are a fixed 280px wide and the vitals grid is a fixed
-    // three-across Row; both look broken rather than cramped below a point.
+    // The lens cards are a fixed 280px wide, so they look broken rather than
+    // cramped below a point. The vitals grid reflows its columns now, but it
+    // still wants the room to show more than one metric across.
     for (final w in EncounterOverviewWidgets.instance.widgets) {
       expect(w.minColSpan, greaterThanOrEqualTo(1));
       expect(w.minColSpan, lessThanOrEqualTo(w.defaultColSpan));
     }
     final byId = {
-      for (final w in EncounterOverviewWidgets.instance.widgets) w.id: w
+      for (final w in EncounterOverviewWidgets.instance.widgets) w.id: w,
     };
     expect(byId['specialty_lenses']!.minColSpan, greaterThanOrEqualTo(4));
     expect(byId['vitals']!.minColSpan, greaterThanOrEqualTo(6));
