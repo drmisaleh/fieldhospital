@@ -451,6 +451,27 @@ shows the notice and refuses edit mode; a `schema_version: 99` row is ignored an
 **Verify:** the `tab_strip_reorder_test` drag idiom reorders with no exception; a burst of mutations
 produces one upsert; the pinned card has no handle and no remove control.
 
+> **Stage 4 landed.** Two changes worth recording.
+>
+> **The Overview tab now owns its own scrolling.** The always-reachable Done control was specified as a
+> `Stack` overlay, and that does not work inside a page-level `SingleChildScrollView`: a `Positioned`
+> anchors to the end of the **content**, so Done would have been reachable only by scrolling to the
+> bottom of the surface — the opposite of the point. The chart no longer wraps this tab in a scroll
+> view; the tab does it itself, which the timeline tab already did for a related reason. The 16px
+> padding and 1400 cap are unchanged.
+>
+> **Reset asks first, unlike remove.** §3.7 said no confirmation on removal, and that stands — it is
+> reversible and a dialog would be friction. Reset is not reversible and discards everything the
+> clinician arranged, so it confirms, naming the role default it will fall back to.
+>
+> Discoverability goes through the command palette's existing contextual-provider mechanism
+> (`CommandRegistryService.registerProvider`), registered by the tab while it is mounted, rather than
+> relying on a clinician noticing a small icon button.
+>
+> One bug found by the tests rather than by inspection: the edit frame wrapped the card body in
+> `Flexible`, inside a `Column` whose height is unbounded because a surface grows down the page. That
+> throws on every card. It is now a plain child.
+
 **Stage 5 — resize:** column and row handles, preview-then-commit, clamps.
 
 **Stage 6 — gallery** and the one-time new-widget announcement.

@@ -4,8 +4,10 @@ import 'package:get/get.dart';
 import '../../../../../app/theme/app_breakpoints.dart';
 import '../../../../../data/models/surface_layout.dart';
 import '../../../auth/controllers/auth_controller.dart';
+import '../controllers/surface_layout_controller.dart';
 import '../models/surface_grid_packing.dart';
 import '../models/surface_widget.dart';
+import 'surface_widget_frame.dart';
 
 /// Whether the signed-in user may see [meta].
 ///
@@ -31,9 +33,10 @@ bool surfaceWidgetIsPermitted(SurfaceWidgetMeta meta) {
 
 /// Lays a surface's widgets out on a twelve-column grid.
 ///
-/// Read-only for now: it renders an arrangement but offers no way to change one.
-/// Edit mode arrives in a later stage, which is why this takes a plain list of
-/// placements rather than a controller.
+/// Given a [controller] it also offers edit mode — drag to reorder, remove — and
+/// reports back the number of columns it is rendering at, which is what decides
+/// whether editing is offered at all. Without one it is purely read-only, which
+/// is how a test or a fixed surface can use it.
 ///
 /// It owns no scrolling, no outer padding and no width cap. The page it sits in
 /// owns those, and the width it is handed is simply its `LayoutBuilder` input —
@@ -46,6 +49,10 @@ class SurfaceGrid<A> extends StatefulWidget {
 
   /// The arrangement to render, in reading order.
   final List<SurfacePlacement> placements;
+
+  /// Supplies edit mode and receives the measured column count. Null for a
+  /// surface that is only ever read.
+  final SurfaceLayoutController? controller;
 
   /// Vertical and horizontal gap between cards. 16 matches what the encounter
   /// chart used before this grid existed.
@@ -60,6 +67,7 @@ class SurfaceGrid<A> extends StatefulWidget {
     required this.registry,
     required this.args,
     required this.placements,
+    this.controller,
     this.gutter = 16.0,
     this.isPermitted = surfaceWidgetIsPermitted,
   });
@@ -122,13 +130,17 @@ class _SurfaceGridState<A> extends State<SurfaceGrid<A>> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final columns = AppBreakpoints.columnsFor(constraints.maxWidth);
-        final rows = _packed(_visible(), columns);
+        _reportColumns(columns);
+        final visible = _visible();
+        final rows = _packed(visible, columns);
         if (rows.isEmpty) return const SizedBox.shrink();
 
+        final columnWidth =
+            (constraints.maxWidth - widget.gutter * (columns - 1)) / columns;
         final children = <Widget>[];
         for (var i = 0; i < rows.length; i++) {
           if (i > 0) children.add(SizedBox(height: widget.gutter));
-          children.add(_buildRow(rows[i]));
+          children.add(_buildRow(rows[i], columns, columnWidth));
         }
 
         return Column(
@@ -139,7 +151,21 @@ class _SurfaceGridState<A> extends State<SurfaceGrid<A>> {
     );
   }
 
-  Widget _buildRow(SurfaceRow row) {
+  /// Tells the controller what width the surface actually got.
+  ///
+  /// Post-frame, never during layout: the column count is observed, and setting
+  /// an observable while the frame that measured it is still building is what
+  /// .agents/AGENTS.md forbids.
+  void _reportColumns(int columns) {
+    final controller = widget.controller;
+    if (controller == null || controller.columnCount.value == columns) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      controller.reportColumnCount(columns);
+    });
+  }
+
+  Widget _buildRow(SurfaceRow row, int columns, double columnWidth) {
     final cells = <Widget>[];
     for (var i = 0; i < row.placements.length; i++) {
       if (i > 0) cells.add(SizedBox(width: widget.gutter));
@@ -147,7 +173,7 @@ class _SurfaceGridState<A> extends State<SurfaceGrid<A>> {
       cells.add(
         Expanded(
           flex: placement.colSpan,
-          child: _buildCard(placement),
+          child: _buildCard(placement, columns, columnWidth),
         ),
       );
     }
@@ -169,25 +195,65 @@ class _SurfaceGridState<A> extends State<SurfaceGrid<A>> {
     );
   }
 
-  Widget _buildCard(SurfacePlacement placement) {
+  Widget _buildCard(
+      SurfacePlacement placement, int columns, double columnWidth) {
     final w = widget.registry.byId(placement.widgetId)!;
     final body = w.build(context, widget.args);
     final height = placement.rowSpan * kSurfaceRowUnit;
+
+    final sized = w.clampToRowSpan
+        ? SizedBox(
+            height: height,
+            child: SingleChildScrollView(child: body),
+          )
+        : ConstrainedBox(
+            constraints: BoxConstraints(minHeight: height),
+            child: body,
+          );
+
+    final controller = widget.controller;
+    final editing = controller != null && controller.editMode.value;
 
     // A key per placement so that reordering moves this subtree rather than
     // rebuilding it — which matters because the bodies are expensive and some
     // hold their own tab state.
     return KeyedSubtree(
       key: ValueKey('surface_card_${placement.placementKey}'),
-      child: w.clampToRowSpan
-          ? SizedBox(
-              height: height,
-              child: SingleChildScrollView(child: body),
+      child: editing
+          ? SurfaceWidgetFrame(
+              meta: w,
+              placement: placement,
+              columns: columns,
+              width: placement.colSpan * columnWidth,
+              onDropped: (draggedKey) =>
+                  _onDropped(controller, draggedKey, placement.placementKey),
+              onRemove: w.removable
+                  ? () => _onRemove(controller, placement.placementKey)
+                  : null,
+              child: sized,
             )
-          : ConstrainedBox(
-              constraints: BoxConstraints(minHeight: height),
-              child: body,
-            ),
+          : sized,
     );
+  }
+
+  /// Resolves both keys against the live arrangement rather than against the
+  /// packed rows: packing drops hidden and unpermitted cards, so an index taken
+  /// from a row would move the wrong widget.
+  void _onDropped(
+    SurfaceLayoutController controller,
+    String draggedKey,
+    String targetKey,
+  ) {
+    final layout = controller.layout.value;
+    final from = layout.indexOfPlacement(draggedKey);
+    final to = layout.indexOfPlacement(targetKey);
+    if (from < 0 || to < 0) return;
+    controller.move(from, to);
+  }
+
+  void _onRemove(SurfaceLayoutController controller, String key) {
+    final at = controller.layout.value.indexOfPlacement(key);
+    if (at < 0) return;
+    controller.remove(at);
   }
 }

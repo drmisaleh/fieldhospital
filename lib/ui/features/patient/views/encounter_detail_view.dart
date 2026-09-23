@@ -835,14 +835,16 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                                   ]
                                 : [
                                     // TAB 0: OVERVIEW TAB (TRUE CLINICAL DASHBOARD)
-                                    SingleChildScrollView(
-                                padding: const EdgeInsets.all(16),
-                                child: Center(
-                                  child: ConstrainedBox(
-                                    constraints: const BoxConstraints(
-                                      maxWidth: 1400,
-                                    ),
-                                    child: EncounterOverviewTab(
+                                    //
+                                    // Scrolls itself, like the timeline below and
+                                    // for a related reason: while it is being
+                                    // rearranged it floats a Done control over
+                                    // the viewport, and a control positioned
+                                    // inside a page-level scroll view anchors to
+                                    // the end of the content instead — reachable
+                                    // only by scrolling to the bottom, which is
+                                    // the opposite of the point.
+                                    EncounterOverviewTab(
                                       patient: activePatient,
                                       encounter: encounter,
                                       canEdit: canEdit,
@@ -852,10 +854,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                                       onGoToTab: _goToTab,
                                       actions: actions,
                                       plans: plans,
-                                      ),
-                                  ),
-                                ),
-                              ),
+                                    ),
 
                               // TAB 1: TIMELINE TAB
                               //

@@ -52,6 +52,28 @@ class SurfaceLayoutController extends GetxController {
   /// refused for this too, for the same reason.
   final RxBool sawNewerSchema = false.obs;
 
+  /// Whether the clinician is rearranging the surface.
+  ///
+  /// On the controller rather than in the host widget's `State` on purpose: the
+  /// encounter chart rebuilds on every vitals, orders and administrations tick,
+  /// and edit mode must not be dropped mid-drag by an unrelated stream.
+  final RxBool editMode = false.obs;
+
+  /// Columns the surface last measured for itself.
+  ///
+  /// Editing is refused below eight. Spans authored at four columns would be
+  /// written in quarters, silently flattening the arrangement the clinician made
+  /// on a desktop — and a phone is not where a layout gets rearranged.
+  final RxInt columnCount = kSurfaceColumns.obs;
+
+  /// The last thing removed, for a single step of undo.
+  ///
+  /// One level, not a stack: nothing else in this app has an undo history, and
+  /// inventing one here for a reversible cosmetic change would be scope creep.
+  /// After edit mode closes, the gallery is how something comes back.
+  final Rx<({int index, SurfacePlacement placement})?> lastRemoved =
+      Rx<({int index, SurfacePlacement placement})?>(null);
+
   Worker? _userWatcher;
 
   AuthController? get _auth =>
@@ -65,7 +87,25 @@ class SurfaceLayoutController extends GetxController {
   ///
   /// False while a read has failed or was ignored: there is a real saved layout
   /// on the server that this session cannot see, and writing would replace it.
-  bool get canEdit => loadError.value == null && !sawNewerSchema.value;
+  bool get canEdit =>
+      loadError.value == null &&
+      !sawNewerSchema.value &&
+      columnCount.value >= 8;
+
+  /// Why editing is unavailable, for a tooltip. Null when it is available.
+  String? get editBlockedReason {
+    if (loadError.value != null) {
+      return 'Your saved arrangement could not be loaded, so changes cannot be '
+          'saved yet';
+    }
+    if (sawNewerSchema.value) {
+      return 'This was arranged by a newer version of the app';
+    }
+    if (columnCount.value < 8) {
+      return 'Customise this view on a larger screen';
+    }
+    return null;
+  }
 
   /// The default this user would get with nothing saved.
   List<SurfacePlacement> get roleDefault => registry.defaultFor(_roleId);
@@ -133,6 +173,179 @@ class SurfaceLayoutController extends GetxController {
     newWidgetIds.clear();
     // The ledger was already written by reconciliation; this only closes the
     // notice, so there is nothing further to save.
+  }
+
+  /// Records the columns the surface is rendering at.
+  ///
+  /// Called from a post-frame callback rather than during layout: it is observed,
+  /// and setting an observable while the frame that measured it is still being
+  /// built is what .agents/AGENTS.md forbids.
+  void reportColumnCount(int columns) {
+    if (columnCount.value == columns) return;
+    columnCount.value = columns;
+    // Leaving edit mode on when it is no longer permitted would leave drag
+    // handles on a screen too narrow to use them.
+    if (!canEdit) editMode.value = false;
+  }
+
+  void enterEdit() {
+    // A no-op rather than an error: the button is disabled, and a caller that
+    // slips through must not be able to start editing on top of a failed read.
+    if (!canEdit) return;
+    lastRemoved.value = null;
+    editMode.value = true;
+  }
+
+  Future<void> exitEdit() async {
+    editMode.value = false;
+    lastRemoved.value = null;
+    // Send now rather than waiting out the debounce: the clinician has finished,
+    // and the next thing they do may be to close the chart.
+    await _store.flush();
+  }
+
+  /// Moves the placement at [from] so it sits at [to].
+  ///
+  /// Insert, not swap — the same choice the workspace tab strip made. Swapping
+  /// moves a card the clinician did not touch.
+  void move(int from, int to) {
+    if (!canEdit) return;
+    final placements = List<SurfacePlacement>.from(layout.value.placements);
+    if (from < 0 || from >= placements.length) return;
+    if (to < 0 || to > placements.length) return;
+
+    final moving = placements.removeAt(from);
+    placements.insert(to > from ? to - 1 : to, moving);
+    _commit(placements);
+  }
+
+  void setColSpan(int index, int span) {
+    if (!canEdit) return;
+    final placements = List<SurfacePlacement>.from(layout.value.placements);
+    if (index < 0 || index >= placements.length) return;
+    final meta = registry.metaById(placements[index].widgetId);
+    if (meta == null) return;
+    // A pinned widget owns its row; letting it be narrowed is how a neighbour
+    // ends up beside an allergy band.
+    if (meta.pinnedFirst) return;
+    placements[index] = placements[index].copyWith(
+      colSpan: meta.clampColSpan(span),
+    );
+    _commit(placements);
+  }
+
+  void setRowSpan(int index, int span) {
+    if (!canEdit) return;
+    final placements = List<SurfacePlacement>.from(layout.value.placements);
+    if (index < 0 || index >= placements.length) return;
+    final meta = registry.metaById(placements[index].widgetId);
+    if (meta == null) return;
+    placements[index] = placements[index].copyWith(
+      rowSpan: meta.clampRowSpan(span),
+    );
+    _commit(placements);
+  }
+
+  /// Takes a widget off the surface.
+  ///
+  /// Refused for a widget marked non-removable, and asserted in debug — a caller
+  /// offering that control at all is a bug worth failing loudly for, because the
+  /// widgets in question are the ones carrying allergies and open orders.
+  void remove(int index) {
+    if (!canEdit) return;
+    final placements = List<SurfacePlacement>.from(layout.value.placements);
+    if (index < 0 || index >= placements.length) return;
+    final placement = placements[index];
+    final meta = registry.metaById(placement.widgetId);
+    assert(
+      meta == null || meta.removable,
+      'refused to remove ${placement.widgetId}: it is marked non-removable, so '
+      'nothing should have offered a control to remove it',
+    );
+    if (meta != null && !meta.removable) return;
+
+    placements.removeAt(index);
+    lastRemoved.value = (index: index, placement: placement);
+    _commit(
+      placements,
+      removedIds: {...layout.value.removedIds, placement.widgetId},
+    );
+  }
+
+  /// Puts the last removed widget back where it was, at the size it was.
+  void undoRemove() {
+    if (!canEdit) return;
+    final last = lastRemoved.value;
+    if (last == null) return;
+
+    final placements = List<SurfacePlacement>.from(layout.value.placements);
+    final at = last.index.clamp(0, placements.length);
+    placements.insert(at, last.placement);
+    lastRemoved.value = null;
+    _commit(
+      placements,
+      removedIds: {...layout.value.removedIds}..remove(last.placement.widgetId),
+    );
+  }
+
+  /// Adds [widgetId] to the end of the surface.
+  ///
+  /// At the end rather than back where it used to be: a remembered index means
+  /// nothing after other cards have moved.
+  void add(String widgetId) {
+    if (!canEdit) return;
+    final meta = registry.metaById(widgetId);
+    if (meta == null) return;
+
+    final placements = List<SurfacePlacement>.from(layout.value.placements);
+    if (!meta.repeatable &&
+        placements.any((p) => p.widgetId == widgetId)) {
+      return;
+    }
+    placements.add(meta.defaultPlacement(
+      instanceId: meta.repeatable
+          ? DateTime.now().microsecondsSinceEpoch.toString()
+          : null,
+    ));
+    lastRemoved.value = null;
+    _commit(
+      placements,
+      removedIds: {...layout.value.removedIds}..remove(widgetId),
+      // Adding something back means it has been seen, so it is never announced
+      // as new later on.
+      seenIds: {...layout.value.seenIds, widgetId},
+    );
+  }
+
+  /// Forgets this user's arrangement so the role default applies again.
+  ///
+  /// Deletes the row rather than writing a copy of the default: a copy would
+  /// freeze today's default, and the clinician would never receive a later
+  /// improvement to it.
+  Future<void> resetToRoleDefault() async {
+    if (!canEdit) return;
+    lastRemoved.value = null;
+    await _store.reset(registry.surfaceKey);
+    if (isClosed) return;
+    _applyResolved(saved: null, write: false);
+  }
+
+  /// Publishes a changed arrangement and schedules one write for it.
+  void _commit(
+    List<SurfacePlacement> placements, {
+    Set<String>? removedIds,
+    Set<String>? seenIds,
+  }) {
+    final next = layout.value.copyWith(
+      placements: List.unmodifiable(placements),
+      removedIds: Set.unmodifiable(removedIds ?? layout.value.removedIds),
+      seenIds: Set.unmodifiable(seenIds ?? layout.value.seenIds),
+    );
+    layout.value = next;
+    usingRoleDefault.value = false;
+    // Optimistic, then debounced: the arrangement on screen changes now, and a
+    // burst of drags becomes one upsert.
+    _store.write(next);
   }
 
   /// Reads whatever the store currently holds and reconciles it.

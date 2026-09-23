@@ -7,12 +7,16 @@ import '../../../../../../data/models/clinical_plan_model.dart';
 import '../../../../../../data/models/clinical_service.dart';
 import '../../../../../../data/models/patient.dart';
 import '../../../../auth/controllers/auth_controller.dart';
+import '../../../../common/command_palette/models/command_item.dart';
+import '../../../../common/command_palette/services/command_registry_service.dart';
 import '../../../../workspace/widget_surface/controllers/surface_layout_controller.dart';
+import '../../../../workspace/widget_surface/widgets/surface_edit_bar.dart';
 import '../../../../workspace/widget_surface/widgets/surface_grid.dart';
 import '../../../../workspace/widget_surface/widgets/surface_layout_notice.dart';
 import '../../../controllers/patient_controller.dart';
 import '../../../models/encounter_timeline_models.dart';
 import 'encounter_overview_widgets.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 /// The landing tab: how the patient is now, what this visit is, the last
 /// measurements, what happened lately, and what is still outstanding.
@@ -69,14 +73,54 @@ class _EncounterOverviewTabState extends State<EncounterOverviewTab> {
     //
     // Resolved in initState rather than in build, because creating it reconciles
     // and can write — neither of which may happen inside an Obx builder.
-    _layoutCtrl = Get.isRegistered<SurfaceLayoutController>(
-            tag: registry.surfaceKey)
+    _layoutCtrl =
+        Get.isRegistered<SurfaceLayoutController>(tag: registry.surfaceKey)
         ? Get.find<SurfaceLayoutController>(tag: registry.surfaceKey)
         : Get.put<SurfaceLayoutController>(
             SurfaceLayoutController(registry),
             tag: registry.surfaceKey,
             permanent: true,
           );
+
+    // Contextual rather than global: rearranging the overview is only an option
+    // while the overview is the thing on screen. Registered through the palette
+    // that already exists rather than relying on a clinician noticing a small
+    // icon button.
+    CommandRegistryService.to.registerProvider(_commandScope, (context) {
+      if (_layoutCtrl.editMode.value) return const [];
+      final blocked = _layoutCtrl.editBlockedReason;
+      return [
+        CommandItem(
+          id: 'customise-encounter-overview',
+          title: 'Customise Overview layout',
+          subtitle:
+              blocked ??
+              'Reorder, resize or remove the cards on this patient\'s overview',
+          icon: LucideIcons.layoutGrid,
+          category: CommandCategory.contextual,
+          keywords: const [
+            'layout',
+            'arrange',
+            'rearrange',
+            'widgets',
+            'cards',
+            'overview',
+            'customise',
+            'customize',
+            'personalise',
+          ],
+          onExecute: _layoutCtrl.enterEdit,
+        ),
+      ];
+    });
+  }
+
+  static const String _commandScope = 'encounter_overview_surface';
+
+  @override
+  void dispose() {
+    CommandRegistryService.to.unregisterProvider(_commandScope);
+    super.dispose();
   }
 
   @override
@@ -94,19 +138,41 @@ class _EncounterOverviewTabState extends State<EncounterOverviewTab> {
       plans: widget.plans,
     );
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    // This tab owns its own scrolling, so the Done pill below can sit against the
+    // viewport rather than against the end of the content. The 16px padding and
+    // the 1400 cap are the same envelope the chart used to wrap it in.
+    return Stack(
       children: [
-        SurfaceLayoutNotice(controller: _layoutCtrl),
-        SurfaceNewWidgetNotice(controller: _layoutCtrl),
-        // Reads only the arrangement. The chart above rebuilds on every vitals,
-        // orders and administrations tick; none of those change a layout, so this
-        // Obx must not be given a reason to care about them.
-        Obx(() => SurfaceGrid<EncounterOverviewArgs>(
-              registry: registry,
-              args: args,
-              placements: _layoutCtrl.layout.value.placements,
-            )),
+        SingleChildScrollView(
+          padding: const EdgeInsets.all(16),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1400),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SurfaceLayoutNotice(controller: _layoutCtrl),
+                  SurfaceNewWidgetNotice(controller: _layoutCtrl),
+                  SurfaceCustomiseButton(controller: _layoutCtrl),
+                  SurfaceEditBar(controller: _layoutCtrl),
+                  // Reads only the arrangement and the edit flag. The chart
+                  // above rebuilds on every vitals, orders and administrations
+                  // tick; none of those change a layout, so this Obx must not be
+                  // given a reason to care about them.
+                  Obx(
+                    () => SurfaceGrid<EncounterOverviewArgs>(
+                      registry: registry,
+                      args: args,
+                      controller: _layoutCtrl,
+                      placements: _layoutCtrl.layout.value.placements,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        SurfaceEditDonePill(controller: _layoutCtrl),
       ],
     );
   }
