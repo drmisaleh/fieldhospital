@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import '../models/drug_product.dart';
+import '../models/surface_layout.dart';
 import '../models/pharmacy_stock.dart';
 import '../models/stock_requisition.dart';
 
@@ -4877,5 +4878,70 @@ class SupabaseDatabaseService implements DatabaseService {
         .from('smart_phrases')
         .delete()
         .eq('id', id);
+  }
+
+  // --- CUSTOMISABLE WIDGET SURFACES ---
+  // docs/customisable-widget-surfaces-design.md §3.8. Cosmetic rows: widget ids
+  // and grid spans. RLS scopes every one of these to auth.uid(), so the eq on
+  // created_by is belt to the policy's braces rather than the protection itself.
+
+  @override
+  Future<SurfaceLayout?> getSurfaceLayout(String surfaceKey) async {
+    final user = _db.auth.currentUser;
+    // No session means no arrangement to fetch. Returning null lands the caller
+    // on the role default, which is the right answer rather than an error.
+    if (user == null) return null;
+
+    final row = await _db
+        .from('user_surface_layouts')
+        .select('layout, schema_version, updated_at')
+        .eq('surface_key', surfaceKey)
+        .eq('created_by', user.id)
+        .maybeSingle();
+    if (row == null) return null;
+
+    final blob = row['layout'];
+    final updatedAt = row['updated_at'];
+    return SurfaceLayout.fromMap(
+      surfaceKey,
+      blob is Map ? Map<String, dynamic>.from(blob) : const {},
+      schemaVersionColumn: row['schema_version'] as int?,
+      updatedAt: updatedAt is String ? DateTime.tryParse(updatedAt) : null,
+    );
+  }
+
+  @override
+  Future<void> upsertSurfaceLayout(SurfaceLayout layout) async {
+    final user = _db.auth.currentUser;
+    // Silently dropping the write is correct here: this runs debounced, and a
+    // save landing as the session ends is not worth an error a clinician would
+    // have to read.
+    if (user == null) return;
+
+    final nowIso = AppDateTimeUtils.toUtcIsoRequired(DateTime.now());
+    await _db.from('user_surface_layouts').upsert(
+      {
+        'surface_key': layout.surfaceKey,
+        'layout': layout.toMap(),
+        'schema_version': layout.schemaVersion,
+        'created_by': user.id,
+        'updated_at': nowIso,
+      },
+      // The unique index from 20260923900000. Without naming it, a second save
+      // would insert a duplicate row rather than replace the arrangement.
+      onConflict: 'created_by,surface_key',
+    );
+  }
+
+  @override
+  Future<void> deleteSurfaceLayout(String surfaceKey) async {
+    final user = _db.auth.currentUser;
+    if (user == null) return;
+
+    await _db
+        .from('user_surface_layouts')
+        .delete()
+        .eq('surface_key', surfaceKey)
+        .eq('created_by', user.id);
   }
 }

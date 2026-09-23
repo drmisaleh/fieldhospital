@@ -9,6 +9,7 @@ import 'supabase_database_service.dart';
 import 'supabase_notification_service.dart';
 import 'supabase_storage_service.dart';
 import '../models/app_notification.dart';
+import '../models/surface_layout.dart';
 import '../models/user_profile.dart';
 import '../models/audit_event.dart';
 import '../models/role_definition.dart';
@@ -1864,6 +1865,18 @@ class DelegatingDatabaseService implements DatabaseService {
         incidentId: incidentId,
         tag: tag,
       );
+
+  @override
+  Future<SurfaceLayout?> getSurfaceLayout(String surfaceKey) =>
+      _sp.db.getSurfaceLayout(surfaceKey);
+
+  @override
+  Future<void> upsertSurfaceLayout(SurfaceLayout layout) =>
+      _sp.db.upsertSurfaceLayout(layout);
+
+  @override
+  Future<void> deleteSurfaceLayout(String surfaceKey) =>
+      _sp.db.deleteSurfaceLayout(surfaceKey);
 
   @override
   Stream<List<SmartPhrase>> getSmartPhrasesStream() =>

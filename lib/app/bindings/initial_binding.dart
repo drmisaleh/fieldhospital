@@ -8,6 +8,7 @@ import '../../data/services/notification_service.dart';
 import '../../data/services/storage_service.dart';
 import '../../data/services/service_provider.dart';
 import '../../data/repositories/auth_repository.dart';
+import '../../data/repositories/surface_layout_repository.dart';
 import '../../data/repositories/patient_repository.dart';
 import '../../data/repositories/surgery_repository.dart';
 import '../../data/repositories/roster_repository.dart';
@@ -42,6 +43,13 @@ class InitialBinding extends Bindings {
     Get.put<PatientRepository>(PatientRepository(Get.find<DatabaseService>()), permanent: true);
     Get.put<SurgeryRepository>(SurgeryRepository(Get.find<DatabaseService>()), permanent: true);
     Get.put<RosterRepository>(RosterRepository(Get.find<DatabaseService>()), permanent: true);
+    // Per-user screen arrangements (docs/customisable-widget-surfaces-design.md).
+    // Registered app-wide because the store is shared by every surface, while a
+    // layout controller is created by the surface that needs it.
+    Get.put<SurfaceLayoutRepository>(
+      SurfaceLayoutRepository(Get.find<DatabaseService>()),
+      permanent: true,
+    );
 
     // 4. Register Feature Controllers
     // Owns one chart session per open tab; both PatientController's legacy

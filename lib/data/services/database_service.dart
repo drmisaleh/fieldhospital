@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:get/get.dart';
 import 'auth_service.dart';
 import '../models/patient.dart';
+import '../models/surface_layout.dart';
 import '../models/clinical_service.dart';
 import '../models/ward.dart';
 import '../models/operation_theater.dart';
@@ -128,6 +129,24 @@ abstract class DatabaseService {
   Future<String> addClinicalEntry(ClinicalEntry entry);
   Future<void> updateClinicalEntry(ClinicalEntry entry);
   Future<void> deleteClinicalEntry(String entryId);
+
+  /// The signed-in user's saved arrangement of [surfaceKey], or null if they
+  /// have never saved one.
+  ///
+  /// Null means "use the default for this user's role", not "an empty screen" —
+  /// the two are very different and the caller must not conflate them.
+  Future<SurfaceLayout?> getSurfaceLayout(String surfaceKey);
+
+  /// Saves an arrangement, replacing any existing one for this user and surface.
+  /// The server stamps the owner; nothing the client sends decides it.
+  Future<void> upsertSurfaceLayout(SurfaceLayout layout);
+
+  /// Forgets an arrangement, so the user follows their role default again.
+  ///
+  /// Deleting rather than writing a copy of the default is deliberate: a written
+  /// copy would freeze today's default forever, and the user would never see an
+  /// improvement to it.
+  Future<void> deleteSurfaceLayout(String surfaceKey);
 
   Stream<List<SmartPhrase>> getSmartPhrasesStream();
   Future<List<SmartPhrase>> getSmartPhrasesOnce();
@@ -2410,6 +2429,24 @@ class MockDatabaseService implements DatabaseService {
       _clinicalEntries.removeWhere((e) => e.id == entryId);
       _clinicalEntries.refresh();
     }
+  }
+
+  /// Keyed by surface, not by user: the mock has one user by construction.
+  final Map<String, SurfaceLayout> _surfaceLayouts = {};
+
+  @override
+  Future<SurfaceLayout?> getSurfaceLayout(String surfaceKey) async =>
+      _surfaceLayouts[surfaceKey];
+
+  @override
+  Future<void> upsertSurfaceLayout(SurfaceLayout layout) async {
+    _surfaceLayouts[layout.surfaceKey] =
+        layout.copyWith(updatedAt: DateTime.now());
+  }
+
+  @override
+  Future<void> deleteSurfaceLayout(String surfaceKey) async {
+    _surfaceLayouts.remove(surfaceKey);
   }
 
   @override
