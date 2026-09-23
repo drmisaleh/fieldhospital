@@ -175,6 +175,32 @@ class AuthController extends GetxController {
   /// showing a raw id with nothing to explain why.
   final RxnString usersError = RxnString();
 
+  /// True while [retryUsersCache] is in flight, so the banner over
+  /// [usersError] can say so rather than looking inert.
+  final RxBool isRetryingUsers = false.obs;
+
+  /// Re-reads the staff list and re-opens the feed.
+  ///
+  /// Both halves of the failure - the list that could not be read and the
+  /// feed that could not be held - are mended by the same call, so a
+  /// clinician offered this is not asked to know which of the two broke.
+  Future<void> retryUsersCache() async {
+    if (isRetryingUsers.value) return;
+    isRetryingUsers.value = true;
+    try {
+      // An explicit retry outranks whatever the backoff was waiting for.
+      _feedRetryTimer?.cancel();
+      _feedRetryTimer = null;
+      _feedRetryAttempt = 0;
+      // Asked for by hand, so nothing concluded during the outage stands.
+      _unknownUserIds.clear();
+      _watchUsers();
+      await loadUsersCache();
+    } finally {
+      isRetryingUsers.value = false;
+    }
+  }
+
   /// Fills the cache once at startup.
   ///
   /// [_watchUsers] would deliver the same rows on its first emission, so on a

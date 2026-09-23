@@ -6,6 +6,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../app/routes/app_routes.dart';
 import '../../../../data/models/app_permissions.dart';
 import '../../auth/controllers/auth_controller.dart';
+import '../../auth/widgets/staff_directory_banner.dart';
 import '../../auth/widgets/switch_user_panel.dart';
 import '../../common/command_palette/command_palette.dart';
 import '../../dashboard/controllers/dashboard_controller.dart';
@@ -105,6 +106,10 @@ class WorkspaceShell extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const MciBanner(),
+        // Below the MCI banner on purpose: names being unreadable is a
+        // degraded chart, not an emergency, and must never push a declared
+        // incident off the top of the screen.
+        const StaffDirectoryBanner(),
         TabStrip(
           showMenuButton: !isTablet,
           showCommandPalette: true,
