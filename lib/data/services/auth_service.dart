@@ -31,8 +31,9 @@ abstract class AuthService {
   /// One profile by id, or null if there is no such row.
   ///
   /// For the rare id the cache has never seen. Null is an answer, not a
-  /// failure: an author can refer to someone since deleted, or to a name
-  /// written where an id belongs.
+  /// failure: an author can refer to a name written where an id belongs, or
+  /// to a record carried in from elsewhere. Staff are deactivated rather
+  /// than deleted, so null does not mean someone was removed.
   Future<UserProfile?> getUserById(String uid);
   Future<UserProfile> createUser(UserProfile user, String password);
   Future<UserProfile> updateUser(UserProfile user);

@@ -118,10 +118,14 @@ class AuthController extends GetxController {
 
   /// Ids a completed lookup did not find, and when it failed to find them.
   ///
-  /// An id that is not in profiles - someone since deleted, or a name written
-  /// where an id belongs - misses the cache on every rebuild. Without this it
-  /// sent a fetch every time, which is why selecting a chart tab put a
-  /// request on the wire.
+  /// An id that is not in profiles - a name written where an id belongs, or a
+  /// record carried in from elsewhere - misses the cache on every rebuild.
+  /// Without this it sent a fetch every time, which is why selecting a chart
+  /// tab put a request on the wire.
+  ///
+  /// Staff are deactivated here, never deleted, so a profile does not vanish
+  /// from under a cached name: an id that resolves once keeps resolving, and
+  /// deactivation arrives as an ordinary row change.
   ///
   /// A negative answer only stands while [_feedHealthy]: the feed is what
   /// would take it back, by announcing the profile if it ever appears. With
