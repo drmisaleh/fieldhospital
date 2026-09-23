@@ -128,13 +128,22 @@ Widget buildEncounterClinicalEntryNode(
                         ),
                       ),
                       const SizedBox(width: 10),
-                      Text(
-                        entry.entryTitle.toUpperCase(),
-                        style: TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 12,
-                          color: entry.type.color,
-                          letterSpacing: 0.5,
+                      // Flexible, because the status chip beside it is short
+                      // and fixed while a note title is neither: an entry
+                      // called "Test note - composer wiring check" plus an
+                      // ENTERED IN ERROR chip overflowed this row. The title
+                      // is the element that can afford to give way.
+                      Flexible(
+                        child: Text(
+                          entry.entryTitle.toUpperCase(),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 12,
+                            color: entry.type.color,
+                            letterSpacing: 0.5,
+                          ),
                         ),
                       ),
                       // Whether a note has been signed is the first thing
