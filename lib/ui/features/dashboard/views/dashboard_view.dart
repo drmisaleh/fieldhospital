@@ -1,4 +1,10 @@
 import 'package:flutter/material.dart';
+import '../widgets/dashboard_home_widgets.dart';
+import '../../workspace/widget_surface/controllers/surface_layout_controller.dart';
+import '../../workspace/widget_surface/widgets/surface_edit_bar.dart';
+import '../../workspace/widget_surface/widgets/surface_gallery_dialog.dart';
+import '../../workspace/widget_surface/widgets/surface_grid.dart';
+import '../../workspace/widget_surface/widgets/surface_layout_notice.dart';
 import 'package:intl/intl.dart';
 import 'package:go_router/go_router.dart';
 import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
@@ -101,8 +107,32 @@ class DashboardView extends StatelessWidget {
 // METRICS WORKSPACE TAB
 // -------------------------------------------------------------
 
-class _MetricsDashboardTab extends StatelessWidget {
+class _MetricsDashboardTab extends StatefulWidget {
   const _MetricsDashboardTab();
+
+  @override
+  State<_MetricsDashboardTab> createState() => _MetricsDashboardTabState();
+}
+
+class _MetricsDashboardTabState extends State<_MetricsDashboardTab> {
+  late final SurfaceLayoutController _layoutCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    // Same shape as the encounter chart's overview: tagged by surface, kept, and
+    // resolved here rather than in build because creating it reconciles and can
+    // write. See docs/customisable-widget-surfaces-design.md.
+    final registry = DashboardHomeWidgets.instance;
+    _layoutCtrl = Get.isRegistered<SurfaceLayoutController>(
+            tag: registry.surfaceKey)
+        ? Get.find<SurfaceLayoutController>(tag: registry.surfaceKey)
+        : Get.put<SurfaceLayoutController>(
+            SurfaceLayoutController(registry),
+            tag: registry.surfaceKey,
+            permanent: true,
+          );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -110,8 +140,12 @@ class _MetricsDashboardTab extends StatelessWidget {
     final authCtrl = Get.find<AuthController>();
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
+    final registry = DashboardHomeWidgets.instance;
+    final surfaceArgs = DashboardHomeArgs(dashCtrl: dashCtrl);
 
-    return SingleChildScrollView(
+    return Stack(
+      children: [
+        SingleChildScrollView(
       padding: const EdgeInsets.all(24.0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -400,341 +434,41 @@ class _MetricsDashboardTab extends StatelessWidget {
           }),
 
           const SizedBox(height: 24),
-
-          // 3. Section Title: Daily Clinical Stats
-          Text(
-            'Daily Stats (Today\'s Hospital Day)',
-            style: theme.textTheme.titleLarge?.copyWith(
-              fontWeight: FontWeight.bold,
+          // 3. The customisable part of the dashboard.
+          //
+          // Two hardcoded GridView.count blocks under two fixed headings used to
+          // live here — four daily tiles across, then three monthly totals. The
+          // arrangement is now the clinician's; the default reproduces exactly
+          // that layout. See docs/customisable-widget-surfaces-design.md.
+          SurfaceLayoutNotice(controller: _layoutCtrl),
+          SurfaceNewWidgetNotice(controller: _layoutCtrl),
+          SurfaceCustomiseButton(controller: _layoutCtrl),
+          SurfaceEditBar(
+            controller: _layoutCtrl,
+            onAddWidget: () => showSurfaceGallery<DashboardHomeArgs>(
+              context: context,
+              registry: registry,
+              controller: _layoutCtrl,
+              args: surfaceArgs,
+              currentRoleId: authCtrl.user.value?.role,
             ),
           ),
-          const SizedBox(height: 16),
-
-          Obx(() {
-            return GridView.count(
-              crossAxisCount: MediaQuery.of(context).size.width > 900
-                  ? 4
-                  : (MediaQuery.of(context).size.width > 600 ? 2 : 1),
-              crossAxisSpacing: 16,
-              mainAxisSpacing: 16,
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              childAspectRatio: 1.2,
-              padding: EdgeInsets.only(top: 0),
-              children: [
-                _buildClinicalDailyCard(
-                  context,
-                  title: 'OPD Visits',
-                  value: dashCtrl.opdVisitsTodayCount.toString(),
-                  icon: LucideIcons.stethoscope,
-                  color: const Color(0xFF0D9488),
-                  subtitle: 'Logged since 8 AM',
-                ),
-                _buildClinicalDailyCard(
-                  context,
-                  title: 'ER Visits',
-                  value: dashCtrl.erVisitsTodayCount.toString(),
-                  icon: LucideIcons.activity,
-                  color: const Color(0xFFEF4444),
-                  subtitle: 'Logged since 8 AM',
-                ),
-                _buildClinicalDailyCard(
-                  context,
-                  title: 'Daycare Admissions',
-                  value: '${dashCtrl.daycareAdmissionsTodayCount} Admitted',
-                  icon: LucideIcons.scissors,
-                  color: const Color(0xFF8B5CF6),
-                  subtitle:
-                      '${dashCtrl.scheduledDaycareTodayCount} Scheduled today',
-                ),
-                _buildInpatientMovementsCard(
-                  context,
-                  newAdmissionsToday: dashCtrl.newAdmissionsTodayCount,
-                  newAdmissionsYesterday: dashCtrl.newAdmissionsYesterdayCount,
-                  dischargesToday: dashCtrl.dischargesTodayCount,
-                  dischargesYesterday: dashCtrl.dischargesYesterdayCount,
-                ),
-              ],
-            );
-          }),
-
-          const SizedBox(height: 32),
-
-          // 4. Section Title: Monthly Clinical Volume
-          Text(
-            'Monthly Cumulative Volume',
-            style: theme.textTheme.titleLarge?.copyWith(
-              fontWeight: FontWeight.bold,
+          Obx(
+            () => SurfaceGrid<DashboardHomeArgs>(
+              registry: registry,
+              args: surfaceArgs,
+              controller: _layoutCtrl,
+              placements: _layoutCtrl.layout.value.placements,
             ),
           ),
-          const SizedBox(height: 16),
-
-          Obx(() {
-            return GridView.count(
-              crossAxisCount: MediaQuery.of(context).size.width > 768 ? 3 : 1,
-              crossAxisSpacing: 16,
-              mainAxisSpacing: 16,
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              childAspectRatio: 2.2,
-              padding: EdgeInsets.only(top: 0),
-              children: [
-                _buildMonthlyCard(
-                  context,
-                  title: 'Monthly OPD Visits',
-                  value: dashCtrl.opdVisitsMonthCount.toString(),
-                  icon: LucideIcons.stethoscope,
-                  color: const Color(0xFF0D9488),
-                ),
-                _buildMonthlyCard(
-                  context,
-                  title: 'Monthly ER Visits',
-                  value: dashCtrl.erVisitsMonthCount.toString(),
-                  icon: LucideIcons.activity,
-                  color: const Color(0xFFEF4444),
-                ),
-                _buildMonthlyCard(
-                  context,
-                  title: 'Monthly Admissions',
-                  value: dashCtrl.admissionsMonthCount.toString(),
-                  icon: LucideIcons.hotel,
-                  color: const Color(0xFF3B82F6),
-                ),
-              ],
-            );
-          }),
         ],
       ),
-    );
-  }
-
-  Widget _buildClinicalDailyCard(
-    BuildContext context, {
-    required String title,
-    required String value,
-    required IconData icon,
-    required Color color,
-    required String subtitle,
-  }) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
         ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                title,
-                style: const TextStyle(
-                  fontSize: 14,
-                  color: Colors.grey,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.1),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(icon, color: color, size: 20),
-              ),
-            ],
-          ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                value,
-                style: theme.textTheme.headlineMedium?.copyWith(
-                  fontSize: 24,
-                  fontWeight: FontWeight.bold,
-                  color: isDark ? Colors.white : Colors.black87,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                subtitle,
-                style: const TextStyle(fontSize: 11, color: Colors.grey),
-              ),
-            ],
-          ),
-        ],
-      ),
+        SurfaceEditDonePill(controller: _layoutCtrl),
+      ],
     );
   }
 
-  Widget _buildInpatientMovementsCard(
-    BuildContext context, {
-    required int newAdmissionsToday,
-    required int newAdmissionsYesterday,
-    required int dischargesToday,
-    required int dischargesYesterday,
-  }) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text(
-                'Inpatient Movements',
-                style: TextStyle(
-                  fontSize: 13,
-                  color: Colors.grey,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF3B82F6).withValues(alpha: 0.1),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  LucideIcons.arrowLeftRight,
-                  color: Color(0xFF3B82F6),
-                  size: 16,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text(
-                      'Admissions:',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    Text(
-                      'Today: $newAdmissionsToday | Yest: $newAdmissionsYesterday',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: isDark ? Colors.white70 : Colors.black87,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ],
-                ),
-                const Divider(height: 8),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text(
-                      'Discharges:',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    Text(
-                      'Today: $dischargesToday | Yest: $dischargesYesterday',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: isDark ? Colors.white70 : Colors.black87,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildMonthlyCard(
-    BuildContext context, {
-    required String title,
-    required String value,
-    required IconData icon,
-    required Color color,
-  }) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-        ),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(
-                title,
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: Colors.grey,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                value,
-                style: theme.textTheme.headlineMedium?.copyWith(
-                  fontSize: 22,
-                  fontWeight: FontWeight.bold,
-                  color: isDark ? Colors.white : Colors.black87,
-                ),
-              ),
-            ],
-          ),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(icon, color: color, size: 24),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 // -------------------------------------------------------------

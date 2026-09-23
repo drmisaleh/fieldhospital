@@ -58,8 +58,14 @@ abstract class SurfaceWidgetMeta {
   /// May be placed more than once, each placement carrying its own instance id.
   bool get repeatable;
 
-  /// Held to exactly `rowSpan` units tall, scrolling internally, instead of
-  /// treating that as a minimum.
+  /// Held to exactly `rowSpan` units tall, rather than treating that as a
+  /// minimum.
+  ///
+  /// Set it when the body needs a bounded height to lay itself out — anything
+  /// using `Expanded` or `MainAxisAlignment.spaceBetween` does, and throws
+  /// without one. The body is responsible for its own scrolling if its content
+  /// can exceed that height: the grid cannot know whether scrolling a given card
+  /// is sensible.
   bool get clampToRowSpan;
 
   /// Whether this widget has any permission requirement at all.

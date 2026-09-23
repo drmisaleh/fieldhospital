@@ -222,11 +222,17 @@ class _SurfaceGridState<A> extends State<SurfaceGrid<A>> {
     final body = w.build(context, widget.args);
     final height = placement.rowSpan * kSurfaceRowUnit;
 
+    // Exactly rowSpan tall when the widget asks for it, and at least that tall
+    // otherwise.
+    //
+    // A bare SizedBox rather than one wrapping a scroll view, which is what this
+    // was first: a scroll view hands its child unbounded height again, so a body
+    // that asked to be given a height still did not get one — and a body asks
+    // precisely because it uses Expanded or spaceBetween, which need one. A body
+    // whose content may exceed its height wraps itself; the grid has no way to
+    // know whether scrolling a given card makes sense.
     final sized = w.clampToRowSpan
-        ? SizedBox(
-            height: height,
-            child: SingleChildScrollView(child: body),
-          )
+        ? SizedBox(height: height, child: body)
         : ConstrainedBox(
             constraints: BoxConstraints(minHeight: height),
             child: body,

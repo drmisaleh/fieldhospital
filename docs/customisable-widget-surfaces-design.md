@@ -1,6 +1,6 @@
 # Customisable Widget Surfaces — Design Document
 
-**Status:** In progress — Stages 1–5 landed
+**Status:** Landed — Stages 0–7
 **Date:** 2026-09-23
 **Scope:** Let each clinician arrange the widgets on a screen — reorder, resize, remove, re-add from a
 gallery — and build that arrangement machinery once, so any screen can opt in. The encounter chart's
@@ -504,6 +504,36 @@ produces one upsert; the pinned card has no handle and no remove control.
 
 **Stage 7 — a second surface.** Register the dashboard home's cards as `dashboard_home`. **This is the
 acceptance test for the core: if it needs any change under `widget_surface/`, the core was wrong.**
+
+> **Stage 7 landed, and the acceptance test did not pass cleanly.** The second surface needed one
+> change under `widget_surface/`, and it is worth being precise about what kind.
+>
+> No new field, no new API, and no special case for the dashboard. What it found was that
+> **`clampToRowSpan` did not do what it said.** It was implemented as `SizedBox(height:) +
+> SingleChildScrollView`, and a scroll view hands its child unbounded height again — so a body that
+> asked to be given a height still did not get one. Nothing on the encounter chart sets that flag, so
+> nothing had ever exercised it.
+>
+> Every dashboard tile needs it, because every one was written for `GridView.count`'s fixed aspect
+> ratio and uses `Expanded` or `MainAxisAlignment.spaceBetween`, both of which throw without a bounded
+> height. It is now a bare `SizedBox`, and a body whose content can exceed its height wraps itself —
+> the grid has no way to know whether scrolling a given card is sensible.
+>
+> So: the abstraction's *shape* held — one registry file, one line in `SurfaceRegistries`, and a
+> payload of one controller where the chart's is nine fields including two callbacks. One of its
+> implementations was wrong, and a second surface is exactly what was needed to find that. That is the
+> stage working, not the stage failing.
+>
+> Three cards also overflowed once they could be narrowed on purpose — the same class of defect the
+> Stage 1 extraction found in the activity and pending-actions headings, and fixed the same way. In the
+> movements card the **counts** stay fixed and the labels ellipsize: a tile that cut its numbers rather
+> than its captions would be worse than useless.
+>
+> Nothing on this surface is pinned or non-removable, and every widget is permission-gated — the
+> mirror image of the chart, where nothing is gated and two widgets are mandatory. Both sets of
+> invariants are now asserted by the same loop over `SurfaceRegistryMeta` in
+> `test/dashboard_home_surface_test.dart`, which is the closest a test can come to saying "this holds
+> for a surface the core has never heard of".
 
 Follow-ups deliberately off this path: delete the two dead files in the encounter widgets directory
 (`encounter_compact_metrics_section.dart`, 1107 lines, and `overview/encounter_arrival_info_card.dart`,
