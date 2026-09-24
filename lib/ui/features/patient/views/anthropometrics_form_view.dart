@@ -28,7 +28,8 @@ class AnthropometricsFormView extends StatefulWidget {
   });
 
   @override
-  State<AnthropometricsFormView> createState() => _AnthropometricsFormViewState();
+  State<AnthropometricsFormView> createState() =>
+      _AnthropometricsFormViewState();
 }
 
 typedef AnthropometricsHistoryView = AnthropometricsFormView;
@@ -62,14 +63,17 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
         final routerExtra = GoRouterState.of(context).extra;
         if (routerExtra is Map<String, dynamic>) args = routerExtra;
       } catch (_) {}
-      args ??= ModalRoute.of(context)?.settings.arguments as Map<String, dynamic>?;
+      args ??=
+          ModalRoute.of(context)?.settings.arguments as Map<String, dynamic>?;
       if (args == null && Get.arguments is Map<String, dynamic>) {
         args = Get.arguments as Map<String, dynamic>;
       }
 
-      ClinicalService? resolvedEncounter = args?['encounter'] as ClinicalService?;
+      ClinicalService? resolvedEncounter =
+          args?['encounter'] as ClinicalService?;
       Patient? resolvedPatient = args?['patient'] as Patient?;
-      AnthropometricMeasurement? activeMeasurement = args?['existingAnthropometric'] as AnthropometricMeasurement?;
+      AnthropometricMeasurement? activeMeasurement =
+          args?['existingAnthropometric'] as AnthropometricMeasurement?;
 
       final patientCtrl = Get.find<PatientController>();
       final dashCtrl = Get.isRegistered<DashboardController>()
@@ -80,20 +84,29 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
         String? encId = widget.encounterIdParam;
         try {
           final routerState = GoRouterState.of(context);
-          encId ??= routerState.pathParameters['encounterId'] ??
+          encId ??=
+              routerState.pathParameters['encounterId'] ??
               routerState.pathParameters['erEncounterId'] ??
               routerState.uri.queryParameters['encounterId'];
         } catch (_) {}
 
         if (encId != null && encId.isNotEmpty) {
-          resolvedEncounter = dashCtrl?.allEncounters.firstWhereOrNull((e) => e.id == encId) ??
-              PatientScope.of(context).selectedPatientEncounters.firstWhereOrNull((e) => e.id == encId);
+          resolvedEncounter =
+              dashCtrl?.allEncounters.firstWhereOrNull((e) => e.id == encId) ??
+              PatientScope.of(context).selectedPatientEncounters
+                  .firstWhereOrNull((e) => e.id == encId);
         }
       }
 
       if (resolvedEncounter != null) {
         encounter = resolvedEncounter;
-        patientCtrl.bindEncounterAnthropometrics(encounter!.id);
+        // Bound through the scope, not the global shim: the shim
+        // resolves to whichever chart is focused, and this screen reads
+        // back through PatientScope. Binding one and reading the other
+        // is what left a tab empty until another encounter was opened.
+        PatientScope.sessionOrFocused(
+          context,
+        ).bindEncounterAnthropometrics(encounter!.id);
         resolvedPatient ??= patientCtrl.patients.firstWhereOrNull(
           (p) => p.id == encounter!.patientId,
         );
@@ -103,12 +116,14 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
         String? pId = widget.patientIdParam;
         try {
           final routerState = GoRouterState.of(context);
-          pId ??= routerState.pathParameters['patientId'] ??
+          pId ??=
+              routerState.pathParameters['patientId'] ??
               routerState.uri.queryParameters['patientId'];
         } catch (_) {}
 
         if (pId != null && pId.isNotEmpty) {
-          resolvedPatient = patientCtrl.patients.firstWhereOrNull((p) => p.id == pId) ??
+          resolvedPatient =
+              patientCtrl.patients.firstWhereOrNull((p) => p.id == pId) ??
               PatientScope.of(context).selectedPatient.value;
         }
       }
@@ -126,8 +141,11 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
   }
 
   void _loadAnthropometricToForm(AnthropometricMeasurement? m) {
-    final authCtrl = Get.isRegistered<AuthController>() ? Get.find<AuthController>() : null;
-    selectedRecorderId = m?.recordedById ?? m?.createdBy ?? authCtrl?.user.value?.uid;
+    final authCtrl = Get.isRegistered<AuthController>()
+        ? Get.find<AuthController>()
+        : null;
+    selectedRecorderId =
+        m?.recordedById ?? m?.createdBy ?? authCtrl?.user.value?.uid;
 
     if (m != null) {
       weightCtrl.text = m.weight?.toString() ?? '';
@@ -165,9 +183,9 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
   /// Keep measurements typed but not yet saved across a tab switch. Bound
   /// after the record is loaded, so a saved measurement wins over a draft.
   void _bindDrafts() {
-    final draft = PatientScope.sessionOrFocused(context)
-        .drafts
-        .form('anthropometrics:${encounter?.id ?? patient?.id ?? 'unscoped'}');
+    final draft = PatientScope.sessionOrFocused(context).drafts.form(
+      'anthropometrics:${encounter?.id ?? patient?.id ?? 'unscoped'}',
+    );
     draft.bindText('weight', weightCtrl);
     draft.bindText('height', heightCtrl);
     draft.bindText('muac', muacCtrl);
@@ -207,7 +225,10 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
 
   Future<void> _saveAnthropometrics() async {
     if (patient == null) {
-      AppToast.snackbar('Error', 'No patient context resolved to attach measurement.');
+      AppToast.snackbar(
+        'Error',
+        'No patient context resolved to attach measurement.',
+      );
       return;
     }
 
@@ -232,7 +253,9 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
 
     try {
       final patientCtrl = Get.find<PatientController>();
-      final authCtrl = Get.isRegistered<AuthController>() ? Get.find<AuthController>() : null;
+      final authCtrl = Get.isRegistered<AuthController>()
+          ? Get.find<AuthController>()
+          : null;
       final currentUserId = authCtrl?.user.value?.uid;
 
       final record = AnthropometricMeasurement(
@@ -246,7 +269,10 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
         headCircumference: head,
         waistCircumference: waist,
         hipCircumference: hip,
-        recordedById: selectedRecorderId ?? existingAnthropometric?.recordedById ?? currentUserId,
+        recordedById:
+            selectedRecorderId ??
+            existingAnthropometric?.recordedById ??
+            currentUserId,
         createdBy: existingAnthropometric?.createdBy ?? currentUserId,
         notes: notesCtrl.text.trim().isNotEmpty ? notesCtrl.text.trim() : null,
       );
@@ -259,9 +285,9 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
 
       // Saved: the chart no longer holds unsaved work.
       if (mounted) {
-        PatientScope.sessionOrFocused(context)
-            .drafts
-            .discard('anthropometrics:${encounter?.id ?? patient?.id ?? 'unscoped'}');
+        PatientScope.sessionOrFocused(context).drafts.discard(
+          'anthropometrics:${encounter?.id ?? patient?.id ?? 'unscoped'}',
+        );
       }
 
       _navigateBack();
@@ -324,7 +350,9 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
               height: MediaQuery.of(context).size.height * 0.7,
               decoration: BoxDecoration(
                 color: isDark ? const Color(0xFF0F172A) : Colors.white,
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(20),
+                ),
               ),
               child: Column(
                 children: [
@@ -343,7 +371,11 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
                         const SizedBox(height: 12),
                         Row(
                           children: [
-                            const Icon(LucideIcons.userCheck, size: 20, color: Color(0xFF0D9488)),
+                            const Icon(
+                              LucideIcons.userCheck,
+                              size: 20,
+                              color: Color(0xFF0D9488),
+                            ),
                             const SizedBox(width: 8),
                             const Text(
                               'Select Clinician or Nurse',
@@ -363,32 +395,56 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
                         TextField(
                           decoration: InputDecoration(
                             hintText: 'Search clinician or nurse by name...',
-                            prefixIcon: const Icon(LucideIcons.search, size: 18),
+                            prefixIcon: const Icon(
+                              LucideIcons.search,
+                              size: 18,
+                            ),
                             isDense: true,
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
                           ),
-                          onChanged: (v) => setSheetState(() => searchQuery = v),
+                          onChanged: (v) =>
+                              setSheetState(() => searchQuery = v),
                         ),
                         const SizedBox(height: 8),
                         Row(
                           children: [
                             FilterChip(
-                              label: const Text('All Staff', style: TextStyle(fontSize: 11)),
+                              label: const Text(
+                                'All Staff',
+                                style: TextStyle(fontSize: 11),
+                              ),
                               selected: selectedRoleFilter == 'all',
-                              onSelected: (_) => setSheetState(() => selectedRoleFilter = 'all'),
+                              onSelected: (_) => setSheetState(
+                                () => selectedRoleFilter = 'all',
+                              ),
                             ),
                             const SizedBox(width: 6),
                             FilterChip(
-                              label: const Text('Nurses', style: TextStyle(fontSize: 11)),
+                              label: const Text(
+                                'Nurses',
+                                style: TextStyle(fontSize: 11),
+                              ),
                               selected: selectedRoleFilter == 'nurse',
-                              onSelected: (_) => setSheetState(() => selectedRoleFilter = 'nurse'),
+                              onSelected: (_) => setSheetState(
+                                () => selectedRoleFilter = 'nurse',
+                              ),
                             ),
                             const SizedBox(width: 6),
                             FilterChip(
-                              label: const Text('Doctors / Clinicians', style: TextStyle(fontSize: 11)),
+                              label: const Text(
+                                'Doctors / Clinicians',
+                                style: TextStyle(fontSize: 11),
+                              ),
                               selected: selectedRoleFilter == 'doctor',
-                              onSelected: (_) => setSheetState(() => selectedRoleFilter = 'doctor'),
+                              onSelected: (_) => setSheetState(
+                                () => selectedRoleFilter = 'doctor',
+                              ),
                             ),
                           ],
                         ),
@@ -401,30 +457,47 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
                         ? Center(
                             child: Text(
                               'No matching staff found',
-                              style: TextStyle(color: isDark ? Colors.grey[400] : Colors.grey[600]),
+                              style: TextStyle(
+                                color: isDark
+                                    ? Colors.grey[400]
+                                    : Colors.grey[600],
+                              ),
                             ),
                           )
                         : ListView.separated(
                             itemCount: filtered.length,
-                            separatorBuilder: (_, __) => const Divider(height: 1),
+                            separatorBuilder: (_, __) =>
+                                const Divider(height: 1),
                             itemBuilder: (context, i) {
                               final u = filtered[i];
                               return ListTile(
                                 leading: CircleAvatar(
-                                  backgroundColor: const Color(0xFF0D9488).withValues(alpha: 0.15),
+                                  backgroundColor: const Color(
+                                    0xFF0D9488,
+                                  ).withValues(alpha: 0.15),
                                   child: Icon(
-                                    u.isDoctor ? LucideIcons.stethoscope : LucideIcons.userCheck,
+                                    u.isDoctor
+                                        ? LucideIcons.stethoscope
+                                        : LucideIcons.userCheck,
                                     size: 18,
                                     color: const Color(0xFF0D9488),
                                   ),
                                 ),
                                 title: Text(
                                   u.displayName,
-                                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 14,
+                                  ),
                                 ),
                                 subtitle: Text(
                                   '${authCtrl.getRoleDisplayName(u.role)} • ${u.email}',
-                                  style: TextStyle(fontSize: 11, color: isDark ? Colors.grey[400] : Colors.grey[600]),
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: isDark
+                                        ? Colors.grey[400]
+                                        : Colors.grey[600],
+                                  ),
                                 ),
                                 onTap: () => Navigator.of(context).pop(u),
                               );
@@ -462,7 +535,9 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          existingAnthropometric != null ? 'Edit Anthropometrics' : 'Record Anthropometrics',
+          existingAnthropometric != null
+              ? 'Edit Anthropometrics'
+              : 'Record Anthropometrics',
         ),
         leading: IconButton(
           icon: const Icon(LucideIcons.chevronLeft),
@@ -487,7 +562,9 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
                     )
                   : const Icon(LucideIcons.save, size: 16),
               label: Text(
-                existingAnthropometric != null ? 'Update Record' : 'Save Record',
+                existingAnthropometric != null
+                    ? 'Update Record'
+                    : 'Save Record',
               ),
               onPressed: _isSaving ? null : _saveAnthropometrics,
             ),
@@ -546,24 +623,38 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Obx(() {
-                            final measurements = PatientScope.of(context).selectedPatientAnthropometrics.isNotEmpty
-                                ? PatientScope.of(context).selectedPatientAnthropometrics
-                                : patientCtrl.allAnthropometrics.where((a) => a.patientId == patient!.id).toList();
+                            final measurements =
+                                PatientScope.of(
+                                  context,
+                                ).selectedPatientAnthropometrics.isNotEmpty
+                                ? PatientScope.of(
+                                    context,
+                                  ).selectedPatientAnthropometrics
+                                : patientCtrl.allAnthropometrics
+                                      .where((a) => a.patientId == patient!.id)
+                                      .toList();
 
-                            if (measurements.isEmpty) return const SizedBox.shrink();
+                            if (measurements.isEmpty)
+                              return const SizedBox.shrink();
 
                             return Column(
                               children: [
                                 Container(
                                   padding: const EdgeInsets.all(20),
                                   decoration: BoxDecoration(
-                                    color: isDark ? const Color(0xFF1E293B) : Colors.white,
+                                    color: isDark
+                                        ? const Color(0xFF1E293B)
+                                        : Colors.white,
                                     borderRadius: BorderRadius.circular(16),
                                     border: Border.all(
-                                      color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                                      color: isDark
+                                          ? const Color(0xFF334155)
+                                          : const Color(0xFFE2E8F0),
                                     ),
                                   ),
-                                  child: AnthropometricTrendChart(measurements: measurements),
+                                  child: AnthropometricTrendChart(
+                                    measurements: measurements,
+                                  ),
                                 ),
                                 const SizedBox(height: 16),
                               ],
@@ -600,9 +691,16 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
                   inputCard,
                   const SizedBox(height: 20),
                   Obx(() {
-                    final measurements = PatientScope.of(context).selectedPatientAnthropometrics.isNotEmpty
-                        ? PatientScope.of(context).selectedPatientAnthropometrics
-                        : patientCtrl.allAnthropometrics.where((a) => a.patientId == patient!.id).toList();
+                    final measurements =
+                        PatientScope.of(
+                          context,
+                        ).selectedPatientAnthropometrics.isNotEmpty
+                        ? PatientScope.of(
+                            context,
+                          ).selectedPatientAnthropometrics
+                        : patientCtrl.allAnthropometrics
+                              .where((a) => a.patientId == patient!.id)
+                              .toList();
 
                     if (measurements.isEmpty) return const SizedBox.shrink();
 
@@ -741,7 +839,9 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
                     ),
                   ),
                   Text(
-                    DateFormat('EEEE, MMM dd, yyyy • HH:mm').format(selectedDateTime),
+                    DateFormat(
+                      'EEEE, MMM dd, yyyy • HH:mm',
+                    ).format(selectedDateTime),
                     style: const TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.bold,
@@ -756,7 +856,10 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             ),
             icon: const Icon(LucideIcons.clock, size: 14),
-            label: const Text('Change Timestamp', style: TextStyle(fontSize: 12)),
+            label: const Text(
+              'Change Timestamp',
+              style: TextStyle(fontSize: 12),
+            ),
             onPressed: () async {
               final result = await showBoardDateTimePicker(
                 context: context,
@@ -802,11 +905,7 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
         children: [
           Row(
             children: [
-              const Icon(
-                LucideIcons.ruler,
-                color: Color(0xFF0D9488),
-                size: 20,
-              ),
+              const Icon(LucideIcons.ruler, color: Color(0xFF0D9488), size: 20),
               const SizedBox(width: 8),
               Text(
                 'Anthropometric Parameters',
@@ -820,27 +919,38 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
 
           // Mode Indicator Banner (New vs Edited vs Historic)
           Obx(() {
-            final measurements = PatientScope.of(context).selectedPatientAnthropometrics.isNotEmpty
+            final measurements =
+                PatientScope.of(
+                  context,
+                ).selectedPatientAnthropometrics.isNotEmpty
                 ? PatientScope.of(context).selectedPatientAnthropometrics
-                : patientCtrl.allAnthropometrics.where((a) => a.patientId == patient!.id).toList();
+                : patientCtrl.allAnthropometrics
+                      .where((a) => a.patientId == patient!.id)
+                      .toList();
 
-            final isHistoric = existingAnthropometric != null &&
+            final isHistoric =
+                existingAnthropometric != null &&
                 measurements.isNotEmpty &&
-                existingAnthropometric!.timestamp != measurements.last.timestamp;
+                existingAnthropometric!.timestamp !=
+                    measurements.last.timestamp;
 
             final bannerColor = existingAnthropometric == null
                 ? const Color(0xFF10B981)
-                : (isHistoric ? const Color(0xFF8B5CF6) : const Color(0xFFF59E0B));
+                : (isHistoric
+                      ? const Color(0xFF8B5CF6)
+                      : const Color(0xFFF59E0B));
 
             final bannerText = existingAnthropometric == null
                 ? 'NEW ANTHROPOMETRIC RECORD'
-                : (isHistoric ? 'EDITING HISTORIC ENTRY' : 'EDITING LATEST MEASUREMENT');
+                : (isHistoric
+                      ? 'EDITING HISTORIC ENTRY'
+                      : 'EDITING LATEST MEASUREMENT');
 
             final bannerDescription = existingAnthropometric == null
                 ? 'Creating a new physical growth record for this patient.'
                 : (isHistoric
-                    ? 'Editing a previous historical measurement from ${DateFormat('MMM dd, HH:mm').format(existingAnthropometric!.timestamp)}.'
-                    : 'Modifying the latest recorded measurement entry.');
+                      ? 'Editing a previous historical measurement from ${DateFormat('MMM dd, HH:mm').format(existingAnthropometric!.timestamp)}.'
+                      : 'Modifying the latest recorded measurement entry.');
 
             return Container(
               width: double.infinity,
@@ -870,7 +980,9 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
                           child: Icon(
                             existingAnthropometric == null
                                 ? LucideIcons.plusCircle
-                                : (isHistoric ? LucideIcons.history : LucideIcons.pencil),
+                                : (isHistoric
+                                      ? LucideIcons.history
+                                      : LucideIcons.pencil),
                             size: 14,
                             color: bannerColor,
                           ),
@@ -901,7 +1013,9 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
                                       style: TextStyle(
                                         fontSize: 11,
                                         fontWeight: FontWeight.w600,
-                                        color: isDark ? Colors.grey[400] : const Color(0xFF64748B),
+                                        color: isDark
+                                            ? Colors.grey[400]
+                                            : const Color(0xFF64748B),
                                       ),
                                     ),
                                 ],
@@ -911,7 +1025,9 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
                                 bannerDescription,
                                 style: TextStyle(
                                   fontSize: 12,
-                                  color: isDark ? Colors.grey[300] : const Color(0xFF475569),
+                                  color: isDark
+                                      ? Colors.grey[300]
+                                      : const Color(0xFF475569),
                                 ),
                               ),
                             ],
@@ -925,14 +1041,22 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
                           backgroundColor: const Color(0xFF0D9488),
                           foregroundColor: Colors.white,
                           visualDensity: VisualDensity.compact,
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
                           elevation: 0,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
                         ),
                         icon: const Icon(LucideIcons.plus, size: 13),
                         label: const Text(
                           'Record New Entry',
-                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
                         onPressed: _clearForNewRecord,
                       ),
@@ -946,24 +1070,44 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
           // Dual Author Card: Measured By (Clinician / Nurse) & Created By (Session User)
           Builder(
             builder: (context) {
-              final authCtrl = Get.isRegistered<AuthController>() ? Get.find<AuthController>() : null;
+              final authCtrl = Get.isRegistered<AuthController>()
+                  ? Get.find<AuthController>()
+                  : null;
               final currentUserId = authCtrl?.user.value?.uid;
-              final currentUserName = authCtrl?.user.value?.name ?? 'Authenticated Staff';
+              final currentUserName =
+                  authCtrl?.user.value?.name ?? 'Authenticated Staff';
               final recorderId = selectedRecorderId ?? currentUserId;
-              final recorderProfile = recorderId != null ? authCtrl?.userById(recorderId) : authCtrl?.user.value;
-              final takenByName = authCtrl?.getUserName(recorderId, fallback: recorderProfile?.name ?? 'Staff') ?? 'Staff';
-              final takenByRole = recorderProfile?.role.displayName ?? (authCtrl?.user.value?.role.displayName ?? 'Clinical Staff');
+              final recorderProfile = recorderId != null
+                  ? authCtrl?.userById(recorderId)
+                  : authCtrl?.user.value;
+              final takenByName =
+                  authCtrl?.getUserName(
+                    recorderId,
+                    fallback: recorderProfile?.name ?? 'Staff',
+                  ) ??
+                  'Staff';
+              final takenByRole =
+                  recorderProfile?.role.displayName ??
+                  (authCtrl?.user.value?.role.displayName ?? 'Clinical Staff');
               final creatorName = existingAnthropometric?.createdBy != null
-                  ? (authCtrl?.getUserName(existingAnthropometric!.createdBy) ?? existingAnthropometric!.createdBy!)
+                  ? (authCtrl?.getUserName(existingAnthropometric!.createdBy) ??
+                        existingAnthropometric!.createdBy!)
                   : currentUserName;
 
               return Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
                 decoration: BoxDecoration(
-                  color: isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
+                  color: isDark
+                      ? const Color(0xFF1E293B)
+                      : const Color(0xFFF1F5F9),
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(
-                    color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                    color: isDark
+                        ? const Color(0xFF334155)
+                        : const Color(0xFFE2E8F0),
                   ),
                 ),
                 child: Column(
@@ -973,11 +1117,15 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
                         Container(
                           padding: const EdgeInsets.all(8),
                           decoration: BoxDecoration(
-                            color: const Color(0xFF0D9488).withValues(alpha: 0.12),
+                            color: const Color(
+                              0xFF0D9488,
+                            ).withValues(alpha: 0.12),
                             shape: BoxShape.circle,
                           ),
                           child: Icon(
-                            recorderProfile?.isDoctor == true ? LucideIcons.stethoscope : LucideIcons.userCheck,
+                            recorderProfile?.isDoctor == true
+                                ? LucideIcons.stethoscope
+                                : LucideIcons.userCheck,
                             size: 18,
                             color: const Color(0xFF0D9488),
                           ),
@@ -992,7 +1140,9 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
                                 style: TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w600,
-                                  color: isDark ? Colors.grey[400] : const Color(0xFF64748B),
+                                  color: isDark
+                                      ? Colors.grey[400]
+                                      : const Color(0xFF64748B),
                                 ),
                               ),
                               const SizedBox(height: 2),
@@ -1006,13 +1156,20 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
                                     style: TextStyle(
                                       fontSize: 13,
                                       fontWeight: FontWeight.bold,
-                                      color: isDark ? Colors.white : const Color(0xFF0F172A),
+                                      color: isDark
+                                          ? Colors.white
+                                          : const Color(0xFF0F172A),
                                     ),
                                   ),
                                   Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 7,
+                                      vertical: 2,
+                                    ),
                                     decoration: BoxDecoration(
-                                      color: const Color(0xFF0D9488).withValues(alpha: 0.15),
+                                      color: const Color(
+                                        0xFF0D9488,
+                                      ).withValues(alpha: 0.15),
                                       borderRadius: BorderRadius.circular(4),
                                     ),
                                     child: Text(
@@ -1033,12 +1190,23 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
                           style: TextButton.styleFrom(
                             foregroundColor: const Color(0xFF0D9488),
                             visualDensity: VisualDensity.compact,
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
                           ),
                           icon: const Icon(LucideIcons.users, size: 14),
-                          label: const Text('Change Staff', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                          label: const Text(
+                            'Change Staff',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
                           onPressed: () async {
-                            final picked = await _showStaffSelectionSheet(context);
+                            final picked = await _showStaffSelectionSheet(
+                              context,
+                            );
                             if (picked != null) {
                               setState(() {
                                 selectedRecorderId = picked.uid;
@@ -1057,14 +1225,18 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
                         Icon(
                           LucideIcons.shieldCheck,
                           size: 14,
-                          color: isDark ? Colors.grey[400] : const Color(0xFF64748B),
+                          color: isDark
+                              ? Colors.grey[400]
+                              : const Color(0xFF64748B),
                         ),
                         const SizedBox(width: 6),
                         Text(
                           'Entry Created By: ',
                           style: TextStyle(
                             fontSize: 11,
-                            color: isDark ? Colors.grey[400] : const Color(0xFF64748B),
+                            color: isDark
+                                ? Colors.grey[400]
+                                : const Color(0xFF64748B),
                           ),
                         ),
                         Text(
@@ -1072,7 +1244,9 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w600,
-                            color: isDark ? Colors.grey[200] : const Color(0xFF334155),
+                            color: isDark
+                                ? Colors.grey[200]
+                                : const Color(0xFF334155),
                           ),
                         ),
                       ],
@@ -1090,13 +1264,19 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
               Expanded(
                 child: TextFormField(
                   controller: weightCtrl,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
                   onChanged: (_) => setState(() {}),
                   decoration: const InputDecoration(
                     labelText: 'Weight (kg)',
                     hintText: 'e.g. 70.5',
                     border: OutlineInputBorder(),
-                    prefixIcon: Icon(LucideIcons.scale, size: 18, color: Color(0xFF3B82F6)),
+                    prefixIcon: Icon(
+                      LucideIcons.scale,
+                      size: 18,
+                      color: Color(0xFF3B82F6),
+                    ),
                   ),
                 ),
               ),
@@ -1104,13 +1284,19 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
               Expanded(
                 child: TextFormField(
                   controller: heightCtrl,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
                   onChanged: (_) => setState(() {}),
                   decoration: const InputDecoration(
                     labelText: 'Height (cm)',
                     hintText: 'e.g. 175.0',
                     border: OutlineInputBorder(),
-                    prefixIcon: Icon(LucideIcons.ruler, size: 18, color: Color(0xFF8B5CF6)),
+                    prefixIcon: Icon(
+                      LucideIcons.ruler,
+                      size: 18,
+                      color: Color(0xFF8B5CF6),
+                    ),
                   ),
                 ),
               ),
@@ -1141,7 +1327,10 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
                 final color = _getBmiColor(category);
 
                 return Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
                   decoration: BoxDecoration(
                     color: color.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(10),
@@ -1153,18 +1342,29 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
                       const SizedBox(width: 10),
                       Text(
                         'Computed BMI: ${bmi.toStringAsFixed(1)} kg/m²',
-                        style: TextStyle(fontWeight: FontWeight.bold, color: color, fontSize: 13),
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: color,
+                          fontSize: 13,
+                        ),
                       ),
                       const Spacer(),
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 2,
+                        ),
                         decoration: BoxDecoration(
                           color: color,
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: Text(
                           category,
-                          style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
                       ),
                     ],
@@ -1182,13 +1382,19 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
               Expanded(
                 child: TextFormField(
                   controller: muacCtrl,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
                   onChanged: (_) => setState(() {}),
                   decoration: const InputDecoration(
                     labelText: 'MUAC (cm)',
                     hintText: 'e.g. 14.2',
                     border: OutlineInputBorder(),
-                    prefixIcon: Icon(LucideIcons.heartPulse, size: 18, color: Color(0xFFF59E0B)),
+                    prefixIcon: Icon(
+                      LucideIcons.heartPulse,
+                      size: 18,
+                      color: Color(0xFFF59E0B),
+                    ),
                   ),
                 ),
               ),
@@ -1196,12 +1402,18 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
               Expanded(
                 child: TextFormField(
                   controller: headCtrl,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
                   decoration: const InputDecoration(
                     labelText: 'Head Circumference (cm)',
                     hintText: 'e.g. 42.0',
                     border: OutlineInputBorder(),
-                    prefixIcon: Icon(LucideIcons.circle, size: 18, color: Color(0xFF059669)),
+                    prefixIcon: Icon(
+                      LucideIcons.circle,
+                      size: 18,
+                      color: Color(0xFF059669),
+                    ),
                   ),
                 ),
               ),
@@ -1215,7 +1427,9 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
               Expanded(
                 child: TextFormField(
                   controller: waistCtrl,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
                   decoration: const InputDecoration(
                     labelText: 'Waist (cm)',
                     hintText: 'e.g. 80.0',
@@ -1227,7 +1441,9 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
               Expanded(
                 child: TextFormField(
                   controller: hipCtrl,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
                   decoration: const InputDecoration(
                     labelText: 'Hip (cm)',
                     hintText: 'e.g. 95.0',
@@ -1260,9 +1476,12 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
     bool isDark,
     bool isWideScreen,
   ) {
-    final rawList = PatientScope.of(context).selectedPatientAnthropometrics.isNotEmpty
+    final rawList =
+        PatientScope.of(context).selectedPatientAnthropometrics.isNotEmpty
         ? PatientScope.of(context).selectedPatientAnthropometrics
-        : patientCtrl.allAnthropometrics.where((a) => a.patientId == patient!.id).toList();
+        : patientCtrl.allAnthropometrics
+              .where((a) => a.patientId == patient!.id)
+              .toList();
 
     final sorted = List<AnthropometricMeasurement>.from(rawList)
       ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
@@ -1317,22 +1536,35 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
               separatorBuilder: (_, _) => const Divider(height: 1),
               itemBuilder: (context, index) {
                 final item = sorted[index];
-                final dateStr = DateFormat('MMM dd, yyyy • HH:mm').format(item.timestamp);
+                final dateStr = DateFormat(
+                  'MMM dd, yyyy • HH:mm',
+                ).format(item.timestamp);
 
                 return ListTile(
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 6,
+                  ),
                   title: Row(
                     children: [
                       Text(
                         dateStr,
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
+                        ),
                       ),
                       const SizedBox(width: 8),
                       if (item.bmiCategory != null) ...[
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 1,
+                          ),
                           decoration: BoxDecoration(
-                            color: _getBmiColor(item.bmiCategory).withValues(alpha: 0.15),
+                            color: _getBmiColor(
+                              item.bmiCategory,
+                            ).withValues(alpha: 0.15),
                             borderRadius: BorderRadius.circular(4),
                           ),
                           child: Text(
@@ -1348,9 +1580,14 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
                       ],
                       if (item.muacCategory != null) ...[
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 1,
+                          ),
                           decoration: BoxDecoration(
-                            color: _getMuacColor(item.muacCategory).withValues(alpha: 0.15),
+                            color: _getMuacColor(
+                              item.muacCategory,
+                            ).withValues(alpha: 0.15),
                             borderRadius: BorderRadius.circular(4),
                           ),
                           child: Text(
@@ -1369,7 +1606,12 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
                     padding: const EdgeInsets.only(top: 4.0),
                     child: Text(
                       'Weight: ${item.weight?.toStringAsFixed(1) ?? '--'} kg • Height: ${item.height?.toStringAsFixed(1) ?? '--'} cm • BMI: ${item.bmi?.toStringAsFixed(1) ?? '--'}${item.muac != null ? ' • MUAC: ${item.muac!.toStringAsFixed(1)} cm' : ''}\nRecorded by ${Get.find<AuthController>().getUserName(item.recordedById, fallback: 'Staff')}',
-                      style: TextStyle(fontSize: 12, color: isDark ? Colors.grey[400] : const Color(0xFF475569)),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: isDark
+                            ? Colors.grey[400]
+                            : const Color(0xFF475569),
+                      ),
                     ),
                   ),
                   trailing: Row(
@@ -1386,22 +1628,39 @@ class _AnthropometricsFormViewState extends State<AnthropometricsFormView> {
                         },
                       ),
                       IconButton(
-                        icon: const Icon(LucideIcons.trash2, size: 16, color: Colors.red),
+                        icon: const Icon(
+                          LucideIcons.trash2,
+                          size: 16,
+                          color: Colors.red,
+                        ),
                         tooltip: 'Delete Record',
                         onPressed: () async {
                           final confirm = await showDialog<bool>(
                             context: context,
                             builder: (ctx) => AlertDialog(
                               title: const Text('Delete Measurement'),
-                              content: const Text('Are you sure you want to delete this anthropometric measurement record?'),
+                              content: const Text(
+                                'Are you sure you want to delete this anthropometric measurement record?',
+                              ),
                               actions: [
-                                TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-                                TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Delete', style: TextStyle(color: Colors.red))),
+                                TextButton(
+                                  onPressed: () => Navigator.pop(ctx, false),
+                                  child: const Text('Cancel'),
+                                ),
+                                TextButton(
+                                  onPressed: () => Navigator.pop(ctx, true),
+                                  child: const Text(
+                                    'Delete',
+                                    style: TextStyle(color: Colors.red),
+                                  ),
+                                ),
                               ],
                             ),
                           );
                           if (confirm == true) {
-                            await patientCtrl.deleteAnthropometricMeasurement(item.id);
+                            await patientCtrl.deleteAnthropometricMeasurement(
+                              item.id,
+                            );
                           }
                         },
                       ),

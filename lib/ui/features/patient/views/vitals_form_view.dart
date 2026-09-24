@@ -88,15 +88,20 @@ class _VitalsFormViewState extends State<VitalsFormView> {
         if (encId != null && encId.isNotEmpty) {
           resolvedEncounter =
               dashCtrl?.allEncounters.firstWhereOrNull((e) => e.id == encId) ??
-              PatientScope.of(context).selectedPatientEncounters.firstWhereOrNull(
-                (e) => e.id == encId,
-              );
+              PatientScope.of(context).selectedPatientEncounters
+                  .firstWhereOrNull((e) => e.id == encId);
         }
       }
 
       if (resolvedEncounter != null) {
         encounter = resolvedEncounter;
-        patientCtrl.bindEncounterVitals(encounter.id);
+        // Bound through the scope, not the global shim: the shim
+        // resolves to whichever chart is focused, and this screen reads
+        // back through PatientScope. Binding one and reading the other
+        // is what left a tab empty until another encounter was opened.
+        PatientScope.sessionOrFocused(
+          context,
+        ).bindEncounterVitals(encounter.id);
         resolvedPatient ??= patientCtrl.patients.firstWhereOrNull(
           (p) => p.id == encounter.patientId,
         );
@@ -115,8 +120,11 @@ class _VitalsFormViewState extends State<VitalsFormView> {
   }
 
   void _loadVitalToForm(VitalEntry? v) {
-    final authCtrl = Get.isRegistered<AuthController>() ? Get.find<AuthController>() : null;
-    selectedRecorderId = v?.takenBy ?? v?.createdBy ?? authCtrl?.user.value?.uid;
+    final authCtrl = Get.isRegistered<AuthController>()
+        ? Get.find<AuthController>()
+        : null;
+    selectedRecorderId =
+        v?.takenBy ?? v?.createdBy ?? authCtrl?.user.value?.uid;
 
     if (v != null) {
       bpCtrl.text = v.bloodPressure ?? '';
@@ -169,9 +177,9 @@ class _VitalsFormViewState extends State<VitalsFormView> {
   /// text lives on the chart's session instead. Bound after
   /// [_loadVitalToForm], which means a saved record always wins over a draft.
   void _bindDrafts() {
-    final draft = PatientScope.sessionOrFocused(context)
-        .drafts
-        .form('vitals:${encounter.id}');
+    final draft = PatientScope.sessionOrFocused(
+      context,
+    ).drafts.form('vitals:${encounter.id}');
     draft.bindText('bp', bpCtrl);
     draft.bindText('hr', hrCtrl);
     draft.bindText('temp', tempCtrl);
@@ -241,7 +249,9 @@ class _VitalsFormViewState extends State<VitalsFormView> {
               height: MediaQuery.of(context).size.height * 0.7,
               decoration: BoxDecoration(
                 color: isDark ? const Color(0xFF0F172A) : Colors.white,
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(20),
+                ),
               ),
               child: Column(
                 children: [
@@ -260,7 +270,11 @@ class _VitalsFormViewState extends State<VitalsFormView> {
                         const SizedBox(height: 12),
                         Row(
                           children: [
-                            const Icon(LucideIcons.userCheck, size: 20, color: Color(0xFF0D9488)),
+                            const Icon(
+                              LucideIcons.userCheck,
+                              size: 20,
+                              color: Color(0xFF0D9488),
+                            ),
                             const SizedBox(width: 8),
                             const Text(
                               'Select Clinician or Nurse',
@@ -280,32 +294,56 @@ class _VitalsFormViewState extends State<VitalsFormView> {
                         TextField(
                           decoration: InputDecoration(
                             hintText: 'Search clinician or nurse by name...',
-                            prefixIcon: const Icon(LucideIcons.search, size: 18),
+                            prefixIcon: const Icon(
+                              LucideIcons.search,
+                              size: 18,
+                            ),
                             isDense: true,
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
                           ),
-                          onChanged: (v) => setSheetState(() => searchQuery = v),
+                          onChanged: (v) =>
+                              setSheetState(() => searchQuery = v),
                         ),
                         const SizedBox(height: 8),
                         Row(
                           children: [
                             FilterChip(
-                              label: const Text('All Staff', style: TextStyle(fontSize: 11)),
+                              label: const Text(
+                                'All Staff',
+                                style: TextStyle(fontSize: 11),
+                              ),
                               selected: selectedRoleFilter == 'all',
-                              onSelected: (_) => setSheetState(() => selectedRoleFilter = 'all'),
+                              onSelected: (_) => setSheetState(
+                                () => selectedRoleFilter = 'all',
+                              ),
                             ),
                             const SizedBox(width: 6),
                             FilterChip(
-                              label: const Text('Nurses', style: TextStyle(fontSize: 11)),
+                              label: const Text(
+                                'Nurses',
+                                style: TextStyle(fontSize: 11),
+                              ),
                               selected: selectedRoleFilter == 'nurse',
-                              onSelected: (_) => setSheetState(() => selectedRoleFilter = 'nurse'),
+                              onSelected: (_) => setSheetState(
+                                () => selectedRoleFilter = 'nurse',
+                              ),
                             ),
                             const SizedBox(width: 6),
                             FilterChip(
-                              label: const Text('Doctors / Clinicians', style: TextStyle(fontSize: 11)),
+                              label: const Text(
+                                'Doctors / Clinicians',
+                                style: TextStyle(fontSize: 11),
+                              ),
                               selected: selectedRoleFilter == 'doctor',
-                              onSelected: (_) => setSheetState(() => selectedRoleFilter = 'doctor'),
+                              onSelected: (_) => setSheetState(
+                                () => selectedRoleFilter = 'doctor',
+                              ),
                             ),
                           ],
                         ),
@@ -318,30 +356,47 @@ class _VitalsFormViewState extends State<VitalsFormView> {
                         ? Center(
                             child: Text(
                               'No matching staff found',
-                              style: TextStyle(color: isDark ? Colors.grey[400] : Colors.grey[600]),
+                              style: TextStyle(
+                                color: isDark
+                                    ? Colors.grey[400]
+                                    : Colors.grey[600],
+                              ),
                             ),
                           )
                         : ListView.separated(
                             itemCount: filtered.length,
-                            separatorBuilder: (_, __) => const Divider(height: 1),
+                            separatorBuilder: (_, __) =>
+                                const Divider(height: 1),
                             itemBuilder: (context, i) {
                               final u = filtered[i];
                               return ListTile(
                                 leading: CircleAvatar(
-                                  backgroundColor: const Color(0xFF0D9488).withValues(alpha: 0.15),
+                                  backgroundColor: const Color(
+                                    0xFF0D9488,
+                                  ).withValues(alpha: 0.15),
                                   child: Icon(
-                                    u.isDoctor ? LucideIcons.stethoscope : LucideIcons.userCheck,
+                                    u.isDoctor
+                                        ? LucideIcons.stethoscope
+                                        : LucideIcons.userCheck,
                                     size: 18,
                                     color: const Color(0xFF0D9488),
                                   ),
                                 ),
                                 title: Text(
                                   u.displayName,
-                                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 14,
+                                  ),
                                 ),
                                 subtitle: Text(
                                   '${authCtrl.getRoleDisplayName(u.role)} • ${u.email}',
-                                  style: TextStyle(fontSize: 11, color: isDark ? Colors.grey[400] : Colors.grey[600]),
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: isDark
+                                        ? Colors.grey[400]
+                                        : Colors.grey[600],
+                                  ),
                                 ),
                                 onTap: () => Navigator.of(context).pop(u),
                               );
@@ -468,7 +523,9 @@ class _VitalsFormViewState extends State<VitalsFormView> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Obx(() {
-                            final vitals = PatientScope.of(context).selectedEncounterVitals;
+                            final vitals = PatientScope.of(
+                              context,
+                            ).selectedEncounterVitals;
                             if (vitals.isEmpty) return const SizedBox.shrink();
                             return Column(
                               children: [
@@ -486,7 +543,8 @@ class _VitalsFormViewState extends State<VitalsFormView> {
                                     ),
                                   ),
                                   child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
                                       Row(
                                         children: [
@@ -545,7 +603,9 @@ class _VitalsFormViewState extends State<VitalsFormView> {
                   vitalsCard,
                   const SizedBox(height: 20),
                   Obx(() {
-                    final vitals = PatientScope.of(context).selectedEncounterVitals;
+                    final vitals = PatientScope.of(
+                      context,
+                    ).selectedEncounterVitals;
                     if (vitals.isEmpty) return const SizedBox.shrink();
                     return Column(
                       children: [
@@ -625,11 +685,15 @@ class _VitalsFormViewState extends State<VitalsFormView> {
 
             final bannerColor = existingVital == null
                 ? const Color(0xFF10B981)
-                : (isHistoric ? const Color(0xFF8B5CF6) : const Color(0xFFF59E0B));
+                : (isHistoric
+                      ? const Color(0xFF8B5CF6)
+                      : const Color(0xFFF59E0B));
 
             final bannerText = existingVital == null
                 ? 'NEW VITAL RECORD'
-                : (isHistoric ? 'EDITING HISTORIC ENTRY' : 'EDITING LATEST VITAL');
+                : (isHistoric
+                      ? 'EDITING HISTORIC ENTRY'
+                      : 'EDITING LATEST VITAL');
 
             final bannerDescription = existingVital == null
                 ? 'Creating a new vital signs entry for this encounter.'
@@ -755,24 +819,44 @@ class _VitalsFormViewState extends State<VitalsFormView> {
           // Dual Author Card: Measured By (Clinician / Nurse) & Created By (Session User)
           Builder(
             builder: (context) {
-              final authCtrl = Get.isRegistered<AuthController>() ? Get.find<AuthController>() : null;
+              final authCtrl = Get.isRegistered<AuthController>()
+                  ? Get.find<AuthController>()
+                  : null;
               final currentUserId = authCtrl?.user.value?.uid;
-              final currentUserName = authCtrl?.user.value?.name ?? 'Authenticated Staff';
+              final currentUserName =
+                  authCtrl?.user.value?.name ?? 'Authenticated Staff';
               final recorderId = selectedRecorderId ?? currentUserId;
-              final recorderProfile = recorderId != null ? authCtrl?.userById(recorderId) : authCtrl?.user.value;
-              final takenByName = authCtrl?.getUserName(recorderId, fallback: recorderProfile?.name ?? 'Staff') ?? 'Staff';
-              final takenByRole = recorderProfile?.role.displayName ?? (authCtrl?.user.value?.role.displayName ?? 'Clinical Staff');
+              final recorderProfile = recorderId != null
+                  ? authCtrl?.userById(recorderId)
+                  : authCtrl?.user.value;
+              final takenByName =
+                  authCtrl?.getUserName(
+                    recorderId,
+                    fallback: recorderProfile?.name ?? 'Staff',
+                  ) ??
+                  'Staff';
+              final takenByRole =
+                  recorderProfile?.role.displayName ??
+                  (authCtrl?.user.value?.role.displayName ?? 'Clinical Staff');
               final creatorName = existingVital?.createdBy != null
-                  ? (authCtrl?.getUserName(existingVital!.createdBy) ?? existingVital!.createdBy!)
+                  ? (authCtrl?.getUserName(existingVital!.createdBy) ??
+                        existingVital!.createdBy!)
                   : currentUserName;
 
               return Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
                 decoration: BoxDecoration(
-                  color: isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
+                  color: isDark
+                      ? const Color(0xFF1E293B)
+                      : const Color(0xFFF1F5F9),
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(
-                    color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                    color: isDark
+                        ? const Color(0xFF334155)
+                        : const Color(0xFFE2E8F0),
                   ),
                 ),
                 child: Column(
@@ -782,11 +866,15 @@ class _VitalsFormViewState extends State<VitalsFormView> {
                         Container(
                           padding: const EdgeInsets.all(8),
                           decoration: BoxDecoration(
-                            color: const Color(0xFF0D9488).withValues(alpha: 0.12),
+                            color: const Color(
+                              0xFF0D9488,
+                            ).withValues(alpha: 0.12),
                             shape: BoxShape.circle,
                           ),
                           child: Icon(
-                            recorderProfile?.isDoctor == true ? LucideIcons.stethoscope : LucideIcons.userCheck,
+                            recorderProfile?.isDoctor == true
+                                ? LucideIcons.stethoscope
+                                : LucideIcons.userCheck,
                             size: 18,
                             color: const Color(0xFF0D9488),
                           ),
@@ -801,7 +889,9 @@ class _VitalsFormViewState extends State<VitalsFormView> {
                                 style: TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w600,
-                                  color: isDark ? Colors.grey[400] : const Color(0xFF64748B),
+                                  color: isDark
+                                      ? Colors.grey[400]
+                                      : const Color(0xFF64748B),
                                 ),
                               ),
                               const SizedBox(height: 2),
@@ -815,13 +905,20 @@ class _VitalsFormViewState extends State<VitalsFormView> {
                                     style: TextStyle(
                                       fontSize: 13,
                                       fontWeight: FontWeight.bold,
-                                      color: isDark ? Colors.white : const Color(0xFF0F172A),
+                                      color: isDark
+                                          ? Colors.white
+                                          : const Color(0xFF0F172A),
                                     ),
                                   ),
                                   Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 7,
+                                      vertical: 2,
+                                    ),
                                     decoration: BoxDecoration(
-                                      color: const Color(0xFF0D9488).withValues(alpha: 0.15),
+                                      color: const Color(
+                                        0xFF0D9488,
+                                      ).withValues(alpha: 0.15),
                                       borderRadius: BorderRadius.circular(4),
                                     ),
                                     child: Text(
@@ -842,12 +939,23 @@ class _VitalsFormViewState extends State<VitalsFormView> {
                           style: TextButton.styleFrom(
                             foregroundColor: const Color(0xFF0D9488),
                             visualDensity: VisualDensity.compact,
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
                           ),
                           icon: const Icon(LucideIcons.users, size: 14),
-                          label: const Text('Change Staff', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                          label: const Text(
+                            'Change Staff',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
                           onPressed: () async {
-                            final picked = await _showStaffSelectionSheet(context);
+                            final picked = await _showStaffSelectionSheet(
+                              context,
+                            );
                             if (picked != null) {
                               setState(() {
                                 selectedRecorderId = picked.uid;
@@ -866,14 +974,18 @@ class _VitalsFormViewState extends State<VitalsFormView> {
                         Icon(
                           LucideIcons.shieldCheck,
                           size: 14,
-                          color: isDark ? Colors.grey[400] : const Color(0xFF64748B),
+                          color: isDark
+                              ? Colors.grey[400]
+                              : const Color(0xFF64748B),
                         ),
                         const SizedBox(width: 6),
                         Text(
                           'Entry Created By: ',
                           style: TextStyle(
                             fontSize: 11,
-                            color: isDark ? Colors.grey[400] : const Color(0xFF64748B),
+                            color: isDark
+                                ? Colors.grey[400]
+                                : const Color(0xFF64748B),
                           ),
                         ),
                         Text(
@@ -881,7 +993,9 @@ class _VitalsFormViewState extends State<VitalsFormView> {
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w600,
-                            color: isDark ? Colors.grey[200] : const Color(0xFF334155),
+                            color: isDark
+                                ? Colors.grey[200]
+                                : const Color(0xFF334155),
                           ),
                         ),
                       ],
@@ -1644,8 +1758,9 @@ class _VitalsFormViewState extends State<VitalsFormView> {
     bool isWideScreen,
   ) {
     // Sort vitals by timestamp descending (newer first)
-    final sortedVitals = List<VitalEntry>.from(PatientScope.of(context).selectedEncounterVitals)
-      ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+    final sortedVitals = List<VitalEntry>.from(
+      PatientScope.of(context).selectedEncounterVitals,
+    )..sort((a, b) => b.timestamp.compareTo(a.timestamp));
 
     return Container(
       decoration: BoxDecoration(
@@ -1882,7 +1997,11 @@ class _VitalsFormViewState extends State<VitalsFormView> {
                       ),
                       DataCell(
                         Text(
-                          v.createdBy != null ? Get.find<AuthController>().getUserName(v.createdBy) : '--',
+                          v.createdBy != null
+                              ? Get.find<AuthController>().getUserName(
+                                  v.createdBy,
+                                )
+                              : '--',
                           style: const TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w500,
@@ -2075,7 +2194,9 @@ class _VitalsFormViewState extends State<VitalsFormView> {
     setState(() => _isSaving = true);
     try {
       final patientCtrl = Get.find<PatientController>();
-      final authCtrl = Get.isRegistered<AuthController>() ? Get.find<AuthController>() : null;
+      final authCtrl = Get.isRegistered<AuthController>()
+          ? Get.find<AuthController>()
+          : null;
       final currentUserId = authCtrl?.user.value?.uid;
 
       final newEntry = VitalEntry(
@@ -2108,9 +2229,9 @@ class _VitalsFormViewState extends State<VitalsFormView> {
 
       // Saved: the chart no longer holds unsaved work.
       if (mounted) {
-        PatientScope.sessionOrFocused(context)
-            .drafts
-            .discard('vitals:${encounter.id}');
+        PatientScope.sessionOrFocused(
+          context,
+        ).drafts.discard('vitals:${encounter.id}');
       }
 
       if (mounted) {

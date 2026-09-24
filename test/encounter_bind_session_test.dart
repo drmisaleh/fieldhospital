@@ -12,6 +12,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_entry.dart';
+import 'package:icrc_fieldhospital/data/models/vital_entry.dart';
 import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_session_controller.dart';
@@ -41,6 +42,15 @@ void main() {
     repo = PatientRepository(db);
     Get.put<PatientRepository>(repo);
     await db.addClinicalEntry(note('n1', 'enc-a', 'p1'));
+    await db.addVitalEntry(
+      VitalEntry(
+        id: 'v1',
+        patientId: 'p1',
+        encounterId: 'enc-a',
+        timestamp: DateTime(2026, 9, 24, 10),
+        heartRate: 84,
+      ),
+    );
   });
 
   tearDown(Get.reset);
@@ -104,5 +114,56 @@ void main() {
     await settle();
 
     expect(session.selectedEncounterClinicalEntries.length, first);
+  });
+
+  group('vitals bind the same way notes do', () {
+    // Vitals and fluid records go through the same guard and the same
+    // sessionOrFocused resolution, so they were empty under exactly the same
+    // conditions — it was only noticed on notes.
+    test('the session the tab reads receives the vitals', () async {
+      final focused = sessionFor('focused');
+      final real = sessionFor('p1');
+      addTearDown(() {
+        focused.onClose();
+        real.onClose();
+      });
+
+      // The first bind lands on the focused chart, before the scope exists.
+      focused.bindEncounterVitals('enc-a');
+      await settle();
+
+      // The scope arrives and the chart binds again into its own session.
+      real.bindEncounterVitals('enc-a');
+      await settle();
+
+      expect(real.selectedEncounterVitals, isNotEmpty);
+    });
+
+    test('an empty encounter binds without error', () async {
+      final session = sessionFor('p1');
+      addTearDown(session.onClose);
+
+      session.bindEncounterVitals('enc-none');
+      session.bindEncounterFluidRecords('enc-none');
+      await settle();
+
+      expect(session.selectedEncounterVitals, isEmpty);
+      expect(session.selectedEncounterFluidRecords, isEmpty);
+    });
+
+    test('each kind tracks its own encounter independently', () async {
+      final session = sessionFor('p1');
+      addTearDown(session.onClose);
+
+      session.bindEncounterClinicalEntries('enc-a');
+      session.bindEncounterVitals('enc-a');
+      await settle();
+
+      // Rebinding one kind elsewhere must not disturb another.
+      session.bindEncounterVitals('enc-b');
+      await settle();
+
+      expect(session.selectedEncounterClinicalEntries, isNotEmpty);
+    });
   });
 }

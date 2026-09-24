@@ -117,10 +117,8 @@ class _ErEncounterViewState extends State<ErEncounterView> {
       _plansStream = db.getPlansForEncounterStream(targetId);
       _actionsStream = db.getActionsForEncounterStream(targetId);
 
-      PatientScope.sessionOrFocused(context).bindEncounterVitals(targetId);
-      PatientScope.sessionOrFocused(
-        context,
-      ).bindEncounterClinicalEntries(targetId);
+      session.bindEncounterVitals(targetId);
+      session.bindEncounterClinicalEntries(targetId);
 
       final dashCtrl = Get.isRegistered<DashboardController>()
           ? Get.find<DashboardController>()
