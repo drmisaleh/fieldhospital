@@ -294,8 +294,11 @@ class AuthController extends GetxController {
 
   void _scheduleFeedRetry() {
     if (_feedRetryTimer != null) return;
-    final delay = _feedRetryDelays[
-        _feedRetryAttempt.clamp(0, _feedRetryDelays.length - 1)];
+    final delay =
+        _feedRetryDelays[_feedRetryAttempt.clamp(
+          0,
+          _feedRetryDelays.length - 1,
+        )];
     _feedRetryAttempt++;
     _feedRetryTimer = Timer(delay, () {
       _feedRetryTimer = null;
@@ -368,12 +371,36 @@ class AuthController extends GetxController {
     if (currentUserVal != null && currentUserVal.uid == clean) {
       return currentUserVal.name;
     }
+    // Only a uuid can be a profile id. `profiles.id` references auth.users,
+    // so anything else here is already a display name — most callers pass a
+    // `createdBy` that may hold either.
+    //
+    // Looking a name up asked the server for `id = eq.Clinician`, which is a
+    // uuid syntax error rather than an empty result. A failed request is
+    // deliberately not recorded as unknown, because a failure says nothing
+    // about whether the profile exists — so the next rebuild asked again, and
+    // a screen showing one name-shaped author re-queried for as long as it
+    // stayed open.
+    if (!_looksLikeUuid(clean)) return clean;
+
     // Fire and forget: this is called from build and has to answer now. The
     // cache is reactive, so whatever the lookup finds repaints the name in
     // place of the id returned here.
     unawaited(_resolveUserOnMiss(clean));
     return clean;
   }
+
+  /// Whether [value] could be a profile id at all.
+  ///
+  /// Accepts the hyphenated form Postgres returns. Deliberately shape-only:
+  /// this is not validating a uuid, only refusing to send the server
+  /// something that cannot be one.
+  static final RegExp _uuidShape = RegExp(
+    r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-'
+    r'[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+  );
+
+  static bool _looksLikeUuid(String value) => _uuidShape.hasMatch(value);
 
   /// Returns the full cached [UserProfile] for [uid], or null if unknown.
   UserProfile? userById(String? uid) {
@@ -383,7 +410,9 @@ class AuthController extends GetxController {
 
   /// Registered staff with the given dynamic [role], sourced from cache.
   List<UserProfile> usersByRole(String role) =>
-      userCache.values.where((u) => u.role.toLowerCase() == role.toLowerCase()).toList()
+      userCache.values
+          .where((u) => u.role.toLowerCase() == role.toLowerCase())
+          .toList()
         ..sort((a, b) => a.name.compareTo(b.name));
 
   /// Whether a previous "no such profile" answer still stands for [uid].
@@ -460,11 +489,7 @@ class AuthController extends GetxController {
       }
     }
 
-    AppToast.show(
-      title: title,
-      message: message,
-      type: resolvedType,
-    );
+    AppToast.show(title: title, message: message, type: resolvedType);
   }
 
   Future<void> login(String email, String password) async {
