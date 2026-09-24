@@ -23,6 +23,19 @@ class DotTriggerMatch {
   int get length => end - start;
 }
 
+/// Which fields should use this
+/// -----------------------------
+/// Narrative ones: prose a clinician composes and another reads back — a SOAP
+/// section, an HPI, an impression, an operative note. Those are worth styling
+/// as they are typed.
+///
+/// Not the short structured fields, which are most of them. Of the multi-line
+/// inputs in this app, 84 are two lines and 25 are three: a reason for
+/// retraction, a comment on a dose, a justification. Markdown in a two-line
+/// reason is noise, and a stray asterisk styling itself there is worse than
+/// noise. The test is not how long the field is but whether anyone writes
+/// prose in it.
+///
 /// A specialized [TextEditingController] for clinical documentation.
 ///
 /// Features:

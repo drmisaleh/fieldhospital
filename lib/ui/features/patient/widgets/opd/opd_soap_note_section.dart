@@ -9,6 +9,7 @@ import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/diagnosis_form_dialog.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import '../smart_tools/smart_text_editing_controller.dart';
 
 /// OPD SOAP Note Section: Single-page linear documentation capturing
 /// Subjective, Objective, Assessment, and Plan for outpatient visits.
@@ -41,10 +42,14 @@ class _OpdSoapNoteSectionState extends State<OpdSoapNoteSection> {
   @override
   void initState() {
     super.initState();
-    _subjectiveCtrl = TextEditingController();
-    _objectiveCtrl = TextEditingController();
-    _assessmentCtrl = TextEditingController();
-    _planCtrl = TextEditingController();
+    // SOAP is the narrative this whole markdown effort exists for, so these
+    // four get styled as they are typed like the composer's sections do.
+    // SmartTextEditingController is a TextEditingController, so nothing else
+    // in this form has to know.
+    _subjectiveCtrl = SmartTextEditingController();
+    _objectiveCtrl = SmartTextEditingController();
+    _assessmentCtrl = SmartTextEditingController();
+    _planCtrl = SmartTextEditingController();
   }
 
   @override
@@ -63,7 +68,10 @@ class _OpdSoapNoteSectionState extends State<OpdSoapNoteSection> {
     final p = _planCtrl.text.trim();
 
     if (s.isEmpty && o.isEmpty && a.isEmpty && p.isEmpty) {
-      AppToast.snackbar('Nothing to Save', 'Please enter consultation notes before saving');
+      AppToast.snackbar(
+        'Nothing to Save',
+        'Please enter consultation notes before saving',
+      );
       return;
     }
 
@@ -72,7 +80,8 @@ class _OpdSoapNoteSectionState extends State<OpdSoapNoteSection> {
       final authCtrl = Get.find<AuthController>();
       final patientCtrl = Get.find<PatientController>();
 
-      final fullNote = '''
+      final fullNote =
+          '''
 [SUBJECTIVE]
 ${s.isNotEmpty ? s : 'Not recorded'}
 
@@ -93,7 +102,10 @@ ${p.isNotEmpty ? p : 'Not recorded'}
         type: ClinicalEntryType.genericNote,
         authorId: authCtrl.user.value?.uid ?? 'clinic_doctor',
         authorName: authCtrl.user.value?.name ?? 'Consulting Doctor',
-        authorRole: authCtrl.user.value?.roleDisplayName ?? authCtrl.user.value?.role ?? 'Clinician',
+        authorRole:
+            authCtrl.user.value?.roleDisplayName ??
+            authCtrl.user.value?.role ??
+            'Clinician',
         createdAt: DateTime.now(),
         genericNote: GenericNoteData(
           title: s.isNotEmpty ? 'OPD SOAP: $s' : 'OPD Consultation Note',
@@ -113,7 +125,12 @@ ${p.isNotEmpty ? p : 'Not recorded'}
       }
     } catch (e) {
       if (mounted) {
-        AppToast.snackbar('Error Saving', 'Could not record SOAP note: $e', backgroundColor: Colors.red, colorText: Colors.white);
+        AppToast.snackbar(
+          'Error Saving',
+          'Could not record SOAP note: $e',
+          backgroundColor: Colors.red,
+          colorText: Colors.white,
+        );
       }
     } finally {
       if (mounted) setState(() => _isSaving = false);
@@ -144,11 +161,18 @@ ${p.isNotEmpty ? p : 'Not recorded'}
               children: [
                 const Row(
                   children: [
-                    Icon(LucideIcons.fileSpreadsheet, size: 18, color: Color(0xFF2563EB)),
+                    Icon(
+                      LucideIcons.fileSpreadsheet,
+                      size: 18,
+                      color: Color(0xFF2563EB),
+                    ),
                     SizedBox(width: 8),
                     Text(
                       'Structured SOAP Consultation',
-                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ],
                 ),
@@ -159,14 +183,20 @@ ${p.isNotEmpty ? p : 'Not recorded'}
                         ? const SizedBox(
                             width: 14,
                             height: 14,
-                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
                           )
                         : const Icon(LucideIcons.save, size: 14),
                     label: const Text('Save Note'),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFF2563EB),
                       foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
                       textStyle: const TextStyle(fontSize: 12),
                     ),
                   ),
@@ -178,7 +208,8 @@ ${p.isNotEmpty ? p : 'Not recorded'}
             _buildSoapField(
               letter: 'S',
               title: 'Subjective (Reason for Visit & History)',
-              hintText: 'Presenting symptoms, duration, history of presenting illness, functional complaint...',
+              hintText:
+                  'Presenting symptoms, duration, history of presenting illness, functional complaint...',
               controller: _subjectiveCtrl,
               badgeColor: const Color(0xFF2563EB),
               lines: 2,
@@ -189,7 +220,8 @@ ${p.isNotEmpty ? p : 'Not recorded'}
             _buildSoapField(
               letter: 'O',
               title: 'Objective (Physical Examination & Vital Review)',
-              hintText: 'Clinical examination observations, palpation, auscultation, wound inspection...',
+              hintText:
+                  'Clinical examination observations, palpation, auscultation, wound inspection...',
               controller: _objectiveCtrl,
               badgeColor: const Color(0xFF10B981),
               lines: 2,
@@ -209,7 +241,10 @@ ${p.isNotEmpty ? p : 'Not recorded'}
                         const SizedBox(width: 8),
                         const Text(
                           'Assessment & Working Diagnosis',
-                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
                       ],
                     ),
@@ -224,7 +259,10 @@ ${p.isNotEmpty ? p : 'Not recorded'}
                         },
                         icon: const Icon(LucideIcons.plus, size: 13),
                         label: const Text('Add ICD Diagnosis'),
-                        style: TextButton.styleFrom(visualDensity: VisualDensity.compact, textStyle: const TextStyle(fontSize: 11)),
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          textStyle: const TextStyle(fontSize: 11),
+                        ),
                       ),
                   ],
                 ),
@@ -235,8 +273,15 @@ ${p.isNotEmpty ? p : 'Not recorded'}
                     runSpacing: 4,
                     children: widget.diagnoses.map((d) {
                       return Chip(
-                        avatar: const Icon(LucideIcons.activity, size: 12, color: Color(0xFFEA580C)),
-                        label: Text('${d.diagnosisName} (${d.icd10Code ?? "ICD"})', style: const TextStyle(fontSize: 11)),
+                        avatar: const Icon(
+                          LucideIcons.activity,
+                          size: 12,
+                          color: Color(0xFFEA580C),
+                        ),
+                        label: Text(
+                          '${d.diagnosisName} (${d.icd10Code ?? "ICD"})',
+                          style: const TextStyle(fontSize: 11),
+                        ),
                         visualDensity: VisualDensity.compact,
                       );
                     }).toList(),
@@ -248,7 +293,8 @@ ${p.isNotEmpty ? p : 'Not recorded'}
                   enabled: widget.canEdit,
                   style: const TextStyle(fontSize: 13),
                   decoration: const InputDecoration(
-                    hintText: 'Clinical impression, differential diagnoses, progression since last visit...',
+                    hintText:
+                        'Clinical impression, differential diagnoses, progression since last visit...',
                     border: OutlineInputBorder(),
                     isDense: true,
                     contentPadding: EdgeInsets.all(10),
@@ -262,7 +308,8 @@ ${p.isNotEmpty ? p : 'Not recorded'}
             _buildSoapField(
               letter: 'P',
               title: 'Plan (Management, Counseling & Instructions)',
-              hintText: 'Treatment rationale, medication instructions, lifestyle advice, when to return immediately...',
+              hintText:
+                  'Treatment rationale, medication instructions, lifestyle advice, when to return immediately...',
               controller: _planCtrl,
               badgeColor: const Color(0xFF7C3AED),
               lines: 2,
@@ -288,7 +335,10 @@ ${p.isNotEmpty ? p : 'Not recorded'}
           children: [
             _buildBadge(letter, badgeColor),
             const SizedBox(width: 8),
-            Text(title, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+            Text(
+              title,
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+            ),
           ],
         ),
         const SizedBox(height: 6),
