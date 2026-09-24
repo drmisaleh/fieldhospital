@@ -4,6 +4,7 @@ import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../data/models/app_permissions.dart';
+import '../../../../data/models/clinical_entry.dart';
 import '../../../../data/models/clinical_note_type.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
@@ -332,6 +333,26 @@ class NoteTypeDialog extends StatefulWidget {
   State<NoteTypeDialog> createState() => _NoteTypeDialogState();
 }
 
+/// One row of the sections editor. The key is fixed once a saved template
+/// holds it; a row added in this dialog derives its key from its title on
+/// save, so an administrator retitling a new section before saving does
+/// not end up with a key that no longer matches.
+class _SectionRow {
+  String? key;
+  final bool lockedKey;
+  final TextEditingController title;
+  final TextEditingController hint;
+
+  _SectionRow({this.key, required this.lockedKey, String? title, String? hint})
+    : title = TextEditingController(text: title ?? ''),
+      hint = TextEditingController(text: hint ?? '');
+
+  void dispose() {
+    title.dispose();
+    hint.dispose();
+  }
+}
+
 class _NoteTypeDialogState extends State<NoteTypeDialog> {
   late final TextEditingController _code;
   late final TextEditingController _name;
@@ -341,7 +362,16 @@ class _NoteTypeDialogState extends State<NoteTypeDialog> {
   late String _category;
   late bool _requiresCosign;
   late bool _isSensitive;
+  final List<_SectionRow> _sections = [];
   String? _error;
+
+  /// The built-in shape this type documents through, or null for a type
+  /// the facility added, whose sections are its own.
+  ClinicalEntryType? get _shape {
+    final e = widget.existing;
+    if (e == null || !e.hasBespokeShape) return null;
+    return ClinicalEntryType.fromString(e.code);
+  }
 
   @override
   void initState() {
@@ -358,6 +388,33 @@ class _NoteTypeDialogState extends State<NoteTypeDialog> {
     }
     _requiresCosign = e?.requiresCosign ?? false;
     _isSensitive = e?.isSensitive ?? false;
+
+    final shape = _shape;
+    final initial = e == null
+        ? const <NoteSectionSpec>[]
+        : e.sections.isNotEmpty
+        ? e.sections
+        : shape != null
+        ? NoteSectionSpec.builtInFor(shape)
+        : const <NoteSectionSpec>[];
+    for (final spec in initial) {
+      _sections.add(
+        _SectionRow(
+          key: spec.key,
+          lockedKey: true,
+          title: spec.title,
+          hint: spec.hint,
+        ),
+      );
+    }
+    // A type with no sections of its own documents through the generic
+    // shape, so it starts with that shape's narrative; the administrator
+    // adds the rest.
+    if (_sections.isEmpty) {
+      _sections.add(
+        _SectionRow(key: 'content', lockedKey: true, title: 'Note'),
+      );
+    }
   }
 
   @override
@@ -365,7 +422,87 @@ class _NoteTypeDialogState extends State<NoteTypeDialog> {
     for (final c in [_code, _name, _description, _permission, _sortOrder]) {
       c.dispose();
     }
+    for (final r in _sections) {
+      r.dispose();
+    }
     super.dispose();
+  }
+
+  // ── sections ─────────────────────────────────────────────────────────
+
+  Set<String> get _required =>
+      _shape == null ? const {} : NoteSectionSpec.requiredFor(_shape!);
+
+  /// Shape fields the template currently hides, which may be added back.
+  List<NoteSectionSpec> get _hiddenShapeFields {
+    final shape = _shape;
+    if (shape == null) return const [];
+    final shown = {for (final r in _sections) r.key};
+    return [
+      for (final s in NoteSectionSpec.builtInFor(shape))
+        if (!shown.contains(s.key)) s,
+    ];
+  }
+
+  void _addFreeSection() {
+    setState(() => _sections.add(_SectionRow(lockedKey: false)));
+  }
+
+  void _restoreShapeField(NoteSectionSpec spec) {
+    setState(() {
+      _sections.add(
+        _SectionRow(key: spec.key, lockedKey: true, title: spec.title),
+      );
+    });
+  }
+
+  void _removeSection(int i) {
+    setState(() => _sections.removeAt(i).dispose());
+  }
+
+  void _moveSection(int i, int delta) {
+    final j = i + delta;
+    if (j < 0 || j >= _sections.length) return;
+    setState(() {
+      final row = _sections.removeAt(i);
+      _sections.insert(j, row);
+    });
+  }
+
+  /// The sections as they would be saved, or null with [_error] set.
+  List<NoteSectionSpec>? _collectSections() {
+    final specs = <NoteSectionSpec>[];
+    final taken = <String>{
+      for (final r in _sections)
+        if (r.lockedKey && r.key != null) r.key!,
+    };
+    for (final r in _sections) {
+      final title = r.title.text.trim();
+      if (title.isEmpty) {
+        setState(() => _error = 'Every section needs a title.');
+        return null;
+      }
+      final key = r.lockedKey && r.key != null
+          ? r.key!
+          : NoteSectionSpec.keyFromTitle(title, taken: taken);
+      taken.add(key);
+      final hint = r.hint.text.trim();
+      specs.add(NoteSectionSpec(key, title, hint: hint.isEmpty ? null : hint));
+    }
+    if (specs.isEmpty) {
+      setState(() => _error = 'A note type needs at least one section.');
+      return null;
+    }
+    final missing = _required.difference({for (final s in specs) s.key});
+    if (missing.isNotEmpty) {
+      setState(
+        () => _error =
+            'These sections are written by the note\'s own editors and '
+            'cannot be hidden: ${missing.join(', ')}.',
+      );
+      return null;
+    }
+    return specs;
   }
 
   void _save() {
@@ -388,6 +525,8 @@ class _NoteTypeDialogState extends State<NoteTypeDialog> {
       setState(() => _error = error);
       return;
     }
+    final sections = _collectSections();
+    if (sections == null) return;
     final e = widget.existing;
     final description = _description.text.trim();
     final permission = _permission.text.trim();
@@ -403,8 +542,152 @@ class _NoteTypeDialogState extends State<NoteTypeDialog> {
         allowedPermission: permission.isEmpty ? null : permission,
         active: e?.active ?? true,
         sortOrder: sortOrder!,
+        sections: sections,
         createdAt: e?.createdAt,
         updatedAt: e?.updatedAt,
+      ),
+    );
+  }
+
+  Widget _sectionsEditor(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final shape = _shape;
+    final required = _required;
+    final hidden = _hiddenShapeFields;
+    final muted = isDark ? Colors.white54 : const Color(0xFF64748B);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'Sections',
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.bold,
+            letterSpacing: 0.3,
+            color: muted,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          shape == null
+              ? 'The headings a clinician writes under, in order. A key is '
+                    'made from the title when a section is first saved and '
+                    'then never changes, so retitling moves no text.'
+              : 'Retitle, reorder or hide the fields of this shape. A '
+                    'hidden field still shows on a note that has text under '
+                    'it. Fields marked required are written by the note\'s '
+                    'own editors.',
+          style: TextStyle(fontSize: 11, color: muted),
+        ),
+        const SizedBox(height: 8),
+        for (var i = 0; i < _sections.length; i++)
+          _sectionRow(i, required.contains(_sections[i].key), muted),
+        const SizedBox(height: 4),
+        Row(
+          children: [
+            if (shape == null)
+              TextButton.icon(
+                key: const Key('nt-section-add'),
+                onPressed: _addFreeSection,
+                icon: const Icon(LucideIcons.plus, size: 14),
+                label: const Text('Add section'),
+              )
+            else if (hidden.isNotEmpty)
+              PopupMenuButton<NoteSectionSpec>(
+                key: const Key('nt-section-restore'),
+                tooltip: 'Show a hidden field',
+                onSelected: _restoreShapeField,
+                itemBuilder: (_) => [
+                  for (final s in hidden)
+                    PopupMenuItem(value: s, child: Text(s.title)),
+                ],
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(LucideIcons.eye, size: 14),
+                      SizedBox(width: 6),
+                      Text('Show a hidden field'),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _sectionRow(int i, bool isRequired, Color muted) {
+    final row = _sections[i];
+    return Padding(
+      key: ValueKey(row),
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Column(
+            children: [
+              IconButton(
+                key: Key('nt-section-up-$i'),
+                icon: const Icon(LucideIcons.chevronUp, size: 14),
+                visualDensity: VisualDensity.compact,
+                onPressed: i == 0 ? null : () => _moveSection(i, -1),
+              ),
+              IconButton(
+                key: Key('nt-section-down-$i'),
+                icon: const Icon(LucideIcons.chevronDown, size: 14),
+                visualDensity: VisualDensity.compact,
+                onPressed: i == _sections.length - 1
+                    ? null
+                    : () => _moveSection(i, 1),
+              ),
+            ],
+          ),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextField(
+                  key: Key('nt-section-title-$i'),
+                  controller: row.title,
+                  decoration: InputDecoration(
+                    labelText: 'Title *',
+                    helperText: row.key == null
+                        ? 'Key is made from the title on save'
+                        : isRequired
+                        ? '${row.key} · required'
+                        : row.key,
+                    helperStyle: TextStyle(fontSize: 10, color: muted),
+                    border: const OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                TextField(
+                  key: Key('nt-section-hint-$i'),
+                  controller: row.hint,
+                  decoration: const InputDecoration(
+                    labelText: 'Hint',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (!isRequired)
+            IconButton(
+              key: Key('nt-section-remove-$i'),
+              tooltip: _shape == null ? 'Remove' : 'Hide',
+              icon: const Icon(LucideIcons.x, size: 14),
+              visualDensity: VisualDensity.compact,
+              onPressed: () => _removeSection(i),
+            )
+          else
+            const SizedBox(width: 40),
+        ],
       ),
     );
   }
@@ -533,6 +816,8 @@ class _NoteTypeDialogState extends State<NoteTypeDialog> {
                   isDense: true,
                 ),
               ),
+              const SizedBox(height: 16),
+              _sectionsEditor(context),
               if (_error != null) ...[
                 const SizedBox(height: 12),
                 Text(

@@ -33,6 +33,59 @@ class NoteSectionSpec {
       for (final item in raw) ?fromMap(item),
   ];
 
+  /// A key for a section an administrator titled [title]: lowerCamelCase
+  /// of its words, made unique against [taken] with a numeric suffix.
+  /// "Reason for Transfer" becomes `reasonForTransfer`; an empty or
+  /// symbol-only title becomes `section`.
+  static String keyFromTitle(String title, {Set<String> taken = const {}}) {
+    final words = title
+        .split(RegExp(r'[^A-Za-z0-9]+'))
+        .where((w) => w.isNotEmpty)
+        .toList();
+    var key = words.isEmpty
+        ? 'section'
+        : [
+            words.first.toLowerCase(),
+            for (final w in words.skip(1))
+              w[0].toUpperCase() + w.substring(1).toLowerCase(),
+          ].join();
+    if (RegExp(r'^[0-9]').hasMatch(key)) key = 'section$key';
+    var candidate = key;
+    var n = 2;
+    while (taken.contains(candidate)) {
+      candidate = '$key${n++}';
+    }
+    return candidate;
+  }
+
+  /// The sections of a built-in shape that a template may not hide,
+  /// because something other than the clinician writes into them: the
+  /// chief complaint drives the HPI template and the suggested systems,
+  /// and the HPI, ROS and examination sentences are generated from the
+  /// structured editors. A generic note's narrative is where every
+  /// catalogue-only type documents until it has a shape of its own.
+  static Set<String> requiredFor(ClinicalEntryType type) {
+    switch (type) {
+      case ClinicalEntryType.fullHxEx:
+        return const {
+          'chiefComplaint',
+          'hpi',
+          'rosNarrative',
+          'physicalExamNarrative',
+        };
+      case ClinicalEntryType.initialAssessment:
+        return const {'chiefComplaint'};
+      case ClinicalEntryType.genericNote:
+        return const {'content'};
+      case ClinicalEntryType.diagnosis:
+      case ClinicalEntryType.consultation:
+      case ClinicalEntryType.planOrders:
+      case ClinicalEntryType.clinicalProgress:
+      case ClinicalEntryType.nurseProgress:
+        return const {};
+    }
+  }
+
   /// The sections of a built-in shape, as the app has always shown them:
   /// the string fields of its payload class, in reading order. The
   /// catalogue is seeded from this and, for these eight codes, may only
