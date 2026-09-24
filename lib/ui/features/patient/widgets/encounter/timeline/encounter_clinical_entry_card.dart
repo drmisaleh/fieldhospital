@@ -7,7 +7,6 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../../../data/models/clinical_service.dart';
 import '../../../../../../data/models/patient.dart';
 import '../../../../../../data/models/clinical_entry.dart';
-import '../../../controllers/patient_controller.dart';
 import '../../clinical_entry_form_dialog.dart';
 import '../../clinical_entry_history_dialog.dart';
 import '../../../../../widgets/attachment_section.dart';
@@ -760,7 +759,7 @@ void showEncounterClinicalEntryDetailSheet(
             Flexible(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.all(20),
-                child: _buildEntryCardBodyContent(
+                child: buildClinicalEntryCardBodyContent(
                   context,
                   patient,
                   entry,
@@ -775,7 +774,7 @@ void showEncounterClinicalEntryDetailSheet(
   );
 }
 
-Widget _buildEntryCardBodyContent(
+Widget buildClinicalEntryCardBodyContent(
   BuildContext context,
   Patient patient,
   ClinicalEntry entry,
@@ -1016,7 +1015,6 @@ Widget _buildEntryCardBodyContent(
             ),
             const SizedBox(height: 6),
             ...data.linkedDiagnosisIds.map((diagId) {
-              final patientCtrl = Get.find<PatientController>();
               final dxEntry = PatientScope.sessionOrFocused(context).selectedEncounterClinicalEntries
                   .firstWhereOrNull((e) => e.id == diagId);
               final dx = dxEntry?.diagnosis;

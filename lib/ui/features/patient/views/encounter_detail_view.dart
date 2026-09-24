@@ -38,6 +38,7 @@ import '../widgets/encounter/encounter_detail_shared.dart';
 import '../widgets/encounter/encounter_hero_header.dart';
 import '../widgets/encounter/encounter_timeline_events.dart';
 import '../widgets/encounter/timeline/encounter_timeline_tab.dart';
+import '../widgets/encounter/notes/encounter_notes_tab.dart';
 import '../widgets/encounter/overview/encounter_overview_tab.dart';
 import '../widgets/encounter/disposition/encounter_disposition_tab.dart';
 
@@ -191,10 +192,10 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
   /// go, so a tab's position is looked up here rather than taken from its
   /// enum index.
   ///
-  /// The invariant every reader depends on: the fixed six come first, and
+  /// The invariant every reader depends on: the fixed seven come first, and
   /// every conditional tab after them. Break it and the enum index and the
   /// screen index stop agreeing, which is why nothing may use the former.
-  List<EncounterTab> _visibleTabs = EncounterTab.values.take(6).toList();
+  List<EncounterTab> _visibleTabs = EncounterTab.values.take(7).toList();
   bool? _userMciModeOverride;
 
   /// Writes the tab the clinician picked into the location.
@@ -517,7 +518,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                     ]);
                   } else {
                     _ensureTabController([
-                      ...EncounterTab.values.take(6),
+                      ...EncounterTab.values.take(7),
                       if (hasDispositionAction) EncounterTab.disposition,
                       ...moduleTabs,
                     ]);
@@ -783,6 +784,10 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                                       text: 'Timeline',
                                     ),
                                     const Tab(
+                                      icon: Icon(LucideIcons.fileText, size: 18),
+                                      text: 'Notes',
+                                    ),
+                                    const Tab(
                                       icon: Icon(LucideIcons.chartLine, size: 18),
                                       text: 'Charts',
                                     ),
@@ -873,6 +878,26 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                                       patient: activePatient,
                                       encounter: encounter,
                                       events: timelineEvents,
+                                      canEdit: canEdit,
+                                      patientCtrl: patientCtrl,
+                                      authCtrl: authCtrl,
+                                      onGoToTab: _goToTab,
+                                    ),
+                                  ),
+                                ),
+                              ),
+
+                              // TAB 2: NOTES TAB (DEDICATED DOCUMENTATION WORKSPACE)
+                              Padding(
+                                padding: const EdgeInsets.all(16),
+                                child: Center(
+                                  child: ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                      maxWidth: 1400,
+                                    ),
+                                    child: EncounterNotesTab(
+                                      patient: activePatient,
+                                      encounter: encounter,
                                       canEdit: canEdit,
                                       patientCtrl: patientCtrl,
                                       authCtrl: authCtrl,

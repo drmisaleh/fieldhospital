@@ -57,7 +57,8 @@ ClinicalService _encounter({
     );
 
 /// The chart's tab list, computed the way EncounterDetailView computes it:
-/// the fixed six, then Disposition when there is one, then one tab per module
+/// The tabs an encounter chart builds for a given set of modules:
+/// the fixed seven, then Disposition when there is one, then one tab per module
 /// that brings a page. Kept here so the arithmetic is testable without
 /// building the view.
 List<EncounterTab> _visibleTabs(
@@ -65,7 +66,7 @@ List<EncounterTab> _visibleTabs(
   bool hasDisposition = false,
 }) =>
     [
-      ...EncounterTab.values.take(6),
+      ...EncounterTab.values.take(7),
       if (hasDisposition) EncounterTab.disposition,
       for (final m in modules)
         if (m.definition.tab != null) m.definition.tab!,
@@ -75,10 +76,11 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('Which tabs a chart shows', () {
-    test('a general chart shows the fixed six and nothing else', () {
+    test('a general chart shows the fixed seven and nothing else', () {
       expect(_visibleTabs(const []), [
         EncounterTab.overview,
         EncounterTab.timeline,
+        EncounterTab.notes,
         EncounterTab.charts,
         EncounterTab.medications,
         EncounterTab.diagnoses,
@@ -86,36 +88,36 @@ void main() {
       ]);
     });
 
-    test('a module tab is injected after the fixed six', () {
+    test('a module tab is injected after the fixed seven', () {
       final tabs = _visibleTabs(const [ClinicalModule.stomaClosure]);
-      expect(tabs.length, 7);
+      expect(tabs.length, 8);
       expect(tabs.last, EncounterTab.stoma);
-      expect(tabs.take(6), EncounterTab.values.take(6),
-          reason: 'the first six must never move, or every jump misroutes');
+      expect(tabs.take(7), EncounterTab.values.take(7),
+          reason: 'the first seven must never move, or every jump misroutes');
     });
 
     test('module tabs come after disposition, not before it', () {
       final tabs = _visibleTabs(const [ClinicalModule.maternity],
           hasDisposition: true);
-      expect(tabs[6], EncounterTab.disposition);
-      expect(tabs[7], EncounterTab.maternity);
+      expect(tabs[7], EncounterTab.disposition);
+      expect(tabs[8], EncounterTab.maternity);
     });
 
     test('detaching a module takes its tab off the chart', () {
-      expect(_visibleTabs(const [ClinicalModule.stumpRevision]).length, 7);
-      expect(_visibleTabs(const []).length, 6);
+      expect(_visibleTabs(const [ClinicalModule.stumpRevision]).length, 8);
+      expect(_visibleTabs(const []).length, 7);
     });
 
     test('pediatrics and trauma add their tabs now that their pages are implemented', () {
       final tabs = _visibleTabs(const [ClinicalModule.pediatrics, ClinicalModule.trauma]);
-      expect(tabs, hasLength(8));
+      expect(tabs, hasLength(9));
       expect(tabs.contains(EncounterTab.pediatrics), isTrue);
       expect(tabs.contains(EncounterTab.trauma), isTrue);
     });
 
     test('burns adds one, now that it has a page', () {
       final tabs = _visibleTabs(const [ClinicalModule.burns]);
-      expect(tabs.length, 7);
+      expect(tabs.length, 8);
       expect(tabs.last, EncounterTab.burns);
     });
 
@@ -131,8 +133,8 @@ void main() {
     test('a tab is found by its position, never by its enum index', () {
       final tabs = _visibleTabs(const [ClinicalModule.maternity],
           hasDisposition: false);
-      expect(tabs.indexOf(EncounterTab.maternity), 6);
-      expect(EncounterTab.maternity.index, isNot(6),
+      expect(tabs.indexOf(EncounterTab.maternity), 7);
+      expect(EncounterTab.maternity.index, isNot(7),
           reason: 'this gap is exactly why _goToTab looks the position up');
     });
   });

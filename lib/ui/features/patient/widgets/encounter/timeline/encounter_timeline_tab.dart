@@ -3,15 +3,14 @@ import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../../../../app/routes/app_links.dart';
 import '../../../../../../data/models/clinical_service.dart';
 import '../../../../../../data/models/patient.dart';
 import '../../../../../../data/models/app_permissions.dart';
 import '../../../../../../data/models/clinical_action_models.dart';
-import '../../../../../../data/models/clinical_entry.dart';
 import '../../../../auth/controllers/auth_controller.dart';
 import '../../../../workspace/widgets/patient_scope.dart';
 import '../../generate_document_dialog.dart';
-import '../../clinical_entry_form_dialog.dart';
 import '../../../controllers/patient_controller.dart';
 import '../../../models/encounter_timeline_models.dart';
 import '../encounter_detail_shared.dart';
@@ -19,7 +18,6 @@ import '../encounter_order_dialogs.dart';
 import 'encounter_clinical_entry_card.dart';
 import 'encounter_order_timeline_cards.dart';
 import 'encounter_surgical_card.dart';
-import '../../clinical_note_composer_sheet.dart';
 
 /// The whole encounter in one chronological column: notes, orders, results,
 /// drugs given, vitals taken.
@@ -34,6 +32,7 @@ class EncounterTimelineTab extends StatefulWidget {
   final bool canEdit;
   final PatientController patientCtrl;
   final AuthController authCtrl;
+  final void Function(EncounterTab)? onGoToTab;
 
   const EncounterTimelineTab({
     super.key,
@@ -43,6 +42,7 @@ class EncounterTimelineTab extends StatefulWidget {
     required this.canEdit,
     required this.patientCtrl,
     required this.authCtrl,
+    this.onGoToTab,
   });
 
   @override
@@ -75,28 +75,6 @@ class _EncounterTimelineTabState extends State<EncounterTimelineTab> {
   PatientController get patientCtrl => widget.patientCtrl;
   AuthController get authCtrl => widget.authCtrl;
 
-  void _openNewSmartNote(BuildContext context) {
-    final user = authCtrl.user.value;
-    final draft = ClinicalEntry(
-      id: '',
-      encounterId: encounter.id,
-      patientId: patient.id,
-      type: ClinicalEntryType.genericNote,
-      authorId: user?.uid ?? 'clinician',
-      authorName: user?.displayName ?? 'Clinician',
-      authorRole: user?.role ?? 'doctor',
-      status: ClinicalNoteStatus.draft,
-      createdAt: DateTime.now(),
-      genericNote: GenericNoteData(
-        title: 'Clinical Progress Note',
-        content: '',
-      ),
-    );
-    ClinicalNoteComposerSheet.show(
-      context: context,
-      note: draft,
-    );
-  }
 
   /// Whether [e] belongs under [filter]; 'all' takes everything.
   ///
@@ -260,194 +238,30 @@ class _EncounterTimelineTabState extends State<EncounterTimelineTab> {
                           spacing: 8,
                           runSpacing: 8,
                           children: [
-                            // Compose Free-text Note with SmartTools
-                            FilledButton.icon(
-                              key: const Key('btn-compose-smart-note'),
-                              style: FilledButton.styleFrom(
-                                backgroundColor: const Color(0xFF0D9488), // Medical Teal
-                                foregroundColor: Colors.white,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 10,
+                            // Dedicated Notes Tab Shortcut
+                            if (widget.onGoToTab != null)
+                              OutlinedButton.icon(
+                                onPressed: () => widget.onGoToTab!(EncounterTab.notes),
+                                icon: const Icon(LucideIcons.fileText, size: 14),
+                                label: const Text(
+                                  'Notes Workspace',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold,
+                                  ),
                                 ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(8),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: const Color(0xFF0D9488),
+                                  side: const BorderSide(color: Color(0xFF0D9488)),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 8,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
                                 ),
                               ),
-                              icon: const Icon(LucideIcons.penLine, size: 15),
-                              label: const Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    'Compose Note',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                  SizedBox(width: 4),
-                                  Icon(LucideIcons.sparkles, size: 13),
-                                ],
-                              ),
-                              onPressed: () {
-                                if (!canEdit) {
-                                  showEncounterPermissionDenied();
-                                  return;
-                                }
-                                _openNewSmartNote(context);
-                              },
-                            ),
-
-                            // Clinical Note Entry Menu
-                            PopupMenuButton<ClinicalEntryType>(
-                              icon: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 8,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF6366F1),
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: const Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      LucideIcons.stethoscope,
-                                      size: 15,
-                                      color: Colors.white,
-                                    ),
-                                    SizedBox(width: 6),
-                                    Text(
-                                      '+ Clinical Entry',
-                                      style: TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                    SizedBox(width: 4),
-                                    Icon(
-                                      LucideIcons.chevronDown,
-                                      size: 14,
-                                      color: Colors.white,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              onSelected: (entryType) {
-                                if (!canEdit) {
-                                  showEncounterPermissionDenied();
-                                  return;
-                                }
-                                ClinicalEntryFormDialog.show(
-                                  context: context,
-                                  encounter: encounter,
-                                  patient: patient,
-                                  entryType: entryType,
-                                );
-                              },
-                              itemBuilder: (context) => [
-                                const PopupMenuItem(
-                                  value: ClinicalEntryType.initialAssessment,
-                                  child: Row(
-                                    children: [
-                                      Icon(
-                                        LucideIcons.stethoscope,
-                                        size: 16,
-                                        color: Color(0xFF6366F1),
-                                      ),
-                                      SizedBox(width: 8),
-                                      Text('Initial Assessment'),
-                                    ],
-                                  ),
-                                ),
-                                const PopupMenuItem(
-                                  value: ClinicalEntryType.fullHxEx,
-                                  child: Row(
-                                    children: [
-                                      Icon(
-                                        LucideIcons.clipboardCheck,
-                                        size: 16,
-                                        color: Color(0xFF2563EB),
-                                      ),
-                                      SizedBox(width: 8),
-                                      Text('Full Hx & Ex'),
-                                    ],
-                                  ),
-                                ),
-                                const PopupMenuItem(
-                                  value: ClinicalEntryType.diagnosis,
-                                  child: Row(
-                                    children: [
-                                      Icon(
-                                        LucideIcons.activity,
-                                        size: 16,
-                                        color: Color(0xFF8B5CF6),
-                                      ),
-                                      SizedBox(width: 8),
-                                      Text('Diagnosis'),
-                                    ],
-                                  ),
-                                ),
-                                const PopupMenuItem(
-                                  value: ClinicalEntryType.consultation,
-                                  child: Row(
-                                    children: [
-                                      Icon(
-                                        LucideIcons.userCheck,
-                                        size: 16,
-                                        color: Color(0xFF0284C7),
-                                      ),
-                                      SizedBox(width: 8),
-                                      Text('Consultation'),
-                                    ],
-                                  ),
-                                ),
-                                const PopupMenuItem(
-                                  value: ClinicalEntryType.clinicalProgress,
-                                  child: Row(
-                                    children: [
-                                      Icon(
-                                        LucideIcons.trendingUp,
-                                        size: 16,
-                                        color: Color(0xFF3B82F6),
-                                      ),
-                                      SizedBox(width: 8),
-                                      Text('Clinical Progress Note'),
-                                    ],
-                                  ),
-                                ),
-                                const PopupMenuItem(
-                                  value: ClinicalEntryType.nurseProgress,
-                                  child: Row(
-                                    children: [
-                                      Icon(
-                                        LucideIcons.heartPulse,
-                                        size: 16,
-                                        color: Color(0xFFEC4899),
-                                      ),
-                                      SizedBox(width: 8),
-                                      Text('Nurse Progress Note'),
-                                    ],
-                                  ),
-                                ),
-                                const PopupMenuItem(
-                                  value: ClinicalEntryType.genericNote,
-                                  child: Row(
-                                    children: [
-                                      Icon(
-                                        LucideIcons.fileText,
-                                        size: 16,
-                                        color: Color(0xFFF59E0B),
-                                      ),
-                                      SizedBox(width: 8),
-                                      Text('Generic Note'),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
 
                             // Order & Procedure Menu. Every item opens the plan form.
                             if (authCtrl.can(AppPermissions.createClinicalPlan))

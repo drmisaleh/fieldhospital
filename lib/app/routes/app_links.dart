@@ -251,6 +251,7 @@ abstract class AppLinks {
 enum EncounterTab {
   overview('overview'),
   timeline('timeline'),
+  notes('notes'),
   charts('charts'),
   medications('medications'),
   diagnoses('diagnoses'),
