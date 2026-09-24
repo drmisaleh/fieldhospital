@@ -17,10 +17,6 @@ class AuthRepository {
     return _authService.login(email, password);
   }
 
-  Future<UserProfile> register(String email, String password, String name, String role) {
-    return _authService.register(email, password, name, role);
-  }
-
   Future<UserProfile> updateProfile({String? name, String? photoUrl}) {
     return _authService.updateProfile(name: name, photoUrl: photoUrl);
   }

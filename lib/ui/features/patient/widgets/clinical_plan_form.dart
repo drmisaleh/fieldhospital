@@ -464,12 +464,10 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
   final List<String> _takeHomeMeds = [];
 
   /// The visit's current prescriptions, as the lines a disposition keeps.
-  Iterable<String> _currentPrescriptionLines() => PatientScope.medicationsOf(context) != null
-        ? PatientScope.medicationsOf(context)
-          .orders
-          .where((o) => o.encounterId == widget.encounterId && o.isPrescription && o.isLive)
-          .map(Prescriptions.takeHomeLine)
-      : const <String>[];
+  Iterable<String> _currentPrescriptionLines() => PatientScope.medicationsFor(widget.patientId)
+      .orders
+      .where((o) => o.encounterId == widget.encounterId && o.isPrescription && o.isLive)
+      .map(Prescriptions.takeHomeLine);
   final _takeHomeMedInputCtrl = TextEditingController();
 
   // Referral Transport & Escort Logistics state
@@ -997,10 +995,11 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     super.dispose();
   }
 
+  /// This patient's own drug chart, by id: the plan form is not always
+  /// mounted under a PatientScope, and resolving through the focused chart
+  /// instead would rebind another patient's controller to this encounter.
   MedicationController _getMedController() {
-    final medController = PatientScope.medicationsOf(context) != null
-        ? PatientScope.medicationsOf(context)
-        : Get.put(MedicationController());
+    final medController = PatientScope.medicationsFor(widget.patientId);
     medController.bindEncounter(
       patientId: widget.patientId,
       encounterId: widget.encounterId,
@@ -4526,19 +4525,13 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         );
 
       case ActionCategory.medication:
-        final medController = PatientScope.medicationsOf(context) != null
-        ? PatientScope.medicationsOf(context)
-            : null;
-        final activeCount =
-            medController?.orders
-                .where((o) => o.status == MedicationOrderStatus.active)
-                .length ??
-            0;
-        final heldCount =
-            medController?.orders
-                .where((o) => o.status == MedicationOrderStatus.onHold)
-                .length ??
-            0;
+        final medController = PatientScope.medicationsFor(widget.patientId);
+        final activeCount = medController.orders
+            .where((o) => o.status == MedicationOrderStatus.active)
+            .length;
+        final heldCount = medController.orders
+            .where((o) => o.status == MedicationOrderStatus.onHold)
+            .length;
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,

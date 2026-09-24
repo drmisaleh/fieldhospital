@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import '../../../../data/models/drug_product.dart';
+import '../../../../data/services/allergy_check_service.dart';
+import 'allergy_override_dialog.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:intl/intl.dart';
@@ -877,8 +879,7 @@ class _UnifiedMedicationFormDialogState
     });
   }
 
-  void _handleFormSubmission() {
-
+  Future<void> _handleFormSubmission() async {
     if (!_formKey.currentState!.validate()) return;
 
     if (_prescribingMode != PrescribingMode.medication) {
@@ -909,7 +910,24 @@ class _UnifiedMedicationFormDialogState
       return;
     }
 
-    final newOrder = _buildResultingOrder();
+    var newOrder = _buildResultingOrder();
+
+    // The drug against the allergy record. The controller does the same
+    // check again on save, so a path that skips this form is still caught;
+    // asking here means the prescriber is told before the form closes.
+    final matches = _medications()?.allergyMatches(newOrder) ?? const <AllergyMatch>[];
+    if (matches.isNotEmpty) {
+      final overrideReason = await AllergyOverrideDialog.show(
+        context,
+        medicationName: newOrder.medicationName,
+        matches: matches,
+        administering: false,
+      );
+      if (!mounted) return;
+      if (overrideReason == null || overrideReason.trim().isEmpty) return;
+      newOrder = newOrder.copyWith(allergyOverrideReason: overrideReason.trim());
+    }
+
     Map<String, Map<String, String>>? changes;
     String? reason;
 
@@ -1054,6 +1072,19 @@ class _UnifiedMedicationFormDialogState
     );
   }
 
+  /// This patient's drug chart, by id. A dialog sits above the workspace
+  /// shell with no PatientScope over it, so it must not fall back to the
+  /// focused chart: that is another patient when the dialog was opened from
+  /// a search result or a notification. Null when no session registry is
+  /// running, as in a bare widget test.
+  MedicationController? _medications() {
+    try {
+      return PatientScope.medicationsFor(widget.patientId);
+    } catch (_) {
+      return null;
+    }
+  }
+
   Widget _buildFluidPanel() {
     PatientSessionController? session;
     try {
@@ -1083,12 +1114,11 @@ class _UnifiedMedicationFormDialogState
         : session.selectedEncounterFluidRecords
             .where((r) => r.encounterId == widget.encounterId)
             .toList();
-    final orders = PatientScope.medicationsOf(context) != null
-        ? PatientScope.medicationsOf(context)
-            .orders
+    final orders = _medications()
+            ?.orders
             .where((o) => o.encounterId == widget.encounterId)
-            .toList()
-        : const <MedicationOrder>[];
+            .toList() ??
+        const <MedicationOrder>[];
 
     // What was shaded on the detailed injury map, so a burn order does not
     // make somebody read a number off one screen and retype it into another.
@@ -1135,9 +1165,8 @@ class _UnifiedMedicationFormDialogState
   /// The order the fluid panel's draft prescribes, versioned like any other.
   /// The next massive transfusion pack's number in this encounter.
   int _nextTransfusionPack() {
-    final orders = PatientScope.medicationsOf(context) != null
-        ? PatientScope.medicationsOf(context).orders.where((o) => o.encounterId == widget.encounterId)
-        : const <MedicationOrder>[];
+    final orders = _medications()?.orders.where((o) => o.encounterId == widget.encounterId) ??
+        const <MedicationOrder>[];
     return orders.fold<int>(0, (last, o) {
           final pack = o.fluidProfile?.blood?.mtpPack ?? 0;
           return pack > last ? pack : last;
@@ -1201,8 +1230,7 @@ class _UnifiedMedicationFormDialogState
         ? widget.originalOrder!.computeDiff(candidateOrder)
         : <String, Map<String, String>>{};
 
-    final medCtrl = PatientScope.medicationsOf(context) != null
-        ? PatientScope.medicationsOf(context) : null;
+    final medCtrl = _medications();
     final lastMar = isAdjust && widget.originalOrder != null && medCtrl != null
         ? medCtrl.administrations
             .where((m) =>

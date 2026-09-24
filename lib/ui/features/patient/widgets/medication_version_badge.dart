@@ -5,7 +5,6 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../data/models/medication_models.dart';
 import '../../../../data/services/database_service.dart';
 import '../../auth/controllers/auth_controller.dart';
-import '../controllers/medication_controller.dart';
 import '../../workspace/widgets/patient_scope.dart';
 
 /// Shows a compact indicator badge when a medication order has version history:
@@ -51,8 +50,7 @@ class _MedicationVersionBadgeState extends State<MedicationVersionBadge> {
     required MedicationOrder? newerActiveOrder,
   }) {
     final authCtrl = Get.isRegistered<AuthController>() ? Get.find<AuthController>() : null;
-    final medCtrl = PatientScope.medicationsOf(context) != null
-        ? PatientScope.medicationsOf(context) : null;
+    final medCtrl = PatientScope.medicationsOf(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     final planIds = lineage.map((o) => o.planId).where((p) => p.isNotEmpty).toSet().toList();
@@ -289,7 +287,7 @@ class _MedicationVersionBadgeState extends State<MedicationVersionBadge> {
 
                               // Doses Administered in this version
                               () {
-                                final allAdmins = medCtrl?.administrations ?? const <MedicationAdministrationRecord>[];
+                                final allAdmins = medCtrl.administrations;
                                 final versionAdmins = allAdmins
                                     .where((m) => m.medicationOrderId == item.id)
                                     .toList()
@@ -466,7 +464,6 @@ class _MedicationVersionBadgeState extends State<MedicationVersionBadge> {
 
   @override
   Widget build(BuildContext context) {
-    if (false) return const SizedBox.shrink();
     final medCtrl = PatientScope.medicationsOf(context);
 
     return Obx(() {

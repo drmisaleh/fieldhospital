@@ -519,33 +519,6 @@ class AuthController extends GetxController {
     }
   }
 
-  Future<void> register(
-    String email,
-    String password,
-    String name,
-    String role,
-  ) async {
-    try {
-      isLoading.value = true;
-      final profile = await _authRepo.register(email, password, name, role);
-      user.value = profile;
-      await loadRolesCache();
-      _showSnackbar(
-        'Success',
-        'Registered user ${profile.name}',
-        snackPosition: SnackPosition.BOTTOM,
-      );
-    } catch (e) {
-      _showSnackbar(
-        'Registration Failed',
-        e.toString(),
-        snackPosition: SnackPosition.BOTTOM,
-      );
-    } finally {
-      isLoading.value = false;
-    }
-  }
-
   /// The current session's access token, which badge-auth uses to end the
   /// outgoing person's session on the server.
   String? get currentAccessToken => _authRepo.currentAccessToken;

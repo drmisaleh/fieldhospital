@@ -4860,7 +4860,7 @@ class SupabaseDatabaseService implements DatabaseService {
         'p_prescribing_clinician': 'Clinician',
         'p_changes': changes,
         'p_new_occurrences': occurrenceRows,
-        'p_prescribing_clinician_id': null,
+        'p_prescribing_clinician_id': _currentUserId,
       },
     );
     return result as String;

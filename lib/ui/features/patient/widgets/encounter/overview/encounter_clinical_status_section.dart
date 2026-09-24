@@ -12,7 +12,6 @@ import '../../../../../../data/models/clinical_entry.dart';
 import '../../../../workspace/widgets/patient_scope.dart';
 import '../../../../../../data/models/diagnosis_model.dart';
 import '../../../controllers/diagnosis_controller.dart';
-import '../../../controllers/medication_controller.dart';
 import '../../../controllers/patient_controller.dart';
 import '../encounter_detail_shared.dart';
 
@@ -86,20 +85,18 @@ Widget buildEncounterClinicalStatusSection(
   final List<String> activeTreatments = [];
   final Set<String> seenTreatments = {};
 
-  if (true) {
-    final medCtrl = PatientScope.medicationsOf(context);
-    for (final o in medCtrl.orders) {
-      if (o.encounterId == encounter.id &&
-          o.status == MedicationOrderStatus.active) {
-        final key =
-            '${o.medicationName.trim().toLowerCase()}_${o.dose}_${o.route}';
-        if (seenTreatments.add(key)) {
-          final freq =
-              o.frequency.isNotEmpty ? ' • ${o.frequency}' : '';
-          activeTreatments.add(
-            '${o.medicationName} ${o.dose} ${o.unit} ${o.route}$freq',
-          );
-        }
+  final medCtrl = PatientScope.medicationsOf(context);
+  for (final o in medCtrl.orders) {
+    if (o.encounterId == encounter.id &&
+        o.status == MedicationOrderStatus.active) {
+      final key =
+          '${o.medicationName.trim().toLowerCase()}_${o.dose}_${o.route}';
+      if (seenTreatments.add(key)) {
+        final freq =
+            o.frequency.isNotEmpty ? ' • ${o.frequency}' : '';
+        activeTreatments.add(
+          '${o.medicationName} ${o.dose} ${o.unit} ${o.route}$freq',
+        );
       }
     }
   }

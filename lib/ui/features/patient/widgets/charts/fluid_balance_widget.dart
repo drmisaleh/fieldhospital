@@ -7,7 +7,6 @@ import '../../../../../data/models/patient.dart';
 import '../../../../../data/models/fluid_record.dart';
 import '../../../../../data/models/fluid_integration.dart';
 import '../../../../../data/models/medication_models.dart';
-import '../../controllers/medication_controller.dart';
 import '../../controllers/patient_controller.dart';
 import '../../../../../ui/features/auth/controllers/auth_controller.dart';
 import '../../../workspace/widgets/patient_scope.dart';
@@ -150,7 +149,6 @@ class _FluidBalanceWidgetState extends State<FluidBalanceWidget> {
   List<({MedicationOrder order, double volume, DateTime since})> _runningInfusions(
     DateTime now,
   ) {
-    if (false) return const [];
     final running = <({MedicationOrder order, double volume, DateTime since})>[];
     for (final order in PatientScope.medicationsOf(context).orders) {
       final state = order.infusionState;
@@ -174,7 +172,6 @@ class _FluidBalanceWidgetState extends State<FluidBalanceWidget> {
   /// Fluid and blood orders on this encounter that haven't ended - their
   /// volume reaches the balance from the MAR.
   List<MedicationOrder> _chartedFluidOrders() {
-    if (false) return const [];
     return PatientScope.medicationsOf(context)
         .orders
         .where((o) =>

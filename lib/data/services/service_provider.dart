@@ -172,14 +172,6 @@ class DelegatingAuthService implements AuthService {
       _sp.auth.login(email, password);
 
   @override
-  Future<UserProfile> register(
-    String email,
-    String password,
-    String name,
-    String role,
-  ) => _sp.auth.register(email, password, name, role);
-
-  @override
   Future<UserProfile> updateProfile({String? name, String? photoUrl}) =>
       _sp.auth.updateProfile(name: name, photoUrl: photoUrl);
 

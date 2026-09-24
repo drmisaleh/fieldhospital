@@ -1,0 +1,122 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart';
+import 'package:icrc_fieldhospital/data/models/drug_product.dart';
+import 'package:icrc_fieldhospital/data/models/medication_models.dart';
+import 'package:icrc_fieldhospital/data/models/patient.dart';
+import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
+import 'package:icrc_fieldhospital/data/services/database_service.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_session_registry.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/widgets/unified_medication_form_dialog.dart';
+import 'package:icrc_fieldhospital/ui/features/workspace/widgets/patient_scope.dart';
+
+/// The prescribing form checks the drug against the allergy record of the
+/// patient it was opened for, and that patient is found by id: a dialog
+/// sits above the workspace with no PatientScope over it, and "whichever
+/// chart is focused" is another patient whenever the form was reached from
+/// a search result or a notification.
+void main() {
+  const amoxicillin = DrugProduct(
+    id: 'dp_amx',
+    genericName: 'Amoxicillin',
+    form: DrugForm.capsule,
+    strength: '500 mg',
+    doseUnit: 'mg',
+    routes: ['PO'],
+    dispensingUnit: 'capsule',
+  );
+
+  Patient patient(String id, {String? allergies}) {
+    final now = DateTime(2026, 9, 24);
+    return Patient(
+      id: id,
+      name: 'Patient $id',
+      dateOfBirth: DateTime(1990),
+      nationalId: 'NID-$id',
+      gender: Gender.female,
+      phoneNumbers: const [],
+      allergies: allergies,
+      createdAt: now,
+      updatedAt: now,
+    );
+  }
+
+  late PatientSessionRegistry registry;
+
+  setUp(() {
+    Get.reset();
+    final db = MockDatabaseService();
+    Get.put<DatabaseService>(db);
+    Get.put<PatientRepository>(PatientRepository(db));
+    registry = Get.put(PatientSessionRegistry());
+  });
+
+  Future<List<MedicationOrder>> pumpForm(WidgetTester tester, {required String patientId}) async {
+    tester.view.physicalSize = const Size(1200, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final submitted = <MedicationOrder>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: UnifiedMedicationFormDialog(
+            patientId: patientId,
+            encounterId: 'e-$patientId',
+            planId: 'plan1',
+            initialOrderKind: MedicationOrderKind.prescription,
+            drugProducts: const [amoxicillin],
+            onSubmit: (order, {changes, adjustmentReason}) => submitted.add(order),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('med-name')), 'amox');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('drug-option-dp_amx')));
+    await tester.pumpAndSettle();
+    return submitted;
+  }
+
+  testWidgets('a drug on the allergy record is not prescribed without a reason', (tester) async {
+    PatientScope.sessionFor('pB').selectedPatient.value =
+        patient('pB', allergies: 'Penicillin - anaphylaxis');
+    final submitted = await pumpForm(tester, patientId: 'pB');
+
+    await tester.tap(find.text('Save Prescription'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('allergy-override-dialog')), findsOneWidget);
+    expect(find.textContaining('Anaphylaxis is documented'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('allergy-override-cancel')));
+    await tester.pumpAndSettle();
+    expect(submitted, isEmpty, reason: 'cancelling the override prescribes nothing');
+
+    // A typed reason lets it through and travels with the order.
+    await tester.tap(find.text('Save Prescription'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('allergy-override-confirm')));
+    await tester.pumpAndSettle();
+    expect(submitted, isEmpty, reason: 'an empty reason is not a reason');
+    await tester.enterText(find.byKey(const Key('allergy-override-reason')), 'Tolerated on the last admission');
+    await tester.tap(find.byKey(const Key('allergy-override-confirm')));
+    await tester.pumpAndSettle();
+    expect(submitted.single.allergyOverrideReason, 'Tolerated on the last admission');
+    expect(submitted.single.toMap().containsKey('allergyOverrideReason'), isFalse,
+        reason: 'the reason goes to the action trail, not the order row');
+  });
+
+  testWidgets('the record checked is the patient the form is for, not the focused chart', (tester) async {
+    // Patient A has the allergy and is the focused chart; the form is for B.
+    PatientScope.sessionFor('pA').selectedPatient.value =
+        patient('pA', allergies: 'Penicillin');
+    PatientScope.sessionFor('pB').selectedPatient.value = patient('pB');
+    registry.focus('pA');
+
+    final submitted = await pumpForm(tester, patientId: 'pB');
+    await tester.tap(find.text('Save Prescription'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('allergy-override-dialog')), findsNothing);
+    expect(submitted, hasLength(1));
+  });
+}

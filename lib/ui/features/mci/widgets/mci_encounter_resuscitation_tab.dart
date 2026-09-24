@@ -59,6 +59,19 @@ class _MciEncounterResuscitationTabState
     super.initState();
     _injuries = _parseInitialInjuries();
     _initTriageStream();
+    _followVitals();
+  }
+
+  /// This casualty's vitals, from their own chart session. The MCI portal
+  /// is never mounted under a PatientScope, and the old fallback read the
+  /// focused workspace chart, which is another patient whenever one is open.
+  void _followVitals() {
+    try {
+      PatientScope.sessionFor(widget.patient.id)
+          .bindEncounterVitals(widget.encounter.id);
+    } catch (_) {
+      // No session registry (a bare widget test): the card shows no vitals.
+    }
   }
 
   @override
@@ -465,14 +478,13 @@ class _MciEncounterResuscitationTabState
     final triageTextColor = _getTriageTextColor(widget.encounter.triageLevel);
     final tag = widget.encounter.casualtyTag ?? 'TAG-NONE';
 
-    // Vitals from PatientScope or reactive list
+    // This casualty's vitals, resolved by patient id (see _followVitals).
     List<VitalEntry> vitalsList;
     try {
-      vitalsList =
-          PatientScope.maybeOf(context)?.selectedEncounterVitals ??
-          (Get.isRegistered<PatientController>()
-              ? Get.find<PatientController>().selectedEncounterVitals
-              : const <VitalEntry>[]);
+      vitalsList = PatientScope.sessionFor(widget.patient.id)
+          .selectedEncounterVitals
+          .where((v) => v.encounterId == widget.encounter.id)
+          .toList();
     } catch (_) {
       vitalsList = const <VitalEntry>[];
     }

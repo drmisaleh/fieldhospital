@@ -9,6 +9,7 @@ import 'package:intl/intl.dart';
 import '../../../../data/models/medication_models.dart';
 import '../../../../data/services/medication_scheduler_service.dart';
 import '../controllers/medication_controller.dart';
+import 'allergy_override_dialog.dart';
 import 'administer_medication_dialog.dart';
 import 'unified_medication_form_dialog.dart';
 import 'medication_action_dialogs.dart';
@@ -366,6 +367,8 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
     bool overridePrnLimit = false,
     bool overrideHold = false,
     String? overrideReason,
+    bool overrideAllergy = false,
+    String? overrideAllergyReason,
   }) async {
     try {
       await _medController.recordAdministration(
@@ -386,6 +389,8 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
         overridePrnLimit: overridePrnLimit,
         overrideHold: overrideHold,
         overrideReason: overrideReason,
+        overrideAllergy: overrideAllergy,
+        overrideAllergyReason: overrideAllergyReason,
       );
       AppToast.snackbar(
         'Administration Recorded',
@@ -421,6 +426,43 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
         overridePrnLimit: true,
         overrideHold: overrideHold,
         overrideReason: reason,
+        overrideAllergy: overrideAllergy,
+        overrideAllergyReason: overrideAllergyReason,
+      );
+    } on AllergyConflictException catch (e) {
+      if (!mounted) return;
+      final reason = await AllergyOverrideDialog.show(
+        context,
+        medicationName: e.medicationName,
+        matches: e.matches,
+        administering: true,
+      );
+      if (reason == null || reason.trim().isEmpty) {
+        AppToast.snackbar(
+          'Not Recorded',
+          'Dose was NOT given: ${e.message}',
+          backgroundColor: const Color(0xFFDC2626),
+          colorText: Colors.white,
+          icon: const Icon(LucideIcons.shieldAlert, color: Colors.white),
+        );
+        return;
+      }
+      await _recordAdministrationWithPrnGuard(
+        order: order,
+        slot: slot,
+        status: status,
+        doseGiven: doseGiven,
+        routeUsed: routeUsed,
+        administeredById: administeredById,
+        witnessId: witnessId,
+        actualTime: actualTime,
+        reasonNotGiven: reasonNotGiven,
+        notes: notes,
+        overridePrnLimit: overridePrnLimit,
+        overrideHold: overrideHold,
+        overrideReason: overrideReason,
+        overrideAllergy: true,
+        overrideAllergyReason: reason,
       );
     } on MedicationOnHoldException catch (e) {
       if (!mounted) return;

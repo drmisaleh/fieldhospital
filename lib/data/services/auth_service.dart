@@ -12,12 +12,6 @@ abstract class AuthService {
   Stream<UserProfile?> get onAuthStateChanged;
   UserProfile? get currentUser;
   Future<UserProfile> login(String email, String password);
-  Future<UserProfile> register(
-    String email,
-    String password,
-    String name,
-    String role,
-  );
   Future<UserProfile> updateProfile({String? name, String? photoUrl});
   Future<List<UserProfile>> getAllUsers();
 
@@ -369,30 +363,6 @@ class MockAuthService implements AuthService {
     _currentUser.value = found;
     _authController.add(found);
     return found;
-  }
-
-  @override
-  Future<UserProfile> register(
-    String email,
-    String password,
-    String name,
-    String role,
-  ) async {
-    await Future.delayed(const Duration(milliseconds: 800));
-
-    final newUser = UserProfile(
-      uid: 'user_${DateTime.now().millisecondsSinceEpoch}',
-      name: name,
-      email: email,
-      role: role,
-      isActive: true,
-      createdAt: DateTime.now(),
-    );
-
-    mockStaff.add(newUser);
-    _currentUser.value = newUser;
-    _authController.add(newUser);
-    return newUser;
   }
 
   @override

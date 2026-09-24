@@ -9,6 +9,7 @@ import '../../../../data/services/auth_service.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../common/widgets/app_toast.dart';
 import '../../../../data/services/database_service.dart';
+import '../../../../data/services/allergy_check_service.dart';
 import '../../../../data/services/medication_scheduler_service.dart';
 import '../../../../data/services/clinical_plan_templates.dart';
 import '../../../../data/models/fluid_mar.dart';
@@ -40,8 +41,84 @@ class MedicationOnHoldException implements Exception {
   String toString() => message;
 }
 
+/// Thrown when a drug about to be prescribed or given matches an allergy on
+/// the patient's record and nobody has said why to go ahead anyway.
+class AllergyConflictException implements Exception {
+  final String medicationName;
+  final List<AllergyMatch> matches;
+  AllergyConflictException(this.medicationName, this.matches);
+
+  bool get documentedAnaphylaxis => matches.any((m) => m.documentedAnaphylaxis);
+
+  String get message =>
+      '$medicationName matches a documented allergy: '
+      '${matches.map((m) => m.toString()).join(', ')}.';
+
+  @override
+  String toString() => message;
+}
+
 class MedicationController extends GetxController {
   final DatabaseService _db = Get.find<DatabaseService>();
+
+  /// The patient's allergy record, read fresh at each check so an allergy
+  /// added after the chart opened still counts. Null when this controller
+  /// has no patient behind it, as in an unbound test.
+  final String? Function()? _patientAllergies;
+
+  MedicationController({String? Function()? patientAllergies})
+      : _patientAllergies = patientAllergies;
+
+  /// Every allergy entry [order]'s drug matches; empty when there is no
+  /// record to check.
+  List<AllergyMatch> allergyMatches(MedicationOrder order) {
+    final lookup = _patientAllergies;
+    if (lookup == null) return const [];
+    return AllergyCheck.check(
+      allergies: lookup(),
+      medicationName: order.medicationName,
+      genericName: order.genericName,
+    );
+  }
+
+  /// Refuses an order that matches the allergy record unless the prescriber
+  /// has given a reason to go ahead. The form asks for that reason before
+  /// it submits; this is the backstop for every other way an order reaches
+  /// the database through this controller.
+  void _guardAllergy(MedicationOrder order) {
+    final matches = allergyMatches(order);
+    if (matches.isEmpty) return;
+    if ((order.allergyOverrideReason ?? '').trim().isEmpty) {
+      throw AllergyConflictException(order.medicationName, matches);
+    }
+  }
+
+  /// Puts the prescriber's reason on the order's trail once the row exists.
+  Future<void> _logAllergyOverride(
+    String orderId,
+    MedicationOrder order, {
+    String? performedById,
+    String? planId,
+  }) async {
+    final reason = (order.allergyOverrideReason ?? '').trim();
+    if (reason.isEmpty) return;
+    final matches = allergyMatches(order);
+    await _db.logMedicationOrderAction(
+      MedicationOrderActionLog(
+        id: '',
+        medicationOrderId: orderId,
+        medicationName: order.medicationName,
+        actionType: MedicationOrderActionType.allergyOverride,
+        performedById: performedById,
+        performedAt: DateTime.now(),
+        reason: reason,
+        notes: matches.isEmpty
+            ? 'Prescribed against the allergy record'
+            : 'Allergy record: ${matches.map((m) => m.toString()).join(', ')}',
+        planId: planId,
+      ),
+    );
+  }
 
   final RxList<MedicationOrder> orders = <MedicationOrder>[].obs;
   final RxList<MedicationAdministrationRecord> administrations =
@@ -60,6 +137,9 @@ class MedicationController extends GetxController {
   final RxString selectedShiftFilter = 'All'.obs; // All, Morning, Afternoon, Evening, DueNow, Upcoming, PRN, STAT, Continuous, History
 
   String? _boundEncounterId;
+
+  /// The encounter whose orders and MAR this controller is streaming.
+  String? get boundEncounterId => _boundEncounterId;
   String? _boundPatientId;
   bool _isScheduledBatch = false;
   final Set<String> _autoCompletingOrderIds = {};
@@ -296,11 +376,13 @@ class MedicationController extends GetxController {
     return MedicationSchedulerService.isPrnAvailable(
       order,
       administrations.toList(),
+      orders: orders.toList(),
     );
   }
 
   /// Physician Action: Prescribe a new medication order (START).
   Future<String> prescribeMedication(MedicationOrder order) async {
+    _guardAllergy(order);
     try {
       isLoading.value = true;
 
@@ -348,6 +430,7 @@ class MedicationController extends GetxController {
           planId: planId,
         ),
       );
+      await _logAllergyOverride(id, order, performedById: activeUser?.uid, planId: planId);
 
       _showSnackbar(
         'Action Plan Synchronized',
@@ -643,6 +726,7 @@ class MedicationController extends GetxController {
     Map<String, Map<String, String>>? changes,
     String? adjustmentReason,
   }) async {
+    _guardAllergy(newOrder);
     try {
       final origOrder = orders.firstWhereOrNull((o) => o.id == originalOrderId);
       final medName = origOrder?.medicationName ?? newOrder.medicationName;
@@ -663,6 +747,8 @@ class MedicationController extends GetxController {
         adjustmentReason: reason,
         changes: computedChanges,
       );
+      final activeUser = Get.isRegistered<AuthController>() ? Get.find<AuthController>().user.value : null;
+      await _logAllergyOverride(newId, newOrder, performedById: activeUser?.uid, planId: planId);
 
       _showSnackbar(
         'Action Plan Synchronized',
@@ -717,6 +803,8 @@ class MedicationController extends GetxController {
     String? overrideReason,
     bool overrideHold = false,
     String? overrideHoldReason,
+    bool overrideAllergy = false,
+    String? overrideAllergyReason,
     String? eventType,
     double? volumeMl,
     String? lotNumber,
@@ -761,10 +849,47 @@ class MedicationController extends GetxController {
       );
     }
 
+    // Guard: the drug matches the patient's allergy record. The prescriber
+    // may have overridden it; the nurse giving the dose still has to know,
+    // and say so.
+    if (targetOrder != null && status.countsAsAdministered) {
+      final matches = allergyMatches(targetOrder);
+      if (matches.isNotEmpty) {
+        if (!overrideAllergy) {
+          throw AllergyConflictException(targetOrder.medicationName, matches);
+        }
+        final allergyReason = (overrideAllergyReason ?? '').trim();
+        if (allergyReason.isEmpty) {
+          throw ArgumentError('overrideAllergyReason is required when overrideAllergy is true.');
+        }
+        effectiveNotes = [
+          'ALLERGY OVERRIDDEN (${matches.map((m) => m.toString()).join(', ')}): $allergyReason',
+          if (effectiveNotes != null && effectiveNotes.isNotEmpty) effectiveNotes,
+        ].join(' • ');
+        await _db.logMedicationOrderAction(
+          MedicationOrderActionLog(
+            id: '',
+            medicationOrderId: medicationOrderId,
+            medicationName: targetOrder.medicationName,
+            actionType: MedicationOrderActionType.allergyOverride,
+            performedById: effectiveAdministeredById,
+            performedAt: DateTime.now(),
+            reason: allergyReason,
+            notes: 'Administered although the allergy record matches: '
+                '${matches.map((m) => m.toString()).join(', ')}',
+          ),
+        );
+      }
+    }
+
     if (targetOrder != null &&
         targetOrder.scheduleType == MedicationScheduleType.prn &&
         status.countsAsAdministered) {
-      final avail = MedicationSchedulerService.isPrnAvailable(targetOrder, administrations.toList());
+      final avail = MedicationSchedulerService.isPrnAvailable(
+        targetOrder,
+        administrations.toList(),
+        orders: orders.toList(),
+      );
       if (!avail.isAvailable) {
         if (!overridePrnLimit) {
           throw PrnLimitExceededException(avail.reason ?? 'PRN safety limit exceeded.');
@@ -1882,6 +2007,19 @@ class MedicationController extends GetxController {
 
       // Execute each staged change linked to this planId
       final changesToApply = List<StagedMedicationChange>.from(stagedChanges);
+
+      // Every new regimen is checked against the allergy record before any
+      // of them is written, so a refused one cannot leave the plan half
+      // committed.
+      for (final change in changesToApply) {
+        final candidate = change.newOrder;
+        if (candidate != null &&
+            (change.changeType == StagedMedicationChangeType.add ||
+                change.changeType == StagedMedicationChangeType.adjust)) {
+          _guardAllergy(candidate);
+        }
+      }
+
       for (final change in changesToApply) {
         switch (change.changeType) {
           case StagedMedicationChangeType.add:
@@ -1918,19 +2056,21 @@ class MedicationController extends GetxController {
                   planId: planId,
                 ),
               );
+              await _logAllergyOverride(id, orderWithPlan, performedById: change.clinicianId, planId: planId);
             }
             break;
 
           case StagedMedicationChangeType.adjust:
             if (change.originalOrder != null && change.newOrder != null) {
               final orderWithPlan = change.newOrder!.copyWith(planId: planId);
-              await _db.modifyMedicationOrderAtomic(
+              final newId = await _db.modifyMedicationOrderAtomic(
                 originalOrderId: change.originalOrder!.id,
                 newOrder: orderWithPlan,
                 effectiveDate: change.effectiveDate,
                 adjustmentReason: change.reason ?? 'Regimen adjusted via clinical plan',
                 changes: change.changes,
               );
+              await _logAllergyOverride(newId, orderWithPlan, performedById: change.clinicianId, planId: planId);
             }
             break;
 

@@ -58,7 +58,9 @@ class PatientSessionController extends GetxController {
   MedicationController? _medications;
 
   MedicationController get medications =>
-      _medications ??= MedicationController();
+      _medications ??= MedicationController(
+        patientAllergies: () => selectedPatient.value?.allergies,
+      );
 
   // --- per-encounter, within this patient ------------------------------
   final RxList<AnthropometricMeasurement> selectedEncounterAnthropometrics =

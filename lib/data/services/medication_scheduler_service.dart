@@ -316,6 +316,33 @@ class MedicationSchedulerService {
     return (amount: amount, unit: match.group(2)!);
   }
 
+  /// The ids of every version of [order]'s regimen: its ancestors through
+  /// parentOrderId and every descendant of the root, found in [orders].
+  /// Always contains [order]'s own id, so an order whose history is not
+  /// loaded is still checked against itself.
+  static Set<String> lineageOrderIds(MedicationOrder order, List<MedicationOrder> orders) {
+    final byId = {for (final o in orders) o.id: o};
+    var root = byId[order.id] ?? order;
+    final seen = <String>{root.id};
+    while (root.parentOrderId != null && root.parentOrderId!.isNotEmpty) {
+      final parent = byId[root.parentOrderId];
+      if (parent == null || !seen.add(parent.id)) break;
+      root = parent;
+    }
+    final family = <String>{root.id, order.id};
+    var added = true;
+    while (added) {
+      added = false;
+      for (final o in orders) {
+        final parentId = o.parentOrderId;
+        if (parentId != null && family.contains(parentId) && family.add(o.id)) {
+          added = true;
+        }
+      }
+    }
+    return family;
+  }
+
   /// Evaluates PRN medication availability based on minimum interval,
   /// dose-count ceiling, and cumulative-amount ceiling rules. Fails closed:
   /// if the last 24h of administration history can't be verified against a
@@ -324,8 +351,14 @@ class MedicationSchedulerService {
     MedicationOrder order,
     List<MedicationAdministrationRecord> marRecords, {
     DateTime? referenceTime,
+    List<MedicationOrder>? orders,
   }) {
     final now = referenceTime ?? DateTime.now();
+    // Doses given under an earlier version of this regimen still count: an
+    // adjustment creates a new order row, and a ceiling that started again
+    // from zero at each adjustment would let a dose change reset the
+    // interval and the 24-hour totals.
+    final countedOrderIds = lineageOrderIds(order, orders ?? const []);
     final minIntervalMinutes = order.schedule.minIntervalMinutes ?? order.minimumIntervalMinutes ?? 240;
     final maxDoseAmountPer24h = order.schedule.maxDoseAmountPer24h ?? order.maxDoseAmountPer24h;
     final maxDoseUnit = order.schedule.maxDoseUnit ?? order.maxDoseUnit;
@@ -339,7 +372,7 @@ class MedicationSchedulerService {
     // Every administration event that means the drug entered the patient —
     // a dose charted "Delayed" still counts, it was late, not skipped.
     final orderAdmins = marRecords
-        .where((r) => r.medicationOrderId == order.id && r.status.countsAsAdministered)
+        .where((r) => countedOrderIds.contains(r.medicationOrderId) && r.status.countsAsAdministered)
         .toList();
 
     orderAdmins.sort((a, b) {

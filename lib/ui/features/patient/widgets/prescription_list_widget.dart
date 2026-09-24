@@ -37,7 +37,6 @@ class PrescriptionListWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (false) return const SizedBox.shrink();
     final medCtrl = PatientScope.medicationsOf(context);
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
@@ -246,7 +245,6 @@ class TakeHomePrescriptionsPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (false) return const SizedBox.shrink();
     final medCtrl = PatientScope.medicationsOf(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

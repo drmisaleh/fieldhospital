@@ -1331,6 +1331,12 @@ class MedicationOrder {
   // Regimen Versioning / Audit Modifications
   final String? parentOrderId;
   final int version;
+
+  /// Why the prescriber went ahead although this drug matched an allergy on
+  /// the patient's record. Carried with the order from the form to whichever
+  /// path saves it, then written to the order's action trail; it is not a
+  /// column on the order row, so [toMap] leaves it out.
+  final String? allergyOverrideReason;
   final DateTime? discontinuedAt;
   final String? discontinuedBy;
   final String? discontinuedById;
@@ -1376,6 +1382,7 @@ class MedicationOrder {
     this.supply,
     this.parentOrderId,
     this.version = 1,
+    this.allergyOverrideReason,
     this.discontinuedAt,
     this.discontinuedBy,
     this.discontinuedById,
@@ -1603,6 +1610,7 @@ class MedicationOrder {
     Object? verifiedAt = _unset,
     Object? verificationNote = _unset,
     Object? supply = _unset,
+    String? allergyOverrideReason,
     String? parentOrderId,
     int? version,
     DateTime? discontinuedAt,
@@ -1655,6 +1663,7 @@ class MedicationOrder {
       supply: identical(supply, _unset) ? this.supply : supply as MedicationSupply?,
       parentOrderId: parentOrderId ?? this.parentOrderId,
       version: version ?? this.version,
+      allergyOverrideReason: allergyOverrideReason ?? this.allergyOverrideReason,
       discontinuedAt: discontinuedAt ?? this.discontinuedAt,
       discontinuedBy: discontinuedBy ?? this.discontinuedBy,
       discontinuedById: discontinuedById ?? this.discontinuedById,
@@ -1921,6 +1930,7 @@ enum MedicationOrderActionType {
   autoComplete,
   prnOverride,
   holdOverride,
+  allergyOverride,
   verify,
   query,
   dispense,
@@ -1946,6 +1956,8 @@ enum MedicationOrderActionType {
         return 'PRN LIMIT OVERRIDE';
       case MedicationOrderActionType.holdOverride:
         return 'HOLD OVERRIDE';
+      case MedicationOrderActionType.allergyOverride:
+        return 'ALLERGY OVERRIDE';
       case MedicationOrderActionType.verify:
         return 'VERIFIED';
       case MedicationOrderActionType.query:

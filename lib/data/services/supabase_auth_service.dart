@@ -23,7 +23,7 @@ class SupabaseAuthService implements AuthService {
         return;
       }
       try {
-        final profile = await _loadOrCreateFallbackProfile(user);
+        final profile = await _loadProfile(user);
         if (!profile.isActive) {
           // Deactivated while signed in: the access token stays cryptographically
           // valid until it expires, so end the session here rather than leaving
@@ -34,8 +34,14 @@ class SupabaseAuthService implements AuthService {
         }
         _currentUser.value = profile;
       } catch (e) {
+        // No issued profile, or it could not be read: there is no identity
+        // to run the shell under, so end the session rather than inventing
+        // a staff member.
         debugPrint('Error loading user profile: $e');
-        _currentUser.value = _fallbackProfile(user);
+        _currentUser.value = null;
+        try {
+          await _db.auth.signOut();
+        } catch (_) {}
       }
     });
   }
@@ -58,30 +64,22 @@ class SupabaseAuthService implements AuthService {
     };
   }
 
-  static UserProfile _fallbackProfile(User user) {
-    return UserProfile(
-      uid: user.id,
-      name: (user.userMetadata?['name'] as String?) ?? 'Medical Staff',
-      email: user.email ?? '',
-      role: 'nurse',
-    );
-  }
-
-  Future<UserProfile> _loadOrCreateFallbackProfile(User user) async {
+  /// The staff profile issued for [user]. Accounts are created by a
+  /// manage_users holder through create-user-account, which writes the
+  /// profile with the service role; a signed-in account that has none was
+  /// not issued that way and is not let in. This used to upsert a 'nurse'
+  /// profile on the spot, which is how an account nobody issued became a
+  /// clinician.
+  Future<UserProfile> _loadProfile(User user) async {
     final row = await _db.from('profiles').select().eq('id', user.id).maybeSingle();
-    if (row != null) {
-      return UserProfile.fromMap(_rowToProfileMap(row));
+    if (row == null) {
+      await _db.auth.signOut();
+      throw Exception(
+        'No staff profile has been issued for this account. '
+        'Ask the Medical Director to issue one.',
+      );
     }
-    final fallback = _fallbackProfile(user);
-    await _db.from('profiles').upsert({
-      'id': fallback.uid,
-      'name': fallback.name,
-      'email': fallback.email,
-      'role': fallback.role,
-      'is_active': true,
-      'history': [],
-    });
-    return fallback;
+    return UserProfile.fromMap(_rowToProfileMap(row));
   }
 
   @override
@@ -97,7 +95,7 @@ class SupabaseAuthService implements AuthService {
     if (user == null) {
       throw Exception('Authentication failed: User account not found.');
     }
-    final profile = await _loadOrCreateFallbackProfile(user);
+    final profile = await _loadProfile(user);
     if (!profile.isActive) {
       // Belt and braces: the ban should already have blocked sign-in, but an
       // account disabled before this function was deployed would not be banned.
@@ -107,36 +105,6 @@ class SupabaseAuthService implements AuthService {
         'This account has been disabled. Contact a system administrator.',
       );
     }
-    _currentUser.value = profile;
-    return profile;
-  }
-
-  @override
-  Future<UserProfile> register(
-    String email,
-    String password,
-    String name,
-    String role,
-  ) async {
-    final response = await _db.auth.signUp(
-      email: email,
-      password: password,
-      data: {'name': name},
-    );
-    final user = response.user;
-    if (user == null) {
-      throw Exception('Registration failed: User account not created.');
-    }
-
-    final profile = UserProfile(uid: user.id, name: name, email: email, role: role);
-    await _db.from('profiles').insert({
-      'id': profile.uid,
-      'name': profile.name,
-      'email': profile.email,
-      'role': profile.role,
-      'is_active': true,
-      'history': [],
-    });
     _currentUser.value = profile;
     return profile;
   }
@@ -364,7 +332,7 @@ class SupabaseAuthService implements AuthService {
     if (user.id != session.userId) {
       throw Exception('Badge sign-in returned a different account.');
     }
-    final profile = await _loadOrCreateFallbackProfile(user);
+    final profile = await _loadProfile(user);
     if (!profile.isActive) {
       await _db.auth.signOut();
       _currentUser.value = null;

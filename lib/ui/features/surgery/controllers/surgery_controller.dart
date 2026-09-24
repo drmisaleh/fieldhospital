@@ -3,6 +3,7 @@ import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:intl/intl.dart';
 import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/surgical_dossier_models.dart';
@@ -12,8 +13,29 @@ import '../../../../data/repositories/surgery_repository.dart';
 import '../../../../data/services/auth_service.dart';
 import '../../auth/controllers/auth_controller.dart';
 
+/// Thrown before a write that would put two cases in one theatre at the
+/// same time. The message names the case already there.
+class TheatreConflictException implements Exception {
+  final SurgeryActionOrder occupying;
+  final String theatreName;
+  TheatreConflictException(this.occupying, this.theatreName);
+
+  String get message =>
+      '$theatreName already has ${occupying.procedureName} '
+      'at ${DateFormat('dd MMM HH:mm').format(occupying.scheduledDateTime)}. '
+      'Pick another time or theatre, or move that case first.';
+
+  @override
+  String toString() => message;
+}
+
 class SurgeryController extends GetxController {
   final SurgeryRepository _surgeryRepo;
+
+  /// Two cases booked closer than this in one theatre are one slot. The
+  /// queue is spaced at this cadence when it is reordered, so anything
+  /// nearer is not a sequence, it is a collision.
+  static const Duration theatreSlot = Duration(minutes: 30);
 
   final RxList<SurgeryActionOrder> surgeries = <SurgeryActionOrder>[].obs;
   final RxList<SurgeryActionOrder> filteredSurgeries =
@@ -340,6 +362,75 @@ class SurgeryController extends GetxController {
     });
   }
 
+  /// True when [room] and [otId] name the same theatre, by id, name or code.
+  bool _sameTheatre(String? room, String otId) {
+    final r = room?.trim();
+    if (r == null || r.isEmpty || _isUnassigned(r) || _isUnassigned(otId)) {
+      return false;
+    }
+    if (r.toLowerCase() == otId.toLowerCase()) return true;
+    OperationTheater? resolve(String key) => operationTheaters.firstWhereOrNull(
+      (ot) =>
+          ot.id == key ||
+          ot.name.toLowerCase() == key.toLowerCase() ||
+          ot.code.toLowerCase() == key.toLowerCase(),
+    );
+    final a = resolve(r);
+    final b = resolve(otId);
+    return a != null && b != null && a.id == b.id;
+  }
+
+  static bool _isUnassigned(String room) {
+    final r = room.trim().toLowerCase();
+    return r.isEmpty || r == 'tbd' || r == 'unassigned';
+  }
+
+  static bool _holdsASlot(SurgeryActionOrder s) {
+    final st = SurgeryStatus.fromString(s.status);
+    return st == SurgeryStatus.pending ||
+        st == SurgeryStatus.scheduled ||
+        st == SurgeryStatus.called ||
+        st == SurgeryStatus.preOpCheckedIn ||
+        st == SurgeryStatus.inProgress;
+  }
+
+  /// The case already booked in [operatingRoom] within [theatreSlot] of
+  /// [scheduledAt], or null when the slot is free. A case whose time is
+  /// still to be decided holds no slot; neither does an unassigned room.
+  SurgeryActionOrder? findTheatreConflict({
+    required String? operatingRoom,
+    required DateTime? scheduledAt,
+    bool isTimeTBD = false,
+    String? excludeSurgeryId,
+  }) {
+    if (operatingRoom == null || _isUnassigned(operatingRoom)) return null;
+    if (scheduledAt == null || isTimeTBD) return null;
+    return surgeries.firstWhereOrNull((s) {
+      if (excludeSurgeryId != null && s.id == excludeSurgeryId) return false;
+      if (!_holdsASlot(s) || s.isTimeTBD) return false;
+      if (!_sameTheatre(s.operatingRoom, operatingRoom)) return false;
+      return s.scheduledDateTime.difference(scheduledAt).abs() < theatreSlot;
+    });
+  }
+
+  /// Refuses a booking that collides with one already in the theatre.
+  void _refuseTheatreConflict({
+    required String? operatingRoom,
+    required DateTime? scheduledAt,
+    bool isTimeTBD = false,
+    String? excludeSurgeryId,
+  }) {
+    final clash = findTheatreConflict(
+      operatingRoom: operatingRoom,
+      scheduledAt: scheduledAt,
+      isTimeTBD: isTimeTBD,
+      excludeSurgeryId: excludeSurgeryId,
+    );
+    if (clash != null) {
+      throw TheatreConflictException(clash, getRoomDisplayName(operatingRoom));
+    }
+  }
+
   /// Checks if an Operating Theater is currently holding a patient.
   bool isOTHoldingPatient(String otId, {String? excludeSurgeryId}) {
     return getOccupyingSurgeryForOT(otId, excludeSurgeryId: excludeSurgeryId) != null;
@@ -472,6 +563,10 @@ class SurgeryController extends GetxController {
   }) async {
     try {
       isLoading.value = true;
+      _refuseTheatreConflict(
+        operatingRoom: operatingRoom,
+        scheduledAt: scheduledDateTime,
+      );
       final newSurgery = SurgeryActionOrder(
         id: '',
         patientId: patientId,
@@ -1310,6 +1405,11 @@ class SurgeryController extends GetxController {
   }) async {
     try {
       isLoading.value = true;
+      _refuseTheatreConflict(
+        operatingRoom: surgery.operatingRoom,
+        scheduledAt: newDate,
+        excludeSurgeryId: surgery.id,
+      );
 
       // 1. Schedule a new surgery record with the new date, referencing the old one
       final newSurgery = surgery.copyWith(
@@ -1375,6 +1475,19 @@ class SurgeryController extends GetxController {
   }) async {
     try {
       isLoading.value = true;
+      final resultingStatus = status ?? SurgeryStatus.fromString(surgery.status);
+      if (operatingRoom != null || scheduledDateTime != null) {
+        if (resultingStatus != SurgeryStatus.cancelled &&
+            resultingStatus != SurgeryStatus.postponed &&
+            resultingStatus != SurgeryStatus.completed) {
+          _refuseTheatreConflict(
+            operatingRoom: operatingRoom ?? surgery.operatingRoom,
+            scheduledAt: scheduledDateTime ?? surgery.scheduledDateTime,
+            isTimeTBD: surgery.isTimeTBD,
+            excludeSurgeryId: surgery.id,
+          );
+        }
+      }
       final effectiveAnesDoc =
           anesthesiaDoctor ??
           anesthesiologist ??
@@ -1666,6 +1779,12 @@ class SurgeryController extends GetxController {
   }) async {
     try {
       isLoading.value = true;
+      _refuseTheatreConflict(
+        operatingRoom: operatingRoom,
+        scheduledAt: surgery.scheduledDateTime,
+        isTimeTBD: surgery.isTimeTBD,
+        excludeSurgeryId: surgery.id,
+      );
       final updated = surgery.copyWith(
         operatingRoom: operatingRoom,
         sequence: sequence,

@@ -16,7 +16,6 @@ import '../../auth/controllers/auth_controller.dart';
 import '../controllers/patient_controller.dart';
 import '../views/clinical_plan_form_view.dart';
 import '../../../../data/models/prescription.dart';
-import '../controllers/medication_controller.dart';
 import 'prescription_list_widget.dart';
 import '../../../../data/models/care_unit_routing.dart';
 import '../../common/widgets/app_tab_bar.dart';
@@ -966,12 +965,10 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
       }.contains(_selectedDisposition);
 
   /// The visit's current prescriptions, as the lines the order keeps.
-  Iterable<String> _currentPrescriptionLines() => PatientScope.medicationsOf(context) != null
-        ? PatientScope.medicationsOf(context)
-          .orders
-          .where((o) => o.encounterId == widget.encounter.id && o.isPrescription && o.isLive)
-          .map(Prescriptions.takeHomeLine)
-      : const <String>[];
+  Iterable<String> _currentPrescriptionLines() => PatientScope.medicationsFor(widget.patientId)
+      .orders
+      .where((o) => o.encounterId == widget.encounter.id && o.isPrescription && o.isLive)
+      .map(Prescriptions.takeHomeLine);
 
   Widget _buildSummarySection(ThemeData theme) {
     return Column(

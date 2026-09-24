@@ -3,7 +3,6 @@ import 'package:get/get.dart';
 
 import '../../../../../data/models/clinical_service.dart';
 import '../../../../../data/models/patient.dart';
-import '../../controllers/medication_controller.dart';
 import '../medication_chart_widget.dart';
 import '../prescription_list_widget.dart';
 import '../../../workspace/widgets/patient_scope.dart';
@@ -58,8 +57,7 @@ class EncounterMedicationsTab extends StatelessWidget {
     // The ER and the wards chart doses given here first, and list what goes
     // home below. An OPD visit prescribes to take home; its chart shows only
     // once a dose is ordered to be given in clinic (a STAT injection, say).
-    final isOpd = encounter.type == ServiceType.opd &&
-        true;
+    final isOpd = encounter.type == ServiceType.opd;
     if (!isOpd) {
       return _panes(chart: chart, list: prescriptions, chartFirst: true);
     }
