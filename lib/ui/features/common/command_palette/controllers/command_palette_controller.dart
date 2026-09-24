@@ -179,8 +179,8 @@ class CommandPaletteController extends GetxController {
           ),
           CommandItem(
             id: 'ctx_enc_note',
-            title: 'Add Clinical Entry / Progress Note',
-            subtitle: 'Record SOAP notes, doctor review, or nursing observations',
+            title: 'Write a Clinical Note',
+            subtitle: 'Open the notes tab to write a progress note, assessment, or consultation',
             icon: LucideIcons.fileText,
             category: CommandCategory.contextual,
             trailingBadge: 'Active Encounter',

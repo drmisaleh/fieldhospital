@@ -17,7 +17,6 @@ import '../../data/models/clinical_service.dart';
 import '../../ui/features/patient/views/encounter_form_view.dart';
 import '../../ui/features/patient/views/vitals_form_view.dart';
 import '../../ui/features/patient/views/anthropometrics_history_view.dart';
-import '../../ui/features/patient/views/clinical_entry_form_view.dart';
 import '../../ui/features/patient/views/clinical_plan_form_view.dart';
 import '../../ui/features/lab/views/lab_form_view.dart';
 import '../../ui/features/radiology/views/radiology_form_view.dart';
@@ -725,27 +724,18 @@ class AppRouter {
           ),
         ),
         GoRoute(
+          // The per-type entry form. Notes are written in the composer on the
+          // encounter's notes tab now; a bookmark of the old form still lands
+          // on the right chart.
           path: Routes.CLINICAL_ENTRY_FORM,
-          pageBuilder: (context, state) {
-            final patientId = state.uri.queryParameters['patientId'];
-            final encounterId = state.uri.queryParameters['encounterId'];
-            final entryType = state.uri.queryParameters['type'];
-            return NoTransitionPage<void>(
-              key: state.pageKey,
-              child: _guard(AppPermissions.enterProgressNote, ClinicalEntryFormView(
-                patientIdParam: patientId,
-                encounterIdParam: encounterId,
-                entryTypeParam: entryType,
-              )),
-            );
-          },
+          redirect: (context, state) => AppLinks.clinicalEntry(
+            encounterId: state.uri.queryParameters['encounterId'],
+          ),
         ),
         GoRoute(
           path: '${Routes.PATIENTS}/:patientId/encounter/:encounterId/entry',
           redirect: (context, state) => AppLinks.clinicalEntry(
             encounterId: state.pathParameters['encounterId'],
-            patientId: state.pathParameters['patientId'],
-            type: _named(state, 'type'),
           ),
         ),
         ],

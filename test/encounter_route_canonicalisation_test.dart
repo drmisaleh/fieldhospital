@@ -93,11 +93,13 @@ void main() {
       );
     });
 
-    test('escapes values into the query', () {
+    test('a clinical entry is written on the encounter\'s notes tab', () {
+      // The per-type form is gone; the composer lives on the notes tab.
       expect(
-        AppLinks.clinicalEntry(encounterId: 'e1', type: 'doctor review'),
-        equals('/clinical-entry-form?encounterId=e1&type=doctor+review'),
+        AppLinks.clinicalEntry(encounterId: 'e1'),
+        equals('/encounters/e1/notes'),
       );
+      expect(AppLinks.clinicalEntry(encounterId: null), equals('/dashboard'));
     });
 
     test('names the record that owns anthropometrics', () {
@@ -157,8 +159,10 @@ void main() {
       '/er-portal/:erEncounterId/patient/:patientId/encounter/:encounterId/anthropometric',
       '/er-portal/:erEncounterId/patient/:patientId/anthropometric',
       '/patients/:patientId/encounter/:encounterId/anthropometric',
-      // clinical entry
+      // clinical entry: the per-type form is gone, the composer is on the
+      // notes tab
       '/patients/:patientId/encounter/:encounterId/entry',
+      Routes.CLINICAL_ENTRY_FORM,
     ];
 
     for (final path in legacy) {
@@ -188,7 +192,6 @@ void main() {
       '/patients/:patientId',
       '/patients/:patientId/timeline',
       '/patients/:patientId/anthropometric',
-      Routes.CLINICAL_ENTRY_FORM,
     ];
 
     for (final path in canonical) {

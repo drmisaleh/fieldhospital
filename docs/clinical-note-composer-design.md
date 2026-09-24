@@ -27,10 +27,11 @@ lifecycle: sign, add an addendum, mark entered in error. Until this, all seven
 migrations of note-lifecycle behaviour were reachable from nothing a clinician
 could press.
 
-What it deliberately does **not** take over is structured authoring. The eight
-per-type forms in `clinical_entry_form_dialog.dart` still do that, and
-reimplementing them in order to move a signature button would be a large
-rewrite of working clinical forms for no clinical gain. So the split today is:
+What it did not take over at first was structured authoring. The eight
+per-type forms in `clinical_entry_form_dialog.dart` still did that, and
+reimplementing them in order to move a signature button would have been a
+large rewrite of working clinical forms for no clinical gain. So the split at
+the time was:
 
 - **Lifecycle, for every note type** — the composer.
 - **Structured authoring** — the existing form, and only while the note is a
@@ -635,10 +636,12 @@ done:
 - Provenance is named in words next to an icon, never carried by colour or
   shape alone (§50).
 
-**Not wired into any route or tab.** `clinical_entry_form_dialog.dart` is
-untouched and still the way notes are written. Swapping the documentation entry
-point is a decision to make with clinicians in front of it, not a side effect
-of building the replacement.
+**Since wired in, and the form deleted.** The composer is the only editor:
+the notes tab, the timeline card, the ER canvas, the OPD visit and the
+resuscitation tab all open it, the narrative types in its sections and the
+initial assessment and Full Hx & Ex with a structured body beneath them
+(`structured_note_body.dart`). `clinical_entry_form_dialog.dart` and the
+Full Hx & Ex wizard are gone; the old form route redirects to the notes tab.
 
 Two Flutter-specific traps this hit, both found by the widget tests:
 assigning to a `TextEditingController` inside `build` notifies its listeners

@@ -20,12 +20,10 @@ import 'structured_note_body.dart';
 /// cosign queue — existed in the database and was reachable from nothing a
 /// clinician could press.
 ///
-/// It deliberately does not author structured content. The eight per-type
-/// forms in `clinical_entry_form_dialog.dart` still do that, and reimplementing
-/// them in order to move a signature button would be a large rewrite of
-/// working clinical forms for no clinical gain. What every note type gets
-/// today is the lifecycle; the authoring migrates per type, behind this same
-/// sheet.
+/// It is the one editor. The per-type forms that once wrote notes beside it
+/// are gone: every note type is authored here, the narrative ones in the
+/// sections and the two with an examination in a structured body beneath
+/// them (`structured_note_body.dart`).
 class ClinicalNoteComposerSheet extends StatefulWidget {
   final ClinicalEntry note;
 

@@ -186,18 +186,10 @@ abstract class AppLinks {
   static String newEncounter(String? patientId) =>
       _patient(patientId, suffix: '/encounters/new');
 
-  /// The clinical entry (progress note) form.
-  static String clinicalEntry({
-    String? encounterId,
-    String? patientId,
-    String? type,
-  }) =>
-      Routes.CLINICAL_ENTRY_FORM +
-      _query({
-        'encounterId': encounterId,
-        'patientId': patientId,
-        'type': type,
-      });
+  /// Where a clinical note is written: the encounter's notes tab, which
+  /// hosts the composer. The per-type form this once opened is gone.
+  static String clinicalEntry({String? encounterId}) =>
+      encounter(encounterId, tab: EncounterTab.notes);
 
   static String _encounter(
     String? encounterId, {
