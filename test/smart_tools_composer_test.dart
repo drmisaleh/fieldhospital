@@ -132,6 +132,9 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      // The bar belongs to the region being written: it appears with focus.
+      await tester.tap(find.byKey(const Key('composer-field-content')));
+      await tester.pump();
 
       expect(
         find.byKey(const Key('smart-tools-next-f2-btn-content')),
@@ -178,6 +181,8 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('composer-field-content')));
+      await tester.pump();
 
       // Tap Next { } (F2)
       await tester.tap(find.byKey(const Key('smart-tools-next-f2-btn-content')));

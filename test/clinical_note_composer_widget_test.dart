@@ -205,6 +205,9 @@ void main() {
       tester,
     ) async {
       await pump(tester, note());
+      // The bar belongs to the region being written: it appears with focus.
+      await tester.tap(find.byKey(const Key('composer-field-content')));
+      await tester.pump();
 
       for (final name in [
         'bold',
