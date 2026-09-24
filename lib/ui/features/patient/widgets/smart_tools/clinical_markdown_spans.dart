@@ -110,20 +110,24 @@ abstract final class ClinicalMarkdownSpans {
 
   /// The `|---|:--:|` row under a table header. Requires both a dash and a
   /// pipe, so a prose line of dashes is not mistaken for one.
-  static final RegExp _tableDelimiter =
-      RegExp(r'^\s*\|?[\s:|-]*-[\s:|-]*\|?\s*$');
+  static final RegExp _tableDelimiter = RegExp(
+    r'^\s*\|?[\s:|-]*-[\s:|-]*\|?\s*$',
+  );
 
   // ---------------------------------------------------------------- inline
 
   static final RegExp _boldStar = RegExp(r'\*\*(?=\S)(.+?)(?<=\S)\*\*');
-  static final RegExp _boldScore =
-      RegExp(r'(?<![\w_])__(?=\S)(.+?)(?<=\S)__(?![\w_])');
-  static final RegExp _italicStar =
-      RegExp(r'(?<!\*)\*(?=\S)([^*\n]+?)(?<=\S)\*(?!\*)');
+  static final RegExp _boldScore = RegExp(
+    r'(?<![\w_])__(?=\S)(.+?)(?<=\S)__(?![\w_])',
+  );
+  static final RegExp _italicStar = RegExp(
+    r'(?<!\*)\*(?=\S)([^*\n]+?)(?<=\S)\*(?!\*)',
+  );
 
   /// Underscore italics need word boundaries, or `spo2_max_value` italicises.
-  static final RegExp _italicScore =
-      RegExp(r'(?<![\w_])_(?=\S)([^_\n]+?)(?<=\S)_(?![\w_])');
+  static final RegExp _italicScore = RegExp(
+    r'(?<![\w_])_(?=\S)([^_\n]+?)(?<=\S)_(?![\w_])',
+  );
   static final RegExp _code = RegExp(r'`([^`\n]+)`');
 
   /// A backslash escape. Both characters are masked, so the escaped one
@@ -357,11 +361,11 @@ abstract final class ClinicalMarkdownSpans {
   }
 
   static double _headingScale(int level) => switch (level) {
-        1 => 1.45,
-        2 => 1.28,
-        3 => 1.15,
-        _ => 1.06,
-      };
+    1 => 1.45,
+    2 => 1.28,
+    3 => 1.15,
+    _ => 1.06,
+  };
 
   static void _scanInline(
     _Line line,
@@ -393,12 +397,14 @@ abstract final class ClinicalMarkdownSpans {
         final from = line.offset + m.start;
         final to = line.offset + m.end;
         marks
-          ..add(StyleMark(
-            start: from,
-            end: to,
-            priority: MarkPriority.emphasis,
-            apply: apply,
-          ))
+          ..add(
+            StyleMark(
+              start: from,
+              end: to,
+              priority: MarkPriority.emphasis,
+              apply: apply,
+            ),
+          )
           ..add(_markerMark(from, from + markerLength, theme))
           ..add(_markerMark(to - markerLength, to, theme));
       }

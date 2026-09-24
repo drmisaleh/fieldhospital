@@ -55,8 +55,9 @@ class SmartPhraseAutocompleteOverlay extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               decoration: BoxDecoration(
                 color: theme.colorScheme.primary.withValues(alpha: 0.08),
-                borderRadius:
-                    const BorderRadius.vertical(top: Radius.circular(9)),
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(9),
+                ),
               ),
               child: Row(
                 children: [
@@ -98,8 +99,9 @@ class SmartPhraseAutocompleteOverlay extends StatelessWidget {
                         vertical: 3,
                       ),
                       decoration: BoxDecoration(
-                        color:
-                            theme.colorScheme.secondary.withValues(alpha: 0.15),
+                        color: theme.colorScheme.secondary.withValues(
+                          alpha: 0.15,
+                        ),
                         borderRadius: BorderRadius.circular(6),
                       ),
                       child: Text(
@@ -123,10 +125,7 @@ class SmartPhraseAutocompleteOverlay extends StatelessWidget {
                         fontSize: 11,
                       ),
                     ),
-                    trailing: const Icon(
-                      LucideIcons.cornerDownLeft,
-                      size: 14,
-                    ),
+                    trailing: const Icon(LucideIcons.cornerDownLeft, size: 14),
                     onTap: () => onSelect(phrase),
                   );
                 },

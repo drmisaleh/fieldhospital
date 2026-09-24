@@ -77,7 +77,9 @@ class _SmartListPickerSheetState extends State<SmartListPickerSheet> {
                     Container(
                       padding: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
-                        color: theme.colorScheme.primary.withValues(alpha: 0.12),
+                        color: theme.colorScheme.primary.withValues(
+                          alpha: 0.12,
+                        ),
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Icon(
@@ -123,8 +125,9 @@ class _SmartListPickerSheetState extends State<SmartListPickerSheet> {
                       ActionChip(
                         avatar: CircleAvatar(
                           radius: 10,
-                          backgroundColor:
-                              theme.colorScheme.primary.withValues(alpha: 0.2),
+                          backgroundColor: theme.colorScheme.primary.withValues(
+                            alpha: 0.2,
+                          ),
                           child: Text(
                             '${i + 1}',
                             style: TextStyle(

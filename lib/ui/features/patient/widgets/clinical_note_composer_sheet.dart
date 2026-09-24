@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
 import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/clinical_entry.dart';
+import '../../../../data/models/lab_models.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/models/vital_entry.dart';
 import '../../../../data/services/database_service.dart';
@@ -80,6 +83,13 @@ class _ClinicalNoteComposerSheetState extends State<ClinicalNoteComposerSheet> {
   DatabaseService get _db => Get.find<ServiceProvider>().db;
   bool _changed = false;
 
+  /// Results behind @LABS_TABLE@. Vitals are already in memory on the patient
+  /// controller; results are not, so they are subscribed to here rather than
+  /// fetched when the menu is opened — a clinician picking the token should
+  /// not wait on a round trip, and on a field link might not get one.
+  StreamSubscription<List<LabResult>>? _labs;
+  List<LabResult> _recentLabs = const [];
+
   @override
   void initState() {
     super.initState();
@@ -88,10 +98,24 @@ class _ClinicalNoteComposerSheetState extends State<ClinicalNoteComposerSheet> {
       note: widget.note,
     );
     _controller.onInit();
+
+    _labs = _db
+        .getLabResultsForPatientStream(widget.note.patientId)
+        .listen(
+          (results) {
+            if (!mounted) return;
+            setState(() => _recentLabs = results);
+          },
+          onError: (_) {
+            // A note is still writable without its results. The token says there
+            // are none rather than the sheet failing to open.
+          },
+        );
   }
 
   @override
   void dispose() {
+    _labs?.cancel();
     _controller.onClose();
     super.dispose();
   }
@@ -137,8 +161,10 @@ class _ClinicalNoteComposerSheetState extends State<ClinicalNoteComposerSheet> {
       _changed = true;
       if (!mounted) return;
       Navigator.of(context).pop(true);
-      AppToast.success('Note withdrawn',
-          'It stays on the chart, struck through, with your reason.');
+      AppToast.success(
+        'Note withdrawn',
+        'It stays on the chart, struck through, with your reason.',
+      );
     } catch (e) {
       if (!mounted) return;
       AppToast.error('Note not withdrawn', '$e');
@@ -157,13 +183,16 @@ class _ClinicalNoteComposerSheetState extends State<ClinicalNoteComposerSheet> {
     VitalEntry? vitals;
     String? clinicianName;
 
+    var recentVitals = const <VitalEntry>[];
+
     if (Get.isRegistered<PatientController>()) {
       final patientCtrl = Get.find<PatientController>();
       patient = patientCtrl.patientsById[widget.note.patientId];
       try {
-        vitals = patientCtrl.allVitals.firstWhereOrNull(
-          (v) => v.patientId == widget.note.patientId,
-        );
+        recentVitals = patientCtrl.allVitals
+            .where((v) => v.patientId == widget.note.patientId)
+            .toList();
+        vitals = recentVitals.firstOrNull;
       } catch (_) {}
     }
 
@@ -175,6 +204,8 @@ class _ClinicalNoteComposerSheetState extends State<ClinicalNoteComposerSheet> {
     return SmartLinkContext(
       patient: patient,
       latestVitals: vitals,
+      recentVitals: recentVitals,
+      recentLabs: _recentLabs,
       clinicianName: clinicianName,
     );
   }

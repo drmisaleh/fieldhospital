@@ -1,11 +1,22 @@
+import '../../models/lab_models.dart';
 import '../../models/patient.dart';
 import '../../models/vital_entry.dart';
+import 'smart_link_tables.dart';
 
 /// Context provided to [SmartLinkResolver] to dynamically interpolate live
 /// patient and encounter data into templates.
 class SmartLinkContext {
   final Patient? patient;
   final VitalEntry? latestVitals;
+
+  /// Observations over time, for @VITALS_TABLE@.
+  ///
+  /// Separate from [latestVitals] because a trend is the point of a table: one
+  /// reading is a sentence, several are a chart.
+  final List<VitalEntry> recentVitals;
+
+  /// Reported results, for @LABS_TABLE@.
+  final List<LabResult> recentLabs;
   final String? triageCategory;
   final String? chiefComplaint;
   final List<String> allergies;
@@ -16,6 +27,8 @@ class SmartLinkContext {
   const SmartLinkContext({
     this.patient,
     this.latestVitals,
+    this.recentVitals = const [],
+    this.recentLabs = const [],
     this.triageCategory,
     this.chiefComplaint,
     this.allergies = const [],
@@ -124,6 +137,15 @@ abstract final class SmartLinkResolver {
 
         case 'VITALS':
           return context.formatVitalsSummary();
+
+        // The table tokens exist so that observations and results reach the
+        // narrative from the systems that hold them rather than through
+        // somebody retyping them into a grid.
+        case 'VITALS_TABLE':
+          return context.formatVitalsTable();
+
+        case 'LABS_TABLE':
+          return context.formatLabsTable();
 
         case 'BP':
           return context.latestVitals?.bloodPressure ?? 'BP pending';

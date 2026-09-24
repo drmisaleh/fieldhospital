@@ -7,6 +7,8 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:icrc_fieldhospital/data/models/vital_entry.dart';
+import 'package:icrc_fieldhospital/data/services/smart_tools/smart_link_resolver.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/smart_tools/clinical_markdown_view.dart';
 
 Future<void> pumpView(
@@ -178,6 +180,45 @@ void main() {
             .first,
       );
       expect(directionality.textDirection, TextDirection.rtl);
+    });
+  });
+
+  group('a generated table survives the whole round trip', () {
+    testWidgets('@VITALS_TABLE@ reaches the reader as a grid', (tester) async {
+      // The point of generating rather than typing: what the resolver emits
+      // must read as a table, not as a paragraph of pipes.
+      final vitals = [
+        VitalEntry(
+          id: 'v1',
+          patientId: 'p1',
+          encounterId: 'e1',
+          timestamp: DateTime(2026, 9, 24, 8),
+          bloodPressure: '120/80',
+          heartRate: 88,
+        ),
+        VitalEntry(
+          id: 'v2',
+          patientId: 'p1',
+          encounterId: 'e1',
+          timestamp: DateTime(2026, 9, 24, 13),
+          bloodPressure: '118/76',
+          heartRate: 84,
+        ),
+      ];
+
+      final generated = SmartLinkResolver.resolve(
+        '@VITALS_TABLE@',
+        SmartLinkContext(recentVitals: vitals, now: DateTime(2026, 9, 24, 14)),
+      );
+
+      await pumpView(tester, generated);
+
+      expect(find.byType(Table), findsOneWidget);
+      final texts = renderedText(tester);
+      expect(texts, containsAll(['118/76', '84', '120/80', '88']));
+      // The as-at line has to reach the reader too, not just the source.
+      expect(texts.join(' '), contains('inserted'));
+      expect(texts.any((t) => t.contains('|')), isFalse);
     });
   });
 }

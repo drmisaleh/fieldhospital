@@ -550,8 +550,22 @@ class _SectionEditorState extends State<_SectionEditor> {
     final cur = _text.selection.baseOffset < 0
         ? _text.text.length
         : _text.selection.baseOffset;
-    final prefix = _text.text.substring(0, cur);
-    final suffix = _text.text.substring(cur);
+    var prefix = _text.text.substring(0, cur);
+    var suffix = _text.text.substring(cur);
+
+    // A generated table is a block: markdown reads it as a grid only when it
+    // starts its own line and is not run into whatever follows. Dropped at the
+    // cursor mid-sentence it would stay a row of pipes, so a multi-line token
+    // opens and closes its own paragraph.
+    if (resolved.contains('\n')) {
+      if (prefix.isNotEmpty && !prefix.endsWith('\n\n')) {
+        prefix += prefix.endsWith('\n') ? '\n' : '\n\n';
+      }
+      if (suffix.isNotEmpty && !suffix.startsWith('\n')) {
+        suffix = '\n\n$suffix';
+      }
+    }
+
     _text.text = prefix + resolved + suffix;
     _text.selection = TextSelection.collapsed(
       offset: prefix.length + resolved.length,

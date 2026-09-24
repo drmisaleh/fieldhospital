@@ -47,9 +47,11 @@ class SmartToolsActionBar extends StatelessWidget {
         children: [
           // Jump to next SmartList { } button (F2)
           OutlinedButton.icon(
-            key: Key(sectionKey != null
-                ? 'smart-tools-next-f2-btn-$sectionKey'
-                : 'smart-tools-next-f2-btn'),
+            key: Key(
+              sectionKey != null
+                  ? 'smart-tools-next-f2-btn-$sectionKey'
+                  : 'smart-tools-next-f2-btn',
+            ),
             style: OutlinedButton.styleFrom(
               visualDensity: VisualDensity.compact,
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -70,8 +72,10 @@ class SmartToolsActionBar extends StatelessWidget {
                 if (unresolvedCount > 0) ...[
                   const SizedBox(width: 6),
                   Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5,
+                      vertical: 1,
+                    ),
                     decoration: BoxDecoration(
                       color: Colors.amber.shade200,
                       borderRadius: BorderRadius.circular(10),
@@ -93,9 +97,11 @@ class SmartToolsActionBar extends StatelessWidget {
 
           // Browse SmartPhrases (.dotphrases)
           PopupMenuButton<Object?>(
-            key: Key(sectionKey != null
-                ? 'smart-tools-phrases-menu-$sectionKey'
-                : 'smart-tools-phrases-menu'),
+            key: Key(
+              sectionKey != null
+                  ? 'smart-tools-phrases-menu-$sectionKey'
+                  : 'smart-tools-phrases-menu',
+            ),
             tooltip: 'Insert SmartPhrase (.phrase)',
             icon: Row(
               mainAxisSize: MainAxisSize.min,
@@ -206,6 +212,17 @@ class SmartToolsActionBar extends StatelessWidget {
                 PopupMenuItem(
                   value: '@VITALS@',
                   child: Text('Latest Vitals (@VITALS@)'),
+                ),
+                // Generated rather than typed: these are values the record
+                // already holds, and retyping them is how a note ends up
+                // asserting yesterday's numbers as today's.
+                PopupMenuItem(
+                  value: '@VITALS_TABLE@',
+                  child: Text('Recent Vitals table (@VITALS_TABLE@)'),
+                ),
+                PopupMenuItem(
+                  value: '@LABS_TABLE@',
+                  child: Text('Recent Labs table (@LABS_TABLE@)'),
                 ),
                 PopupMenuItem(
                   value: '@NAME@',

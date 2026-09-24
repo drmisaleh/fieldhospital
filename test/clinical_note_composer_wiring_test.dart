@@ -19,13 +19,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_entry.dart';
 
 String cardSource() => File(
-      'lib/ui/features/patient/widgets/encounter/timeline/'
-      'encounter_clinical_entry_card.dart',
-    ).readAsStringSync();
+  'lib/ui/features/patient/widgets/encounter/timeline/'
+  'encounter_clinical_entry_card.dart',
+).readAsStringSync();
 
 String sheetSource() => File(
-      'lib/ui/features/patient/widgets/clinical_note_composer_sheet.dart',
-    ).readAsStringSync();
+  'lib/ui/features/patient/widgets/clinical_note_composer_sheet.dart',
+).readAsStringSync();
 
 void main() {
   group('1. the composer is reachable from a note', () {
@@ -36,7 +36,8 @@ void main() {
       expect(
         RegExp('ClinicalNoteComposerSheet.show').allMatches(source).length,
         greaterThanOrEqualTo(2),
-        reason: 'the compact card and the expanded detail sheet are separate '
+        reason:
+            'the compact card and the expanded detail sheet are separate '
             'action rows and both need the way in',
       );
     });
@@ -49,11 +50,14 @@ void main() {
       final opener = source.indexOf("key: const Key('entry-open-composer')");
       expect(opener, greaterThan(-1));
 
-      final guarded =
-          source.indexOf('if (canEdit && entry.status.isEditable)');
-      expect(guarded, greaterThan(opener),
-          reason: 'the status guard belongs to the Edit button that follows, '
-              'not to the composer');
+      final guarded = source.indexOf('if (canEdit && entry.status.isEditable)');
+      expect(
+        guarded,
+        greaterThan(opener),
+        reason:
+            'the status guard belongs to the Edit button that follows, '
+            'not to the composer',
+      );
     });
   });
 
@@ -77,10 +81,16 @@ void main() {
       final source = sheetSource();
 
       expect(
-          source, contains('widget.note.status == ClinicalNoteStatus.signed'));
-      expect(source, contains('!widget.note.isAddendum'),
-          reason: 'a chain of addenda would have to be walked to know what '
-              'the note says');
+        source,
+        contains('widget.note.status == ClinicalNoteStatus.signed'),
+      );
+      expect(
+        source,
+        contains('!widget.note.isAddendum'),
+        reason:
+            'a chain of addenda would have to be walked to know what '
+            'the note says',
+      );
     });
 
     test('retraction needs the permission and an un-retracted note', () {
@@ -91,13 +101,19 @@ void main() {
     });
 
     test('both acts require a reason the dialog will not let be empty', () {
+      // Read with line breaks collapsed: this is asserting a behaviour, and
+      // it should not fail the next time dart format decides to wrap the
+      // expression differently.
       final composer = File(
         'lib/ui/features/patient/widgets/clinical_note_composer.dart',
-      ).readAsStringSync();
+      ).readAsStringSync().replaceAll(RegExp(r'\s+'), ' ');
 
       expect(composer, contains('_askForReason'));
-      expect(composer, contains('text.isEmpty ? null :'),
-          reason: 'the confirm button stays disabled until a reason is typed');
+      expect(
+        composer,
+        contains('text.isEmpty ? null :'),
+        reason: 'the confirm button stays disabled until a reason is typed',
+      );
     });
 
     test('leaving checkpoints, so typing is not left on the device', () {
@@ -116,9 +132,13 @@ void main() {
       final source = cardSource();
 
       expect(source, contains('_clinicalEntryStatusChip'));
-      expect(source, contains('entry.status != ClinicalNoteStatus.signed'),
-          reason: "an unsigned note is somebody's unfinished work, not a "
-              'record, and that is the first thing worth knowing');
+      expect(
+        source,
+        contains('entry.status != ClinicalNoteStatus.signed'),
+        reason:
+            "an unsigned note is somebody's unfinished work, not a "
+            'record, and that is the first thing worth knowing',
+      );
     });
 
     test('in words, not by colour alone', () {
@@ -135,8 +155,10 @@ void main() {
     test('the status names come from the model, not the widget', () {
       // So the chart and the composer cannot drift apart.
       expect(ClinicalNoteStatus.draft.displayName, equals('Draft'));
-      expect(ClinicalNoteStatus.enteredInError.displayName,
-          equals('Entered in error'));
+      expect(
+        ClinicalNoteStatus.enteredInError.displayName,
+        equals('Entered in error'),
+      );
     });
   });
 }

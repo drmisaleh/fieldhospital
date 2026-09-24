@@ -11,10 +11,7 @@ import '../../../../../data/services/database_service.dart';
 class SmartPhraseManagementDialog extends StatefulWidget {
   final ValueChanged<SmartPhrase>? onSelect;
 
-  const SmartPhraseManagementDialog({
-    super.key,
-    this.onSelect,
-  });
+  const SmartPhraseManagementDialog({super.key, this.onSelect});
 
   static Future<SmartPhrase?> show(BuildContext context) {
     return showDialog<SmartPhrase>(
@@ -65,10 +62,8 @@ class _SmartPhraseManagementDialogState
     showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (ctx) => _PhraseEditorDialog(
-        phrase: existing,
-        currentUserId: _currentUserId,
-      ),
+      builder: (ctx) =>
+          _PhraseEditorDialog(phrase: existing, currentUserId: _currentUserId),
     );
   }
 
@@ -101,9 +96,9 @@ class _SmartPhraseManagementDialogState
         try {
           await Get.find<DatabaseService>().deleteSmartPhrase(phrase.id);
           if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text('Deleted .${phrase.code}')),
-            );
+            ScaffoldMessenger.of(
+              context,
+            ).showSnackBar(SnackBar(content: Text('Deleted .${phrase.code}')));
           }
         } catch (e) {
           if (mounted) {
@@ -259,13 +254,15 @@ class _SmartPhraseManagementDialogState
                     return const Center(child: CircularProgressIndicator());
                   }
 
-                  final allPhrases = snapshot.data ?? SmartPhraseCatalog.defaults;
+                  final allPhrases =
+                      snapshot.data ?? SmartPhraseCatalog.defaults;
                   final query = _searchController.text.trim().toLowerCase();
                   final uid = _currentUserId;
 
                   final filtered = allPhrases.where((phrase) {
                     // Filter tab
-                    if (_activeFilter == _PhraseFilter.system && !phrase.isSystem) {
+                    if (_activeFilter == _PhraseFilter.system &&
+                        !phrase.isSystem) {
                       return false;
                     }
                     if (_activeFilter == _PhraseFilter.mine) {
@@ -275,14 +272,22 @@ class _SmartPhraseManagementDialogState
 
                     // Query search
                     if (query.isNotEmpty) {
-                      final codeMatch = phrase.code.toLowerCase().contains(query);
-                      final titleMatch = phrase.title.toLowerCase().contains(query);
-                      final catMatch = phrase.category.toLowerCase().contains(query);
-                      final descMatch = phrase.description
-                              ?.toLowerCase()
-                              .contains(query) ??
+                      final codeMatch = phrase.code.toLowerCase().contains(
+                        query,
+                      );
+                      final titleMatch = phrase.title.toLowerCase().contains(
+                        query,
+                      );
+                      final catMatch = phrase.category.toLowerCase().contains(
+                        query,
+                      );
+                      final descMatch =
+                          phrase.description?.toLowerCase().contains(query) ??
                           false;
-                      if (!codeMatch && !titleMatch && !catMatch && !descMatch) {
+                      if (!codeMatch &&
+                          !titleMatch &&
+                          !catMatch &&
+                          !descMatch) {
                         return false;
                       }
                     }
@@ -298,7 +303,9 @@ class _SmartPhraseManagementDialogState
                           Icon(
                             LucideIcons.fileSearch,
                             size: 48,
-                            color: theme.colorScheme.onSurfaceVariant.withAlpha(128),
+                            color: theme.colorScheme.onSurfaceVariant.withAlpha(
+                              128,
+                            ),
                           ),
                           const SizedBox(height: 12),
                           Text(
@@ -322,19 +329,27 @@ class _SmartPhraseManagementDialogState
                   }
 
                   return ListView.separated(
-                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 8,
+                    ),
                     itemCount: filtered.length,
                     separatorBuilder: (_, _) => const SizedBox(height: 8),
                     itemBuilder: (context, index) {
                       final phrase = filtered[index];
-                      final isAuthor = !phrase.isSystem &&
+                      final isAuthor =
+                          !phrase.isSystem &&
                           (uid == null || phrase.createdBy == uid);
 
                       return _PhraseCard(
                         phrase: phrase,
                         isAuthor: isAuthor,
-                        onEdit: isAuthor ? () => _openPhraseEditor(phrase) : null,
-                        onDelete: isAuthor ? () => _confirmDelete(phrase) : null,
+                        onEdit: isAuthor
+                            ? () => _openPhraseEditor(phrase)
+                            : null,
+                        onDelete: isAuthor
+                            ? () => _confirmDelete(phrase)
+                            : null,
                         onSelect: widget.onSelect != null
                             ? () {
                                 Navigator.pop(context, phrase);
@@ -395,7 +410,10 @@ class _PhraseCard extends StatelessWidget {
               children: [
                 // Trigger tag
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
                   decoration: BoxDecoration(
                     color: theme.colorScheme.primaryContainer,
                     borderRadius: BorderRadius.circular(6),
@@ -422,7 +440,10 @@ class _PhraseCard extends StatelessWidget {
                 ),
                 // System vs Custom Badge
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
                   decoration: BoxDecoration(
                     color: phrase.isSystem
                         ? Colors.blue.withAlpha(30)
@@ -446,9 +467,14 @@ class _PhraseCard extends StatelessWidget {
                 const SizedBox(width: 8),
                 // Category Chip
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
                   decoration: BoxDecoration(
-                    color: theme.colorScheme.surfaceContainerHighest.withAlpha(80),
+                    color: theme.colorScheme.surfaceContainerHighest.withAlpha(
+                      80,
+                    ),
                     borderRadius: BorderRadius.circular(4),
                   ),
                   child: Text(
@@ -489,7 +515,8 @@ class _PhraseCard extends StatelessWidget {
                 ],
               ],
             ),
-            if (phrase.description != null && phrase.description!.isNotEmpty) ...[
+            if (phrase.description != null &&
+                phrase.description!.isNotEmpty) ...[
               const SizedBox(height: 6),
               Text(
                 phrase.description!,
@@ -514,10 +541,7 @@ class _PhraseCard extends StatelessWidget {
                 phrase.content.length > 160
                     ? '${phrase.content.substring(0, 160)}...'
                     : phrase.content,
-                style: const TextStyle(
-                  fontFamily: 'monospace',
-                  fontSize: 12,
-                ),
+                style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
                 maxLines: 3,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -533,10 +557,7 @@ class _PhraseEditorDialog extends StatefulWidget {
   final SmartPhrase? phrase;
   final String? currentUserId;
 
-  const _PhraseEditorDialog({
-    this.phrase,
-    this.currentUserId,
-  });
+  const _PhraseEditorDialog({this.phrase, this.currentUserId});
 
   @override
   State<_PhraseEditorDialog> createState() => _PhraseEditorDialogState();
@@ -579,7 +600,9 @@ class _PhraseEditorDialogState extends State<_PhraseEditorDialog> {
       final newText = text.replaceRange(selection.start, selection.end, token);
       _contentController.value = TextEditingValue(
         text: newText,
-        selection: TextSelection.collapsed(offset: selection.start + token.length),
+        selection: TextSelection.collapsed(
+          offset: selection.start + token.length,
+        ),
       );
     } else {
       _contentController.text = '$text$token';
@@ -591,7 +614,10 @@ class _PhraseEditorDialogState extends State<_PhraseEditorDialog> {
 
     setState(() => _saving = true);
     try {
-      final code = _codeController.text.trim().replaceAll('.', '').toLowerCase();
+      final code = _codeController.text
+          .trim()
+          .replaceAll('.', '')
+          .toLowerCase();
       final title = _titleController.text.trim();
       final category = _categoryController.text.trim().isEmpty
           ? 'General'
@@ -626,18 +652,16 @@ class _PhraseEditorDialogState extends State<_PhraseEditorDialog> {
         Navigator.pop(context);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(
-              isEditing ? 'Updated .$code' : 'Created .$code',
-            ),
+            content: Text(isEditing ? 'Updated .$code' : 'Created .$code'),
           ),
         );
       }
     } catch (e) {
       if (mounted) {
         setState(() => _saving = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to save phrase: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Failed to save phrase: $e')));
       }
     }
   }
@@ -793,7 +817,8 @@ class _PhraseEditorDialogState extends State<_PhraseEditorDialog> {
                       label: '{Option 1|Option 2}',
                       tooltip: 'Interactive picklist placeholder',
                       isHighlight: true,
-                      onTap: () => _insertAtCursor('{Normal|Abnormal|Not examined}'),
+                      onTap: () =>
+                          _insertAtCursor('{Normal|Abnormal|Not examined}'),
                     ),
                   ],
                 ),
@@ -806,13 +831,11 @@ class _PhraseEditorDialogState extends State<_PhraseEditorDialog> {
                   maxLines: 8,
                   decoration: const InputDecoration(
                     labelText: 'Template Content *',
-                    hintText: 'Enter note template text. Use {a|b|c} for picklists and @TOKEN@ for dynamic data.',
+                    hintText:
+                        'Enter note template text. Use {a|b|c} for picklists and @TOKEN@ for dynamic data.',
                     alignLabelWithHint: true,
                   ),
-                  style: const TextStyle(
-                    fontFamily: 'monospace',
-                    fontSize: 13,
-                  ),
+                  style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
                   validator: (val) {
                     if (val == null || val.trim().isEmpty) {
                       return 'Template content is required';
