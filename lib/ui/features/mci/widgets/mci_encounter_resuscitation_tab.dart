@@ -5,6 +5,7 @@ import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../data/models/clinical_entry.dart';
+import '../../auth/controllers/auth_controller.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/mci_intake.dart';
 import '../../../../data/models/patient.dart';
@@ -416,7 +417,9 @@ class _MciEncounterResuscitationTabState
         encounterId: widget.encounter.id,
         patientId: widget.patient.id,
         type: ClinicalEntryType.genericNote,
-        authorId: widget.encounter.createdBy ?? 'staff',
+        // createdBy may hold a name rather than an id, so it cannot stand in
+        // for the author either.
+        authorId: Get.find<AuthController>().user.value?.uid ?? '',
         authorName: 'Trauma Clinician',
         authorRole: 'Clinician',
         createdAt: DateTime.now(),

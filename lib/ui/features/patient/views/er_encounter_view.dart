@@ -175,8 +175,8 @@ class _ErEncounterViewState extends State<ErEncounterView> {
         patientId: patient.id,
         encounterId: encounter.id,
         type: ClinicalEntryType.genericNote,
-        authorId: authCtrl.user.value?.uid ?? 'emergency_clinician',
-        authorName: authCtrl.user.value?.name ?? 'Emergency Clinician',
+        authorId: authCtrl.user.value?.uid ?? '',
+        authorName: authCtrl.user.value?.name ?? '',
         authorRole: authCtrl.user.value?.roleDisplayName ?? authCtrl.user.value?.role ?? 'Emergency Clinician',
         createdAt: DateTime.now(),
         genericNote: GenericNoteData(

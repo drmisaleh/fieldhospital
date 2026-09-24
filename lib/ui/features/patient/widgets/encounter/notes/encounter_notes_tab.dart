@@ -6,7 +6,9 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../../../data/models/clinical_service.dart';
 import '../../../../../../data/models/patient.dart';
 import '../../../../../../data/models/clinical_entry.dart';
+import '../../../../../../data/models/clinical_authorship.dart';
 import '../../../../auth/controllers/auth_controller.dart';
+import '../../../../common/widgets/app_toast.dart';
 import '../../../../workspace/widgets/patient_scope.dart';
 import '../../generate_document_dialog.dart';
 import '../../clinical_entry_form_dialog.dart';
@@ -68,15 +70,22 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
   }
 
   void _openNewSmartNote(BuildContext context) {
-    final user = authCtrl.user.value;
+    // Refused rather than attributed to an invented clinician: a note signed
+    // by nobody reads as somebody's judgement and cannot be followed up.
+    final author = ClinicalAuthor.of(authCtrl.user.value);
+    if (author == null) {
+      AppToast.error('Cannot start a note', ClinicalAuthor.refusalMessage);
+      return;
+    }
+
     final draft = ClinicalEntry(
       id: '',
       encounterId: encounter.id,
       patientId: patient.id,
       type: ClinicalEntryType.genericNote,
-      authorId: user?.uid ?? 'clinician',
-      authorName: user?.displayName ?? 'Clinician',
-      authorRole: user?.role ?? 'doctor',
+      authorId: author.id,
+      authorName: author.name,
+      authorRole: author.role,
       status: ClinicalNoteStatus.draft,
       createdAt: DateTime.now(),
       genericNote: GenericNoteData(
@@ -84,10 +93,7 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
         content: '',
       ),
     );
-    ClinicalNoteComposerSheet.show(
-      context: context,
-      note: draft,
-    );
+    ClinicalNoteComposerSheet.show(context: context, note: draft);
   }
 
   bool _matchesCategory(ClinicalEntry entry, String category) {
@@ -119,16 +125,29 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
     if (entry.type.displayName.toLowerCase().contains(q)) return true;
 
     final genericTitle = entry.genericNote?.title;
-    if (genericTitle != null && genericTitle.toLowerCase().contains(q)) return true;
-    if (entry.genericNote?.content.toLowerCase().contains(q) == true) return true;
-    if (entry.clinicalProgress?.subjective.toLowerCase().contains(q) == true) return true;
-    if (entry.clinicalProgress?.assessment.toLowerCase().contains(q) == true) return true;
-    if (entry.clinicalProgress?.plan.toLowerCase().contains(q) == true) return true;
-    if (entry.nurseProgress?.nursingAssessment.toLowerCase().contains(q) == true) return true;
-    if (entry.consultation?.specialty.toLowerCase().contains(q) == true) return true;
-    if (entry.consultation?.reasonForConsultation.toLowerCase().contains(q) == true) return true;
-    if (entry.initialAssessment?.chiefComplaint.toLowerCase().contains(q) == true) return true;
-    if (entry.fullHxEx?.chiefComplaint.toLowerCase().contains(q) == true) return true;
+    if (genericTitle != null && genericTitle.toLowerCase().contains(q))
+      return true;
+    if (entry.genericNote?.content.toLowerCase().contains(q) == true)
+      return true;
+    if (entry.clinicalProgress?.subjective.toLowerCase().contains(q) == true)
+      return true;
+    if (entry.clinicalProgress?.assessment.toLowerCase().contains(q) == true)
+      return true;
+    if (entry.clinicalProgress?.plan.toLowerCase().contains(q) == true)
+      return true;
+    if (entry.nurseProgress?.nursingAssessment.toLowerCase().contains(q) ==
+        true)
+      return true;
+    if (entry.consultation?.specialty.toLowerCase().contains(q) == true)
+      return true;
+    if (entry.consultation?.reasonForConsultation.toLowerCase().contains(q) ==
+        true)
+      return true;
+    if (entry.initialAssessment?.chiefComplaint.toLowerCase().contains(q) ==
+        true)
+      return true;
+    if (entry.fullHxEx?.chiefComplaint.toLowerCase().contains(q) == true)
+      return true;
 
     return false;
   }
@@ -274,9 +293,9 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Obx(() {
-      final allEntries = PatientScope.sessionOrFocused(context)
-          .selectedEncounterClinicalEntries
-          .toList();
+      final allEntries = PatientScope.sessionOrFocused(
+        context,
+      ).selectedEncounterClinicalEntries.toList();
 
       // Clinical notes are non-diagnosis and non-planEntries (which have their own dedicated tabs)
       // and top-level notes (not addenda to another note).
@@ -297,24 +316,33 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
       }).toList();
 
       // Counts for filter chips
-      final progressCount =
-          notes.where((e) => e.type == ClinicalEntryType.clinicalProgress).length;
-      final nurseCount =
-          notes.where((e) => e.type == ClinicalEntryType.nurseProgress).length;
-      final consultCount =
-          notes.where((e) => e.type == ClinicalEntryType.consultation).length;
-      final assessCount = notes
-          .where((e) =>
-              e.type == ClinicalEntryType.initialAssessment ||
-              e.type == ClinicalEntryType.fullHxEx)
+      final progressCount = notes
+          .where((e) => e.type == ClinicalEntryType.clinicalProgress)
           .length;
-      final draftsCount =
-          notes.where((e) => e.status == ClinicalNoteStatus.draft).length;
+      final nurseCount = notes
+          .where((e) => e.type == ClinicalEntryType.nurseProgress)
+          .length;
+      final consultCount = notes
+          .where((e) => e.type == ClinicalEntryType.consultation)
+          .length;
+      final assessCount = notes
+          .where(
+            (e) =>
+                e.type == ClinicalEntryType.initialAssessment ||
+                e.type == ClinicalEntryType.fullHxEx,
+          )
+          .length;
+      final draftsCount = notes
+          .where((e) => e.status == ClinicalNoteStatus.draft)
+          .length;
 
       // Determine effective selected note
-      final effectiveSelectedId = _selectedEntryId ??
+      final effectiveSelectedId =
+          _selectedEntryId ??
           (filteredNotes.isNotEmpty ? filteredNotes.first.id : null);
-      final selectedEntry = notes.firstWhereOrNull((e) => e.id == effectiveSelectedId);
+      final selectedEntry = notes.firstWhereOrNull(
+        (e) => e.id == effectiveSelectedId,
+      );
 
       // Chronological addenda attached to selected entry
       final addenda = selectedEntry != null
@@ -347,7 +375,9 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                       Container(
                         padding: const EdgeInsets.all(8),
                         decoration: BoxDecoration(
-                          color: const Color(0xFF0D9488).withValues(alpha: 0.15),
+                          color: const Color(
+                            0xFF0D9488,
+                          ).withValues(alpha: 0.15),
                           shape: BoxShape.circle,
                         ),
                         child: const Icon(
@@ -481,8 +511,11 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                             value: ClinicalEntryType.clinicalProgress,
                             child: Row(
                               children: [
-                                Icon(LucideIcons.trendingUp,
-                                    size: 16, color: Color(0xFF3B82F6)),
+                                Icon(
+                                  LucideIcons.trendingUp,
+                                  size: 16,
+                                  color: Color(0xFF3B82F6),
+                                ),
                                 SizedBox(width: 8),
                                 Text('Clinical Progress Note'),
                               ],
@@ -492,8 +525,11 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                             value: ClinicalEntryType.nurseProgress,
                             child: Row(
                               children: [
-                                Icon(LucideIcons.heartPulse,
-                                    size: 16, color: Color(0xFFEC4899)),
+                                Icon(
+                                  LucideIcons.heartPulse,
+                                  size: 16,
+                                  color: Color(0xFFEC4899),
+                                ),
                                 SizedBox(width: 8),
                                 Text('Nurse Progress Note'),
                               ],
@@ -503,8 +539,11 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                             value: ClinicalEntryType.consultation,
                             child: Row(
                               children: [
-                                Icon(LucideIcons.userCheck,
-                                    size: 16, color: Color(0xFF0284C7)),
+                                Icon(
+                                  LucideIcons.userCheck,
+                                  size: 16,
+                                  color: Color(0xFF0284C7),
+                                ),
                                 SizedBox(width: 8),
                                 Text('Consultation'),
                               ],
@@ -514,8 +553,11 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                             value: ClinicalEntryType.initialAssessment,
                             child: Row(
                               children: [
-                                Icon(LucideIcons.stethoscope,
-                                    size: 16, color: Color(0xFF6366F1)),
+                                Icon(
+                                  LucideIcons.stethoscope,
+                                  size: 16,
+                                  color: Color(0xFF6366F1),
+                                ),
                                 SizedBox(width: 8),
                                 Text('Initial Assessment'),
                               ],
@@ -525,8 +567,11 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                             value: ClinicalEntryType.fullHxEx,
                             child: Row(
                               children: [
-                                Icon(LucideIcons.clipboardCheck,
-                                    size: 16, color: Color(0xFF2563EB)),
+                                Icon(
+                                  LucideIcons.clipboardCheck,
+                                  size: 16,
+                                  color: Color(0xFF2563EB),
+                                ),
                                 SizedBox(width: 8),
                                 Text('Full Hx & Ex'),
                               ],
@@ -536,8 +581,11 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                             value: ClinicalEntryType.genericNote,
                             child: Row(
                               children: [
-                                Icon(LucideIcons.fileText,
-                                    size: 16, color: Color(0xFFF59E0B)),
+                                Icon(
+                                  LucideIcons.fileText,
+                                  size: 16,
+                                  color: Color(0xFFF59E0B),
+                                ),
                                 SizedBox(width: 8),
                                 Text('Generic Note'),
                               ],
@@ -755,7 +803,10 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                             child: Row(
                               children: [
                                 TextButton.icon(
-                                  icon: const Icon(LucideIcons.arrowLeft, size: 16),
+                                  icon: const Icon(
+                                    LucideIcons.arrowLeft,
+                                    size: 16,
+                                  ),
                                   label: const Text('Back to Notes'),
                                   onPressed: () {
                                     setState(() {
@@ -864,11 +915,7 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              LucideIcons.fileSearch,
-              size: 40,
-              color: Colors.grey[400],
-            ),
+            Icon(LucideIcons.fileSearch, size: 40, color: Colors.grey[400]),
             const SizedBox(height: 12),
             Text(
               'Select a Note to Read',
@@ -932,7 +979,9 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
         final isSelected = entry.id == selectedId;
         final title = _getNoteTitle(entry);
         final snippet = _getNoteSnippet(entry);
-        final timeStr = DateFormat('MMM dd, yyyy • HH:mm').format(entry.createdAt);
+        final timeStr = DateFormat(
+          'MMM dd, yyyy • HH:mm',
+        ).format(entry.createdAt);
 
         return Material(
           color: Colors.transparent,
@@ -949,18 +998,16 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
               decoration: BoxDecoration(
                 color: isSelected
                     ? (isDark
-                        ? const Color(0xFF1E293B)
-                        : const Color(0xFFEFF6FF))
-                    : (isDark
-                        ? const Color(0xFF131C2E)
-                        : Colors.white),
+                          ? const Color(0xFF1E293B)
+                          : const Color(0xFFEFF6FF))
+                    : (isDark ? const Color(0xFF131C2E) : Colors.white),
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(
                   color: isSelected
                       ? const Color(0xFF3B82F6)
                       : (isDark
-                          ? const Color(0xFF1E293B)
-                          : const Color(0xFFE2E8F0)),
+                            ? const Color(0xFF1E293B)
+                            : const Color(0xFFE2E8F0)),
                   width: isSelected ? 1.5 : 1,
                 ),
                 boxShadow: isSelected
@@ -969,7 +1016,7 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                           color: const Color(0xFF3B82F6).withValues(alpha: 0.1),
                           blurRadius: 8,
                           offset: const Offset(0, 2),
-                        )
+                        ),
                       ]
                     : null,
               ),
@@ -997,7 +1044,9 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                           style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.bold,
-                            color: isDark ? Colors.white : const Color(0xFF0F172A),
+                            color: isDark
+                                ? Colors.white
+                                : const Color(0xFF0F172A),
                           ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -1011,7 +1060,9 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                     '${entry.authorName} (${entry.authorRole}) • $timeStr',
                     style: TextStyle(
                       fontSize: 11,
-                      color: isDark ? Colors.grey[400] : const Color(0xFF64748B),
+                      color: isDark
+                          ? Colors.grey[400]
+                          : const Color(0xFF64748B),
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -1022,7 +1073,9 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                       snippet,
                       style: TextStyle(
                         fontSize: 12,
-                        color: isDark ? Colors.grey[300] : const Color(0xFF475569),
+                        color: isDark
+                            ? Colors.grey[300]
+                            : const Color(0xFF475569),
                         height: 1.3,
                       ),
                       maxLines: 2,
@@ -1047,7 +1100,9 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
     final title = _getNoteTitle(entry);
     final isDraft = entry.status == ClinicalNoteStatus.draft;
     final isSigned = entry.status == ClinicalNoteStatus.signed;
-    final timeStr = DateFormat('EEEE, MMMM d, yyyy • HH:mm').format(entry.createdAt);
+    final timeStr = DateFormat(
+      'EEEE, MMMM d, yyyy • HH:mm',
+    ).format(entry.createdAt);
 
     return SingleChildScrollView(
       controller: _detailScrollController,
@@ -1062,7 +1117,9 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
               color: isDark ? const Color(0xFF1E293B) : Colors.white,
               borderRadius: BorderRadius.circular(14),
               border: Border.all(
-                color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                color: isDark
+                    ? const Color(0xFF334155)
+                    : const Color(0xFFE2E8F0),
               ),
             ),
             child: Column(
@@ -1133,9 +1190,11 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(LucideIcons.user,
-                            size: 14,
-                            color: isDark ? Colors.grey[400] : Colors.grey[600]),
+                        Icon(
+                          LucideIcons.user,
+                          size: 14,
+                          color: isDark ? Colors.grey[400] : Colors.grey[600],
+                        ),
                         const SizedBox(width: 6),
                         Text(
                           'Author: ${entry.authorName} (${entry.authorRole})',
@@ -1150,8 +1209,11 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(LucideIcons.shieldCheck,
-                              size: 14, color: Color(0xFF10B981)),
+                          const Icon(
+                            LucideIcons.shieldCheck,
+                            size: 14,
+                            color: Color(0xFF10B981),
+                          ),
                           const SizedBox(width: 6),
                           Text(
                             'Signed: ${DateFormat('MMM dd, HH:mm').format(entry.signedAt ?? entry.createdAt)}',
@@ -1168,9 +1230,11 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(LucideIcons.history,
-                              size: 14,
-                              color: isDark ? Colors.grey[400] : Colors.grey[600]),
+                          Icon(
+                            LucideIcons.history,
+                            size: 14,
+                            color: isDark ? Colors.grey[400] : Colors.grey[600],
+                          ),
                           const SizedBox(width: 6),
                           Text(
                             'Revision: v${entry.version}',
@@ -1280,7 +1344,9 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
               color: isDark ? const Color(0xFF1E293B) : Colors.white,
               borderRadius: BorderRadius.circular(14),
               border: Border.all(
-                color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                color: isDark
+                    ? const Color(0xFF334155)
+                    : const Color(0xFFE2E8F0),
               ),
             ),
             child: buildClinicalEntryCardBodyContent(
@@ -1296,8 +1362,11 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
             const SizedBox(height: 24),
             Row(
               children: [
-                const Icon(LucideIcons.filePlus,
-                    size: 18, color: Color(0xFF0D9488)),
+                const Icon(
+                  LucideIcons.filePlus,
+                  size: 18,
+                  color: Color(0xFF0D9488),
+                ),
                 const SizedBox(width: 8),
                 Text(
                   'Signed Addenda (${addenda.length})',
@@ -1338,8 +1407,9 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                         ),
                         const Spacer(),
                         Text(
-                          DateFormat('MMM dd, yyyy • HH:mm')
-                              .format(addendum.createdAt),
+                          DateFormat(
+                            'MMM dd, yyyy • HH:mm',
+                          ).format(addendum.createdAt),
                           style: TextStyle(
                             fontSize: 11,
                             color: isDark ? Colors.grey[400] : Colors.grey[600],

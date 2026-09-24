@@ -100,8 +100,8 @@ ${p.isNotEmpty ? p : 'Not recorded'}
         patientId: widget.patient.id,
         encounterId: widget.encounter.id,
         type: ClinicalEntryType.genericNote,
-        authorId: authCtrl.user.value?.uid ?? 'clinic_doctor',
-        authorName: authCtrl.user.value?.name ?? 'Consulting Doctor',
+        authorId: authCtrl.user.value?.uid ?? '',
+        authorName: authCtrl.user.value?.name ?? '',
         authorRole:
             authCtrl.user.value?.roleDisplayName ??
             authCtrl.user.value?.role ??

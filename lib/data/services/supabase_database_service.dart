@@ -12,6 +12,7 @@ import '../models/anthropometric_measurement.dart';
 import '../models/clinical_action_models.dart';
 import '../models/surgical_dossier_models.dart';
 import '../models/clinical_entry.dart';
+import '../models/clinical_authorship.dart';
 import '../models/clinical_note_version.dart';
 import '../models/clinical_plan_model.dart';
 import '../models/clinical_value_interpretation.dart';
@@ -639,8 +640,27 @@ class SupabaseDatabaseService implements DatabaseService {
         });
   }
 
+  /// Refuses a note that names nobody.
+  ///
+  /// Authoring screens used to invent an author when nobody was signed in, so
+  /// the record could carry a note by `clinician`, `staff`, or the seed
+  /// identity `user_doc_1`. A note attributed to a person who does not exist
+  /// reads as somebody's clinical judgement while being impossible to question
+  /// or follow up, which is worse than the note not existing.
+  ///
+  /// Checked here as well as at each screen because this is the only place
+  /// every one of them passes through.
+  static void _requireRealAuthor(ClinicalEntry entry) {
+    if (ClinicalAuthor.isRealAuthorId(entry.authorId)) return;
+    throw ArgumentError(
+      'This note names no author that can be identified '
+      '("${entry.authorId}"). ${ClinicalAuthor.refusalMessage}',
+    );
+  }
+
   @override
   Future<String> addClinicalEntry(ClinicalEntry entry) async {
+    _requireRealAuthor(entry);
     final row = _clinicalEntryToRow(entry);
     final inserted = await _db
         .from('clinical_entries')
@@ -652,6 +672,8 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Future<void> updateClinicalEntry(ClinicalEntry entry) async {
+    _requireRealAuthor(entry);
+
     // An unsaved note has no id, and `id = ''` against a uuid column is a
     // Postgres syntax error rather than an empty result — so this used to
     // fail in a way that read as "the server refused the note". Saying so
