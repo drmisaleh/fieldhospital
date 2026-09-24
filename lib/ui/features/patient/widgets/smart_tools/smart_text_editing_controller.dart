@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../../data/services/smart_tools/smart_list_parser.dart';
+import 'clinical_markdown_spans.dart';
 
 /// Information about an active dot-phrase trigger at the user's cursor.
 class DotTriggerMatch {
@@ -31,6 +32,12 @@ class DotTriggerMatch {
 class SmartTextEditingController extends TextEditingController {
   SmartTextEditingController({super.text});
 
+  /// Styles the text without changing a character of it.
+  ///
+  /// Both producers write into one mark list rather than running in sequence,
+  /// because their ranges overlap: a SmartList can sit inside `**bold**`, and
+  /// both can sit inside a heading. [ClinicalMarkdownSpans.flatten] resolves
+  /// the overlap; [MarkPriority] decides who wins where they collide.
   @override
   TextSpan buildTextSpan({
     required BuildContext context,
@@ -38,7 +45,7 @@ class SmartTextEditingController extends TextEditingController {
     required bool withComposing,
   }) {
     final rawText = value.text;
-    if (!rawText.contains('{')) {
+    if (rawText.isEmpty) {
       return super.buildTextSpan(
         context: context,
         style: style,
@@ -46,52 +53,77 @@ class SmartTextEditingController extends TextEditingController {
       );
     }
 
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final placeholderBg = isDark
+    final theme = MarkdownSpanTheme.of(context);
+    final smartLists = SmartListParser.findAll(rawText);
+
+    final marks = <StyleMark>[
+      for (final match in smartLists)
+        StyleMark(
+          start: match.start,
+          end: match.end,
+          priority: MarkPriority.smartList,
+          // Background and colour are the placeholder's own, but weight is
+          // only supplied when nothing else set one: a `{a|b}` the clinician
+          // typed inside `**...**` should still read as bold.
+          apply: (s) => s.copyWith(
+            backgroundColor: _placeholderBackground(context),
+            color: _placeholderForeground(context),
+            fontWeight: s.fontWeight ?? FontWeight.w600,
+          ),
+        ),
+      // SmartLists are opaque to the Markdown scanner. Without this the `|`
+      // in `{left|right}` would split a table cell, or close emphasis opened
+      // outside the placeholder.
+      ...ClinicalMarkdownSpans.scan(
+        rawText,
+        theme: theme,
+        opaqueRanges: [for (final m in smartLists) (m.start, m.end)],
+      ),
+    ];
+
+    // The IME composing run has to be drawn, or dictation and Arabic input
+    // lose the underline telling the clinician what the keyboard is still
+    // holding. Flutter only draws it for us on the default path, and we have
+    // left that path as soon as there is a single mark.
+    if (withComposing && !value.composing.isCollapsed && value.isComposingRangeValid) {
+      marks.add(
+        StyleMark(
+          start: value.composing.start,
+          end: value.composing.end,
+          priority: MarkPriority.composing,
+          apply: (s) => s.copyWith(
+            decoration: TextDecoration.underline,
+            decorationColor: s.color,
+          ),
+        ),
+      );
+    }
+
+    if (marks.isEmpty) {
+      return super.buildTextSpan(
+        context: context,
+        style: style,
+        withComposing: withComposing,
+      );
+    }
+
+    return ClinicalMarkdownSpans.flatten(
+      text: rawText,
+      base: style,
+      marks: marks,
+    );
+  }
+
+  static Color _placeholderBackground(BuildContext context) {
+    return Theme.of(context).brightness == Brightness.dark
         ? Colors.amber.shade900.withValues(alpha: 0.35)
         : Colors.amber.shade100;
-    final placeholderColor = isDark
+  }
+
+  static Color _placeholderForeground(BuildContext context) {
+    return Theme.of(context).brightness == Brightness.dark
         ? Colors.amber.shade200
         : Colors.amber.shade900;
-
-    final spans = <InlineSpan>[];
-    int lastEnd = 0;
-
-    for (final match in SmartListParser.regex.allMatches(rawText)) {
-      if (match.start > lastEnd) {
-        spans.add(
-          TextSpan(
-            text: rawText.substring(lastEnd, match.start),
-            style: style,
-          ),
-        );
-      }
-
-      // Styled placeholder badge for {Option 1|Option 2}
-      spans.add(
-        TextSpan(
-          text: match.group(0),
-          style: (style ?? const TextStyle()).copyWith(
-            backgroundColor: placeholderBg,
-            color: placeholderColor,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      );
-
-      lastEnd = match.end;
-    }
-
-    if (lastEnd < rawText.length) {
-      spans.add(
-        TextSpan(
-          text: rawText.substring(lastEnd),
-          style: style,
-        ),
-      );
-    }
-
-    return TextSpan(style: style, children: spans);
   }
 
   /// Detects whether the user is currently typing a `.dotphrase` at the cursor.
