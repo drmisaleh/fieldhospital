@@ -6,7 +6,6 @@ import 'package:icrc_fieldhospital/data/models/medication_models.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/medication_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/medication_version_badge.dart';
-import 'medkeep_test.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_session_registry.dart';
 import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
 
@@ -21,9 +20,9 @@ void main() {
       Get.reset();
       // The chart's medications are resolved through PatientScope, so the
       // registry has to exist the way it does in the app.
-      final _db = MockDatabaseService();
-      Get.put<DatabaseService>(_db);
-      Get.put<PatientRepository>(PatientRepository(_db));
+      final db0 = MockDatabaseService();
+      Get.put<DatabaseService>(db0);
+      Get.put<PatientRepository>(PatientRepository(db0));
       Get.put(PatientSessionRegistry());
       Get.testMode = true;
       db = MockDatabaseService();

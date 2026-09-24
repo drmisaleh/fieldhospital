@@ -7,7 +7,6 @@ import 'package:icrc_fieldhospital/data/models/fluid_posting.dart';
 import 'package:icrc_fieldhospital/data/models/fluid_record.dart';
 import 'package:icrc_fieldhospital/data/models/blood_unit.dart';
 import 'package:icrc_fieldhospital/data/models/patient.dart';
-import 'package:icrc_fieldhospital/data/models/staff_credentials.dart';
 import 'package:icrc_fieldhospital/data/models/transfusion.dart';
 import 'package:icrc_fieldhospital/data/models/vital_entry.dart';
 import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';

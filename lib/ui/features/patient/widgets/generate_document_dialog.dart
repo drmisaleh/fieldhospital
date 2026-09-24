@@ -8,7 +8,6 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../data/models/clinical_entry.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/patient.dart';
-import '../controllers/patient_controller.dart';
 import '../../workspace/widgets/patient_scope.dart';
 
 enum DocumentType {
@@ -397,7 +396,6 @@ class _GenerateDocumentDialogState extends State<GenerateDocumentDialog> {
   }
 
   String _formatVitals(ClinicalService enc) {
-    final patientCtrl = Get.find<PatientController>();
     final vitals = PatientScope.sessionFor(widget.patient.id).selectedEncounterVitals;
     if (vitals.isEmpty) return 'BP: N/A, HR: N/A, Temp: N/A°C, Wt: N/Akg';
     final v = vitals.first;

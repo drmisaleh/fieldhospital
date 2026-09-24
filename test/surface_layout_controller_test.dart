@@ -60,7 +60,7 @@ SurfaceWidget<void> _w(String id,
       icon: const IconData(0),
       removable: removable,
       pinnedFirst: pinnedFirst,
-      build: (_, __) => const SizedBox(),
+      build: (_, _) => const SizedBox(),
     );
 
 /// A store whose contents and failures the test sets directly.

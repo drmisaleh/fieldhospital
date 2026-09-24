@@ -26,7 +26,7 @@ class GalleryFakeBody extends StatelessWidget {
 
 class _Args {
   final bool dischargeHappened;
-  const _Args({this.dischargeHappened = false});
+  const _Args() : dischargeHappened = false;
 }
 
 class _Registry extends SurfaceRegistry<_Args> {
@@ -77,7 +77,7 @@ SurfaceWidget<_Args> _w(
       suitsRoles: suitsRoles,
       repeatable: repeatable,
       visibleWhen: visibleWhen,
-      build: (_, __) => const GalleryFakeBody(),
+      build: (_, _) => const GalleryFakeBody(),
     );
 
 class _Store implements SurfaceLayoutStore {

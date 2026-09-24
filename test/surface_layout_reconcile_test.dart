@@ -46,7 +46,7 @@ SurfaceWidget<void> _w(
       removable: removable,
       pinnedFirst: pinnedFirst,
       defaultColSpan: defaultColSpan,
-      build: (_, __) => const SizedBox(),
+      build: (_, _) => const SizedBox(),
     );
 
 SurfacePlacement _p(String id, {int col = 6, int row = 1}) =>

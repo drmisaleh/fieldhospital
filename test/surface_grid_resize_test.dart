@@ -32,7 +32,7 @@ class _Registry extends SurfaceRegistry<void> {
       icon: LucideIcons.square,
       removable: false,
       pinnedFirst: true,
-      build: (_, __) => const SizedBox(height: 40),
+      build: (_, _) => const SizedBox(height: 40),
     ),
     SurfaceWidget<void>(
       id: 'wide',
@@ -43,7 +43,7 @@ class _Registry extends SurfaceRegistry<void> {
       maxColSpan: 10,
       minRowSpan: 2,
       maxRowSpan: 6,
-      build: (_, __) => const SizedBox(height: 40),
+      build: (_, _) => const SizedBox(height: 40),
     ),
   ];
 

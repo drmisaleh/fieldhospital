@@ -440,7 +440,7 @@ class _QuickLookWidgetState extends State<QuickLookWidget> {
       final who = whoRaw != null ? authCtrl.getUserName(whoRaw) : null;
 
       if (v.temperature != null) {
-        if (highestTemp == null || v.temperature! > highestTemp!) {
+        if (highestTemp == null || v.temperature! > highestTemp) {
           highestTemp = v.temperature!;
           highestTempTime = v.timestamp;
           highestTempBy = who;
@@ -448,14 +448,14 @@ class _QuickLookWidgetState extends State<QuickLookWidget> {
       }
       if (v.bloodPressure != null && v.bloodPressure!.contains('/')) {
         final sys = double.tryParse(v.bloodPressure!.split('/')[0].trim());
-        if (sys != null && (lowestSystolic == null || sys < lowestSystolic!)) {
+        if (sys != null && (lowestSystolic == null || sys < lowestSystolic)) {
           lowestSystolic = sys;
           lowestSystolicTime = v.timestamp;
           lowestSystolicBy = who;
         }
       }
       if (v.spo2 != null) {
-        if (lowestSpo2 == null || v.spo2! < lowestSpo2!) {
+        if (lowestSpo2 == null || v.spo2! < lowestSpo2) {
           lowestSpo2 = v.spo2!;
           lowestSpo2Time = v.timestamp;
           lowestSpo2By = who;
@@ -467,14 +467,14 @@ class _QuickLookWidgetState extends State<QuickLookWidget> {
         }
       }
       if (v.heartRate != null) {
-        if (highestHr == null || v.heartRate! > highestHr!) {
+        if (highestHr == null || v.heartRate! > highestHr) {
           highestHr = v.heartRate!;
           highestHrTime = v.timestamp;
           highestHrBy = who;
         }
       }
       if (v.respiratoryRate != null) {
-        if (highestRr == null || v.respiratoryRate! > highestRr!) {
+        if (highestRr == null || v.respiratoryRate! > highestRr) {
           highestRr = v.respiratoryRate!;
           highestRrTime = v.timestamp;
           highestRrBy = who;
@@ -482,13 +482,13 @@ class _QuickLookWidgetState extends State<QuickLookWidget> {
       }
       if (v.bloodGlucoseLevel != null) {
         final ctx = v.bloodGlucoseContext?.displayName;
-        if (highestGlucose == null || v.bloodGlucoseLevel! > highestGlucose!) {
+        if (highestGlucose == null || v.bloodGlucoseLevel! > highestGlucose) {
           highestGlucose = v.bloodGlucoseLevel!;
           highestGlucoseTime = v.timestamp;
           highestGlucoseContext = ctx;
           highestGlucoseBy = who;
         }
-        if (lowestGlucose == null || v.bloodGlucoseLevel! < lowestGlucose!) {
+        if (lowestGlucose == null || v.bloodGlucoseLevel! < lowestGlucose) {
           lowestGlucose = v.bloodGlucoseLevel!;
           lowestGlucoseTime = v.timestamp;
           lowestGlucoseContext = ctx;
@@ -513,32 +513,32 @@ class _QuickLookWidgetState extends State<QuickLookWidget> {
     }
 
     if (highestTemp != null) {
-      addVital('Highest Temp', highestTemp!.toStringAsFixed(1), '°C',
+      addVital('Highest Temp', highestTemp.toStringAsFixed(1), '°C',
           highestTempTime, ClinicalThresholds.temperatureC, null, highestTempBy);
     }
     if (lowestSystolic != null) {
-      addVital('Lowest Systolic BP', lowestSystolic!.toInt().toString(), 'mmHg',
+      addVital('Lowest Systolic BP', lowestSystolic.toInt().toString(), 'mmHg',
           lowestSystolicTime, ClinicalThresholds.systolicBp, null, lowestSystolicBy);
     }
     if (lowestSpo2 != null) {
-      addVital('Lowest SpO₂', lowestSpo2!.toString(), '%',
+      addVital('Lowest SpO₂', lowestSpo2.toString(), '%',
           lowestSpo2Time, ClinicalThresholds.spo2, lowestSpo2Context, lowestSpo2By);
     }
     if (highestHr != null) {
-      addVital('Highest Heart Rate', highestHr!.toString(), 'bpm',
+      addVital('Highest Heart Rate', highestHr.toString(), 'bpm',
           highestHrTime, ClinicalThresholds.heartRate, null, highestHrBy);
     }
     if (highestRr != null) {
-      addVital('Highest Resp. Rate', highestRr!.toString(), '/min',
+      addVital('Highest Resp. Rate', highestRr.toString(), '/min',
           highestRrTime, ClinicalThresholds.respiratoryRate, null, highestRrBy);
     }
     if (highestGlucose != null) {
-      addVital('Highest Glucose', highestGlucose!.toStringAsFixed(0), 'mg/dL',
+      addVital('Highest Glucose', highestGlucose.toStringAsFixed(0), 'mg/dL',
           highestGlucoseTime, ClinicalThresholds.bloodGlucoseMgDl,
           highestGlucoseContext, highestGlucoseBy);
     }
     if (lowestGlucose != null && highestGlucose != lowestGlucose) {
-      addVital('Lowest Glucose', lowestGlucose!.toStringAsFixed(0), 'mg/dL',
+      addVital('Lowest Glucose', lowestGlucose.toStringAsFixed(0), 'mg/dL',
           lowestGlucoseTime, ClinicalThresholds.bloodGlucoseMgDl,
           lowestGlucoseContext, lowestGlucoseBy);
     }

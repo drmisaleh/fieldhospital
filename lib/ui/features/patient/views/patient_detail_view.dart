@@ -642,7 +642,6 @@ class PatientDetailView extends StatelessWidget {
     final theme = Theme.of(context);
 
     return Obx(() {
-      final role = authCtrl.user.value?.role;
       final List<Map<String, dynamic>> actions = [];
 
       if (authCtrl.can(AppPermissions.createEncounter)) {
@@ -922,8 +921,6 @@ class PatientDetailView extends StatelessWidget {
     final patientCtrl = Get.find<PatientController>();
     final session = PatientScope.sessionOrFocused(context);
     final authCtrl = Get.find<AuthController>();
-    final role = authCtrl.user.value?.role;
-
     final enc = ev.encounter;
     final dateStr = DateFormat('MMM dd, yyyy • HH:mm').format(ev.eventTime);
 
@@ -2292,27 +2289,6 @@ class PatientDetailView extends StatelessWidget {
           const SizedBox(height: 2),
           Text(value, style: const TextStyle(fontSize: 14, height: 1.3)),
         ],
-      ),
-    );
-  }
-
-  Widget _vitalChip(String label, String val) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: const Color(0xFF0D9488).withValues(alpha: 0.06),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: const Color(0xFF0D9488).withValues(alpha: 0.12),
-        ),
-      ),
-      child: Text(
-        '$label: $val',
-        style: const TextStyle(
-          fontSize: 12,
-          color: Color(0xFF0D9488),
-          fontWeight: FontWeight.bold,
-        ),
       ),
     );
   }

@@ -217,7 +217,13 @@ class _ClinicalNoteComposerSheetState extends State<ClinicalNoteComposerSheet> {
       onPopInvokedWithResult: (didPop, _) {
         // Leaving is a checkpoint (§29): whatever was typed reaches the server
         // rather than waiting for a timer that will not fire once this is gone.
-        if (didPop) _controller.checkpointNow();
+        if (didPop) {
+          _controller.checkpointNow().catchError((Object e) {
+            // The local draft still has the text; the clinician should
+            // know the server does not, rather than find out later.
+            AppToast.warning('Note not yet saved to the server', 'Kept on this device. $e');
+          });
+        }
       },
       child: Column(
         children: [

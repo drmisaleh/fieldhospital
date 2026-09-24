@@ -2,13 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
 import 'package:icrc_fieldhospital/data/models/drug_product.dart';
 import 'package:icrc_fieldhospital/data/models/pharmacy_discharges.dart';
 import 'package:icrc_fieldhospital/data/models/pharmacy_prescriptions.dart';
 import 'package:icrc_fieldhospital/data/models/prescription_sheet.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/prescription_print.dart';
-import 'package:icrc_fieldhospital/data/models/medication_models.dart';
 import 'package:icrc_fieldhospital/data/models/pharmacy_queue.dart';
 import 'package:icrc_fieldhospital/data/models/prescription.dart';
 import 'package:icrc_fieldhospital/data/services/medication_scheduler_service.dart';
@@ -639,9 +637,9 @@ void main() {
       Get.reset();
       // The chart's medications are resolved through PatientScope, so the
       // registry has to exist the way it does in the app.
-      final _db = MockDatabaseService();
-      Get.put<DatabaseService>(_db);
-      Get.put<PatientRepository>(PatientRepository(_db));
+      final db = MockDatabaseService();
+      Get.put<DatabaseService>(db);
+      Get.put<PatientRepository>(PatientRepository(db));
       Get.put(PatientSessionRegistry());
     });
     const amoxicillin = DrugProduct(

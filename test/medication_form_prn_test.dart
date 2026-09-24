@@ -12,18 +12,18 @@ void main() {
     Get.reset();
     // The chart's medications are resolved through PatientScope, so the
     // registry has to exist the way it does in the app.
-    final _db = MockDatabaseService();
-    Get.put<DatabaseService>(_db);
-    Get.put<PatientRepository>(PatientRepository(_db));
+    final db = MockDatabaseService();
+    Get.put<DatabaseService>(db);
+    Get.put<PatientRepository>(PatientRepository(db));
     Get.put(PatientSessionRegistry());
   });
 
   testWidgets(
     'UnifiedMedicationFormDialog hides scheduled inputs when PRN is selected',
     (WidgetTester tester) async {
-      tester.binding.window.physicalSizeTestValue = const Size(1200, 1000);
-      tester.binding.window.devicePixelRatioTestValue = 1.0;
-      addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
+      tester.view.physicalSize = const Size(1200, 1000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
 
       await tester.pumpWidget(
         MaterialApp(
@@ -78,9 +78,9 @@ void main() {
   testWidgets(
     'UnifiedMedicationFormDialog shows Custom Schedule Parameters card when CUSTOM frequency is chosen',
     (WidgetTester tester) async {
-      tester.binding.window.physicalSizeTestValue = const Size(1200, 1000);
-      tester.binding.window.devicePixelRatioTestValue = 1.0;
-      addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
+      tester.view.physicalSize = const Size(1200, 1000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
 
       MedicationOrder? submittedOrder;
 

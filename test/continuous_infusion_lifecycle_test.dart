@@ -2,14 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
-import 'package:icrc_fieldhospital/data/models/medication_models.dart';
 import 'package:icrc_fieldhospital/data/models/staged_medication_change.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/data/services/medication_scheduler_service.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/medication_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/unified_medication_form_dialog.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/infusion_action_dialog.dart';
-import 'medkeep_test.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_session_registry.dart';
 import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
 
@@ -61,9 +59,9 @@ void main() {
     });
 
     testWidgets('UnifiedMedicationFormDialog selects Noradrenaline catalog preset with continuous parameters', (WidgetTester tester) async {
-      tester.binding.window.physicalSizeTestValue = const Size(1200, 1000);
-      tester.binding.window.devicePixelRatioTestValue = 1.0;
-      addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
+      tester.view.physicalSize = const Size(1200, 1000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
 
       // The form reads the chart's medications through PatientScope, so the
       // registry has to exist the way it does in the app.
@@ -120,9 +118,9 @@ void main() {
 
   group('InfusionActionDialog MAR Workflow Tests', () {
     testWidgets('InfusionActionDialog allows Titrate Rate with vital sign trigger and witness', (WidgetTester tester) async {
-      tester.binding.window.physicalSizeTestValue = const Size(1200, 1000);
-      tester.binding.window.devicePixelRatioTestValue = 1.0;
-      addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
+      tester.view.physicalSize = const Size(1200, 1000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
 
       final order = MedicationOrder(
         id: 'ord_heparin',
@@ -149,7 +147,6 @@ void main() {
 
       InfusionActionMode? completedMode;
       String? recordedRate;
-      String? recordedWitnessId;
       String? recordedTrigger;
 
       await tester.pumpWidget(
@@ -176,7 +173,6 @@ void main() {
               }) {
                 completedMode = mode;
                 recordedRate = rate;
-                recordedWitnessId = witnessId;
                 recordedTrigger = vitalTrigger;
               },
             ),

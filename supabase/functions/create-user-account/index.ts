@@ -127,18 +127,18 @@ Deno.serve(async (req: Request) => {
       (caller.user_metadata?.name as string) ||
       "Administrator";
 
-    const initialHistory = Array.isArray(body?.history) && body.history.length > 0
-      ? body.history
-      : [
-          {
-            eventId: `audit_${Date.now()}`,
-            timestamp: new Date().toISOString(),
-            userId: caller.id,
-            userName: callerName,
-            action: "create",
-            reason: "Staff user account created",
-          },
-        ];
+    // The first entry on the trail is written here, never taken from the
+    // request: a caller could otherwise put any actor, time or reason on it.
+    const initialHistory = [
+      {
+        eventId: `audit_${Date.now()}`,
+        timestamp: new Date().toISOString(),
+        userId: caller.id,
+        userName: callerName,
+        action: "create",
+        reason: "Staff user account created",
+      },
+    ];
 
     const profile = {
       id: created.user.id,

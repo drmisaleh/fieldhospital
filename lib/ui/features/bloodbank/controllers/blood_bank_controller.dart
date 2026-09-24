@@ -5,6 +5,7 @@ import 'package:get/get.dart';
 import '../../../../data/models/blood_donor.dart';
 import '../../../../data/models/blood_unit.dart';
 import '../../../../data/services/database_service.dart';
+import '../../common/widgets/app_toast.dart';
 
 /// The blood bank's stream of units, and the expiry sweep.
 ///
@@ -73,15 +74,25 @@ class BloodBankController extends GetxController {
 
   /// Discards everything past its use-by. Safe to call repeatedly: a unit
   /// already discarded is skipped, so a second sweep reports nothing.
+  /// Why the last sweep failed, or null when it ran.
+  final RxnString lastSweepError = RxnString();
+
   Future<void> sweepExpired() async {
     if (isSweeping.value) return;
     isSweeping.value = true;
     try {
       lastSweepCount.value = await _db.expireBloodUnits();
-    } catch (_) {
+    } catch (e) {
       // A sweep that cannot run must not stop the portal opening: the units
-      // still list, and each one's own use-by is shown against it.
+      // still list, and each one's own use-by is shown against it. But it
+      // must not look like a sweep that found nothing expired either.
       lastSweepCount.value = 0;
+      lastSweepError.value = e.toString();
+      debugPrint('BloodBankController: expiry sweep failed: $e');
+      AppToast.warning(
+        'Expiry sweep did not run',
+        'Expired units were not flagged this time. Check each unit\'s use-by before issue. $e',
+      );
     } finally {
       isSweeping.value = false;
     }

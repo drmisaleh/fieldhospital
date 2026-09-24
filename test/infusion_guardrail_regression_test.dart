@@ -42,9 +42,9 @@ void main() {
     testWidgets(
       'switching from Heparin to Maintenance Saline clears min/max rate guardrails rather than carrying them over',
       (WidgetTester tester) async {
-        tester.binding.window.physicalSizeTestValue = const Size(1200, 1200);
-        tester.binding.window.devicePixelRatioTestValue = 1.0;
-        addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
+        tester.view.physicalSize = const Size(1200, 1200);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
 
         await tester.pumpWidget(
           MaterialApp(
@@ -111,9 +111,9 @@ void main() {
       WidgetTester tester,
       MedicationOrder orig,
     ) async {
-      tester.binding.window.physicalSizeTestValue = const Size(1200, 1400);
-      tester.binding.window.devicePixelRatioTestValue = 1.0;
-      addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
+      tester.view.physicalSize = const Size(1200, 1400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
 
       MedicationOrder? result;
       await tester.pumpWidget(
@@ -253,9 +253,9 @@ void main() {
     testWidgets(
       'entering a rate above the prescribed maximum blocks the action until an override reason is given',
       (WidgetTester tester) async {
-        tester.binding.window.physicalSizeTestValue = const Size(1200, 1200);
-        tester.binding.window.devicePixelRatioTestValue = 1.0;
-        addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
+        tester.view.physicalSize = const Size(1200, 1200);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
 
         bool actionCompleted = false;
 
@@ -314,9 +314,9 @@ void main() {
     testWidgets(
       'providing an override reason applies the action and records the override in notes',
       (WidgetTester tester) async {
-        tester.binding.window.physicalSizeTestValue = const Size(1200, 1200);
-        tester.binding.window.devicePixelRatioTestValue = 1.0;
-        addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
+        tester.view.physicalSize = const Size(1200, 1200);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
 
         bool actionCompleted = false;
         String? capturedRate;

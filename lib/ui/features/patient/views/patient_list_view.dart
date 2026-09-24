@@ -8,7 +8,6 @@ import 'package:board_datetime_picker/board_datetime_picker.dart';
 import '../controllers/patient_controller.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../../../data/models/patient.dart';
-import '../../../../data/models/user_profile.dart';
 import '../../../../data/models/app_permissions.dart';
 import '../../../../app/routes/app_routes.dart';
 import '../../../../app/routes/app_links.dart';
@@ -286,7 +285,6 @@ class _PatientCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final patientCtrl = Get.find<PatientController>();
 
     final dobFormatted = DateFormat('MMM dd, yyyy').format(patient.dateOfBirth);
 

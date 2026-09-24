@@ -10,7 +10,6 @@ import '../../surgery/controllers/surgery_controller.dart';
 import '../controllers/patient_controller.dart';
 import '../controllers/patient_session_controller.dart';
 import '../controllers/diagnosis_controller.dart';
-import '../controllers/medication_controller.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../dashboard/controllers/dashboard_controller.dart';
 import '../widgets/diagnosis_management_widget.dart';

@@ -6,7 +6,6 @@ import 'package:icrc_fieldhospital/data/models/app_permissions.dart';
 import 'package:icrc_fieldhospital/data/models/operation_theater.dart';
 import 'package:icrc_fieldhospital/data/models/role_definition.dart';
 import 'package:icrc_fieldhospital/data/models/surgical_dossier_models.dart';
-import 'package:icrc_fieldhospital/data/models/surgical_record.dart';
 import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
 import 'package:icrc_fieldhospital/data/repositories/surgery_repository.dart';
 import 'package:icrc_fieldhospital/data/services/auth_service.dart';

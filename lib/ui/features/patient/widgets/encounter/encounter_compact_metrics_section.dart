@@ -57,7 +57,6 @@ class _EncounterCompactVitalsSectionState
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final patientCtrl = Get.find<PatientController>();
     final vitals = PatientScope.sessionOrFocused(context).selectedEncounterVitals;
     final VitalEntry? newestVital = vitals.isNotEmpty ? vitals.first : null;
 

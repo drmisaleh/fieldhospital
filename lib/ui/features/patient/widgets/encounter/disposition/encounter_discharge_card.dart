@@ -367,7 +367,6 @@ Widget buildEncounterDischargeCard(BuildContext context, ClinicalService encount
                     ),
                   ),
                   onPressed: () {
-                    final patientCtrl = Get.find<PatientController>();
                     final activePatient = PatientScope.sessionOrFocused(context).selectedPatient.value;
                     if (activePatient != null) {
                       final dxList = Get.isRegistered<DiagnosisController>()

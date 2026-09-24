@@ -77,7 +77,7 @@ SurfaceWidget<void> _w(
       icon: LucideIcons.square,
       removable: removable,
       pinnedFirst: pinnedFirst,
-      build: (_, __) => FakeBody(title),
+      build: (_, _) => FakeBody(title),
     );
 
 class _Store implements SurfaceLayoutStore {
