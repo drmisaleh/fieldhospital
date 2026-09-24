@@ -118,11 +118,13 @@ class CommandPaletteController extends GetxController {
     }
 
     // 6. Sort and group by Category order
+    // A total order: List.sort is not stable, so equal keys reshuffled the
+    // items inside a category on every keystroke.
     filtered.sort((a, b) {
       if (a.category.order != b.category.order) {
         return a.category.order.compareTo(b.category.order);
       }
-      return 0;
+      return a.title.toLowerCase().compareTo(b.title.toLowerCase());
     });
 
     displayedCommands.assignAll(filtered);

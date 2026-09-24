@@ -317,11 +317,18 @@ class _LabFormViewState extends State<LabFormView> {
   Future<void> _loadCatalog() async {
     try {
       final items = await ServiceProvider.to.db.getLabCatalog(activeOnly: true);
+      final fallbackReason = ServiceProvider.to.db.labCatalogFallbackReason;
       if (mounted) {
         setState(() {
           _catalog = items;
           _isLoadingCatalog = false;
         });
+        if (fallbackReason != null) {
+          AppToast.warning(
+            'Built-in test list',
+            'This is the generic catalog, not this site\'s. $fallbackReason',
+          );
+        }
       }
     } catch (_) {
       if (mounted) {

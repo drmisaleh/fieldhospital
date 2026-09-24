@@ -551,6 +551,21 @@ class MedicationSchedulerService {
   }
 
   /// Classify time into shift name.
+  /// How far a record's scheduled time may sit from a slot and still be that
+  /// slot's dose: an hour, or half the dosing interval when that is shorter,
+  /// so neighbouring doses on a q1h or q2h order cannot claim each other.
+  static Duration slotMatchWindow(MedicationOrder order) {
+    const anHour = Duration(hours: 1);
+    if (order.schedule.kind == ScheduleKind.fixedInterval) {
+      final hours = order.schedule.intervalHours;
+      if (hours != null && hours > 0) {
+        final half = Duration(minutes: (hours * 60 / 2).round());
+        return half < anHour ? half : anHour;
+      }
+    }
+    return anHour;
+  }
+
   static String getShiftName(DateTime time) {
     final hour = time.hour;
     if (hour >= 6 && hour < 12) {
@@ -576,6 +591,9 @@ class MedicationSchedulerService {
     final List<MedicationOrder> activeOrders = [];
     final List<MedicationOrder> prnOrders = [];
     final List<MedicationOrder> statOrders = [];
+    // A MAR record answers for one slot. Without this, a dose given at 08:05
+    // on a q1h order satisfied the 09:00 slot too, whichever came first.
+    final claimedMarIds = <String>{};
     final List<MedicationOrder> continuousOrders = [];
 
     final List<DoseOccurrence> allOccurrences = [];
@@ -621,7 +639,12 @@ class MedicationSchedulerService {
       }
 
       if (order.isStat || order.scheduleType == MedicationScheduleType.stat || order.schedule.kind == ScheduleKind.oneTime) {
-        statOrders.add(order);
+        // A fluid bolus and a blood unit are given from the fluid MAR, which
+        // posts their volume once. Listing them here as well offered a
+        // second, generic "administer" that posted it again.
+        if (!BolusProgress.isBolusOrder(order) && !TransfusionProgress.isTransfusionOrder(order)) {
+          statOrders.add(order);
+        }
         continue;
       }
 
@@ -639,27 +662,34 @@ class MedicationSchedulerService {
 
         final shift = getShiftName(occ.scheduledDateTime);
 
-        // Find matching MAR record
+        // The MAR record for this slot: by occurrence id first, then the
+        // nearest by time inside the slot window, each record claimed once.
         MedicationAdministrationRecord? matchingMar;
+        final occKeys = {occ.id, occKey};
         for (final mar in marRecords) {
-          if (mar.medicationOrderId == order.id) {
-            final marDoseOccId = mar.doseOccurrenceId;
-            if (marDoseOccId != null &&
-                (marDoseOccId == occ.id ||
-                    marDoseOccId ==
-                        generateOccurrenceId(
-                          order.id,
-                          occ.scheduledDateTime,
-                        ))) {
+          if (mar.medicationOrderId != order.id || claimedMarIds.contains(mar.id)) continue;
+          final marDoseOccId = mar.doseOccurrenceId;
+          if (marDoseOccId != null && occKeys.contains(marDoseOccId)) {
+            matchingMar = mar;
+            break;
+          }
+        }
+        if (matchingMar == null) {
+          final window = slotMatchWindow(order);
+          Duration? nearestGap;
+          for (final mar in marRecords) {
+            if (mar.medicationOrderId != order.id || claimedMarIds.contains(mar.id)) continue;
+            if (mar.doseOccurrenceId != null && mar.doseOccurrenceId!.isNotEmpty) continue;
+            final t = mar.scheduledTime;
+            if (t == null) continue;
+            final gap = t.difference(occ.scheduledDateTime).abs();
+            if (gap < window && (nearestGap == null || gap < nearestGap)) {
               matchingMar = mar;
-              break;
-            } else if (mar.scheduledTime != null &&
-                mar.scheduledTime!.difference(occ.scheduledDateTime).abs().inMinutes < 60) {
-              matchingMar = mar;
-              break;
+              nearestGap = gap;
             }
           }
         }
+        if (matchingMar != null) claimedMarIds.add(matchingMar.id);
 
         // Determine status
         AdministrationStatus displayStatus;

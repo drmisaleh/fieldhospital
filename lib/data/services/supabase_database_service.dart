@@ -3234,6 +3234,11 @@ class SupabaseDatabaseService implements DatabaseService {
     }
   }
 
+  String? _labCatalogFallbackReason;
+
+  @override
+  String? get labCatalogFallbackReason => _labCatalogFallbackReason;
+
   @override
   Future<List<LabTest>> getLabCatalog({bool activeOnly = true}) async {
     try {
@@ -3243,6 +3248,7 @@ class SupabaseDatabaseService implements DatabaseService {
       }
       final rows = await query.order('sort_order', ascending: true);
       if (rows.isNotEmpty) {
+        _labCatalogFallbackReason = null;
         return rows.map<LabTest>((r) {
           final rawComponents = (r['lab_test_components'] as List?) ?? [];
           final components =
@@ -3259,7 +3265,9 @@ class SupabaseDatabaseService implements DatabaseService {
           );
         }).toList();
       }
+      _labCatalogFallbackReason = 'No tests are configured in the site catalog.';
     } catch (e) {
+      _labCatalogFallbackReason = 'The site catalog could not be read: $e';
       debugPrint('getLabCatalog fallback to BuiltInLabCatalog: $e');
     }
     final fallback = BuiltInLabCatalog.standard;

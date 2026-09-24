@@ -1377,6 +1377,16 @@ class MedicationController extends GetxController {
   /// The volume of [order]'s bag: its own volume when it is dosed in mL (a
   /// fluid), else the carrier bag's ("250 mL Normal Saline 0.9%").
   static double? _orderBagVolumeMl(MedicationOrder order) {
+    // A fluid order's dose is the whole course: 11 200 mL for a Parkland
+    // order, the full deficit for a rehydration. That is not a bag, and
+    // tracking it as one meant the bag-change prompt never came. Only a
+    // single bolus or unit is its own bag; otherwise the nurse charts the
+    // bag that actually went up.
+    final profile = order.fluidProfile;
+    if (profile != null) {
+      final single = BolusProgress.isBolusOrder(order) || TransfusionProgress.isTransfusionOrder(order);
+      if (!single) return null;
+    }
     if (order.unit.trim().toLowerCase() == 'ml') {
       final volume = double.tryParse(order.dose.trim());
       if (volume != null) return volume;

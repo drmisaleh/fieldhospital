@@ -15,6 +15,7 @@ import 'clinical_markdown_pdf.dart';
 import 'smart_tools/clinical_markdown_view.dart';
 import 'smart_tools/smart_text_editing_controller.dart';
 import 'smart_tools/smart_tools_action_bar.dart';
+import '../../common/widgets/app_toast.dart';
 
 /// One writable section of a note.
 class ComposerSection {
@@ -503,7 +504,13 @@ class _SectionEditorState extends State<_SectionEditor> {
 
     final selected = await SmartListPickerSheet.show(context, match);
     if (selected != null && mounted) {
-      _text.replaceSmartList(match, selected);
+      if (!_text.replaceSmartList(match, selected)) {
+        AppToast.warning(
+          'Not applied',
+          'The text changed while the list was open and the placeholder is gone.',
+        );
+        return;
+      }
       widget.controller.onNarrativeTyped(widget.section.key, _text.text);
     }
   }

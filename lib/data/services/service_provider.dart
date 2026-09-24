@@ -259,6 +259,9 @@ class DelegatingAuthService implements AuthService {
 }
 
 class DelegatingDatabaseService implements DatabaseService {
+  @override
+  String? get labCatalogFallbackReason => _sp.db.labCatalogFallbackReason;
+
   ServiceProvider get _sp => Get.find<ServiceProvider>();
 
   @override

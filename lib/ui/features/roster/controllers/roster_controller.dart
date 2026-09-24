@@ -51,9 +51,6 @@ class RosterController extends GetxController {
   // --- History search filters ---
   final Rxn<DateTime> historyFrom = Rxn<DateTime>();
   final Rxn<DateTime> historyTo = Rxn<DateTime>();
-  final RxnString historyDepartmentId = RxnString();
-  final RxnString historyStaffId = RxnString();
-  final RxnString historyDutyRoleId = RxnString();
   final RxnString historyShiftTypeId = RxnString();
   final Rxn<ShiftStatus> historyStatus = Rxn<ShiftStatus>();
 
@@ -673,9 +670,6 @@ class RosterController extends GetxController {
   void clearHistoryFilters() {
     historyFrom.value = null;
     historyTo.value = null;
-    historyDepartmentId.value = null;
-    historyStaffId.value = null;
-    historyDutyRoleId.value = null;
     historyShiftTypeId.value = null;
     historyStatus.value = null;
   }

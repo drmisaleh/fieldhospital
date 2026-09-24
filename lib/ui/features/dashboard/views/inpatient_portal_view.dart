@@ -1304,12 +1304,9 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
       }
     }
 
-    // Fill remaining empty slots with unassigned admissions
-    for (int i = 1; i <= capacity && unassigned.isNotEmpty; i++) {
-      if (!slotToAdmission.containsKey(i)) {
-        slotToAdmission[i] = unassigned.removeAt(0);
-      }
-    }
+    // An admission whose bed is not a number in 1..capacity, or is a
+    // duplicate, is shown as unplaced, not slotted into the next free bed:
+    // the board would then show a bed number nobody recorded.
 
     final totalSlots = capacity + unassigned.length;
 
@@ -1470,7 +1467,11 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
                   ),
                   const SizedBox(width: 5),
                   Text(
-                    isOverflow ? 'Overflow' : 'Bed $bedNumber',
+                    isOverflow
+                        ? ((admission.bedNumber ?? '').trim().isNotEmpty
+                            ? 'Bed ${admission.bedNumber!.trim()} · unplaced'
+                            : 'No bed recorded')
+                        : 'Bed $bedNumber',
                     style: const TextStyle(
                       fontWeight: FontWeight.bold,
                       fontSize: 13,

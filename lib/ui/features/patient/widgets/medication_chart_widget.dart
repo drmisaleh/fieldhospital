@@ -3562,7 +3562,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
             .where(
               (m) =>
                   m.medicationOrderId == order.id &&
-                  m.status == AdministrationStatus.given,
+                  m.status.countsAsAdministered,
             )
             .length;
         final heldCount = _medController.administrations
@@ -4209,7 +4209,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                 Tab(text: 'Upcoming (${proj.upcomingSlots.length})'),
                 Tab(
                   text:
-                      'Completed (${proj.marHistory.where((m) => m.status == AdministrationStatus.given).length})',
+                      'Completed (${proj.marHistory.where((m) => m.status.countsAsAdministered).length})',
                 ),
                 Tab(text: 'PRN Available (${proj.prnOrders.length})'),
                 Tab(
@@ -4235,7 +4235,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                 ),
                 _buildCompletedMarList(
                   proj.marHistory
-                      .where((m) => m.status == AdministrationStatus.given)
+                      .where((m) => m.status.countsAsAdministered)
                       .toList(),
                 ),
                 _buildPrnActionList(proj.prnOrders),

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import '../../../../data/models/fluid_calculators.dart';
+import '../../../../data/models/fluid_therapy.dart';
 import '../../../../data/models/medication_models.dart';
 import '../../../../data/models/user_profile.dart';
 import '../../auth/controllers/auth_controller.dart';
@@ -50,6 +52,12 @@ class _InfusionActionDialogState extends State<InfusionActionDialog> {
 
   late InfusionActionMode _currentMode;
   late TextEditingController _rateController;
+
+  /// Set when a burn order's rate was recomputed for a start now.
+  String? _burnRateNote;
+
+  static String _fmtRate(double v) =>
+      v == v.roundToDouble() ? v.toInt().toString() : v.toStringAsFixed(1);
   String? _administeredById;
   String? _selectedWitnessId;
   late TextEditingController _lineSiteController;
@@ -99,10 +107,41 @@ class _InfusionActionDialogState extends State<InfusionActionDialog> {
     final currentRateStr = widget.order.currentInfusionRate ??
         widget.order.infusionRate ??
         widget.order.schedule.infusionRate ??
-        '10';
+        '';
 
     // Strip out letters for the number field if needed
-    final rawRateNum = currentRateStr.split(' ').first;
+    var rawRateNum = currentRateStr.split(' ').first;
+
+    // A burn order's rate was worked out when it was prescribed, from the
+    // time since the burn at that moment. Started hours later, the same
+    // first-phase volume has to go in over less time, so the rate is worked
+    // out again for a start now and the nurse confirms it.
+    final profile = widget.order.fluidProfile;
+    if ((_currentMode == InfusionActionMode.start || _currentMode == InfusionActionMode.resume) &&
+        profile?.purpose == FluidPurpose.burnResuscitation &&
+        profile?.burnTime != null &&
+        profile?.tbsaPercent != null &&
+        profile?.weightKgUsed != null) {
+      final now = DateTime.now();
+      final burn = FluidCalc.parkland(
+        weightKg: profile!.weightKgUsed!,
+        tbsaPercent: profile.tbsaPercent!,
+        burnTime: profile.burnTime!,
+        asOf: now,
+        givenMl: (profile.burnFluidGivenMl ?? 0) +
+            (widget.order.infusionState?.totalVolumeInfusedMl ?? 0),
+      );
+      final rate = burn.currentRateMlPerHr;
+      if (rate != null && rate > 0) {
+        final recomputed = _fmtRate(rate);
+        if (recomputed != rawRateNum) {
+          _burnRateNote = 'Parkland, for a start now: $recomputed mL/hr. '
+              'The order was written at ${rawRateNum.isEmpty ? 'no rate' : '$rawRateNum mL/hr'} '
+              'for an earlier start. Confirm the rate before starting.';
+        }
+        rawRateNum = recomputed;
+      }
+    }
 
     _rateController = TextEditingController(text: rawRateNum);
     final currentUser = Get.isRegistered<AuthController>() ? Get.find<AuthController>().user.value : null;
@@ -400,6 +439,27 @@ class _InfusionActionDialogState extends State<InfusionActionDialog> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (_burnRateNote != null) ...[
+          Container(
+            key: const Key('burn-rate-note'),
+            padding: const EdgeInsets.all(8),
+            margin: const EdgeInsets.only(bottom: 10),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFFBEB),
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: const Color(0xFFFCD34D)),
+            ),
+            child: Row(
+              children: [
+                const Icon(LucideIcons.flame, size: 16, color: Color(0xFFB45309)),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(_burnRateNote!, style: const TextStyle(fontSize: 12, color: Color(0xFF92400E))),
+                ),
+              ],
+            ),
+          ),
+        ],
         Row(
           children: [
             Expanded(

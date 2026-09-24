@@ -282,7 +282,9 @@ class DashboardController extends GetxController {
   DateTimeRange getHospitalDayRange(DateTime date) {
     // Hospital day starts at 8:00 AM on 'date' and ends at 8:00 AM the next day
     final start = DateTime(date.year, date.month, date.day, 8, 0);
-    final end = start.add(const Duration(days: 1));
+    // Field arithmetic, as the surgery controller does: adding a Duration
+    // is elapsed time, which lands an hour off 08:00 on a clock-change day.
+    final end = DateTime(date.year, date.month, date.day + 1, 8, 0);
     return DateTimeRange(start: start, end: end);
   }
 

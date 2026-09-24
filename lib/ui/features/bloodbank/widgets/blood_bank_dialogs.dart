@@ -621,7 +621,8 @@ class _CrossmatchAndIssueDialogState extends State<CrossmatchAndIssueDialog> {
                         child: Text(p.name, overflow: TextOverflow.ellipsis)),
                 ],
                 onChanged: (v) {
-                  final patient = _patients.firstWhere((p) => p.id == v);
+                  final patient = _patients.firstWhereOrNull((p) => p.id == v);
+                  if (patient == null) return;
                   _previewFor(patient);
                 },
               ),
@@ -877,7 +878,7 @@ class _EmergencyReleaseDialogState extends State<EmergencyReleaseDialog> {
                         child: Text(p.name, overflow: TextOverflow.ellipsis)),
                 ],
                 onChanged: (v) => setState(
-                    () => _patient = _patients.firstWhere((p) => p.id == v)),
+                    () => _patient = _patients.firstWhereOrNull((p) => p.id == v) ?? _patient),
               ),
               const SizedBox(height: 10),
               Row(children: [

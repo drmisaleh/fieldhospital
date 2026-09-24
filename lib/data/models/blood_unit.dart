@@ -41,9 +41,12 @@ enum AboGroup {
 
   const AboGroup(this.label);
 
+  /// Throws on a value that is not a group. Defaulting to O used to make a
+  /// corrupt record read as the universal donor, the one wrong answer a
+  /// blood bank must never guess.
   static AboGroup fromName(String? value) => AboGroup.values.firstWhere(
         (g) => g.name == value,
-        orElse: () => AboGroup.o,
+        orElse: () => throw FormatException('Unknown ABO group: ${value ?? 'null'}'),
       );
 }
 
@@ -60,7 +63,7 @@ enum RhD {
 
   static RhD fromName(String? value) => RhD.values.firstWhere(
         (r) => r.name == value,
-        orElse: () => RhD.negative,
+        orElse: () => throw FormatException('Unknown RhD value: ${value ?? 'null'}'),
       );
 }
 

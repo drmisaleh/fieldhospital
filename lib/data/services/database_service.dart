@@ -693,6 +693,12 @@ abstract class DatabaseService {
   // Lab Catalog & Results
   Stream<List<LabTest>> getLabCatalogStream({bool activeOnly = true});
   Future<List<LabTest>> getLabCatalog({bool activeOnly = true});
+
+  /// Why the last catalog read served the built-in list instead of the
+  /// site's own, or null when it was the site's. A screen that orders from
+  /// the catalog shows this, so a generic list is never mistaken for the
+  /// formulary the lab actually runs.
+  String? get labCatalogFallbackReason => null;
   Stream<List<LabResult>> getLabResultsForActionStream(String actionId);
   Stream<List<LabResult>> getLabResultsForPatientStream(String patientId);
   Future<void> saveLabResults({
@@ -1133,6 +1139,9 @@ abstract class DatabaseService {
 }
 
 class MockDatabaseService implements DatabaseService {
+  @override
+  String? get labCatalogFallbackReason => null;
+
   final RxList<Patient> _patients = <Patient>[].obs;
   final RxList<ClinicalService> _encounters = <ClinicalService>[].obs;
   final RxList<ClinicalEntry> _clinicalEntries = <ClinicalEntry>[].obs;

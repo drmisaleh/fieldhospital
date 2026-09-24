@@ -245,7 +245,11 @@ class _FluidOrderPanelState extends State<FluidOrderPanel> {
   FluidOrderDraft _draft() {
     final typedWeight = _num(_weight);
     final recorded = widget.recordedWeightKg;
-    final isRecordedWeight = recorded != null && typedWeight == recorded;
+    // The field shows the recorded weight to one decimal, so compare the
+    // text, not the number: 62.35 kg displayed as "62.4" is still the
+    // measured weight, not an estimate that silences the reweigh warning.
+    final isRecordedWeight = recorded != null &&
+        (typedWeight == recorded || _weight.text.trim() == _fmt(recorded));
     final component = _product?.component;
     return FluidOrderDraft(
       purpose: _purpose,
@@ -254,7 +258,7 @@ class _FluidOrderPanelState extends State<FluidOrderPanel> {
       rateMlPerHr: _num(_rate),
       durationMinutes: _int(_duration),
       doseMlPerKg: _byWeight ? _num(_mlPerKg) : null,
-      weightKg: typedWeight,
+      weightKg: isRecordedWeight ? recorded : typedWeight,
       weightRecordedAt: isRecordedWeight ? widget.weightRecordedAt : null,
       weightEstimated: _weightEstimated || (typedWeight != null && !isRecordedWeight),
       potassiumMmolPerL: _num(_potassium),

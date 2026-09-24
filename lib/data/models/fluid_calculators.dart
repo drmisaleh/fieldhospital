@@ -305,9 +305,18 @@ class FluidFormulary {
 
   /// The fluid called [name] - archived ones included, so an order that
   /// named one still resolves - in [products], else in [builtIn].
+  /// By exact name first, then by a name that begins with [name], ignoring
+  /// case: "Ringer's Lactate" finds "Ringer's Lactate (Hartmann's)". The
+  /// exact match alone missed it, and the burn preset fell through to saline.
   static FluidProduct? byName(String? name, [List<FluidProduct> products = builtIn]) {
-    for (final p in [...products, ...builtIn]) {
+    if (name == null || name.trim().isEmpty) return null;
+    final all = [...products, ...builtIn];
+    for (final p in all) {
       if (p.name == name) return p;
+    }
+    final wanted = name.trim().toLowerCase();
+    for (final p in all) {
+      if (p.name.trim().toLowerCase().startsWith(wanted)) return p;
     }
     return null;
   }
@@ -1141,7 +1150,7 @@ class FluidSafety {
     final needsWeight = d.doseMlPerKg != null ||
         d.purpose == FluidPurpose.deficit ||
         d.purpose == FluidPurpose.burnResuscitation;
-    if (needsWeight && d.weightKg == null) {
+    if (needsWeight && (d.weightKg == null || d.weightKg! <= 0)) {
       block('A weight is needed for a weight-based order. Enter a measured or estimated weight.');
     }
     if (d.isContinuous &&

@@ -438,12 +438,30 @@ class SmartTextEditingController extends TextEditingController {
   }
 
   /// Replaces the currently selected SmartList placeholder with [chosenOption].
-  void replaceSmartList(SmartListMatch match, String chosenOption) {
-    final newText = SmartListParser.replaceMatch(text, match, chosenOption);
-    text = newText;
+  /// Replaces the placeholder [match] was found at. False when the text
+  /// changed underneath the picker and the placeholder can no longer be
+  /// found: a dictation or a regeneration landing while the sheet was open
+  /// used to have the choice spliced into whatever now sat at the old
+  /// offsets.
+  bool replaceSmartList(SmartListMatch match, String chosenOption) {
+    var target = match;
+    final inPlace = match.start >= 0 &&
+        match.end <= text.length &&
+        text.substring(match.start, match.end) == match.raw;
+    if (!inPlace) {
+      final at = text.indexOf(match.raw);
+      if (at < 0) return false;
+      target = SmartListMatch(
+        start: at,
+        end: at + match.raw.length,
+        raw: match.raw,
+        options: match.options,
+      );
+    }
+    text = SmartListParser.replaceMatch(text, target, chosenOption);
 
     // Advance cursor to end of the substituted option
-    final newCursor = match.start + chosenOption.length;
-    selection = TextSelection.collapsed(offset: newCursor);
+    selection = TextSelection.collapsed(offset: target.start + chosenOption.length);
+    return true;
   }
 }

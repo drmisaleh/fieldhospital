@@ -268,23 +268,39 @@ void main() {
       expect(back.screeningComplete, isTrue);
     });
 
-    test('an unknown value from the server reads as a safe default', () {
+    test('an unknown status or component reads as a safe default', () {
       final back = BloodUnit.fromMap({
         'id': 'u9',
         'donationNumber': 'D-9',
         'component': 'unheardOf',
-        'abo': 'z',
-        'rh': 'maybe',
+        'abo': 'a',
+        'rh': 'negative',
         'status': 'inTransit',
         'volumeMl': 280,
         'collectedAt': '2026-09-01T00:00:00Z',
         'expiresAt': '2026-10-01T00:00:00Z',
       });
-      // Never silently "available", and never RhD positive.
+      // Never silently "available".
       expect(back.status, BloodUnitStatus.quarantine);
-      expect(back.rh, RhD.negative);
       expect(back.component, BloodComponent.prbc);
-      expect(back.abo, AboGroup.o);
+    });
+
+    test('an unknown blood group is an error, never O negative', () {
+      // O negative is the one group a bank must never guess: a corrupt row
+      // would read as the universal donor.
+      Map<String, dynamic> row(String abo, String rh) => {
+        'id': 'u9',
+        'donationNumber': 'D-9',
+        'component': 'prbc',
+        'abo': abo,
+        'rh': rh,
+        'status': 'available',
+        'volumeMl': 280,
+        'collectedAt': '2026-09-01T00:00:00Z',
+        'expiresAt': '2026-10-01T00:00:00Z',
+      };
+      expect(() => BloodUnit.fromMap(row('z', 'negative')), throwsFormatException);
+      expect(() => BloodUnit.fromMap(row('o', 'maybe')), throwsFormatException);
     });
   });
 }

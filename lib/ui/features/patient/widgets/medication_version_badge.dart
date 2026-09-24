@@ -476,8 +476,12 @@ class _MedicationVersionBadgeState extends State<MedicationVersionBadge> {
       );
 
       // Check if a newer version exists in this adjustment lineage that is active
+      // An infusion is adjusted into onHold by design, so a newer version
+      // that is paused still supersedes this one.
       final newerActiveOrder = lineage.firstWhereOrNull(
-        (o) => o.version > widget.order.version && o.status == MedicationOrderStatus.active,
+        (o) =>
+            o.version > widget.order.version &&
+            (o.status == MedicationOrderStatus.active || o.status == MedicationOrderStatus.onHold),
       );
 
       final isSupersededByNewer = newerActiveOrder != null;
