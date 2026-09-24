@@ -61,6 +61,80 @@ const Map<String, String> _sectionTitles = {
   'notes': 'Notes',
   'summary': 'Summary',
   'recommendations': 'Recommendations',
+  'familySocialHistory': 'Family & Social History',
+  'rosNarrative': 'Review of Systems',
+  'physicalExamNarrative': 'Physical Examination',
+  'clinicalImpression': 'Clinical Impression',
+  'assessmentAndPlan': 'Assessment & Plan',
+  'nursingPlanHandover': 'Nursing Plan / Handover',
+  'vitalSignsSummary': 'Vital Signs Summary',
+  'reasonForConsultation': 'Reason for Consultation',
+  'followUpDetails': 'Follow-up Details',
+};
+
+/// The narrative fields of each note type, in the order a reader expects.
+///
+/// Listed rather than read off the payload because a stored payload drops
+/// its null fields: an assessment written before this build, with no review
+/// of systems recorded, would otherwise open with no section to write one
+/// in. Fields not listed here still appear if the payload holds them.
+const Map<ClinicalEntryType, List<String>> _narrativeKeys = {
+  ClinicalEntryType.initialAssessment: [
+    'chiefComplaint',
+    'hpi',
+    'pastMedicalHistory',
+    'allergies',
+    'currentMedications',
+    'initialImpression',
+    'differentialDiagnosis',
+  ],
+  ClinicalEntryType.fullHxEx: [
+    'chiefComplaint',
+    'hpi',
+    'pastMedicalHistory',
+    'familySocialHistory',
+    'allergies',
+    'currentMedications',
+    'rosNarrative',
+    'physicalExamNarrative',
+    'clinicalImpression',
+    'differentialDiagnosis',
+    'assessmentAndPlan',
+  ],
+  ClinicalEntryType.clinicalProgress: [
+    'subjective',
+    'objective',
+    'assessment',
+    'plan',
+    'patientCondition',
+  ],
+  ClinicalEntryType.nurseProgress: [
+    'shift',
+    'nursingAssessment',
+    'interventions',
+    'vitalSignsSummary',
+    'nursingPlanHandover',
+    'patientCondition',
+  ],
+  ClinicalEntryType.consultation: [
+    'specialty',
+    'consultantName',
+    'reasonForConsultation',
+    'assessment',
+    'recommendations',
+    'followUpDetails',
+  ],
+  ClinicalEntryType.genericNote: ['title', 'content'],
+};
+
+/// Fields short enough that a tall box would only invite a paragraph.
+const Set<String> _singleLineKeys = {
+  'title',
+  'chiefComplaint',
+  'shift',
+  'specialty',
+  'consultantName',
+  'patientCondition',
 };
 
 /// Turns a key like `pastMedicalHistory` into `Past Medical History`.
@@ -83,19 +157,18 @@ const Set<String> _codedKeys = {'status'};
 
 /// Whether the composer is the editor for notes of this type.
 ///
-/// True for the types whose payload is narrative only. Initial assessment
-/// and Full Hx & Ex carry an examination and linked diagnoses that still
-/// need the per-type form until those editors move into `structuredBody`;
-/// diagnosis and plan/orders are records, not notes.
+/// True for every note type: the narrative ones outright, and initial
+/// assessment and Full Hx & Ex with their examination and linked diagnoses
+/// in a structured body beneath the sections. Diagnosis and plan/orders are
+/// records, not notes, and keep their own editors.
 bool composerAuthorsType(ClinicalEntryType type) => switch (type) {
   ClinicalEntryType.clinicalProgress ||
   ClinicalEntryType.nurseProgress ||
   ClinicalEntryType.consultation ||
-  ClinicalEntryType.genericNote => true,
+  ClinicalEntryType.genericNote ||
   ClinicalEntryType.initialAssessment ||
-  ClinicalEntryType.fullHxEx ||
-  ClinicalEntryType.diagnosis ||
-  ClinicalEntryType.planOrders => false,
+  ClinicalEntryType.fullHxEx => true,
+  ClinicalEntryType.diagnosis || ClinicalEntryType.planOrders => false,
 };
 
 /// The text sections of [note], in the order its payload lists them.
@@ -104,15 +177,19 @@ bool composerAuthorsType(ClinicalEntryType type) => switch (type) {
 /// examination, a set of orders — which have their own editors and are not
 /// free text; those are shown by whatever the host puts in `structuredBody`.
 List<ComposerSection> composerSectionsFor(ClinicalEntry note) {
-  return [
+  final keys = <String>[
+    ...?_narrativeKeys[note.type],
     for (final entry in note.payload.entries)
-      if (entry.value is String && !_codedKeys.contains(entry.key))
+      if (entry.value is String && !_codedKeys.contains(entry.key)) entry.key,
+  ];
+  final seen = <String>{};
+  return [
+    for (final key in keys)
+      if (seen.add(key))
         ComposerSection(
-          key: entry.key,
-          title: _titleFor(entry.key),
-          minLines: entry.key == 'title' || entry.key == 'chiefComplaint'
-              ? 1
-              : 3,
+          key: key,
+          title: _titleFor(key),
+          minLines: _singleLineKeys.contains(key) ? 1 : 3,
         ),
   ];
 }

@@ -7,8 +7,6 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../../../data/models/clinical_service.dart';
 import '../../../../../../data/models/patient.dart';
 import '../../../../../../data/models/clinical_entry.dart';
-import '../../clinical_entry_form_dialog.dart';
-import '../../clinical_note_composer.dart' show composerAuthorsType;
 import '../../clinical_entry_history_dialog.dart';
 import '../../../../../widgets/attachment_section.dart';
 import '../../smart_tools/clinical_markdown_view.dart';
@@ -250,29 +248,6 @@ Widget buildEncounterClinicalEntryNode(
                           ),
                         ),
                       ),
-                      // The composer above is the editor for the narrative
-                      // types. The per-type form is kept for the two that
-                      // still carry a structured examination, and only while
-                      // the note is a draft: a signed one is immutable, and
-                      // the server refuses the update, so an Edit button on
-                      // it is a dead end.
-                      if (canEdit &&
-                          entry.status.isEditable &&
-                          !composerAuthorsType(entry.type))
-                        IconButton(
-                          icon: const Icon(LucideIcons.edit2, size: 16),
-                          tooltip: 'Edit / Create New Version',
-                          visualDensity: VisualDensity.compact,
-                          onPressed: () {
-                            ClinicalEntryFormDialog.show(
-                              context: context,
-                              encounter: encounter,
-                              patient: patient,
-                              entryType: entry.type,
-                              existingEntry: entry,
-                            );
-                          },
-                        ),
                     ],
                   ),
                 ),
@@ -734,23 +709,6 @@ void showEncounterClinicalEntryDetailSheet(
                       );
                     },
                   ),
-                  if (canEdit &&
-                      entry.status.isEditable &&
-                      !composerAuthorsType(entry.type))
-                    IconButton(
-                      icon: const Icon(LucideIcons.edit2, size: 20),
-                      tooltip: 'Edit / Create New Version',
-                      onPressed: () {
-                        Navigator.pop(ctx);
-                        ClinicalEntryFormDialog.show(
-                          context: context,
-                          encounter: encounter,
-                          patient: patient,
-                          entryType: entry.type,
-                          existingEntry: entry,
-                        );
-                      },
-                    ),
                   IconButton(
                     icon: const Icon(LucideIcons.x, size: 20),
                     tooltip: 'Close',

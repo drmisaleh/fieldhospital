@@ -163,6 +163,10 @@ class ClinicalNoteComposerController extends GetxController {
   ) {
     final recorded = provenance[key];
     if (recorded is! Map) {
+      // Words with no provenance are somebody's and are left alone. A blank
+      // field with no provenance is nobody's: there is nothing to protect,
+      // and a generator may fill it as it would on a fresh note.
+      if (text.isEmpty) return const SectionNarrative();
       return SectionNarrative(narrative: text, origin: NarrativeOrigin.unknown);
     }
     // The text itself is authoritative: provenance records how it was made,
@@ -355,14 +359,59 @@ class ClinicalNoteComposerController extends GetxController {
       provenance[entry.key] = entry.value.toMap()..remove('narrative');
     }
 
+    return _withPayload(
+      base,
+      payload,
+    ).copyWith(narrativeProvenance: provenance);
+  }
+
+  /// [base] with its payload replaced, and everything that is not payload —
+  /// status, lineage, provenance — carried across unchanged.
+  ///
+  /// [ClinicalEntry.fromTypedPayload] rebuilds a note from identity and
+  /// payload alone, which is what a version row needs and less than a live
+  /// note holds. Without the copy an addendum draft would lose its parent on
+  /// the first checkpoint.
+  ClinicalEntry _withPayload(ClinicalEntry base, Map<String, dynamic> payload) {
     return ClinicalEntry.fromTypedPayload(
       type: base.type,
       payload: payload,
       identity: base,
       version: base.version,
-      occurredAt: base.updatedAt ?? base.createdAt,
-    ).copyWith(narrativeProvenance: provenance);
+      occurredAt: base.createdAt,
+    ).copyWith(
+      updatedAt: base.updatedAt,
+      status: base.status,
+      authorProfileId: base.authorProfileId,
+      previousVersionId: base.previousVersionId,
+      parentNoteId: base.parentNoteId,
+      addendumReason: base.addendumReason,
+      createdFromId: base.createdFromId,
+      narrativeProvenance: base.narrativeProvenance,
+    );
   }
+
+  /// Writes a payload field the composer has no section for — an
+  /// examination, a chip-driven HPI, the ids of linked diagnoses.
+  ///
+  /// Narrative goes through [onNarrativeTyped] and [applyStructuredChange];
+  /// this is for the findings a structured editor owns outright. [value] must
+  /// be JSON-shaped, because the typed payload class re-reads it on the next
+  /// save. Null removes the field.
+  void setStructured(String key, Object? value) {
+    if (!isEditable) return;
+    final payload = Map<String, dynamic>.from(note.payload);
+    if (value == null) {
+      payload.remove(key);
+    } else {
+      payload[key] = value;
+    }
+    _note.value = _withPayload(note, payload);
+    _markDirty();
+  }
+
+  /// The current value of a payload field, narrative or not. Null when absent.
+  Object? structuredValue(String key) => note.payload[key];
 
   /// Close the note and attest to it.
   ///

@@ -16,6 +16,7 @@ import '../../common/widgets/app_toast.dart';
 import '../controllers/clinical_note_composer_controller.dart';
 import '../controllers/patient_controller.dart';
 import 'clinical_note_composer.dart';
+import 'structured_note_body.dart';
 
 /// Opens a note in the composer, and owns everything around it: the
 /// controller's lifetime, the service calls, and what happens after each one.
@@ -34,24 +35,18 @@ import 'clinical_note_composer.dart';
 class ClinicalNoteComposerSheet extends StatefulWidget {
   final ClinicalEntry note;
 
-  /// Shown under the free-text sections — a per-type structured editor, when
-  /// the caller has one.
-  final Widget? structuredBody;
-
-  const ClinicalNoteComposerSheet({
-    super.key,
-    required this.note,
-    this.structuredBody,
-  });
+  const ClinicalNoteComposerSheet({super.key, required this.note});
 
   /// Opens the composer for [note].
+  ///
+  /// The sheet chooses the structured editor by the note's type, so every
+  /// caller opens every note the same way.
   ///
   /// Returns true when the note changed — signed, retracted, or appended to —
   /// so a caller can refresh a list that does not stream.
   static Future<bool> show({
     required BuildContext context,
     required ClinicalEntry note,
-    Widget? structuredBody,
   }) async {
     final changed = await showDialog<bool>(
       context: context,
@@ -63,10 +58,7 @@ class ClinicalNoteComposerSheet extends StatefulWidget {
           // Wide enough for the section list on a desktop, and bounded so it
           // does not become a wall on a large monitor (§7).
           constraints: const BoxConstraints(maxWidth: 1100, maxHeight: 820),
-          child: ClinicalNoteComposerSheet(
-            note: note,
-            structuredBody: structuredBody,
-          ),
+          child: ClinicalNoteComposerSheet(note: note),
         ),
       ),
     );
@@ -221,7 +213,10 @@ class _ClinicalNoteComposerSheetState extends State<ClinicalNoteComposerSheet> {
           _controller.checkpointNow().catchError((Object e) {
             // The local draft still has the text; the clinician should
             // know the server does not, rather than find out later.
-            AppToast.warning('Note not yet saved to the server', 'Kept on this device. $e');
+            AppToast.warning(
+              'Note not yet saved to the server',
+              'Kept on this device. $e',
+            );
           });
         }
       },
@@ -231,7 +226,7 @@ class _ClinicalNoteComposerSheetState extends State<ClinicalNoteComposerSheet> {
             child: ClinicalNoteComposer(
               controller: _controller,
               sections: composerSectionsFor(widget.note),
-              structuredBody: widget.structuredBody,
+              structuredBody: structuredNoteBodyFor(_controller),
               smartLinkContext: _buildSmartLinkContext(),
               onSigned: _onSigned,
               onAddAddendum: _canAddAddendum ? _addAddendum : null,

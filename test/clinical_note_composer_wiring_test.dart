@@ -27,11 +27,6 @@ String sheetSource() => File(
   'lib/ui/features/patient/widgets/clinical_note_composer_sheet.dart',
 ).readAsStringSync();
 
-/// The condition on the per-type form's Edit button, in both action rows.
-final RegExp _editGuard = RegExp(
-  r'if \(canEdit &&\s*entry\.status\.isEditable &&\s*!composerAuthorsType\(entry\.type\)\)',
-);
-
 void main() {
   group('1. the composer is reachable from a note', () {
     test('both the card and its detail sheet open it', () {
@@ -55,42 +50,25 @@ void main() {
       final opener = source.indexOf("key: const Key('entry-open-composer')");
       expect(opener, greaterThan(-1));
 
-      final guarded = _editGuard.firstMatch(source)?.start ?? -1;
+      final before = source.substring(0, opener);
+      final lastIf = before.lastIndexOf('if (');
       expect(
-        guarded,
-        greaterThan(opener),
-        reason:
-            'the status guard belongs to the Edit button that follows, '
-            'not to the composer',
+        lastIf == -1 || !before.substring(lastIf).contains('isEditable'),
+        isTrue,
+        reason: 'no status guard may enclose the composer button',
       );
     });
   });
 
   group('2. the dead-end Edit button is gone', () {
-    test('structured editing is offered only on a draft', () {
+    test('the card no longer opens the per-type form', () {
       final source = cardSource();
 
-      // A signed note is immutable and the server refuses the update, so an
-      // Edit button on one leads nowhere.
-      expect(source, matches(_editGuard));
-      expect(
-        RegExp(r'if \(canEdit\)\s*\n\s*IconButton').hasMatch(source),
-        isFalse,
-        reason: 'an unguarded Edit button would offer a save RLS refuses',
-      );
-    });
-
-    test('and only for the types the composer does not author', () {
-      final source = cardSource();
-
-      // For a narrative note the composer beside the Edit button is the
-      // editor; a second way in that saves without provenance or a
-      // checkpoint would be the split this build is closing.
-      expect(
-        _editGuard.allMatches(source).length,
-        2,
-        reason: 'the compact card and the detail sheet each guard their Edit',
-      );
+      // The composer is the one editor. A second way in that saved without
+      // provenance or a checkpoint was the split this build closed, and a
+      // signed note is immutable regardless, so an Edit button led nowhere.
+      expect(source, isNot(contains('ClinicalEntryFormDialog')));
+      expect(source, isNot(contains("LucideIcons.edit2")));
     });
   });
 

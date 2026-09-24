@@ -11,9 +11,7 @@ import '../../../../auth/controllers/auth_controller.dart';
 import '../../../../common/widgets/app_toast.dart';
 import '../../../../workspace/widgets/patient_scope.dart';
 import '../../generate_document_dialog.dart';
-import '../../clinical_entry_form_dialog.dart';
 import '../../clinical_entry_history_dialog.dart';
-import '../../clinical_note_composer.dart' show composerAuthorsType;
 import '../../clinical_note_composer_sheet.dart';
 import '../../smart_tools/clinical_copy_forward_dialog.dart';
 import '../../../controllers/patient_controller.dart';
@@ -165,22 +163,6 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
     }
   }
 
-  /// Starts a new note of [type] in the editor that owns it: the composer
-  /// for narrative types, the per-type form for the two that still carry a
-  /// structured examination.
-  void _startEntry(BuildContext context, ClinicalEntryType type) {
-    if (composerAuthorsType(type)) {
-      _openNewSmartNote(context, type);
-    } else {
-      ClinicalEntryFormDialog.show(
-        context: context,
-        encounter: encounter,
-        patient: patient,
-        entryType: type,
-      );
-    }
-  }
-
   void _openNewSmartNote(BuildContext context, ClinicalEntryType type) {
     // Refused rather than attributed to an invented clinician: a note signed
     // by nobody reads as somebody's judgement and cannot be followed up.
@@ -208,6 +190,8 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
   /// Null for a type the composer does not author.
   ClinicalEntry? _emptyDraft(ClinicalEntryType type, ClinicalAuthor author) {
     ClinicalEntry base({
+      InitialAssessmentData? initialAssessment,
+      FullHxExData? fullHxEx,
       ClinicalProgressNoteData? clinicalProgress,
       NurseProgressNoteData? nurseProgress,
       ConsultationData? consultation,
@@ -222,6 +206,8 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
       authorRole: author.role,
       status: ClinicalNoteStatus.draft,
       createdAt: DateTime.now(),
+      initialAssessment: initialAssessment,
+      fullHxEx: fullHxEx,
       clinicalProgress: clinicalProgress,
       nurseProgress: nurseProgress,
       consultation: consultation,
@@ -267,7 +253,35 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
           genericNote: GenericNoteData(title: '', content: ''),
         );
       case ClinicalEntryType.initialAssessment:
+        return base(
+          initialAssessment: InitialAssessmentData(
+            chiefComplaint: '',
+            hpi: '',
+            pastMedicalHistory: '',
+            allergies: '',
+            currentMedications: '',
+            physicalExam: PhysicalExamData(generalAppearance: ''),
+            initialImpression: '',
+            differentialDiagnosis: '',
+          ),
+        );
       case ClinicalEntryType.fullHxEx:
+        return base(
+          fullHxEx: FullHxExData(
+            chiefComplaint: '',
+            hpi: '',
+            pastMedicalHistory: '',
+            familySocialHistory: '',
+            allergies: '',
+            currentMedications: '',
+            rosNarrative: '',
+            physicalExamNarrative: '',
+            physicalExam: PhysicalExamData(generalAppearance: ''),
+            clinicalImpression: '',
+            differentialDiagnosis: '',
+            assessmentAndPlan: '',
+          ),
+        );
       case ClinicalEntryType.diagnosis:
       case ClinicalEntryType.planOrders:
         return null;
@@ -826,7 +840,7 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                             showEncounterPermissionDenied();
                             return;
                           }
-                          _startEntry(context, entryType);
+                          _openNewSmartNote(context, entryType);
                         },
                         itemBuilder: (context) => [
                           const PopupMenuItem(
@@ -1984,29 +1998,6 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                             );
                           },
                         ),
-                        // The composer beside this is the editor for the
-                        // narrative types; the form is only for the two that
-                        // still carry a structured examination.
-                        if (!composerAuthorsType(entry.type))
-                          OutlinedButton.icon(
-                            icon: const Icon(LucideIcons.edit2, size: 14),
-                            label: const Text('Edit Content'),
-                            style: OutlinedButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 8,
-                              ),
-                            ),
-                            onPressed: () {
-                              ClinicalEntryFormDialog.show(
-                                context: context,
-                                encounter: encounter,
-                                patient: patient,
-                                entryType: entry.type,
-                                existingEntry: entry,
-                              );
-                            },
-                          ),
                       ],
                       if (isSigned) ...[
                         OutlinedButton.icon(
