@@ -27,6 +27,7 @@ import 'package:icrc_fieldhospital/ui/features/patient/widgets/er/er_trauma_sect
 import 'package:icrc_fieldhospital/ui/features/workspace/widgets/patient_scope.dart';
 import 'package:icrc_fieldhospital/ui/widgets/edit_triage_dialog.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import '../controllers/patient_session_controller.dart';
 
 /// ER Action Canvas: The dedicated, rapid-action encounter workstation for
 /// Emergency Department visits. Replaces the monolithic multi-day inpatient
@@ -48,7 +49,18 @@ class ErEncounterView extends StatefulWidget {
 }
 
 class _ErEncounterViewState extends State<ErEncounterView> {
+  /// The encounter whose streams are bound, and the session they were bound
+  /// into.
+  ///
+  /// The session matters as much as the encounter. A chart opened straight on
+  /// an encounter does not know its patient yet, so there is no PatientScope
+  /// above it and the first bind goes to whichever chart is focused. The scope
+  /// appears once the encounter list resolves the patient — and guarding on
+  /// the encounter id alone meant that rebuild returned early, leaving the
+  /// notes bound to one session while the tab read another. The tab showed
+  /// nothing until a different encounter was opened.
   String? _boundEncounterId;
+  PatientSessionController? _boundSession;
   Stream<List<ClinicalPlan>>? _plansStream;
   Stream<List<ClinicalAction>>? _actionsStream;
 
@@ -88,24 +100,36 @@ class _ErEncounterViewState extends State<ErEncounterView> {
     final routerExtra = routerState.extra as Map<String, dynamic>?;
     final pathEncId = routerState.pathParameters['encounterId'];
     final queryEncId = routerState.uri.queryParameters['encounterId'];
-    final staticEnc = widget.staticEncounter ?? routerExtra?['encounter'] as ClinicalService?;
-    final targetId = widget.encounterId ?? pathEncId ?? queryEncId ?? staticEnc?.id;
+    final staticEnc =
+        widget.staticEncounter ?? routerExtra?['encounter'] as ClinicalService?;
+    final targetId =
+        widget.encounterId ?? pathEncId ?? queryEncId ?? staticEnc?.id;
 
-    if (targetId != null && targetId.isNotEmpty && _boundEncounterId != targetId) {
+    final session = PatientScope.sessionOrFocused(context);
+
+    if (targetId != null &&
+        targetId.isNotEmpty &&
+        (_boundEncounterId != targetId || !identical(_boundSession, session))) {
       _boundEncounterId = targetId;
+      _boundSession = session;
 
       final db = Get.find<DatabaseService>();
       _plansStream = db.getPlansForEncounterStream(targetId);
       _actionsStream = db.getActionsForEncounterStream(targetId);
 
       PatientScope.sessionOrFocused(context).bindEncounterVitals(targetId);
-      PatientScope.sessionOrFocused(context).bindEncounterClinicalEntries(targetId);
+      PatientScope.sessionOrFocused(
+        context,
+      ).bindEncounterClinicalEntries(targetId);
 
       final dashCtrl = Get.isRegistered<DashboardController>()
           ? Get.find<DashboardController>()
           : Get.put(DashboardController(), permanent: true);
-      final foundEnc = dashCtrl.allEncounters.firstWhereOrNull((e) => e.id == targetId) ?? staticEnc;
-      final targetPatientId = foundEnc?.patientId ??
+      final foundEnc =
+          dashCtrl.allEncounters.firstWhereOrNull((e) => e.id == targetId) ??
+          staticEnc;
+      final targetPatientId =
+          foundEnc?.patientId ??
           widget.staticPatient?.id ??
           (routerExtra?['patient'] as Patient?)?.id ??
           PatientScope.sessionOrFocused(context).selectedPatient.value?.id;
@@ -161,7 +185,10 @@ class _ErEncounterViewState extends State<ErEncounterView> {
     }
   }
 
-  Future<void> _saveAcuteNote(ClinicalService encounter, Patient patient) async {
+  Future<void> _saveAcuteNote(
+    ClinicalService encounter,
+    Patient patient,
+  ) async {
     final text = _acuteNotesCtrl.text.trim();
     if (text.isEmpty) return;
 
@@ -177,7 +204,10 @@ class _ErEncounterViewState extends State<ErEncounterView> {
         type: ClinicalEntryType.genericNote,
         authorId: authCtrl.user.value?.uid ?? '',
         authorName: authCtrl.user.value?.name ?? '',
-        authorRole: authCtrl.user.value?.roleDisplayName ?? authCtrl.user.value?.role ?? 'Emergency Clinician',
+        authorRole:
+            authCtrl.user.value?.roleDisplayName ??
+            authCtrl.user.value?.role ??
+            'Emergency Clinician',
         createdAt: DateTime.now(),
         genericNote: GenericNoteData(
           title: _chiefComplaintCtrl.text.trim().isNotEmpty
@@ -227,33 +257,42 @@ class _ErEncounterViewState extends State<ErEncounterView> {
     final routerExtra = routerState.extra as Map<String, dynamic>?;
     final pathEncId = routerState.pathParameters['encounterId'];
     final queryEncId = routerState.uri.queryParameters['encounterId'];
-    final staticEnc = widget.staticEncounter ?? routerExtra?['encounter'] as ClinicalService?;
-    final targetId = widget.encounterId ?? pathEncId ?? queryEncId ?? staticEnc?.id;
+    final staticEnc =
+        widget.staticEncounter ?? routerExtra?['encounter'] as ClinicalService?;
+    final targetId =
+        widget.encounterId ?? pathEncId ?? queryEncId ?? staticEnc?.id;
 
     return Obx(() {
-      final encounter = (targetId != null
+      final encounter =
+          (targetId != null
               ? dashCtrl.allEncounters.firstWhereOrNull((e) => e.id == targetId)
               : null) ??
           staticEnc;
 
-      final targetPatientId = encounter?.patientId ??
+      final targetPatientId =
+          encounter?.patientId ??
           widget.staticPatient?.id ??
           (routerExtra?['patient'] as Patient?)?.id;
 
       Patient? patient;
       if (targetPatientId != null) {
-        patient = patientCtrl.patients.firstWhereOrNull((p) => p.id == targetPatientId);
+        patient = patientCtrl.patients.firstWhereOrNull(
+          (p) => p.id == targetPatientId,
+        );
       }
       patient ??= widget.staticPatient ?? routerExtra?['patient'] as Patient?;
 
       if (encounter == null || patient == null) {
         return Scaffold(
-          backgroundColor: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+          backgroundColor: isDark
+              ? const Color(0xFF0F172A)
+              : const Color(0xFFF8FAFC),
           appBar: AppBar(
             title: const Text('ER Encounter Record'),
             leading: IconButton(
               icon: const Icon(LucideIcons.arrowLeft),
-              onPressed: () => context.canPop() ? context.pop() : context.go('/dashboard'),
+              onPressed: () =>
+                  context.canPop() ? context.pop() : context.go('/dashboard'),
             ),
           ),
           body: const Center(child: CircularProgressIndicator()),
@@ -263,10 +302,12 @@ class _ErEncounterViewState extends State<ErEncounterView> {
       final activePatient = patient;
       final activeModules = patientCtrl.modulesFor(encounter, activePatient);
       final addableModules = ClinicalModule.values
-          .where((m) =>
-              m.definition.supportsService(ServiceType.er) &&
-              m.definition.availableFor(activePatient) &&
-              !activeModules.contains(m))
+          .where(
+            (m) =>
+                m.definition.supportsService(ServiceType.er) &&
+                m.definition.availableFor(activePatient) &&
+                !activeModules.contains(m),
+          )
           .toList();
 
       final triageColor = _getTriageColor(encounter.triageLevel);
@@ -274,7 +315,9 @@ class _ErEncounterViewState extends State<ErEncounterView> {
       final elapsedColor = _getElapsedColor(encounter.timestamp);
 
       return Scaffold(
-        backgroundColor: isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9),
+        backgroundColor: isDark
+            ? const Color(0xFF0F172A)
+            : const Color(0xFFF1F5F9),
         appBar: _buildErAppBar(
           context,
           encounter: encounter,
@@ -312,11 +355,26 @@ class _ErEncounterViewState extends State<ErEncounterView> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
-                                  _buildBedsideVitalsCard(context, encounter, isDark),
+                                  _buildBedsideVitalsCard(
+                                    context,
+                                    encounter,
+                                    isDark,
+                                  ),
                                   const SizedBox(height: 16),
-                                  _buildGeneralAssessmentCard(context, encounter, activePatient, isDark, canEdit),
+                                  _buildGeneralAssessmentCard(
+                                    context,
+                                    encounter,
+                                    activePatient,
+                                    isDark,
+                                    canEdit,
+                                  ),
                                   const SizedBox(height: 16),
-                                  ..._buildSpecialtySections(encounter, activePatient, activeModules, canEdit),
+                                  ..._buildSpecialtySections(
+                                    encounter,
+                                    activePatient,
+                                    activeModules,
+                                    canEdit,
+                                  ),
                                   const SizedBox(height: 16),
                                   ErStatOrdersPanel(
                                     encounter: encounter,
@@ -341,9 +399,14 @@ class _ErEncounterViewState extends State<ErEncounterView> {
                                   flex: 7,
                                   child: SingleChildScrollView(
                                     child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
                                       children: [
-                                        _buildBedsideVitalsCard(context, encounter, isDark),
+                                        _buildBedsideVitalsCard(
+                                          context,
+                                          encounter,
+                                          isDark,
+                                        ),
                                         const SizedBox(height: 16),
                                         _buildGeneralAssessmentCard(
                                           context,
@@ -419,7 +482,8 @@ class _ErEncounterViewState extends State<ErEncounterView> {
       elevation: 1,
       leading: IconButton(
         icon: const Icon(LucideIcons.arrowLeft),
-        onPressed: () => context.canPop() ? context.pop() : context.go('/dashboard'),
+        onPressed: () =>
+            context.canPop() ? context.pop() : context.go('/dashboard'),
       ),
       titleSpacing: 0,
       title: Row(
@@ -445,7 +509,10 @@ class _ErEncounterViewState extends State<ErEncounterView> {
                 children: [
                   Text(
                     patient.name,
-                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                   const SizedBox(width: 8),
                   Text(
@@ -455,7 +522,10 @@ class _ErEncounterViewState extends State<ErEncounterView> {
                   if (patient.bloodGroup != null) ...[
                     const SizedBox(width: 6),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 5,
+                        vertical: 1,
+                      ),
                       decoration: BoxDecoration(
                         color: const Color(0xFFDC2626).withValues(alpha: 0.1),
                         borderRadius: BorderRadius.circular(4),
@@ -478,10 +548,14 @@ class _ErEncounterViewState extends State<ErEncounterView> {
                     'MRN: ${patient.id.length > 8 ? patient.id.substring(0, 8) : patient.id}',
                     style: TextStyle(fontSize: 11, color: Colors.grey.shade500),
                   ),
-                  if (encounter.casualtyTag != null && encounter.casualtyTag!.isNotEmpty) ...[
+                  if (encounter.casualtyTag != null &&
+                      encounter.casualtyTag!.isNotEmpty) ...[
                     const SizedBox(width: 8),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 1,
+                      ),
                       decoration: BoxDecoration(
                         color: const Color(0xFFDC2626),
                         borderRadius: BorderRadius.circular(4),
@@ -504,7 +578,9 @@ class _ErEncounterViewState extends State<ErEncounterView> {
 
           // Triage Pill (Interactive)
           InkWell(
-            onTap: canEdit ? () => showEditTriageDialog(context, encounter) : null,
+            onTap: canEdit
+                ? () => showEditTriageDialog(context, encounter)
+                : null,
             borderRadius: BorderRadius.circular(16),
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -516,7 +592,11 @@ class _ErEncounterViewState extends State<ErEncounterView> {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(encounter.triageLevel?.icon ?? LucideIcons.circleDot, size: 13, color: triageColor),
+                  Icon(
+                    encounter.triageLevel?.icon ?? LucideIcons.circleDot,
+                    size: 13,
+                    color: triageColor,
+                  ),
                   const SizedBox(width: 5),
                   Text(
                     encounter.triageLevel?.displayName ?? 'Untriaged',
@@ -564,15 +644,19 @@ class _ErEncounterViewState extends State<ErEncounterView> {
             children: [
               for (final m in activeModules)
                 InputChip(
-                  label: Text(m.definition.displayName, style: const TextStyle(fontSize: 11)),
+                  label: Text(
+                    m.definition.displayName,
+                    style: const TextStyle(fontSize: 11),
+                  ),
                   avatar: Icon(m.definition.icon, size: 14),
                   selected: _activeSection == m.definition.displayName,
-                  onSelected: (_) => setState(() => _activeSection = m.definition.displayName),
+                  onSelected: (_) =>
+                      setState(() => _activeSection = m.definition.displayName),
                   onDeleted: canEdit
                       ? () => patientCtrl.setEncounterModules(
-                            encounter,
-                            activeModules.where((other) => other != m).toList(),
-                          )
+                          encounter,
+                          activeModules.where((other) => other != m).toList(),
+                        )
                       : null,
                   visualDensity: VisualDensity.compact,
                 ),
@@ -613,11 +697,16 @@ class _ErEncounterViewState extends State<ErEncounterView> {
             icon: const Icon(LucideIcons.fileSpreadsheet, size: 14),
             label: const Text('View Inpatient Chart'),
             style: ElevatedButton.styleFrom(
-              backgroundColor: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+              backgroundColor: isDark
+                  ? const Color(0xFF334155)
+                  : const Color(0xFFE2E8F0),
               foregroundColor: isDark ? Colors.white : Colors.black87,
               elevation: 0,
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+              textStyle: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+              ),
             ),
           ),
         ),
@@ -625,8 +714,14 @@ class _ErEncounterViewState extends State<ErEncounterView> {
     );
   }
 
-  Widget _buildBedsideVitalsCard(BuildContext context, ClinicalService encounter, bool isDark) {
-    final vitals = PatientScope.sessionOrFocused(context).selectedEncounterVitals;
+  Widget _buildBedsideVitalsCard(
+    BuildContext context,
+    ClinicalService encounter,
+    bool isDark,
+  ) {
+    final vitals = PatientScope.sessionOrFocused(
+      context,
+    ).selectedEncounterVitals;
     final latestVital = vitals.isNotEmpty ? vitals.first : null;
 
     return Card(
@@ -648,11 +743,18 @@ class _ErEncounterViewState extends State<ErEncounterView> {
               children: [
                 const Row(
                   children: [
-                    Icon(LucideIcons.activity, size: 18, color: Color(0xFF2563EB)),
+                    Icon(
+                      LucideIcons.activity,
+                      size: 18,
+                      color: Color(0xFF2563EB),
+                    ),
                     SizedBox(width: 8),
                     Text(
                       'Bedside Vitals',
-                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ],
                 ),
@@ -665,7 +767,10 @@ class _ErEncounterViewState extends State<ErEncounterView> {
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFF2563EB),
                     foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
                     textStyle: const TextStyle(fontSize: 11),
                   ),
                 ),
@@ -684,7 +789,11 @@ class _ErEncounterViewState extends State<ErEncounterView> {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(LucideIcons.alertCircle, size: 16, color: Colors.orange.shade700),
+                    Icon(
+                      LucideIcons.alertCircle,
+                      size: 16,
+                      color: Colors.orange.shade700,
+                    ),
                     const SizedBox(width: 8),
                     const Text(
                       'No vitals logged yet for this ER visit',
@@ -698,14 +807,57 @@ class _ErEncounterViewState extends State<ErEncounterView> {
                 spacing: 12,
                 runSpacing: 8,
                 children: [
-                  _vitalBadge('BP', latestVital.bloodPressure ?? '--/--', 'mmHg', LucideIcons.gauge),
-                  _vitalBadge('HR', latestVital.heartRate != null ? '${latestVital.heartRate}' : '--', 'bpm', LucideIcons.heartPulse),
-                  _vitalBadge('SpO2', latestVital.spo2 != null ? '${latestVital.spo2}' : '--', '%', LucideIcons.wind),
-                  _vitalBadge('RR', latestVital.respiratoryRate != null ? '${latestVital.respiratoryRate}' : '--', '/min', LucideIcons.activity),
-                  _vitalBadge('Temp', latestVital.temperature != null ? '${latestVital.temperature}°' : '--', '°C', LucideIcons.thermometer),
-                  _vitalBadge('Pain', latestVital.painLevel != null ? '${latestVital.painLevel}/10' : '--', '', LucideIcons.frown),
+                  _vitalBadge(
+                    'BP',
+                    latestVital.bloodPressure ?? '--/--',
+                    'mmHg',
+                    LucideIcons.gauge,
+                  ),
+                  _vitalBadge(
+                    'HR',
+                    latestVital.heartRate != null
+                        ? '${latestVital.heartRate}'
+                        : '--',
+                    'bpm',
+                    LucideIcons.heartPulse,
+                  ),
+                  _vitalBadge(
+                    'SpO2',
+                    latestVital.spo2 != null ? '${latestVital.spo2}' : '--',
+                    '%',
+                    LucideIcons.wind,
+                  ),
+                  _vitalBadge(
+                    'RR',
+                    latestVital.respiratoryRate != null
+                        ? '${latestVital.respiratoryRate}'
+                        : '--',
+                    '/min',
+                    LucideIcons.activity,
+                  ),
+                  _vitalBadge(
+                    'Temp',
+                    latestVital.temperature != null
+                        ? '${latestVital.temperature}°'
+                        : '--',
+                    '°C',
+                    LucideIcons.thermometer,
+                  ),
+                  _vitalBadge(
+                    'Pain',
+                    latestVital.painLevel != null
+                        ? '${latestVital.painLevel}/10'
+                        : '--',
+                    '',
+                    LucideIcons.frown,
+                  ),
                   if (latestVital.bloodGlucoseLevel != null)
-                    _vitalBadge('Glucose', '${latestVital.bloodGlucoseLevel}', 'mg/dL', LucideIcons.testTube),
+                    _vitalBadge(
+                      'Glucose',
+                      '${latestVital.bloodGlucoseLevel}',
+                      'mg/dL',
+                      LucideIcons.testTube,
+                    ),
                 ],
               ),
           ],
@@ -720,7 +872,9 @@ class _ErEncounterViewState extends State<ErEncounterView> {
       decoration: BoxDecoration(
         color: const Color(0xFF2563EB).withValues(alpha: 0.08),
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: const Color(0xFF2563EB).withValues(alpha: 0.2)),
+        border: Border.all(
+          color: const Color(0xFF2563EB).withValues(alpha: 0.2),
+        ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -731,10 +885,16 @@ class _ErEncounterViewState extends State<ErEncounterView> {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(label, style: const TextStyle(fontSize: 10, color: Colors.grey)),
+              Text(
+                label,
+                style: const TextStyle(fontSize: 10, color: Colors.grey),
+              ),
               Text(
                 '$value $unit'.trim(),
-                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
             ],
           ),
@@ -775,29 +935,44 @@ class _ErEncounterViewState extends State<ErEncounterView> {
               children: [
                 const Row(
                   children: [
-                    Icon(LucideIcons.stethoscope, size: 18, color: Color(0xFF10B981)),
+                    Icon(
+                      LucideIcons.stethoscope,
+                      size: 18,
+                      color: Color(0xFF10B981),
+                    ),
                     SizedBox(width: 8),
                     Text(
                       'Emergency Clinical Assessment',
-                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ],
                 ),
                 if (canEdit)
                   ElevatedButton.icon(
-                    onPressed: _isSavingNotes ? null : () => _saveAcuteNote(encounter, patient),
+                    onPressed: _isSavingNotes
+                        ? null
+                        : () => _saveAcuteNote(encounter, patient),
                     icon: _isSavingNotes
                         ? const SizedBox(
                             width: 14,
                             height: 14,
-                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
                           )
                         : const Icon(LucideIcons.save, size: 14),
                     label: const Text('Save Note'),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFF10B981),
                       foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
                       textStyle: const TextStyle(fontSize: 12),
                     ),
                   ),
@@ -809,15 +984,27 @@ class _ErEncounterViewState extends State<ErEncounterView> {
             Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                const Text('Diagnoses: ', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                const Text(
+                  'Diagnoses: ',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                ),
                 Expanded(
                   child: diagnoses.isEmpty
-                      ? Text('No diagnosis logged yet', style: TextStyle(fontSize: 12, color: Colors.grey.shade500))
+                      ? Text(
+                          'No diagnosis logged yet',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Colors.grey.shade500,
+                          ),
+                        )
                       : Wrap(
                           spacing: 6,
                           children: diagnoses.map((d) {
                             return Chip(
-                              label: Text(d.diagnosisName, style: const TextStyle(fontSize: 11)),
+                              label: Text(
+                                d.diagnosisName,
+                                style: const TextStyle(fontSize: 11),
+                              ),
                               visualDensity: VisualDensity.compact,
                             );
                           }).toList(),
@@ -850,10 +1037,14 @@ class _ErEncounterViewState extends State<ErEncounterView> {
               style: const TextStyle(fontSize: 13),
               decoration: const InputDecoration(
                 labelText: 'Chief Complaint / Presenting Problem',
-                hintText: 'e.g. Shrapnel wound right thigh, Severe acute dyspnea...',
+                hintText:
+                    'e.g. Shrapnel wound right thigh, Severe acute dyspnea...',
                 border: OutlineInputBorder(),
                 isDense: true,
-                contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                contentPadding: EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
               ),
             ),
             const SizedBox(height: 10),
@@ -865,8 +1056,10 @@ class _ErEncounterViewState extends State<ErEncounterView> {
               maxLines: 3,
               style: const TextStyle(fontSize: 13),
               decoration: const InputDecoration(
-                labelText: 'Emergency Physical Examination & Resuscitation Note',
-                hintText: 'Record immediate exam findings, interventions given, responsiveness...',
+                labelText:
+                    'Emergency Physical Examination & Resuscitation Note',
+                hintText:
+                    'Record immediate exam findings, interventions given, responsiveness...',
                 border: OutlineInputBorder(),
                 alignLabelWithHint: true,
                 contentPadding: EdgeInsets.all(10),
@@ -887,41 +1080,49 @@ class _ErEncounterViewState extends State<ErEncounterView> {
     final widgets = <Widget>[];
 
     if (modules.contains(ClinicalModule.trauma)) {
-      widgets.add(ErTraumaSection(
-        encounter: encounter,
-        patient: patient,
-        canEdit: canEdit,
-      ));
+      widgets.add(
+        ErTraumaSection(
+          encounter: encounter,
+          patient: patient,
+          canEdit: canEdit,
+        ),
+      );
       widgets.add(const SizedBox(height: 16));
     }
 
     if (modules.contains(ClinicalModule.burns)) {
-      widgets.add(ErBurnsSection(
-        encounter: encounter,
-        patient: patient,
-        canEdit: canEdit,
-      ));
+      widgets.add(
+        ErBurnsSection(
+          encounter: encounter,
+          patient: patient,
+          canEdit: canEdit,
+        ),
+      );
       widgets.add(const SizedBox(height: 16));
     }
 
     if (modules.contains(ClinicalModule.mhpss)) {
-      widgets.add(ErMhpssSection(
-        encounter: encounter,
-        patient: patient,
-        canEdit: canEdit,
-      ));
+      widgets.add(
+        ErMhpssSection(
+          encounter: encounter,
+          patient: patient,
+          canEdit: canEdit,
+        ),
+      );
       widgets.add(const SizedBox(height: 16));
     }
 
     if (modules.contains(ClinicalModule.maternity)) {
-      widgets.add(ErMaternitySection(
-        encounter: encounter,
-        patient: patient,
-        canEdit: canEdit,
-        onOpenFullMaternity: () {
-          context.go('${AppLinks.encounter(encounter.id)}/maternity');
-        },
-      ));
+      widgets.add(
+        ErMaternitySection(
+          encounter: encounter,
+          patient: patient,
+          canEdit: canEdit,
+          onOpenFullMaternity: () {
+            context.go('${AppLinks.encounter(encounter.id)}/maternity');
+          },
+        ),
+      );
       widgets.add(const SizedBox(height: 16));
     }
 

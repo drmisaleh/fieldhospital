@@ -22,6 +22,7 @@ import 'package:icrc_fieldhospital/ui/features/patient/widgets/opd/opd_vitals_in
 import 'package:icrc_fieldhospital/ui/features/workspace/widgets/patient_scope.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import '../controllers/patient_session_controller.dart';
 
 /// OPD SOAP Canvas: The dedicated outpatient consultation workstation.
 ///
@@ -49,7 +50,18 @@ class OpdEncounterView extends StatefulWidget {
 }
 
 class _OpdEncounterViewState extends State<OpdEncounterView> {
+  /// The encounter whose streams are bound, and the session they were bound
+  /// into.
+  ///
+  /// The session matters as much as the encounter. A chart opened straight on
+  /// an encounter does not know its patient yet, so there is no PatientScope
+  /// above it and the first bind goes to whichever chart is focused. The scope
+  /// appears once the encounter list resolves the patient — and guarding on
+  /// the encounter id alone meant that rebuild returned early, leaving the
+  /// notes bound to one session while the tab read another. The tab showed
+  /// nothing until a different encounter was opened.
   String? _boundEncounterId;
+  PatientSessionController? _boundSession;
   Stream<List<ClinicalAction>>? _actionsStream;
 
   @override
@@ -72,30 +84,35 @@ class _OpdEncounterViewState extends State<OpdEncounterView> {
     final routerExtra = routerState.extra as Map<String, dynamic>?;
     final pathEncId = routerState.pathParameters['encounterId'];
     final queryEncId = routerState.uri.queryParameters['encounterId'];
-    final staticEnc = widget.staticEncounter ??
-        routerExtra?['encounter'] as ClinicalService?;
+    final staticEnc =
+        widget.staticEncounter ?? routerExtra?['encounter'] as ClinicalService?;
     final targetId =
         widget.encounterId ?? pathEncId ?? queryEncId ?? staticEnc?.id;
 
+    final session = PatientScope.sessionOrFocused(context);
+
     if (targetId != null &&
         targetId.isNotEmpty &&
-        _boundEncounterId != targetId) {
+        (_boundEncounterId != targetId || !identical(_boundSession, session))) {
       _boundEncounterId = targetId;
+      _boundSession = session;
 
       final db = Get.find<DatabaseService>();
       _actionsStream = db.getActionsForEncounterStream(targetId);
 
       PatientScope.sessionOrFocused(context).bindEncounterVitals(targetId);
-      PatientScope.sessionOrFocused(context)
-          .bindEncounterClinicalEntries(targetId);
+      PatientScope.sessionOrFocused(
+        context,
+      ).bindEncounterClinicalEntries(targetId);
 
       final dashCtrl = Get.isRegistered<DashboardController>()
           ? Get.find<DashboardController>()
           : Get.put(DashboardController(), permanent: true);
-      final foundEnc = dashCtrl.allEncounters
-              .firstWhereOrNull((e) => e.id == targetId) ??
+      final foundEnc =
+          dashCtrl.allEncounters.firstWhereOrNull((e) => e.id == targetId) ??
           staticEnc;
-      final targetPatientId = foundEnc?.patientId ??
+      final targetPatientId =
+          foundEnc?.patientId ??
           widget.staticPatient?.id ??
           (routerExtra?['patient'] as Patient?)?.id ??
           PatientScope.sessionOrFocused(context).selectedPatient.value?.id;
@@ -127,39 +144,42 @@ class _OpdEncounterViewState extends State<OpdEncounterView> {
     final routerExtra = routerState.extra as Map<String, dynamic>?;
     final pathEncId = routerState.pathParameters['encounterId'];
     final queryEncId = routerState.uri.queryParameters['encounterId'];
-    final staticEnc = widget.staticEncounter ??
-        routerExtra?['encounter'] as ClinicalService?;
+    final staticEnc =
+        widget.staticEncounter ?? routerExtra?['encounter'] as ClinicalService?;
     final targetId =
         widget.encounterId ?? pathEncId ?? queryEncId ?? staticEnc?.id;
 
     return Obx(() {
-      final encounter = (targetId != null
+      final encounter =
+          (targetId != null
               ? dashCtrl.allEncounters.firstWhereOrNull((e) => e.id == targetId)
               : null) ??
           staticEnc;
 
-      final targetPatientId = encounter?.patientId ??
+      final targetPatientId =
+          encounter?.patientId ??
           widget.staticPatient?.id ??
           (routerExtra?['patient'] as Patient?)?.id;
 
       Patient? patient;
       if (targetPatientId != null) {
-        patient = patientCtrl.patients
-            .firstWhereOrNull((p) => p.id == targetPatientId);
+        patient = patientCtrl.patients.firstWhereOrNull(
+          (p) => p.id == targetPatientId,
+        );
       }
       patient ??= widget.staticPatient ?? routerExtra?['patient'] as Patient?;
 
       if (encounter == null || patient == null) {
         return Scaffold(
-          backgroundColor:
-              isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+          backgroundColor: isDark
+              ? const Color(0xFF0F172A)
+              : const Color(0xFFF8FAFC),
           appBar: AppBar(
             title: const Text('OPD Consultation Canvas'),
             leading: IconButton(
               icon: const Icon(LucideIcons.arrowLeft),
-              onPressed: () => context.canPop()
-                  ? context.pop()
-                  : context.go('/dashboard'),
+              onPressed: () =>
+                  context.canPop() ? context.pop() : context.go('/dashboard'),
             ),
           ),
           body: const Center(child: CircularProgressIndicator()),
@@ -169,17 +189,20 @@ class _OpdEncounterViewState extends State<OpdEncounterView> {
       final activePatient = patient;
       final activeModules = patientCtrl.modulesFor(encounter, activePatient);
       final addableModules = ClinicalModule.values
-          .where((m) =>
-              m.definition.supportsService(ServiceType.opd) &&
-              m.definition.availableFor(activePatient) &&
-              !activeModules.contains(m))
+          .where(
+            (m) =>
+                m.definition.supportsService(ServiceType.opd) &&
+                m.definition.availableFor(activePatient) &&
+                !activeModules.contains(m),
+          )
           .toList();
 
       final diagnoses = diagCtrl?.encounterDiagnoses.toList() ?? [];
 
       return Scaffold(
-        backgroundColor:
-            isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+        backgroundColor: isDark
+            ? const Color(0xFF0F172A)
+            : const Color(0xFFF8FAFC),
         appBar: _buildOpdAppBar(
           context,
           encounter: encounter,
@@ -195,121 +218,121 @@ class _OpdEncounterViewState extends State<OpdEncounterView> {
           builder: (context, actionsSnap) {
             final actions = actionsSnap.data ?? const [];
 
-                return Column(
-                  children: [
-                    // Triage Vitals Intake Bar at top
-                    OpdVitalsIntakeBar(
-                      encounter: encounter,
-                      patient: activePatient,
-                      canEdit: canEdit,
-                    ),
+            return Column(
+              children: [
+                // Triage Vitals Intake Bar at top
+                OpdVitalsIntakeBar(
+                  encounter: encounter,
+                  patient: activePatient,
+                  canEdit: canEdit,
+                ),
 
-                    // Main Consultation Canvas: Left SOAP + Lens, Right Prescriptions & Orders
-                    Expanded(
-                      child: LayoutBuilder(
-                        builder: (context, constraints) {
-                          final isWide = constraints.maxWidth >= 960;
+                // Main Consultation Canvas: Left SOAP + Lens, Right Prescriptions & Orders
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final isWide = constraints.maxWidth >= 960;
 
-                          if (!isWide) {
-                            // Stacked for narrow/mobile
-                            return SingleChildScrollView(
-                              padding: const EdgeInsets.all(16),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  OpdSoapNoteSection(
-                                    encounter: encounter,
-                                    patient: activePatient,
-                                    diagnoses: diagnoses,
-                                    canEdit: canEdit,
-                                  ),
-                                  const SizedBox(height: 16),
-                                  OpdSpecialtyLensCard(
-                                    encounter: encounter,
-                                    patient: activePatient,
-                                    activeModules: activeModules,
-                                    canEdit: canEdit,
-                                  ),
-                                  const SizedBox(height: 16),
-                                  OpdPrescriptionsOrdersPanel(
-                                    encounter: encounter,
-                                    patient: activePatient,
-                                    actions: actions,
-                                    canEdit: canEdit,
-                                  ),
-                                ],
+                      if (!isWide) {
+                        // Stacked for narrow/mobile
+                        return SingleChildScrollView(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              OpdSoapNoteSection(
+                                encounter: encounter,
+                                patient: activePatient,
+                                diagnoses: diagnoses,
+                                canEdit: canEdit,
                               ),
-                            );
-                          }
+                              const SizedBox(height: 16),
+                              OpdSpecialtyLensCard(
+                                encounter: encounter,
+                                patient: activePatient,
+                                activeModules: activeModules,
+                                canEdit: canEdit,
+                              ),
+                              const SizedBox(height: 16),
+                              OpdPrescriptionsOrdersPanel(
+                                encounter: encounter,
+                                patient: activePatient,
+                                actions: actions,
+                                canEdit: canEdit,
+                              ),
+                            ],
+                          ),
+                        );
+                      }
 
-                          // Split 2-Column Desktop / Tablet Station
-                          return Padding(
-                            padding: const EdgeInsets.all(16),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                // Left Column: SOAP + Dynamic Specialty Lenses
-                                Expanded(
-                                  flex: 7,
-                                  child: SingleChildScrollView(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.stretch,
-                                      children: [
-                                        OpdSoapNoteSection(
-                                          encounter: encounter,
-                                          patient: activePatient,
-                                          diagnoses: diagnoses,
-                                          canEdit: canEdit,
-                                        ),
-                                        const SizedBox(height: 16),
-                                        OpdSpecialtyLensCard(
-                                          encounter: encounter,
-                                          patient: activePatient,
-                                          activeModules: activeModules,
-                                          canEdit: canEdit,
-                                        ),
-                                      ],
+                      // Split 2-Column Desktop / Tablet Station
+                      return Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            // Left Column: SOAP + Dynamic Specialty Lenses
+                            Expanded(
+                              flex: 7,
+                              child: SingleChildScrollView(
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    OpdSoapNoteSection(
+                                      encounter: encounter,
+                                      patient: activePatient,
+                                      diagnoses: diagnoses,
+                                      canEdit: canEdit,
                                     ),
-                                  ),
+                                    const SizedBox(height: 16),
+                                    OpdSpecialtyLensCard(
+                                      encounter: encounter,
+                                      patient: activePatient,
+                                      activeModules: activeModules,
+                                      canEdit: canEdit,
+                                    ),
+                                  ],
                                 ),
-                                const SizedBox(width: 16),
-
-                                // Right Column: Outpatient Prescriptions & Diagnostic Orders
-                                Expanded(
-                                  flex: 5,
-                                  child: OpdPrescriptionsOrdersPanel(
-                                    encounter: encounter,
-                                    patient: activePatient,
-                                    actions: actions,
-                                    canEdit: canEdit,
-                                  ),
-                                ),
-                              ],
+                              ),
                             ),
-                          );
-                        },
-                      ),
-                    ),
+                            const SizedBox(width: 16),
 
-                    // Disposition & Sign-Off Bar at bottom
-                    OpdDispositionSchedulingBar(
-                      encounter: encounter,
-                      patient: activePatient,
-                      onConsultationCompleted: () {
-                        if (context.canPop()) {
-                          context.pop();
-                        } else {
-                          context.go('/dashboard');
-                        }
-                      },
-                    ),
-                  ],
-                );
-              },
-            ),
-          );
-        });
+                            // Right Column: Outpatient Prescriptions & Diagnostic Orders
+                            Expanded(
+                              flex: 5,
+                              child: OpdPrescriptionsOrdersPanel(
+                                encounter: encounter,
+                                patient: activePatient,
+                                actions: actions,
+                                canEdit: canEdit,
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
+
+                // Disposition & Sign-Off Bar at bottom
+                OpdDispositionSchedulingBar(
+                  encounter: encounter,
+                  patient: activePatient,
+                  onConsultationCompleted: () {
+                    if (context.canPop()) {
+                      context.pop();
+                    } else {
+                      context.go('/dashboard');
+                    }
+                  },
+                ),
+              ],
+            );
+          },
+        ),
+      );
+    });
   }
 
   PreferredSizeWidget _buildOpdAppBar(
@@ -346,13 +369,17 @@ class _OpdEncounterViewState extends State<OpdEncounterView> {
               color: const Color(0xFF0D9488).withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(8),
               border: Border.all(
-                  color: const Color(0xFF0D9488).withValues(alpha: 0.3)),
+                color: const Color(0xFF0D9488).withValues(alpha: 0.3),
+              ),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(LucideIcons.stethoscope,
-                    size: 14, color: Color(0xFF0D9488)),
+                const Icon(
+                  LucideIcons.stethoscope,
+                  size: 14,
+                  color: Color(0xFF0D9488),
+                ),
                 const SizedBox(width: 5),
                 Text(
                   clinicName,
@@ -377,20 +404,25 @@ class _OpdEncounterViewState extends State<OpdEncounterView> {
                   Text(
                     patient.name,
                     style: const TextStyle(
-                        fontSize: 15, fontWeight: FontWeight.bold),
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                   const SizedBox(width: 8),
                   Text(
                     '${patient.age}y / ${patient.gender}',
                     style: TextStyle(
-                        fontSize: 12,
-                        color: theme.textTheme.bodySmall?.color),
+                      fontSize: 12,
+                      color: theme.textTheme.bodySmall?.color,
+                    ),
                   ),
                   if (patient.bloodGroup != null) ...[
                     const SizedBox(width: 6),
                     Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 5, vertical: 1),
+                        horizontal: 5,
+                        vertical: 1,
+                      ),
                       decoration: BoxDecoration(
                         color: const Color(0xFFDC2626).withValues(alpha: 0.1),
                         borderRadius: BorderRadius.circular(4),
@@ -412,15 +444,17 @@ class _OpdEncounterViewState extends State<OpdEncounterView> {
                   Text(
                     'MRN: ${patient.id.length > 8 ? patient.id.substring(0, 8) : patient.id}',
                     style: TextStyle(
-                        fontSize: 11,
-                        color: theme.textTheme.bodySmall?.color),
+                      fontSize: 11,
+                      color: theme.textTheme.bodySmall?.color,
+                    ),
                   ),
                   const SizedBox(width: 10),
                   Text(
                     'Visit: ${DateFormat('MMM d, HH:mm').format(encounter.timestamp)}',
                     style: TextStyle(
-                        fontSize: 11,
-                        color: theme.textTheme.bodySmall?.color),
+                      fontSize: 11,
+                      color: theme.textTheme.bodySmall?.color,
+                    ),
                   ),
                 ],
               ),
@@ -434,14 +468,16 @@ class _OpdEncounterViewState extends State<OpdEncounterView> {
             children: [
               for (final m in activeModules)
                 InputChip(
-                  label: Text(m.definition.displayName,
-                      style: const TextStyle(fontSize: 11)),
+                  label: Text(
+                    m.definition.displayName,
+                    style: const TextStyle(fontSize: 11),
+                  ),
                   avatar: Icon(m.definition.icon, size: 14),
                   onDeleted: canEdit
                       ? () => patientCtrl.setEncounterModules(
-                            encounter,
-                            activeModules.where((other) => other != m).toList(),
-                          )
+                          encounter,
+                          activeModules.where((other) => other != m).toList(),
+                        )
                       : null,
                   visualDensity: VisualDensity.compact,
                 ),
@@ -487,10 +523,11 @@ class _OpdEncounterViewState extends State<OpdEncounterView> {
                   : const Color(0xFFE2E8F0),
               foregroundColor: isDark ? Colors.white : Colors.black87,
               elevation: 0,
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              textStyle:
-                  const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              textStyle: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+              ),
             ),
           ),
         ),
