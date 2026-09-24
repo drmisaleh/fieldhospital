@@ -12,6 +12,7 @@ import '../../../../data/services/database_service.dart';
 import '../../../../data/services/allergy_check_service.dart';
 import '../../../../data/services/medication_scheduler_service.dart';
 import '../../../../data/services/clinical_plan_templates.dart';
+import '../../../../data/models/fluid_calculators.dart';
 import '../../../../data/models/fluid_mar.dart';
 import '../../../../data/models/fluid_record.dart';
 import '../../../../data/models/transfusion.dart';
@@ -1377,20 +1378,27 @@ class MedicationController extends GetxController {
   /// The volume of [order]'s bag: its own volume when it is dosed in mL (a
   /// fluid), else the carrier bag's ("250 mL Normal Saline 0.9%").
   static double? _orderBagVolumeMl(MedicationOrder order) {
-    // A fluid order's dose is the whole course: 11 200 mL for a Parkland
-    // order, the full deficit for a rehydration. That is not a bag, and
-    // tracking it as one meant the bag-change prompt never came. Only a
-    // single bolus or unit is its own bag; otherwise the nurse charts the
-    // bag that actually went up.
+    final orderVolume = order.unit.trim().toLowerCase() == 'ml'
+        ? double.tryParse(order.dose.trim())
+        : null;
     final profile = order.fluidProfile;
-    if (profile != null) {
-      final single = BolusProgress.isBolusOrder(order) || TransfusionProgress.isTransfusionOrder(order);
-      if (!single) return null;
+    if (profile != null && orderVolume != null) {
+      // A fluid order's dose is the whole course. A 1000 mL maintenance
+      // order is one bag; 11 200 mL of Parkland or a full deficit is not,
+      // and tracking it as one meant the bag-change prompt never came. A
+      // course bigger than any bag the product comes in starts with a full
+      // standard bag; the nurse charts a different one at the start.
+      if (BolusProgress.isBolusOrder(order) || TransfusionProgress.isTransfusionOrder(order)) {
+        return orderVolume;
+      }
+      final product = FluidFormulary.builtIn.firstWhereOrNull((p) => p.id == profile.productId);
+      final sizes = product?.volumesMl ?? const <double>[];
+      if (sizes.isEmpty) return orderVolume <= 1000 ? orderVolume : null;
+      if (sizes.contains(orderVolume)) return orderVolume;
+      final largest = sizes.reduce((a, b) => a > b ? a : b);
+      return orderVolume < largest ? orderVolume : largest;
     }
-    if (order.unit.trim().toLowerCase() == 'ml') {
-      final volume = double.tryParse(order.dose.trim());
-      if (volume != null) return volume;
-    }
+    if (orderVolume != null) return orderVolume;
     final carrier = RegExp(r'^\s*(\d+(?:\.\d+)?)\s*ml\b', caseSensitive: false)
         .firstMatch(order.carrierFluid ?? '');
     return carrier != null ? double.parse(carrier.group(1)!) : null;

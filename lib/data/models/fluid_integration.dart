@@ -114,12 +114,7 @@ class FluidBalanceAlerts {
     // Low urine output, once the balance has been charted for the window.
     if (weightKg != null && weightKg > 0) {
       final from = now.subtract(oliguriaWindow);
-      // Urine charted since before the window opened: a catheter placed an
-      // hour ago with 60 mL in the bag is not six hours of output.
-      final charted = active.any((r) =>
-          r.direction == FluidDirection.output &&
-          r.category == FluidCategory.urine &&
-          !r.timestamp.isAfter(from));
+      final charted = active.any((r) => !r.timestamp.isAfter(from));
       if (charted) {
         final urine = active
             .where((r) =>
