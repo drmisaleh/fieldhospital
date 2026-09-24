@@ -32,6 +32,16 @@ class DotTriggerMatch {
 class SmartTextEditingController extends TextEditingController {
   SmartTextEditingController({super.text});
 
+  // Scanning a long ward-round note costs a few milliseconds, and
+  // EditableText rebuilds more than once per keystroke — the value changes,
+  // then the selection does — so the same text would otherwise be scanned
+  // twice for every character typed. Only a genuine change recomputes.
+  String? _cachedText;
+  TextStyle? _cachedStyle;
+  Brightness? _cachedBrightness;
+  TextRange? _cachedComposing;
+  TextSpan? _cachedSpan;
+
   /// Styles the text without changing a character of it.
   ///
   /// Both producers write into one mark list rather than running in sequence,
@@ -51,6 +61,17 @@ class SmartTextEditingController extends TextEditingController {
         style: style,
         withComposing: withComposing,
       );
+    }
+
+    final brightness = Theme.of(context).brightness;
+    final composing = withComposing ? value.composing : TextRange.empty;
+    final cached = _cachedSpan;
+    if (cached != null &&
+        _cachedText == rawText &&
+        _cachedStyle == style &&
+        _cachedBrightness == brightness &&
+        _cachedComposing == composing) {
+      return cached;
     }
 
     final theme = MarkdownSpanTheme.of(context);
@@ -85,7 +106,9 @@ class SmartTextEditingController extends TextEditingController {
     // lose the underline telling the clinician what the keyboard is still
     // holding. Flutter only draws it for us on the default path, and we have
     // left that path as soon as there is a single mark.
-    if (withComposing && !value.composing.isCollapsed && value.isComposingRangeValid) {
+    if (withComposing &&
+        !value.composing.isCollapsed &&
+        value.isComposingRangeValid) {
       marks.add(
         StyleMark(
           start: value.composing.start,
@@ -99,19 +122,26 @@ class SmartTextEditingController extends TextEditingController {
       );
     }
 
-    if (marks.isEmpty) {
-      return super.buildTextSpan(
-        context: context,
-        style: style,
-        withComposing: withComposing,
-      );
-    }
+    // Plain prose produces no marks at all, and that is the common case — so
+    // it is cached too, rather than rescanning on every rebuild.
+    final span = marks.isEmpty
+        ? super.buildTextSpan(
+            context: context,
+            style: style,
+            withComposing: withComposing,
+          )
+        : ClinicalMarkdownSpans.flatten(
+            text: rawText,
+            base: style,
+            marks: marks,
+          );
 
-    return ClinicalMarkdownSpans.flatten(
-      text: rawText,
-      base: style,
-      marks: marks,
-    );
+    _cachedText = rawText;
+    _cachedStyle = style;
+    _cachedBrightness = brightness;
+    _cachedComposing = composing;
+    _cachedSpan = span;
+    return span;
   }
 
   static Color _placeholderBackground(BuildContext context) {
