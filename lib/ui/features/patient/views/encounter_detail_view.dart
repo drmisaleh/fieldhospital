@@ -14,8 +14,6 @@ import '../../auth/controllers/auth_controller.dart';
 import '../../dashboard/controllers/dashboard_controller.dart';
 import '../widgets/diagnosis_management_widget.dart';
 import '../widgets/clinical_action_center_widget.dart';
-import '../widgets/medication_chart_widget.dart';
-import '../widgets/prescription_list_widget.dart';
 import '../../../../data/models/clinical_plan_model.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../widgets/charts/charts_tab_widget.dart';
@@ -35,6 +33,7 @@ import '../../mci/widgets/mci_encounter_resuscitation_tab.dart';
 import '../../mci/widgets/mci_encounter_orders_disposition_tab.dart';
 import '../models/encounter_timeline_models.dart';
 import '../widgets/encounter/encounter_detail_shared.dart';
+import '../widgets/encounter/encounter_medications_tab.dart';
 import '../widgets/encounter/encounter_hero_header.dart';
 import '../widgets/encounter/encounter_timeline_events.dart';
 import '../widgets/encounter/timeline/encounter_timeline_tab.dart';
@@ -916,19 +915,21 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                               ),
 
                               // TAB 3: MEDICATIONS TAB
-                              SingleChildScrollView(
+                              //
+                              // No page scroll: the chart inside fills its box
+                              // and scrolls itself, and a scroll view around
+                              // that one would swallow every drag over it.
+                              Padding(
                                 padding: const EdgeInsets.all(16),
                                 child: Center(
                                   child: ConstrainedBox(
                                     constraints: const BoxConstraints(
                                       maxWidth: 1400,
                                     ),
-                                    child: _buildMedicationChartSection(
-                                      context,
-                                      activePatient,
-                                      encounter,
-                                      canEdit,
-                                      patientCtrl,
+                                    child: EncounterMedicationsTab(
+                                      patient: activePatient,
+                                      encounter: encounter,
+                                      canEdit: canEdit,
                                     ),
                                   ),
                                 ),
@@ -1054,49 +1055,4 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
     );
   }
 
-  Widget _buildMedicationChartSection(
-    BuildContext context,
-    Patient patient,
-    ClinicalService encounter,
-    bool canEdit,
-    PatientController patientCtrl,
-  ) {
-    final isEr = encounter.type == ServiceType.er;
-    final prescriptions = PrescriptionListWidget(
-      patientId: patient.id,
-      encounterId: encounter.id,
-      canPrescribe: canEdit,
-      isErEncounter: isEr,
-    );
-    final chart = SizedBox(
-      height: 720,
-      child: MedicationChartWidget(
-        patientId: patient.id,
-        encounterId: encounter.id,
-        planId: '',
-        isPhysician: canEdit,
-        isErEncounter: isEr,
-      ),
-    );
-    // The ER and wards chart doses given here first, and list what goes
-    // home below. An OPD visit prescribes to take home; its MAR shows only
-    // once a dose is ordered to be given in clinic (a STAT injection, say).
-    if (encounter.type != ServiceType.opd || !Get.isRegistered<MedicationController>()) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [chart, const SizedBox(height: 16), prescriptions],
-      );
-    }
-    final medCtrl = Get.find<MedicationController>();
-    return Obx(() {
-      final givenHere = medCtrl.orders.any((o) => o.encounterId == encounter.id && !o.isPrescription);
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          prescriptions,
-          if (givenHere) ...[const SizedBox(height: 16), chart],
-        ],
-      );
-    });
-  }
 }
