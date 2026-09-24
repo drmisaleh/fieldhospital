@@ -11,6 +11,7 @@ import '../../../../data/services/smart_tools/smart_list_parser.dart';
 import '../controllers/clinical_note_composer_controller.dart';
 import 'smart_tools/smart_list_picker_sheet.dart';
 import 'smart_tools/smart_phrase_autocomplete_overlay.dart';
+import 'clinical_markdown_pdf.dart';
 import 'smart_tools/clinical_markdown_view.dart';
 import 'smart_tools/smart_text_editing_controller.dart';
 import 'smart_tools/smart_tools_action_bar.dart';
@@ -185,6 +186,7 @@ class ClinicalNoteComposer extends StatelessWidget {
             ),
             _ComposerActions(
               controller: controller,
+              sections: sections,
               onSigned: onSigned,
               onAddAddendum: onAddAddendum,
               onRetract: onRetract,
@@ -923,12 +925,17 @@ Future<String?> _askForReason(
 
 class _ComposerActions extends StatelessWidget {
   final ClinicalNoteComposerController controller;
+
+  /// Needed for printing: the footer has the note, but only the caller knows
+  /// which sections it is showing and what each is called.
+  final List<ComposerSection> sections;
   final VoidCallback? onSigned;
   final Future<void> Function(String reason)? onAddAddendum;
   final Future<void> Function(String reason)? onRetract;
 
   const _ComposerActions({
     required this.controller,
+    required this.sections,
     this.onSigned,
     this.onAddAddendum,
     this.onRetract,
@@ -977,6 +984,29 @@ class _ComposerActions extends StatelessWidget {
     await onAddAddendum!(reason);
   }
 
+  Future<void> _print() async {
+    final note = controller.note;
+    final signed = note.status == ClinicalNoteStatus.signed;
+
+    await printClinicalNote(
+      title: sections.length == 1 ? sections.single.title : 'Clinical note',
+      patientLine: 'Patient ${note.patientId}',
+      authorLine: '${note.authorName} (${note.authorRole})',
+      // The status goes on the page because a printout outlives the screen
+      // that said it was a draft.
+      statusLine: signed
+          ? 'Signed by ${note.signedBy ?? note.authorName}'
+          : 'DRAFT - not signed',
+      sections: [
+        for (final section in sections)
+          PrintableNoteSection(
+            title: section.title,
+            narrative: controller.sections[section.key]?.narrative ?? '',
+          ),
+      ],
+    );
+  }
+
   Future<void> _retract(BuildContext context) async {
     final reason = await _askForReason(
       context,
@@ -1019,22 +1049,37 @@ class _ComposerActions extends StatelessWidget {
                   ),
                 ),
               ),
-            Row(
+            // The reason sits above the buttons rather than beside them: on a
+            // phone there is not room for both on one line, and a blocking
+            // reason squeezed to two words is worse than no reason at all.
+            if (blocked != null && controller.isEditable)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(
+                  blocked,
+                  key: const Key('composer-sign-blocked'),
+                  style: theme.textTheme.bodySmall,
+                ),
+              ),
+            // Wrap, not Row: adding one more action must push a button onto
+            // the next line rather than overflow the footer off the screen.
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 8,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                if (blocked != null && controller.isEditable)
-                  Expanded(
-                    child: Text(
-                      blocked,
-                      key: const Key('composer-sign-blocked'),
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  )
-                else
-                  const Spacer(),
-                const SizedBox(width: 8),
                 // A retracted note offers nothing: it has been withdrawn, and
                 // appending to or re-signing a withdrawal says nothing useful.
                 if (!controller.note.status.isRetracted) ...[
+                  // Print is offered whatever the state, with the state
+                  // printed on the page: a draft leaving the building must
+                  // say it is a draft rather than look final on paper.
+                  TextButton(
+                    key: const Key('composer-print'),
+                    onPressed: busy ? null : () => _print(),
+                    child: const Text('Print'),
+                  ),
                   if (onRetract != null)
                     TextButton(
                       key: const Key('composer-retract'),
@@ -1042,13 +1087,11 @@ class _ComposerActions extends StatelessWidget {
                       child: const Text('Entered in error'),
                     ),
                   if (controller.isEditable) ...[
-                    const SizedBox(width: 8),
                     TextButton(
                       key: const Key('composer-save'),
                       onPressed: busy ? null : controller.checkpointNow,
                       child: const Text('Save draft'),
                     ),
-                    const SizedBox(width: 8),
                     FilledButton.icon(
                       key: const Key('composer-sign'),
                       onPressed: busy || !controller.canSign
@@ -1058,7 +1101,6 @@ class _ComposerActions extends StatelessWidget {
                       label: const Text('Sign'),
                     ),
                   ] else if (onAddAddendum != null) ...[
-                    const SizedBox(width: 8),
                     FilledButton.icon(
                       key: const Key('composer-addendum'),
                       onPressed: busy ? null : () => _addendum(context),

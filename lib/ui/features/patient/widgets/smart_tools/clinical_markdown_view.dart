@@ -16,29 +16,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:markdown/markdown.dart' as md;
 
-/// Parses the narrative subset the record accepts.
-///
-/// An [md.ExtensionSet] can only *add* syntaxes — the parser always applies a
-/// standard set including raw HTML and autolinks, and there is no way to
-/// subtract from it. So the whitelist is not enforced here; it is enforced by
-/// what [_MarkdownBuilder] agrees to draw, which fails closed to plain text.
-///
-/// Built per call rather than shared: a [md.Document] accumulates link
-/// reference definitions, and one note's definitions must not leak into
-/// another's.
-List<md.Node> _parse(String source) {
-  return md.Document(
-    encodeHtml: false,
-    extensionSet: md.ExtensionSet(<md.BlockSyntax>[
-      const md.TableSyntax(),
-      const md.UnorderedListWithCheckboxSyntax(),
-      const md.OrderedListWithCheckboxSyntax(),
-    ], const <md.InlineSyntax>[]),
-  ).parseLines(source.split(_lineEnding));
-}
-
-/// Any line ending, so a note pasted from a Windows machine still parses.
-final RegExp _lineEnding = RegExp(r'\r\n|\r|\n');
+import '../../../../../data/services/smart_tools/clinical_markdown_parser.dart';
 
 /// A read-only rendering of one narrative section.
 class ClinicalMarkdownView extends StatelessWidget {
@@ -65,7 +43,7 @@ class ClinicalMarkdownView extends StatelessWidget {
         const TextStyle(fontSize: 14);
 
     final builder = _MarkdownBuilder(theme: theme, base: base);
-    final blocks = builder.blocks(_parse(source));
+    final blocks = builder.blocks(parseClinicalMarkdown(source));
 
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.start,

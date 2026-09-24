@@ -23,23 +23,22 @@ ClinicalEntry note({
   ClinicalNoteStatus status = ClinicalNoteStatus.draft,
   String? addendumReason,
   String? parentNoteId,
-}) =>
-    ClinicalEntry(
-      id: 'n1',
-      encounterId: 'e1',
-      patientId: 'p1',
-      type: ClinicalEntryType.genericNote,
-      authorId: 'u1',
-      authorName: 'Dr A',
-      authorRole: 'Resident',
-      status: status,
-      signedBy: status == ClinicalNoteStatus.signed ? 'Dr A' : null,
-      signedAt: status == ClinicalNoteStatus.signed ? DateTime(2026, 9, 23) : null,
-      parentNoteId: parentNoteId,
-      addendumReason: addendumReason,
-      createdAt: DateTime(2026, 9, 23, 9),
-      genericNote: GenericNoteData(title: 'Note', content: ''),
-    );
+}) => ClinicalEntry(
+  id: 'n1',
+  encounterId: 'e1',
+  patientId: 'p1',
+  type: ClinicalEntryType.genericNote,
+  authorId: 'u1',
+  authorName: 'Dr A',
+  authorRole: 'Resident',
+  status: status,
+  signedBy: status == ClinicalNoteStatus.signed ? 'Dr A' : null,
+  signedAt: status == ClinicalNoteStatus.signed ? DateTime(2026, 9, 23) : null,
+  parentNoteId: parentNoteId,
+  addendumReason: addendumReason,
+  createdAt: DateTime(2026, 9, 23, 9),
+  genericNote: GenericNoteData(title: 'Note', content: ''),
+);
 
 const sections = [
   ComposerSection(key: 'content', title: 'Clinical Note', minLines: 2),
@@ -78,22 +77,25 @@ void main() {
     controller.onInit();
     addTearDown(controller.onClose);
 
-    await tester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: ClinicalNoteComposer(
-          controller: controller,
-          sections: sections,
-          onAddAddendum: onAddAddendum,
-          onRetract: onRetract,
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ClinicalNoteComposer(
+            controller: controller,
+            sections: sections,
+            onAddAddendum: onAddAddendum,
+            onRetract: onRetract,
+          ),
         ),
       ),
-    ));
+    );
     return controller;
   }
 
   group('1. a signed note cannot be typed into', () {
-    testWidgets('there is no field at all, and Sign is unavailable',
-        (tester) async {
+    testWidgets('there is no field at all, and Sign is unavailable', (
+      tester,
+    ) async {
       await pump(tester, note(status: ClinicalNoteStatus.signed));
 
       // Stronger than a disabled field: a signed note is read, not typed
@@ -107,21 +109,28 @@ void main() {
 
       // Not merely disabled — absent. A signed note has nothing left to
       // sign, and the action in its place is the one that does apply.
-      expect(find.byKey(const Key('composer-sign')), findsNothing,
-          reason: 'a signed note has nothing left to sign');
+      expect(
+        find.byKey(const Key('composer-sign')),
+        findsNothing,
+        reason: 'a signed note has nothing left to sign',
+      );
       expect(find.byKey(const Key('composer-save')), findsNothing);
     });
 
-    testWidgets('and offers an addendum in its place when one is possible',
-        (tester) async {
+    testWidgets('and offers an addendum in its place when one is possible', (
+      tester,
+    ) async {
       await pump(
         tester,
         note(status: ClinicalNoteStatus.signed),
         onAddAddendum: (_) async {},
       );
 
-      expect(find.byKey(const Key('composer-addendum')), findsOneWidget,
-          reason: 'appending is how a signed note is corrected');
+      expect(
+        find.byKey(const Key('composer-addendum')),
+        findsOneWidget,
+        reason: 'appending is how a signed note is corrected',
+      );
     });
 
     testWidgets('a retracted note offers nothing at all', (tester) async {
@@ -140,8 +149,9 @@ void main() {
     });
 
     testWidgets('a retraction says so on the note itself', (tester) async {
-      final retracted = note(status: ClinicalNoteStatus.enteredInError)
-          .copyWith(errorReason: 'documented on the wrong patient');
+      final retracted = note(
+        status: ClinicalNoteStatus.enteredInError,
+      ).copyWith(errorReason: 'documented on the wrong patient');
 
       await pump(tester, retracted);
 
@@ -151,14 +161,42 @@ void main() {
 
     testWidgets('an addendum says what it is and why', (tester) async {
       await pump(
-          tester,
-          note(
-            parentNoteId: 'parent-1',
-            addendumReason: 'CT reported after signing',
-          ));
+        tester,
+        note(
+          parentNoteId: 'parent-1',
+          addendumReason: 'CT reported after signing',
+        ),
+      );
 
       expect(find.textContaining('Addendum'), findsOneWidget);
       expect(find.textContaining('CT reported after signing'), findsOneWidget);
+    });
+  });
+
+  group('1b. a note can be put on paper', () {
+    testWidgets(
+      'print is offered, and the footer wraps rather than overflows',
+      (tester) async {
+        // Phone width with every action showing at once: retract, print, save
+        // and sign. A footer that overflows here hides a button completely.
+        await pump(
+          tester,
+          note(),
+          size: const Size(400, 900),
+          onRetract: (_) async {},
+        );
+
+        expect(find.byKey(const Key('composer-print')), findsOneWidget);
+        expect(find.byKey(const Key('composer-save')), findsOneWidget);
+        expect(find.byKey(const Key('composer-sign')), findsOneWidget);
+        expect(find.byKey(const Key('composer-retract')), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets('a signed note can still be printed', (tester) async {
+      await pump(tester, note(status: ClinicalNoteStatus.signed));
+      expect(find.byKey(const Key('composer-print')), findsOneWidget);
     });
   });
 
@@ -167,7 +205,9 @@ void main() {
       final c = await pump(tester, note());
 
       await tester.enterText(
-          find.byKey(const Key('composer-field-content')), 'abdominal pain');
+        find.byKey(const Key('composer-field-content')),
+        'abdominal pain',
+      );
       await tester.pump();
 
       expect(find.text('Unsaved changes'), findsOneWidget);
@@ -184,7 +224,9 @@ void main() {
     testWidgets('the status is never a dialog', (tester) async {
       final c = await pump(tester, note());
       await tester.enterText(
-          find.byKey(const Key('composer-field-content')), 'text');
+        find.byKey(const Key('composer-field-content')),
+        'text',
+      );
       unawaited(c.checkpointNow());
       await tester.pump(const Duration(milliseconds: 300));
 
@@ -195,8 +237,9 @@ void main() {
   });
 
   group('3. signing is refused visibly, not on press', () {
-    testWidgets('an unreviewed AI draft disables Sign and says why',
-        (tester) async {
+    testWidgets('an unreviewed AI draft disables Sign and says why', (
+      tester,
+    ) async {
       final c = await pump(tester, note());
       c.applyAiDraft('content', 'Drafted from the consultation transcript.');
       await tester.pump();
@@ -206,7 +249,10 @@ void main() {
       );
       expect(sign.onPressed, isNull);
       expect(find.byKey(const Key('composer-sign-blocked')), findsOneWidget);
-      expect(find.byKey(const Key('composer-ai-review-prompt')), findsOneWidget);
+      expect(
+        find.byKey(const Key('composer-ai-review-prompt')),
+        findsOneWidget,
+      );
     });
 
     testWidgets('reviewing it re-enables Sign', (tester) async {
@@ -259,7 +305,8 @@ void main() {
 
   group('4. regenerated wording is an offer with both answers', () {
     Future<ClinicalNoteComposerController> withPending(
-        WidgetTester tester) async {
+      WidgetTester tester,
+    ) async {
       final c = await pump(tester, note());
       c.onNarrativeTyped('content', 'My own careful impression.');
       c.applyStructuredChange(
@@ -271,18 +318,26 @@ void main() {
       return c;
     }
 
-    testWidgets('both the old and the new text are on screen',
-        (tester) async {
+    testWidgets('both the old and the new text are on screen', (tester) async {
       await withPending(tester);
 
-      expect(find.byKey(const Key('composer-regeneration-prompt')),
-          findsOneWidget);
-      expect(find.textContaining('Abdomen diffuse.'), findsOneWidget,
-          reason: 'the clinician cannot choose what they cannot see');
-      expect(find.byKey(const Key('composer-accept-regeneration')),
-          findsOneWidget);
-      expect(find.byKey(const Key('composer-dismiss-regeneration')),
-          findsOneWidget);
+      expect(
+        find.byKey(const Key('composer-regeneration-prompt')),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('Abdomen diffuse.'),
+        findsOneWidget,
+        reason: 'the clinician cannot choose what they cannot see',
+      );
+      expect(
+        find.byKey(const Key('composer-accept-regeneration')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('composer-dismiss-regeneration')),
+        findsOneWidget,
+      );
     });
 
     testWidgets('it blocks signing until answered', (tester) async {
@@ -291,22 +346,31 @@ void main() {
       final sign = tester.widget<FilledButton>(
         find.byKey(const Key('composer-sign')),
       );
-      expect(sign.onPressed, isNull,
-          reason: 'signing with two versions on offer would attest to '
-              'whichever happened to be showing');
+      expect(
+        sign.onPressed,
+        isNull,
+        reason:
+            'signing with two versions on offer would attest to '
+            'whichever happened to be showing',
+      );
     });
 
-    testWidgets('keeping mine leaves the clinician\'s words in the field',
-        (tester) async {
+    testWidgets('keeping mine leaves the clinician\'s words in the field', (
+      tester,
+    ) async {
       final c = await withPending(tester);
 
       await tester.tap(find.byKey(const Key('composer-dismiss-regeneration')));
       await tester.pump();
 
-      expect(c.sections['content']?.narrative,
-          equals('My own careful impression.'));
-      expect(find.byKey(const Key('composer-regeneration-prompt')),
-          findsNothing);
+      expect(
+        c.sections['content']?.narrative,
+        equals('My own careful impression.'),
+      );
+      expect(
+        find.byKey(const Key('composer-regeneration-prompt')),
+        findsNothing,
+      );
     });
 
     testWidgets('using the new text replaces it', (tester) async {
@@ -324,8 +388,9 @@ void main() {
     // shapes, it asks the note what text fields it has. A note type added to
     // the catalogue after this build shipped is therefore still writable
     // rather than invisible.
-    testWidgets('an initial assessment renders its fields, titled',
-        (tester) async {
+    testWidgets('an initial assessment renders its fields, titled', (
+      tester,
+    ) async {
       final assessment = ClinicalEntry(
         id: 'n2',
         encounterId: 'e1',
@@ -355,14 +420,16 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
 
-      await tester.pumpWidget(MaterialApp(
-        home: Scaffold(
-          body: ClinicalNoteComposer(
-            controller: controller,
-            sections: composerSectionsFor(assessment),
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ClinicalNoteComposer(
+              controller: controller,
+              sections: composerSectionsFor(assessment),
+            ),
           ),
         ),
-      ));
+      );
 
       // camelCase keys become readable titles.
       expect(find.text('Chief Complaint'), findsOneWidget);
@@ -374,8 +441,9 @@ void main() {
       expect(find.text('Sudden onset colicky pain.'), findsOneWidget);
     });
 
-    testWidgets('structured objects are not offered as free text',
-        (tester) async {
+    testWidgets('structured objects are not offered as free text', (
+      tester,
+    ) async {
       // physicalExam is a PhysicalExamData, not a string. It has its own
       // editor and must not appear as a textarea holding a map's toString.
       final assessment = ClinicalEntry(
@@ -398,17 +466,24 @@ void main() {
       final keys = composerSectionsFor(assessment).map((s) => s.key);
 
       expect(keys, contains('chiefComplaint'));
-      expect(keys, isNot(contains('physicalExam')),
-          reason: 'a structured finding is not free text and has its own '
-              'editor');
+      expect(
+        keys,
+        isNot(contains('physicalExam')),
+        reason:
+            'a structured finding is not free text and has its own '
+            'editor',
+      );
     });
   });
 
   group('6. it is laid out for the width it has', () {
     testWidgets('narrow is a single column with no side list', (tester) async {
       await pump(tester, note(), size: const Size(420, 900));
-      expect(find.byType(VerticalDivider), findsNothing,
-          reason: '§48: a side list at phone width eats the writing area');
+      expect(
+        find.byType(VerticalDivider),
+        findsNothing,
+        reason: '§48: a side list at phone width eats the writing area',
+      );
     });
 
     testWidgets('wide puts a section list beside the note', (tester) async {
