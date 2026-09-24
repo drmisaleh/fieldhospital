@@ -137,6 +137,7 @@ abstract final class ClinicalNoteCopyForward {
 
     final draft = ClinicalEntry.fromTypedPayload(
       type: source.type,
+      typeCode: source.typeCode,
       payload: payload,
       identity: source,
       version: 1,

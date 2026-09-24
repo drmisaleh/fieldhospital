@@ -137,6 +137,29 @@ enum ClinicalEntryType {
     }
   }
 
+  /// The spellings [fromString] maps to the generic note. Kept beside it so
+  /// a caller can tell a legacy alias from a code the catalogue added.
+  static const Set<String> _genericAliases = {
+    'genericnote',
+    'generic_note',
+    'generic note',
+    'general note',
+    'note',
+  };
+
+  /// Whether [code] names one of the eight built-in shapes, by its name or
+  /// a spelling [fromString] accepts. A code that does not is a type the
+  /// catalogue holds, which documents through the generic shape but is
+  /// stored under its own code.
+  static bool isKnownCode(String code) {
+    final lower = code.toLowerCase();
+    if (_genericAliases.contains(lower)) return true;
+    if (ClinicalEntryType.values.any((e) => e.name.toLowerCase() == lower)) {
+      return true;
+    }
+    return fromString(code) != ClinicalEntryType.genericNote;
+  }
+
   static ClinicalEntryType fromString(String str) {
     final lower = str.toLowerCase();
     if (lower == 'fullhxex' || lower == 'full_hx_ex' || lower == 'full hx & ex') {
@@ -882,7 +905,46 @@ class ClinicalEntry {
   final PlanOrdersData? planOrders;
   final ClinicalProgressNoteData? clinicalProgress;
   final NurseProgressNoteData? nurseProgress;
-  final GenericNoteData? genericNote;
+  final GenericNoteData? _genericNote;
+
+  /// The sections of a note whose type the catalogue holds but the app has
+  /// no bespoke shape for: section key to text, as the type's template
+  /// lists them. Empty on every built-in type.
+  final Map<String, dynamic> freePayload;
+
+  /// The generic-shaped payload. For a catalogue-only type it is derived
+  /// from [freePayload] — a title if the template has one, and the sections
+  /// as headed markdown — so every reader of a generic note goes on
+  /// working without knowing the shape changed. It is never stored for
+  /// such a note; [toMap] writes [freePayload] under the code instead.
+  GenericNoteData? get genericNote {
+    if (!hasCatalogueOnlyType) return _genericNote;
+    final title = freePayload['title'];
+    return GenericNoteData(
+      title: title is String ? title : '',
+      content: freeText,
+    );
+  }
+
+  /// [freePayload]'s prose, each non-empty section under a markdown heading
+  /// made from its key. What a catalogue-only note reads as anywhere the
+  /// chart shows a body rather than sections.
+  String get freeText => [
+    for (final entry in freePayload.entries)
+      if (entry.key != 'title' &&
+          entry.value is String &&
+          (entry.value as String).trim().isNotEmpty)
+        '## ${titleFromKey(entry.key)}\n${(entry.value as String).trim()}',
+  ].join('\n\n');
+
+  /// `reasonForTransfer` as `Reason For Transfer`.
+  static String titleFromKey(String key) {
+    final spaced = key.replaceAllMapped(
+      RegExp(r'(?<=[a-z0-9])([A-Z])'),
+      (m) => ' ${m[1]}',
+    );
+    return spaced.isEmpty ? key : spaced[0].toUpperCase() + spaced.substring(1);
+  }
 
   String get entryTitle {
     if (type == ClinicalEntryType.genericNote &&
@@ -927,8 +989,14 @@ class ClinicalEntry {
     this.planOrders,
     this.clinicalProgress,
     this.nurseProgress,
-    this.genericNote,
-  }) : typeCode = typeCode ?? type.name;
+    GenericNoteData? genericNote,
+    Map<String, dynamic>? freePayload,
+  }) : typeCode = typeCode ?? type.name,
+       // Callers name it genericNote; the field is private so the derived
+       // getter can stand in front of it.
+       // ignore: prefer_initializing_formals
+       _genericNote = genericNote,
+       freePayload = freePayload ?? const {};
 
   /// Whether this note's type is one the catalogue holds but the app has no
   /// bespoke shape for.
@@ -969,6 +1037,7 @@ class ClinicalEntry {
     ClinicalProgressNoteData? clinicalProgress,
     NurseProgressNoteData? nurseProgress,
     GenericNoteData? genericNote,
+    Map<String, dynamic>? freePayload,
   }) {
     return ClinicalEntry(
       id: id ?? this.id,
@@ -1008,7 +1077,8 @@ class ClinicalEntry {
       planOrders: planOrders ?? this.planOrders,
       clinicalProgress: clinicalProgress ?? this.clinicalProgress,
       nurseProgress: nurseProgress ?? this.nurseProgress,
-      genericNote: genericNote ?? this.genericNote,
+      genericNote: genericNote ?? _genericNote,
+      freePayload: freePayload ?? this.freePayload,
     );
   }
 
@@ -1046,7 +1116,12 @@ class ClinicalEntry {
       'planOrders': planOrders?.toMap(),
       'clinicalProgress': clinicalProgress?.toMap(),
       'nurseProgress': nurseProgress?.toMap(),
-      'genericNote': genericNote?.toMap(),
+      // A catalogue-only type is stored under its own code, never as a
+      // generic note: the row adapter keys the payload by the type column.
+      if (hasCatalogueOnlyType)
+        typeCode: Map<String, dynamic>.from(freePayload)
+      else
+        'genericNote': _genericNote?.toMap(),
     };
     map.removeWhere((key, value) => value == null);
     return map;
@@ -1055,20 +1130,25 @@ class ClinicalEntry {
   factory ClinicalEntry.fromMap(Map<String, dynamic> map, {String? docId}) {
     final rawType = map['type']?.toString();
     final type = ClinicalEntryType.fromString(rawType ?? 'initialAssessment');
-    // A row of a catalogue-only type keeps its payload under its own code —
-    // the row adapter keys it by the type column — so a generic-shaped note
-    // looks there when nothing sits under the generic key.
-    final genericPayload =
-        map['genericNote'] ??
-        (type == ClinicalEntryType.genericNote && rawType != null
-            ? map[rawType]
-            : null);
+    // A code the app knows — a type's name or one of the spellings
+    // fromString accepts — is a built-in shape. Anything else is a type the
+    // catalogue holds, whose payload sits under its own code: the row
+    // adapter keys it by the type column. A note of such a type written
+    // before it had a free payload sits under the generic key instead.
+    final catalogueOnly =
+        rawType != null &&
+        rawType.isNotEmpty &&
+        !ClinicalEntryType.isKnownCode(rawType);
+    final free = catalogueOnly
+        ? (map[rawType] ?? map['genericNote'])
+        : null;
     return ClinicalEntry(
       id: docId ?? map['id'] ?? '',
       encounterId: map['encounterId'] ?? '',
       patientId: map['patientId'] ?? '',
       type: type,
-      typeCode: rawType == null || rawType.isEmpty ? type.name : rawType,
+      typeCode: catalogueOnly ? rawType : type.name,
+      freePayload: free is Map ? Map<String, dynamic>.from(free) : null,
       authorId: map['authorId'] ?? '',
       authorName: map['authorName'] ?? 'Unknown Provider',
       authorRole: map['authorRole'] ?? 'Doctor',
@@ -1113,8 +1193,10 @@ class ClinicalEntry {
       nurseProgress: map['nurseProgress'] != null
           ? NurseProgressNoteData.fromMap(Map<String, dynamic>.from(map['nurseProgress']))
           : null,
-      genericNote: genericPayload is Map
-          ? GenericNoteData.fromMap(Map<String, dynamic>.from(genericPayload))
+      genericNote: !catalogueOnly && map['genericNote'] is Map
+          ? GenericNoteData.fromMap(
+              Map<String, dynamic>.from(map['genericNote'] as Map),
+            )
           : null,
     );
   }
@@ -1125,6 +1207,7 @@ class ClinicalEntry {
   /// which of the eight it is. Callers that need to read or filter a note's
   /// content without switching on all eight fields use this.
   Map<String, dynamic> get payload {
+    if (hasCatalogueOnlyType) return Map<String, dynamic>.from(freePayload);
     final full = toMap();
     final value = full[type.name];
     return value is Map ? Map<String, dynamic>.from(value) : <String, dynamic>{};
@@ -1163,7 +1246,8 @@ class ClinicalEntry {
       'createdAt': occurredAt.toIso8601String(),
       'updatedAt': occurredAt.toIso8601String(),
       'version': version,
-      if (payload is Map) type.name: Map<String, dynamic>.from(payload),
+      if (payload is Map)
+        (typeCode ?? type.name): Map<String, dynamic>.from(payload),
     }, docId: identity.id);
   }
 }

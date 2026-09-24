@@ -27,7 +27,7 @@ ClinicalEntry transferNote({String id = 't1'}) => ClinicalEntry(
   authorName: author.name,
   authorRole: author.role,
   createdAt: DateTime(2026, 9, 24, 9),
-  genericNote: GenericNoteData(title: '', content: 'To the district hospital.'),
+  freePayload: const {'content': 'To the district hospital.'},
 );
 
 void main() {
@@ -36,13 +36,17 @@ void main() {
   group('1. a note of an added type keeps its code', () {
     test('through its map', () {
       final map = transferNote().toMap();
-      expect(map['type'], 'transferNote', reason: 'the row column carries the code');
+      expect(
+        map['type'],
+        'transferNote',
+        reason: 'the row column carries the code',
+      );
 
       final restored = ClinicalEntry.fromMap(map);
       expect(restored.type, ClinicalEntryType.genericNote);
       expect(restored.typeCode, 'transferNote');
       expect(restored.hasCatalogueOnlyType, isTrue);
-      expect(restored.genericNote?.content, 'To the district hospital.');
+      expect(restored.payload['content'], 'To the district hospital.');
     });
 
     test('through the row shape, where the payload sits under the code', () {
@@ -57,10 +61,12 @@ void main() {
         'authorName': 'Dr A',
         'authorRole': 'doctor',
         'createdAt': '2026-09-24T09:00:00Z',
-        'transferNote': {'title': 'Transfer', 'content': 'Stable for transfer.'},
+        'transferNote': {
+          'title': 'Transfer',
+          'content': 'Stable for transfer.',
+        },
       });
       expect(restored.typeCode, 'transferNote');
-      expect(restored.genericNote?.content, 'Stable for transfer.');
       expect(restored.payload['content'], 'Stable for transfer.');
     });
 
@@ -77,11 +83,16 @@ void main() {
       );
       expect(progress.typeCode, 'clinicalProgress');
       expect(progress.hasCatalogueOnlyType, isFalse);
-      expect(ClinicalEntry.fromMap(progress.toMap()).typeCode, 'clinicalProgress');
+      expect(
+        ClinicalEntry.fromMap(progress.toMap()).typeCode,
+        'clinicalProgress',
+      );
     });
 
     test('changing the type resets the code unless one is given', () {
-      final asConsult = transferNote().copyWith(type: ClinicalEntryType.consultation);
+      final asConsult = transferNote().copyWith(
+        type: ClinicalEntryType.consultation,
+      );
       expect(asConsult.typeCode, 'consultation');
       final renamed = transferNote().copyWith(typeCode: 'handoverNote');
       expect(renamed.typeCode, 'handoverNote');
@@ -103,10 +114,11 @@ void main() {
       c.onNarrativeTyped('content', 'Transferred at 14:00.');
       await c.checkpointNow();
 
-      final stored = (await db.getClinicalEntriesStream('e1').first)
-          .firstWhere((e) => e.id == 't1');
+      final stored = (await db.getClinicalEntriesStream('e1').first).firstWhere(
+        (e) => e.id == 't1',
+      );
       expect(stored.typeCode, 'transferNote');
-      expect(stored.genericNote?.content, 'Transferred at 14:00.');
+      expect(stored.payload['content'], 'Transferred at 14:00.');
     });
   });
 
@@ -133,7 +145,10 @@ void main() {
           else
             t,
       ];
-      final codes = offeredNoteTypes(edited, can: (_) => true).map((t) => t.code);
+      final codes = offeredNoteTypes(
+        edited,
+        can: (_) => true,
+      ).map((t) => t.code);
       expect(codes, contains('transferNote'));
       expect(codes, isNot(contains('nurseProgress')));
     });
@@ -147,8 +162,10 @@ void main() {
             t,
       ];
       expect(
-        offeredNoteTypes(gated, can: (p) => p != 'enter_consultation')
-            .map((t) => t.code),
+        offeredNoteTypes(
+          gated,
+          can: (p) => p != 'enter_consultation',
+        ).map((t) => t.code),
         isNot(contains('consultation')),
       );
       expect(
@@ -175,15 +192,18 @@ void main() {
       )!;
       expect(draft.type, ClinicalEntryType.genericNote);
       expect(draft.typeCode, 'transferNote');
-      expect(draft.genericNote, isNotNull);
-      expect(composerSectionsFor(draft).map((s) => s.key), ['title', 'content']);
+      expect(draft.hasCatalogueOnlyType, isTrue);
+      expect(composerSectionsFor(draft).map((s) => s.key), ['content']);
     });
 
     test('is titled by its type when it has no title of its own', () {
-      expect(noteTitleOf(transferNote()), 'Generic Note',
-          reason: 'no catalogue loaded: the built-in name');
+      expect(
+        noteTitleOf(transferNote()),
+        'Generic Note',
+        reason: 'no catalogue loaded: the built-in name',
+      );
       final titled = transferNote().copyWith(
-        genericNote: GenericNoteData(title: 'Handover to Kandahar', content: ''),
+        freePayload: const {'title': 'Handover to Kandahar', 'content': ''},
       );
       expect(noteTitleOf(titled), 'Handover to Kandahar');
     });

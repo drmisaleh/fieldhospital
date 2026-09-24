@@ -170,6 +170,7 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
     BuildContext context,
     ClinicalEntryType type, {
     String? typeCode,
+    List<NoteSectionSpec> sections = const [],
   }) {
     // Refused rather than attributed to an invented clinician: a note signed
     // by nobody reads as somebody's judgement and cannot be followed up.
@@ -182,6 +183,7 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
     final draft = blankNoteDraft(
       type: type,
       typeCode: typeCode,
+      sections: sections,
       encounterId: encounter.id,
       patientId: patient.id,
       author: author,
@@ -815,6 +817,7 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                             context,
                             ClinicalEntryType.fromString(noteType.code),
                             typeCode: noteType.code,
+                            sections: noteType.sections,
                           );
                         },
                         itemBuilder: (context) {
@@ -862,7 +865,9 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                           padding: const EdgeInsets.all(6),
                           visualDensity: VisualDensity.compact,
                           side: BorderSide(
-                            color: const Color(0xFF6366F1).withValues(alpha: 0.4),
+                            color: const Color(
+                              0xFF6366F1,
+                            ).withValues(alpha: 0.4),
                           ),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(6),

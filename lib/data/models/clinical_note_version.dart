@@ -67,6 +67,9 @@ class ClinicalNoteVersion {
       createdAt: createdAt,
       snapshot: ClinicalEntry.fromTypedPayload(
         type: noteType,
+        // A catalogue-only type's version carries its own code; without it
+        // the snapshot would rebuild as a generic note with no payload.
+        typeCode: (row['note_type'] as String?) ?? parent.typeCode,
         payload: row['payload'],
         identity: parent,
         version: (row['version_number'] as num?)?.toInt() ?? 1,

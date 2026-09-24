@@ -129,7 +129,29 @@ ClinicalEntry? blankNoteDraft({
   required String patientId,
   required ClinicalAuthor author,
   String? typeCode,
+  List<NoteSectionSpec> sections = const [],
 }) {
+  // A catalogue-only type starts with an empty string under each of its
+  // template's keys, so the composer shows every section from the first
+  // keystroke; with no template, the generic narrative.
+  if (typeCode != null && !ClinicalEntryType.isKnownCode(typeCode)) {
+    return ClinicalEntry(
+      id: '',
+      encounterId: encounterId,
+      patientId: patientId,
+      type: ClinicalEntryType.genericNote,
+      typeCode: typeCode,
+      authorId: author.id,
+      authorName: author.name,
+      authorRole: author.role,
+      status: ClinicalNoteStatus.draft,
+      createdAt: DateTime.now(),
+      freePayload: {
+        if (sections.isEmpty) 'content': '',
+        for (final s in sections) s.key: '',
+      },
+    );
+  }
   ClinicalEntry base({
     InitialAssessmentData? initialAssessment,
     FullHxExData? fullHxEx,
@@ -286,19 +308,27 @@ List<ComposerSection> composerSectionsFor(
   // Listed rather than read off the payload because a stored payload drops
   // its null fields — an assessment with no review of systems recorded
   // must still open with somewhere to write one.
-  final shape = NoteSectionSpec.builtInFor(note.type);
+  // A catalogue-only type stores a free map, so its template is its whole
+  // shape: any keys, any number. Without a template, what the note holds.
+  final free = note.hasCatalogueOnlyType;
+  final shape = free
+      ? <NoteSectionSpec>[
+          for (final entry in note.payload.entries)
+            if (entry.value is String)
+              NoteSectionSpec(entry.key, _titleFor(entry.key)),
+        ]
+      : NoteSectionSpec.builtInFor(note.type);
   final shapeKeys = {for (final s in shape) s.key};
 
-  // The catalogue's template decides order and headings. A key the shape
-  // cannot store is left out: the typed payload class would drop the text
-  // on the next save, and a section that silently loses what was typed is
-  // worse than one that is missing. (Catalogue-only types have the generic
-  // shape until their payload is a free map.)
+  // The catalogue's template decides order and headings. On a built-in
+  // shape a key the shape cannot store is left out: the typed payload class
+  // would drop the text on the next save, and a section that silently
+  // loses what was typed is worse than one that is missing.
   final ordered = template == null || template.isEmpty
       ? List<NoteSectionSpec>.of(shape)
       : [
           for (final s in template)
-            if (shapeKeys.contains(s.key)) s,
+            if (free || shapeKeys.contains(s.key)) s,
         ];
   final listed = {for (final s in ordered) s.key};
 
