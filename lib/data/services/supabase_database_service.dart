@@ -12,6 +12,7 @@ import '../models/anthropometric_measurement.dart';
 import '../models/clinical_action_models.dart';
 import '../models/surgical_dossier_models.dart';
 import '../models/clinical_entry.dart';
+import '../models/clinical_note_type.dart';
 import '../models/clinical_authorship.dart';
 import '../models/clinical_note_version.dart';
 import '../models/clinical_plan_model.dart';
@@ -1478,6 +1479,60 @@ class SupabaseDatabaseService implements DatabaseService {
       await _db.from('fluid_products').update(row).eq('id', product.id);
     } on PostgrestException catch (e) {
       throw _fluidProductError(e, product);
+    }
+  }
+
+  @override
+  Stream<List<ClinicalNoteTypeDefinition>> getClinicalNoteTypesStream() {
+    return _db
+        .from('clinical_note_types')
+        .stream(primaryKey: ['id'])
+        .map(
+          (rows) => [
+            for (final r in rows)
+              ClinicalNoteTypeDefinition.fromMap(
+                _toModelMap(r),
+                docId: r['id'] as String,
+              ),
+          ]..sort(ClinicalNoteTypeDefinition.compare),
+        );
+  }
+
+  StateError _noteTypeError(
+    PostgrestException e,
+    ClinicalNoteTypeDefinition type,
+  ) => StateError(
+    e.code == '23505'
+        ? 'A note type with the code "${type.code}" already exists.'
+        : e.message,
+  );
+
+  @override
+  Future<String> addClinicalNoteType(ClinicalNoteTypeDefinition type) async {
+    final row = _toRow(type.toMap(), drop: {'id', 'createdAt', 'updatedAt'});
+    try {
+      final inserted = await _db
+          .from('clinical_note_types')
+          .insert(row)
+          .select('id')
+          .single();
+      return inserted['id'] as String;
+    } on PostgrestException catch (e) {
+      throw _noteTypeError(e, type);
+    }
+  }
+
+  @override
+  Future<void> updateClinicalNoteType(ClinicalNoteTypeDefinition type) async {
+    // The code is the key notes carry; it is not offered for update.
+    final row = _toRow(
+      type.copyWith(updatedAt: DateTime.now()).toMap(),
+      drop: {'id', 'code', 'createdAt'},
+    );
+    try {
+      await _db.from('clinical_note_types').update(row).eq('id', type.id);
+    } on PostgrestException catch (e) {
+      throw _noteTypeError(e, type);
     }
   }
 

@@ -9,6 +9,7 @@ import '../models/pregnancy.dart';
 import '../models/labour_record.dart';
 import '../models/er_room.dart';
 import '../models/clinical_entry.dart';
+import '../models/clinical_note_type.dart';
 import '../models/clinical_action_models.dart';
 import '../services/database_service.dart';
 import '../models/fluid_record.dart';
@@ -296,6 +297,15 @@ class PatientRepository {
   Future<String> addFluidProduct(FluidProduct product) => _db.addFluidProduct(product);
 
   Future<void> updateFluidProduct(FluidProduct product) => _db.updateFluidProduct(product);
+
+  Stream<List<ClinicalNoteTypeDefinition>> getClinicalNoteTypesStream() =>
+      _db.getClinicalNoteTypesStream();
+
+  Future<String> addClinicalNoteType(ClinicalNoteTypeDefinition type) =>
+      _db.addClinicalNoteType(type);
+
+  Future<void> updateClinicalNoteType(ClinicalNoteTypeDefinition type) =>
+      _db.updateClinicalNoteType(type);
 
   Stream<List<DrugProduct>> getDrugProductsStream() => _db.getDrugProductsStream();
 

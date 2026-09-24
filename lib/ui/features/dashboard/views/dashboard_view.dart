@@ -11,6 +11,7 @@ import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import '../../common/widgets/app_tab_bar.dart';
 import '../../../../app/routes/app_routes.dart';
 import '../../auth/widgets/shared_device_settings_card.dart';
+import '../widgets/note_type_catalog_panel.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../controllers/dashboard_controller.dart';
@@ -616,6 +617,8 @@ class _SettingsTabState extends State<_SettingsTab> {
             const ServiceLineConfigPanel(),
             const SizedBox(height: 24),
             const ClinicalModulesConfigPanel(),
+            const SizedBox(height: 24),
+            const NoteTypeCatalogPanel(),
           ],
 
           // 3. System & Device Section

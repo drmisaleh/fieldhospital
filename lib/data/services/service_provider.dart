@@ -27,6 +27,7 @@ import '../models/delivery_record.dart';
 import '../models/antenatal_visit.dart';
 import '../models/er_room.dart';
 import '../models/clinical_entry.dart';
+import '../models/clinical_note_type.dart';
 import '../models/clinical_note_version.dart';
 import '../models/diagnosis_model.dart' hide DiagnosisPriority;
 import '../models/clinical_plan_model.dart';
@@ -628,6 +629,18 @@ class DelegatingDatabaseService implements DatabaseService {
 
   @override
   Future<void> updateFluidProduct(FluidProduct product) => _sp.db.updateFluidProduct(product);
+
+  @override
+  Stream<List<ClinicalNoteTypeDefinition>> getClinicalNoteTypesStream() =>
+      _sp.db.getClinicalNoteTypesStream();
+
+  @override
+  Future<String> addClinicalNoteType(ClinicalNoteTypeDefinition type) =>
+      _sp.db.addClinicalNoteType(type);
+
+  @override
+  Future<void> updateClinicalNoteType(ClinicalNoteTypeDefinition type) =>
+      _sp.db.updateClinicalNoteType(type);
 
   @override
   Stream<List<DrugProduct>> getDrugProductsStream() => _sp.db.getDrugProductsStream();

@@ -11,6 +11,7 @@ import '../../../../data/models/pregnancy.dart';
 import '../../../../data/models/labour_record.dart';
 import '../../../../data/models/er_room.dart';
 import '../../../../data/models/clinical_entry.dart';
+import '../../../../data/models/clinical_note_type.dart';
 import '../../../../data/repositories/patient_repository.dart';
 
 import '../../../../data/models/anthropometric_measurement.dart';
@@ -301,6 +302,10 @@ class PatientController extends GetxController {
   /// the built-in list until it has loaded.
   List<FluidProduct> get offeredFluidProducts => FluidFormulary.offered(fluidProducts);
 
+  /// The note-type catalogue: every type, inactive ones included.
+  final RxList<ClinicalNoteTypeDefinition> noteTypes =
+      <ClinicalNoteTypeDefinition>[].obs;
+
   /// The drug formulary: every product, archived ones included. Prescribing
   /// searches its active ones; an order that names an archived product still
   /// finds it here.
@@ -389,6 +394,7 @@ class PatientController extends GetxController {
     openPhysioEpisodes.bindStream(_patientRepo.getOpenPhysioEpisodesStream());
     openMhpssEpisodes.bindStream(_patientRepo.getOpenMhpssEpisodesStream());
     fluidProducts.bindStream(_patientRepo.getFluidProductsStream());
+    noteTypes.bindStream(_patientRepo.getClinicalNoteTypesStream());
     drugProducts.bindStream(_patientRepo.getDrugProductsStream());
     labCatalog.bindStream(_patientRepo.getLabCatalogStream(activeOnly: false));
   }
@@ -1340,6 +1346,52 @@ class PatientController extends GetxController {
       return true;
     } catch (e) {
       _showNotification('Error', 'Failed to update "${product.name}": ${e is StateError ? e.message : e}');
+      return false;
+    }
+  }
+
+  /// Adds a note type to the catalogue. Returns whether it was saved.
+  Future<bool> addClinicalNoteType(ClinicalNoteTypeDefinition type) async {
+    try {
+      await _patientRepo.addClinicalNoteType(type);
+      _showNotification('Note Type Added', '"${type.name}" is in the catalogue.');
+      return true;
+    } catch (e) {
+      _showNotification('Error', 'Failed to add "${type.name}": ${e is StateError ? e.message : e}');
+      return false;
+    }
+  }
+
+  /// Saves an edit to a catalogue note type. The code is not editable:
+  /// notes carry it.
+  Future<bool> updateClinicalNoteType(ClinicalNoteTypeDefinition type) async {
+    try {
+      await _patientRepo.updateClinicalNoteType(type);
+      _showNotification('Note Type Updated', '"${type.name}" updated.');
+      return true;
+    } catch (e) {
+      _showNotification('Error', 'Failed to update "${type.name}": ${e is StateError ? e.message : e}');
+      return false;
+    }
+  }
+
+  /// Deactivates a note type - it stops being offered, notes of it stay -
+  /// or reactivates it.
+  Future<bool> setClinicalNoteTypeActive(
+    ClinicalNoteTypeDefinition type, {
+    required bool active,
+  }) async {
+    try {
+      await _patientRepo.updateClinicalNoteType(type.copyWith(active: active));
+      _showNotification(
+        active ? 'Note Type Reactivated' : 'Note Type Deactivated',
+        active
+            ? '"${type.name}" is offered again.'
+            : '"${type.name}" is no longer offered. Existing notes keep it.',
+      );
+      return true;
+    } catch (e) {
+      _showNotification('Error', 'Failed to update "${type.name}": ${e is StateError ? e.message : e}');
       return false;
     }
   }

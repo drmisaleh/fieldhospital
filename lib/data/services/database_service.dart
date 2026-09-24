@@ -15,6 +15,7 @@ import '../models/delivery_record.dart';
 import '../models/antenatal_visit.dart';
 import '../models/er_room.dart';
 import '../models/clinical_entry.dart';
+import '../models/clinical_note_type.dart';
 import '../models/clinical_note_version.dart';
 import '../models/diagnosis_model.dart' hide DiagnosisPriority;
 import '../models/clinical_plan_model.dart';
@@ -335,6 +336,11 @@ abstract class DatabaseService {
   Stream<List<FluidProduct>> getFluidProductsStream();
   Future<String> addFluidProduct(FluidProduct product);
   Future<void> updateFluidProduct(FluidProduct product);
+
+  /// The note-type catalogue, every row, inactive ones included.
+  Stream<List<ClinicalNoteTypeDefinition>> getClinicalNoteTypesStream();
+  Future<String> addClinicalNoteType(ClinicalNoteTypeDefinition type);
+  Future<void> updateClinicalNoteType(ClinicalNoteTypeDefinition type);
 
   /// The drug formulary (docs/pharmacy-portal-design.md §3.1): every
   /// product, archived ones included, in formulary order. A generic name,
@@ -1165,6 +1171,8 @@ class MockDatabaseService implements DatabaseService {
   final RxList<Newborn> _newborns = <Newborn>[].obs;
   final RxList<AntenatalVisit> _antenatalVisits = <AntenatalVisit>[].obs;
   final RxList<FluidProduct> _fluidProducts = <FluidProduct>[].obs;
+  final RxList<ClinicalNoteTypeDefinition> _noteTypes =
+      ClinicalNoteTypeDefinition.seeded().obs;
   final RxList<DrugProduct> _drugProducts = <DrugProduct>[].obs;
   final RxList<DispenseEvent> _dispenseEvents = <DispenseEvent>[].obs;
   final RxList<StockItem> _stockItems = <StockItem>[].obs;
@@ -3145,6 +3153,37 @@ class MockDatabaseService implements DatabaseService {
     final idx = _fluidProducts.indexWhere((p) => p.id == product.id);
     if (idx == -1) throw StateError('Fluid ${product.id} is not in the formulary.');
     _fluidProducts[idx] = product;
+  }
+
+  @override
+  Stream<List<ClinicalNoteTypeDefinition>> getClinicalNoteTypesStream() =>
+      _createMockStream(
+        _noteTypes,
+        (list) => [...list]..sort(ClinicalNoteTypeDefinition.compare),
+      );
+
+  void _checkNoteTypeCodeFree(ClinicalNoteTypeDefinition type) {
+    if (_noteTypes.any((t) => t.id != type.id && t.code == type.code)) {
+      throw StateError('A note type with the code "${type.code}" already exists.');
+    }
+  }
+
+  @override
+  Future<String> addClinicalNoteType(ClinicalNoteTypeDefinition type) async {
+    await Future.delayed(const Duration(milliseconds: 100));
+    _checkNoteTypeCodeFree(type);
+    final id = type.id.isEmpty ? 'nt_${type.code}' : type.id;
+    _noteTypes.add(type.copyWith(id: id, createdAt: type.createdAt ?? DateTime.now()));
+    return id;
+  }
+
+  @override
+  Future<void> updateClinicalNoteType(ClinicalNoteTypeDefinition type) async {
+    await Future.delayed(const Duration(milliseconds: 100));
+    _checkNoteTypeCodeFree(type);
+    final idx = _noteTypes.indexWhere((t) => t.id == type.id);
+    if (idx == -1) throw StateError('Note type ${type.id} is not in the catalogue.');
+    _noteTypes[idx] = type;
   }
 
   @override
