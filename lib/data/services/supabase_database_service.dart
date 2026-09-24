@@ -204,9 +204,20 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   static const List<String> _actionCommonKeys = [
-    'id', 'patientId', 'encounterId', 'planId', 'diagnosisId',
-    'requestedById', 'createdAt', 'updatedAt', 'priority', 'status',
-    'actionCategory', 'title', 'description', 'urgency',
+    'id',
+    'patientId',
+    'encounterId',
+    'planId',
+    'diagnosisId',
+    'requestedById',
+    'createdAt',
+    'updatedAt',
+    'priority',
+    'status',
+    'actionCategory',
+    'title',
+    'description',
+    'urgency',
   ];
 
   static const List<String> _actionExcludedFromDetails = [
@@ -235,7 +246,8 @@ class SupabaseDatabaseService implements DatabaseService {
     final full = action.toMap();
     final details = <String, dynamic>{};
     full.forEach((key, value) {
-      if (!_actionCommonKeys.contains(key) && !_actionExcludedFromDetails.contains(key)) {
+      if (!_actionCommonKeys.contains(key) &&
+          !_actionExcludedFromDetails.contains(key)) {
         details[key] = value;
       }
     });
@@ -247,7 +259,9 @@ class SupabaseDatabaseService implements DatabaseService {
       'requested_by_id': action.requestedById ?? _currentUserId,
       'created_at': AppDateTimeUtils.toUtcIsoRequired(action.createdAt),
       'updated_at': AppDateTimeUtils.toUtcIsoRequired(action.updatedAt),
-      'priority': action.actionCategory == ActionCategory.surgery ? null : action.priority.name,
+      'priority': action.actionCategory == ActionCategory.surgery
+          ? null
+          : action.priority.name,
       'status': action.status,
       'category': action.actionCategory.name,
       'title': action.title,
@@ -297,9 +311,19 @@ class SupabaseDatabaseService implements DatabaseService {
   // falls through to the payload column, so a field added to the model and
   // forgotten here would be silently buried inside the note body.
   static const List<String> _clinicalEntryCommonKeys = [
-    'id', 'encounterId', 'patientId', 'type', 'authorId', 'authorName',
-    'authorRole', 'authorDepartment', 'createdAt', 'updatedAt', 'version',
-    'previousVersionId', 'narrativeProvenance',
+    'id',
+    'encounterId',
+    'patientId',
+    'type',
+    'authorId',
+    'authorName',
+    'authorRole',
+    'authorDepartment',
+    'createdAt',
+    'updatedAt',
+    'version',
+    'previousVersionId',
+    'narrativeProvenance',
     ..._clinicalEntryServerOwnedKeys,
   ];
 
@@ -308,9 +332,18 @@ class SupabaseDatabaseService implements DatabaseService {
   // raises on any other path, so sending these would at best be pointless and
   // at worst refuse an otherwise valid save on stale client state.
   static const List<String> _clinicalEntryServerOwnedKeys = [
-    'status', 'authorProfileId', 'signedBy', 'signedById', 'signedAt',
-    'cosignedBy', 'cosignedById', 'cosignedAt', 'errorReason',
-    'parentNoteId', 'addendumReason', 'createdFromId',
+    'status',
+    'authorProfileId',
+    'signedBy',
+    'signedById',
+    'signedAt',
+    'cosignedBy',
+    'cosignedById',
+    'cosignedAt',
+    'errorReason',
+    'parentNoteId',
+    'addendumReason',
+    'createdFromId',
   ];
 
   static Map<String, dynamic> _clinicalEntryToRow(ClinicalEntry entry) {
@@ -320,7 +353,9 @@ class SupabaseDatabaseService implements DatabaseService {
     // Exactly one of the 8 payload keys survives (they're mutually
     // exclusive and toMap() strips nulls) — take its value directly rather
     // than needing to know its key name for storage.
-    final payload = remaining.isNotEmpty ? remaining.values.first : <String, dynamic>{};
+    final payload = remaining.isNotEmpty
+        ? remaining.values.first
+        : <String, dynamic>{};
     return {
       'encounter_id': entry.encounterId,
       'patient_id': entry.patientId,
@@ -399,33 +434,37 @@ class SupabaseDatabaseService implements DatabaseService {
       onListen: () {
         received.fillRange(0, received.length, false);
         for (var i = 0; i < streams.length; i++) {
-          subs.add(streams[i].listen((actions) {
-            latest[i] = actions;
-            received[i] = true;
-            // Hold the first merge until every source has reported. Merging
-            // as soon as one had published a list missing the other table -
-            // medication orders without the actions, so no disposition order
-            // and no Disposition tab until the rest arrived.
-            if (received.contains(false)) return;
-            if (!scheduled) {
-              scheduled = true;
-              scheduleMicrotask(() {
-                scheduled = false;
-                if (!controller.isClosed) {
-                  final allRaw = latest.expand((l) => l).toList();
-                  final deduplicated = <ClinicalAction>[];
-                  final seenIds = <String>{};
-                  for (final a in allRaw) {
-                    if (seenIds.add(a.id)) {
-                      deduplicated.add(a);
+          subs.add(
+            streams[i].listen((actions) {
+              latest[i] = actions;
+              received[i] = true;
+              // Hold the first merge until every source has reported. Merging
+              // as soon as one had published a list missing the other table -
+              // medication orders without the actions, so no disposition order
+              // and no Disposition tab until the rest arrived.
+              if (received.contains(false)) return;
+              if (!scheduled) {
+                scheduled = true;
+                scheduleMicrotask(() {
+                  scheduled = false;
+                  if (!controller.isClosed) {
+                    final allRaw = latest.expand((l) => l).toList();
+                    final deduplicated = <ClinicalAction>[];
+                    final seenIds = <String>{};
+                    for (final a in allRaw) {
+                      if (seenIds.add(a.id)) {
+                        deduplicated.add(a);
+                      }
                     }
+                    deduplicated.sort(
+                      (a, b) => b.createdAt.compareTo(a.createdAt),
+                    );
+                    controller.add(deduplicated);
                   }
-                  deduplicated.sort((a, b) => b.createdAt.compareTo(a.createdAt));
-                  controller.add(deduplicated);
-                }
-              });
-            }
-          }, onError: controller.addError));
+                });
+              }
+            }, onError: controller.addError),
+          );
         }
       },
       onCancel: () async {
@@ -448,9 +487,14 @@ class SupabaseDatabaseService implements DatabaseService {
         .from('patients')
         .stream(primaryKey: ['id'])
         .order('updated_at', ascending: false)
-        .map((rows) => rows
-            .map((r) => Patient.fromMap(_toModelMap(r), docId: r['id'] as String))
-            .toList());
+        .map(
+          (rows) => rows
+              .map(
+                (r) =>
+                    Patient.fromMap(_toModelMap(r), docId: r['id'] as String),
+              )
+              .toList(),
+        );
   }
 
   @override
@@ -468,7 +512,11 @@ class SupabaseDatabaseService implements DatabaseService {
         ? patient.copyWith(createdBy: effectiveCreatedBy)
         : patient;
     final row = _toRow(patientToInsert.toMap(), drop: {'id'});
-    final inserted = await _db.from('patients').insert(row).select('id').single();
+    final inserted = await _db
+        .from('patients')
+        .insert(row)
+        .select('id')
+        .single();
     return inserted['id'] as String;
   }
 
@@ -490,7 +538,12 @@ class SupabaseDatabaseService implements DatabaseService {
         .eq('patient_id', patientId)
         .map((rows) {
           final list = rows
-              .map((r) => ClinicalService.fromMap(_toModelMap(r), docId: r['id'] as String))
+              .map(
+                (r) => ClinicalService.fromMap(
+                  _toModelMap(r),
+                  docId: r['id'] as String,
+                ),
+              )
               .toList();
           list.sort((a, b) => b.timestamp.compareTo(a.timestamp));
           return list;
@@ -504,7 +557,11 @@ class SupabaseDatabaseService implements DatabaseService {
   @override
   Future<String> addEncounter(ClinicalService encounter) async {
     final row = _toRow(encounter.toMap(), drop: _encounterReadOnly);
-    final inserted = await _db.from('encounters').insert(row).select('id').single();
+    final inserted = await _db
+        .from('encounters')
+        .insert(row)
+        .select('id')
+        .single();
     return inserted['id'] as String;
   }
 
@@ -516,23 +573,31 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Future<void> setEncounterModules(
-      String encounterId, List<ClinicalModule>? modules) async {
+    String encounterId,
+    List<ClinicalModule>? modules,
+  ) async {
     // Built by hand rather than from toMap, which strips nulls: sending an
     // explicit null is the whole point, it is how a chart goes back to
     // following its service line.
-    await _db.from('encounters').update({
-      'modules': modules == null ? null : ClinicalModule.toWire(modules),
-    }).eq('id', encounterId);
+    await _db
+        .from('encounters')
+        .update({
+          'modules': modules == null ? null : ClinicalModule.toWire(modules),
+        })
+        .eq('id', encounterId);
   }
 
   @override
   Future<void> setEncounterAnatomicalInjuries(
-      String encounterId, List<AnatomicalInjury> injuries) async {
+    String encounterId,
+    List<AnatomicalInjury> injuries,
+  ) async {
     // Built by hand rather than from toMap, which strips nulls: an empty
     // list is a real answer and has to reach the column.
-    await _db.from('encounters').update({
-      'anatomical_injuries': AnatomicalInjury.toWire(injuries),
-    }).eq('id', encounterId);
+    await _db
+        .from('encounters')
+        .update({'anatomical_injuries': AnatomicalInjury.toWire(injuries)})
+        .eq('id', encounterId);
   }
 
   @override
@@ -545,9 +610,16 @@ class SupabaseDatabaseService implements DatabaseService {
     return _db
         .from('encounters')
         .stream(primaryKey: ['id'])
-        .map((rows) => rows
-            .map((r) => ClinicalService.fromMap(_toModelMap(r), docId: r['id'] as String))
-            .toList());
+        .map(
+          (rows) => rows
+              .map(
+                (r) => ClinicalService.fromMap(
+                  _toModelMap(r),
+                  docId: r['id'] as String,
+                ),
+              )
+              .toList(),
+        );
   }
 
   // ===========================================================================
@@ -570,12 +642,28 @@ class SupabaseDatabaseService implements DatabaseService {
   @override
   Future<String> addClinicalEntry(ClinicalEntry entry) async {
     final row = _clinicalEntryToRow(entry);
-    final inserted = await _db.from('clinical_entries').insert(row).select('id').single();
+    final inserted = await _db
+        .from('clinical_entries')
+        .insert(row)
+        .select('id')
+        .single();
     return inserted['id'] as String;
   }
 
   @override
   Future<void> updateClinicalEntry(ClinicalEntry entry) async {
+    // An unsaved note has no id, and `id = ''` against a uuid column is a
+    // Postgres syntax error rather than an empty result — so this used to
+    // fail in a way that read as "the server refused the note". Saying so
+    // plainly beats inserting here: this returns void, so a silent insert
+    // would hand the caller no id and duplicate the note on the next save.
+    if (entry.id.isEmpty) {
+      throw ArgumentError(
+        'Cannot update a clinical note that has never been saved. '
+        'Use addClinicalEntry() for a new note and keep the id it returns.',
+      );
+    }
+
     // The version snapshot is no longer assembled here. 20260923300000 moved
     // it into snapshot_clinical_entry_version(), which writes it from the row
     // the database committed — so what a client sends can no longer decide
@@ -609,21 +697,31 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Future<ClinicalEntry> signClinicalNote(String noteId) async {
-    final row = await _db.rpc('sign_clinical_note', params: {'p_note_id': noteId});
+    final row = await _db.rpc(
+      'sign_clinical_note',
+      params: {'p_note_id': noteId},
+    );
     return _clinicalEntryFromRow(Map<String, dynamic>.from(row as Map));
   }
 
   @override
   Future<ClinicalEntry> cosignClinicalNote(String noteId) async {
-    final row = await _db.rpc('cosign_clinical_note', params: {'p_note_id': noteId});
+    final row = await _db.rpc(
+      'cosign_clinical_note',
+      params: {'p_note_id': noteId},
+    );
     return _clinicalEntryFromRow(Map<String, dynamic>.from(row as Map));
   }
 
   @override
   Future<ClinicalEntry> markNoteEnteredInError(
-      String noteId, String reason) async {
-    final row = await _db.rpc('mark_note_entered_in_error',
-        params: {'p_note_id': noteId, 'p_reason': reason});
+    String noteId,
+    String reason,
+  ) async {
+    final row = await _db.rpc(
+      'mark_note_entered_in_error',
+      params: {'p_note_id': noteId, 'p_reason': reason},
+    );
     return _clinicalEntryFromRow(Map<String, dynamic>.from(row as Map));
   }
 
@@ -639,19 +737,23 @@ class SupabaseDatabaseService implements DatabaseService {
     final payload = content == null
         ? <String, dynamic>{}
         : (_clinicalEntryToRow(content)['payload'] as Map<String, dynamic>? ??
-            <String, dynamic>{});
+              <String, dynamic>{});
 
-    final row = await _db.rpc('add_note_addendum', params: {
-      'p_parent_id': parentNoteId,
-      'p_reason': reason,
-      'p_payload': payload,
-    });
+    final row = await _db.rpc(
+      'add_note_addendum',
+      params: {
+        'p_parent_id': parentNoteId,
+        'p_reason': reason,
+        'p_payload': payload,
+      },
+    );
     return _clinicalEntryFromRow(Map<String, dynamic>.from(row as Map));
   }
 
   @override
   Future<List<ClinicalNoteVersion>> getClinicalNoteVersions(
-      ClinicalEntry note) async {
+    ClinicalEntry note,
+  ) async {
     final rows = await _db
         .from('clinical_note_versions')
         .select()
@@ -659,10 +761,12 @@ class SupabaseDatabaseService implements DatabaseService {
         .order('version_number');
 
     return (rows as List)
-        .map((row) => ClinicalNoteVersion.fromRow(
-              Map<String, dynamic>.from(row as Map),
-              parent: note,
-            ))
+        .map(
+          (row) => ClinicalNoteVersion.fromRow(
+            Map<String, dynamic>.from(row as Map),
+            parent: note,
+          ),
+        )
         .toList();
   }
 
@@ -683,7 +787,12 @@ class SupabaseDatabaseService implements DatabaseService {
         .eq('encounter_id', encounterId)
         .map((rows) {
           final list = rows
-              .map((r) => VitalEntry.fromMap(_toModelMap(r), docId: r['id'] as String))
+              .map(
+                (r) => VitalEntry.fromMap(
+                  _toModelMap(r),
+                  docId: r['id'] as String,
+                ),
+              )
               .toList();
           list.sort((a, b) => b.timestamp.compareTo(a.timestamp));
           return list;
@@ -698,7 +807,12 @@ class SupabaseDatabaseService implements DatabaseService {
         .eq('patient_id', patientId)
         .map((rows) {
           final list = rows
-              .map((r) => VitalEntry.fromMap(_toModelMap(r), docId: r['id'] as String))
+              .map(
+                (r) => VitalEntry.fromMap(
+                  _toModelMap(r),
+                  docId: r['id'] as String,
+                ),
+              )
               .toList();
           list.sort((a, b) => b.timestamp.compareTo(a.timestamp));
           return list;
@@ -709,7 +823,9 @@ class SupabaseDatabaseService implements DatabaseService {
   Stream<List<VitalEntry>> getAllVitalsStream() {
     return _db.from('vitals').stream(primaryKey: ['id']).map((rows) {
       final list = rows
-          .map((r) => VitalEntry.fromMap(_toModelMap(r), docId: r['id'] as String))
+          .map(
+            (r) => VitalEntry.fromMap(_toModelMap(r), docId: r['id'] as String),
+          )
           .toList();
       list.sort((a, b) => b.timestamp.compareTo(a.timestamp));
       return list;
@@ -735,7 +851,9 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Future<String> addVitalEntry(VitalEntry entry) async {
-    final user = Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
+    final user = Get.isRegistered<AuthService>()
+        ? Get.find<AuthService>().currentUser
+        : null;
     final row = _toRow(
       entry
           .copyWith(
@@ -752,7 +870,10 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Future<void> updateVitalEntry(VitalEntry entry) async {
-    final row = _toRow(entry.copyWith(updatedAt: DateTime.now()).toMap(), drop: {'id'});
+    final row = _toRow(
+      entry.copyWith(updatedAt: DateTime.now()).toMap(),
+      drop: {'id'},
+    );
     // Recomputed rather than carried over: a corrected reading that is no
     // longer critical must stop being flagged as one.
     row.addAll(_criticalityColumns(entry));
@@ -775,21 +896,29 @@ class SupabaseDatabaseService implements DatabaseService {
         .stream(primaryKey: ['id'])
         .eq('category', 'surgery')
         .map((rows) {
-          final list =
-              rows.map((r) => _actionFromRow(r) as SurgeryActionOrder).toList();
-          list.sort((a, b) => b.scheduledDateTime.compareTo(a.scheduledDateTime));
+          final list = rows
+              .map((r) => _actionFromRow(r) as SurgeryActionOrder)
+              .toList();
+          list.sort(
+            (a, b) => b.scheduledDateTime.compareTo(a.scheduledDateTime),
+          );
           return list;
         });
   }
 
   @override
-  Stream<List<SurgeryActionOrder>> getSurgicalRecordsForEncounter(String encounterId) {
+  Stream<List<SurgeryActionOrder>> getSurgicalRecordsForEncounter(
+    String encounterId,
+  ) {
     return _db
         .from('actions')
         .stream(primaryKey: ['id'])
         .eq('encounter_id', encounterId)
         .eq('category', 'surgery')
-        .map((rows) => rows.map((r) => _actionFromRow(r) as SurgeryActionOrder).toList());
+        .map(
+          (rows) =>
+              rows.map((r) => _actionFromRow(r) as SurgeryActionOrder).toList(),
+        );
   }
 
   @override
@@ -802,7 +931,9 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
-  Stream<List<SurgicalProcedure>> getEncounterProceduresStream(String encounterId) {
+  Stream<List<SurgicalProcedure>> getEncounterProceduresStream(
+    String encounterId,
+  ) {
     return _db
         .from('surgery_procedures')
         .stream(primaryKey: ['id'])
@@ -812,8 +943,11 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Future<String> addSurgicalRecord(SurgeryActionOrder record) async {
-    final inserted =
-        await _db.from('actions').insert(_actionToRow(record)).select('id').single();
+    final inserted = await _db
+        .from('actions')
+        .insert(_actionToRow(record))
+        .select('id')
+        .single();
     final surgId = inserted['id'] as String;
 
     if (record.procedures.isNotEmpty) {
@@ -832,7 +966,9 @@ class SupabaseDatabaseService implements DatabaseService {
         surgeryId: surgId,
         patientId: record.patientId,
         encounterId: record.encounterId,
-        procedureName: record.procedureName.isNotEmpty ? record.procedureName : 'Surgical Procedure',
+        procedureName: record.procedureName.isNotEmpty
+            ? record.procedureName
+            : 'Surgical Procedure',
         isPrimary: true,
         surgeonName: record.operatingSurgeon,
         assistantName: record.assistantSurgeon,
@@ -864,8 +1000,11 @@ class SupabaseDatabaseService implements DatabaseService {
     if (map['id'] == null || map['id'].toString().isEmpty) {
       map.remove('id');
     }
-    final inserted =
-        await _db.from('surgery_procedures').insert(map).select('id').single();
+    final inserted = await _db
+        .from('surgery_procedures')
+        .insert(map)
+        .select('id')
+        .single();
     return inserted['id'] as String;
   }
 
@@ -883,7 +1022,10 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
-  Future<void> updateSurgeryAnesthesia(String surgeryId, AnesthesiaRecord record) async {
+  Future<void> updateSurgeryAnesthesia(
+    String surgeryId,
+    AnesthesiaRecord record,
+  ) async {
     final existing = await _db
         .from('anesthesia_records')
         .select('id')
@@ -891,16 +1033,23 @@ class SupabaseDatabaseService implements DatabaseService {
         .limit(1);
 
     if (existing.isNotEmpty) {
-      await _db.from('anesthesia_records').update({
-        'anesthetist_name': record.providerName,
-        'primary_technique': record.anesthesiaType ?? 'General Anesthesia (ETT)',
-        'updated_at': DateTime.now().toUtc().toIso8601String(),
-      }).eq('id', existing.first['id']);
+      await _db
+          .from('anesthesia_records')
+          .update({
+            'anesthetist_name': record.providerName,
+            'primary_technique':
+                record.anesthesiaType ?? 'General Anesthesia (ETT)',
+            'updated_at': DateTime.now().toUtc().toIso8601String(),
+          })
+          .eq('id', existing.first['id']);
     }
   }
 
   @override
-  Future<void> updateSurgeryNursing(String surgeryId, NursingRecord record) async {
+  Future<void> updateSurgeryNursing(
+    String surgeryId,
+    NursingRecord record,
+  ) async {
     final existing = await _db
         .from('perioperative_nurse_records')
         .select('id')
@@ -908,16 +1057,22 @@ class SupabaseDatabaseService implements DatabaseService {
         .limit(1);
 
     if (existing.isNotEmpty) {
-      await _db.from('perioperative_nurse_records').update({
-        'scrub_nurse_name': record.scrubNurse,
-        'circulating_nurse_name': record.circulatingNurse,
-        'updated_at': DateTime.now().toUtc().toIso8601String(),
-      }).eq('id', existing.first['id']);
+      await _db
+          .from('perioperative_nurse_records')
+          .update({
+            'scrub_nurse_name': record.scrubNurse,
+            'circulating_nurse_name': record.circulatingNurse,
+            'updated_at': DateTime.now().toUtc().toIso8601String(),
+          })
+          .eq('id', existing.first['id']);
     }
   }
 
   @override
-  Future<void> updateSurgeryOpReport(String surgeryId, OperativeReport report) async {
+  Future<void> updateSurgeryOpReport(
+    String surgeryId,
+    OperativeReport report,
+  ) async {
     final existing = await _db
         .from('surgery_procedures')
         .select()
@@ -939,15 +1094,23 @@ class SupabaseDatabaseService implements DatabaseService {
     };
 
     if (existing.isNotEmpty) {
-      await _db.from('surgery_procedures').update(payload).eq('id', existing.first['id']);
+      await _db
+          .from('surgery_procedures')
+          .update(payload)
+          .eq('id', existing.first['id']);
     } else {
-      final actionRow = await _db.from('actions').select('patient_id, encounter_id, requested_by_id').eq('id', surgeryId).single();
+      final actionRow = await _db
+          .from('actions')
+          .select('patient_id, encounter_id, requested_by_id')
+          .eq('id', surgeryId)
+          .single();
       payload['surgery_id'] = surgeryId;
       payload['patient_id'] = actionRow['patient_id'];
       payload['encounter_id'] = actionRow['encounter_id'];
       payload['procedure_name'] = 'Surgical Procedure';
       payload['is_primary'] = true;
-      payload['created_by'] = actionRow['requested_by_id'] ?? _currentUserId ?? 'System';
+      payload['created_by'] =
+          actionRow['requested_by_id'] ?? _currentUserId ?? 'System';
       payload['created_at'] = DateTime.now().toUtc().toIso8601String();
       await _db.from('surgery_procedures').insert(payload);
     }
@@ -1045,9 +1208,7 @@ class SupabaseDatabaseService implements DatabaseService {
     if (map['id'] == null || map['id'].toString().isEmpty) {
       map.remove('id');
     }
-    await _db
-        .from('perioperative_nurse_records')
-        .upsert(map, onConflict: 'id');
+    await _db.from('perioperative_nurse_records').upsert(map, onConflict: 'id');
   }
 
   @override
@@ -1086,8 +1247,13 @@ class SupabaseDatabaseService implements DatabaseService {
         .from('wards')
         .stream(primaryKey: ['id'])
         .order('created_at', ascending: false)
-        .map((rows) =>
-            rows.map((r) => Ward.fromMap(_toModelMap(r), docId: r['id'] as String)).toList());
+        .map(
+          (rows) => rows
+              .map(
+                (r) => Ward.fromMap(_toModelMap(r), docId: r['id'] as String),
+              )
+              .toList(),
+        );
   }
 
   @override
@@ -1099,7 +1265,10 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Future<void> updateWard(Ward ward) async {
-    await _db.from('wards').update(_toRow(ward.toMap(), drop: {'id'})).eq('id', ward.id);
+    await _db
+        .from('wards')
+        .update(_toRow(ward.toMap(), drop: {'id'}))
+        .eq('id', ward.id);
   }
 
   @override
@@ -1134,15 +1303,26 @@ class SupabaseDatabaseService implements DatabaseService {
         .from('operation_theaters')
         .stream(primaryKey: ['id'])
         .order('created_at', ascending: false)
-        .map((rows) => rows
-            .map((r) => OperationTheater.fromMap(_toModelMap(r), docId: r['id'] as String))
-            .toList());
+        .map(
+          (rows) => rows
+              .map(
+                (r) => OperationTheater.fromMap(
+                  _toModelMap(r),
+                  docId: r['id'] as String,
+                ),
+              )
+              .toList(),
+        );
   }
 
   @override
   Future<String> addOT(OperationTheater ot) async {
     final row = _toRow(ot.toMap(), drop: {'id'});
-    final inserted = await _db.from('operation_theaters').insert(row).select('id').single();
+    final inserted = await _db
+        .from('operation_theaters')
+        .insert(row)
+        .select('id')
+        .single();
     return inserted['id'] as String;
   }
 
@@ -1159,9 +1339,16 @@ class SupabaseDatabaseService implements DatabaseService {
     final user = Get.isRegistered<AuthService>()
         ? Get.find<AuthService>().currentUser
         : null;
-    final row = await _db.from('operation_theaters').select().eq('id', otId).maybeSingle();
+    final row = await _db
+        .from('operation_theaters')
+        .select()
+        .eq('id', otId)
+        .maybeSingle();
     if (row != null) {
-      final ot = OperationTheater.fromMap(_toModelMap(row), docId: row['id'] as String);
+      final ot = OperationTheater.fromMap(
+        _toModelMap(row),
+        docId: row['id'] as String,
+      );
       final audit = MasterDataAuditEvent(
         eventId: 'audit_${DateTime.now().millisecondsSinceEpoch}',
         timestamp: DateTime.now(),
@@ -1182,12 +1369,19 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Stream<List<FluidProduct>> getFluidProductsStream() {
-    return _db.from('fluid_products').stream(primaryKey: ['id']).map((rows) => [
-          for (final r in rows) FluidProduct.fromMap(_toModelMap(r), docId: r['id'] as String),
-        ]..sort(FluidProduct.compare));
+    return _db
+        .from('fluid_products')
+        .stream(primaryKey: ['id'])
+        .map(
+          (rows) => [
+            for (final r in rows)
+              FluidProduct.fromMap(_toModelMap(r), docId: r['id'] as String),
+          ]..sort(FluidProduct.compare),
+        );
   }
 
-  StateError _fluidProductError(PostgrestException e, FluidProduct product) => StateError(
+  StateError _fluidProductError(PostgrestException e, FluidProduct product) =>
+      StateError(
         e.code == '23505'
             ? 'A fluid called "${product.name}" is already in the formulary.'
             : e.message,
@@ -1197,7 +1391,11 @@ class SupabaseDatabaseService implements DatabaseService {
   Future<String> addFluidProduct(FluidProduct product) async {
     final row = _toRow(product.toMap(), drop: {'id', 'createdAt'});
     try {
-      final inserted = await _db.from('fluid_products').insert(row).select('id').single();
+      final inserted = await _db
+          .from('fluid_products')
+          .insert(row)
+          .select('id')
+          .single();
       return inserted['id'] as String;
     } on PostgrestException catch (e) {
       throw _fluidProductError(e, product);
@@ -1216,21 +1414,37 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Stream<List<DrugProduct>> getDrugProductsStream() {
-    return _db.from('drug_products').stream(primaryKey: ['id']).map((rows) => [
-          for (final r in rows) DrugProduct.fromMap(_toModelMap(r), docId: r['id'] as String),
-        ]..sort(DrugProduct.compare));
+    return _db
+        .from('drug_products')
+        .stream(primaryKey: ['id'])
+        .map(
+          (rows) => [
+            for (final r in rows)
+              DrugProduct.fromMap(_toModelMap(r), docId: r['id'] as String),
+          ]..sort(DrugProduct.compare),
+        );
   }
 
-  StateError _drugProductError(PostgrestException e, DrugProduct product) => StateError(
-        e.code == '23505' ? '${product.label} is already in the formulary.' : e.message,
+  StateError _drugProductError(PostgrestException e, DrugProduct product) =>
+      StateError(
+        e.code == '23505'
+            ? '${product.label} is already in the formulary.'
+            : e.message,
       );
 
   @override
   Future<String> addDrugProduct(DrugProduct product) async {
     // reorderLevel is set only by set_reorder_level (20260912300000).
-    final row = _toRow(product.toMap(), drop: {'id', 'createdAt', 'reorderLevel'});
+    final row = _toRow(
+      product.toMap(),
+      drop: {'id', 'createdAt', 'reorderLevel'},
+    );
     try {
-      final inserted = await _db.from('drug_products').insert(row).select('id').single();
+      final inserted = await _db
+          .from('drug_products')
+          .insert(row)
+          .select('id')
+          .single();
       return inserted['id'] as String;
     } on PostgrestException catch (e) {
       throw _drugProductError(e, product);
@@ -1239,7 +1453,10 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Future<void> updateDrugProduct(DrugProduct product) async {
-    final row = _toRow(product.toMap(), drop: {'id', 'createdAt', 'reorderLevel'});
+    final row = _toRow(
+      product.toMap(),
+      drop: {'id', 'createdAt', 'reorderLevel'},
+    );
     try {
       await _db.from('drug_products').update(row).eq('id', product.id);
     } on PostgrestException catch (e) {
@@ -1258,7 +1475,10 @@ class SupabaseDatabaseService implements DatabaseService {
       // Live orders, and stopped ones still holding stock on the ward.
       final list = [
         for (final r in rows)
-          MedicationOrder.fromMap(_toModelMap(r, overrides: _medOrderToModel), docId: r['id'] as String),
+          MedicationOrder.fromMap(
+            _toModelMap(r, overrides: _medOrderToModel),
+            docId: r['id'] as String,
+          ),
       ].where((o) => o.isLive || (o.supply?.hasStock ?? false)).toList();
       list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
       return list;
@@ -1273,15 +1493,23 @@ class SupabaseDatabaseService implements DatabaseService {
     String? performedBy,
     String? performedById,
   }) async {
-    if (status != VerificationStatus.verified && status != VerificationStatus.queried) {
-      throw ArgumentError.value(status, 'status', 'A check is either verified or queried');
+    if (status != VerificationStatus.verified &&
+        status != VerificationStatus.queried) {
+      throw ArgumentError.value(
+        status,
+        'status',
+        'A check is either verified or queried',
+      );
     }
     try {
-      await _db.rpc('verify_medication_order', params: {
-        'p_order_id': orderId,
-        'p_status': status.name,
-        'p_note': note,
-      });
+      await _db.rpc(
+        'verify_medication_order',
+        params: {
+          'p_order_id': orderId,
+          'p_status': status.name,
+          'p_note': note,
+        },
+      );
     } on PostgrestException catch (e) {
       throw StateError(e.message);
     }
@@ -1305,22 +1533,29 @@ class SupabaseDatabaseService implements DatabaseService {
     String? dispensedById,
   }) async {
     try {
-      final id = await _db.rpc('dispense_medication_order', params: {
-        'p_stock_item_id': stockItemId,
-        'p_witness_id': witnessId,
-        'p_order_id': orderId,
-        'p_kind': kind.dbValue,
-        'p_quantity': quantity,
-        'p_unit': unit,
-        'p_days_supply': daysSupply,
-        'p_batch_number': batchNumber,
-        'p_expiry_date': expiryDate == null
-            ? null
-            : DateTime(expiryDate.year, expiryDate.month, expiryDate.day).toIso8601String().substring(0, 10),
-        'p_received_by': receivedBy,
-        'p_notes': notes,
-        'p_settle': settle,
-      });
+      final id = await _db.rpc(
+        'dispense_medication_order',
+        params: {
+          'p_stock_item_id': stockItemId,
+          'p_witness_id': witnessId,
+          'p_order_id': orderId,
+          'p_kind': kind.dbValue,
+          'p_quantity': quantity,
+          'p_unit': unit,
+          'p_days_supply': daysSupply,
+          'p_batch_number': batchNumber,
+          'p_expiry_date': expiryDate == null
+              ? null
+              : DateTime(
+                  expiryDate.year,
+                  expiryDate.month,
+                  expiryDate.day,
+                ).toIso8601String().substring(0, 10),
+          'p_received_by': receivedBy,
+          'p_notes': notes,
+          'p_settle': settle,
+        },
+      );
       return id as String;
     } on PostgrestException catch (e) {
       throw StateError(e.message);
@@ -1333,14 +1568,20 @@ class SupabaseDatabaseService implements DatabaseService {
         .from('dispense_events')
         .stream(primaryKey: ['id'])
         .gte('dispensed_at', since.toUtc().toIso8601String())
-        .map((rows) => [
-              for (final r in rows) DispenseEvent.fromMap(_toModelMap(r), docId: r['id'] as String),
-            ]..sort((a, b) => b.dispensedAt.compareTo(a.dispensedAt)));
+        .map(
+          (rows) => [
+            for (final r in rows)
+              DispenseEvent.fromMap(_toModelMap(r), docId: r['id'] as String),
+          ]..sort((a, b) => b.dispensedAt.compareTo(a.dispensedAt)),
+        );
   }
 
   // --- Pharmacy stock (20260912300000): read by stream, written by RPC ---
 
-  Future<dynamic> _pharmacyRpc(String function, Map<String, dynamic> params) async {
+  Future<dynamic> _pharmacyRpc(
+    String function,
+    Map<String, dynamic> params,
+  ) async {
     try {
       return await _db.rpc(function, params: params);
     } on PostgrestException catch (e) {
@@ -1350,31 +1591,47 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Stream<List<StockItem>> getStockItemsStream() {
-    return _db.from('stock_items').stream(primaryKey: ['id']).map((rows) => [
-          for (final r in rows) StockItem.fromMap(_toModelMap(r), docId: r['id'] as String),
-        ]..sort(StockItem.compare));
+    return _db
+        .from('stock_items')
+        .stream(primaryKey: ['id'])
+        .map(
+          (rows) => [
+            for (final r in rows)
+              StockItem.fromMap(_toModelMap(r), docId: r['id'] as String),
+          ]..sort(StockItem.compare),
+        );
   }
 
   @override
-  Stream<List<StockMovement>> getStockMovementsStream(List<String> stockItemIds) {
+  Stream<List<StockMovement>> getStockMovementsStream(
+    List<String> stockItemIds,
+  ) {
     if (stockItemIds.isEmpty) return Stream.value(const <StockMovement>[]);
     // Movements are never updated, so a realtime filter cannot go stale.
     return _db
         .from('stock_movements')
         .stream(primaryKey: ['id'])
         .inFilter('stock_item_id', stockItemIds)
-        .map((rows) => [
-              for (final r in rows) StockMovement.fromMap(_toModelMap(r), docId: r['id'] as String),
-            ]..sort((a, b) => a.performedAt.compareTo(b.performedAt)));
+        .map(
+          (rows) => [
+            for (final r in rows)
+              StockMovement.fromMap(_toModelMap(r), docId: r['id'] as String),
+          ]..sort((a, b) => a.performedAt.compareTo(b.performedAt)),
+        );
   }
 
   // --- Blood bank (docs/blood-bank-design.md phase 1) ---
 
   @override
   Stream<List<BloodUnit>> getBloodUnitsStream() {
-    return _db.from('blood_units').stream(primaryKey: ['id']).map((rows) => [
-          for (final r in rows) BloodUnit.fromMap(_toModelMap(r)),
-        ]..sort((a, b) => a.useBy.compareTo(b.useBy)));
+    return _db
+        .from('blood_units')
+        .stream(primaryKey: ['id'])
+        .map(
+          (rows) =>
+              [for (final r in rows) BloodUnit.fromMap(_toModelMap(r))]
+                ..sort((a, b) => a.useBy.compareTo(b.useBy)),
+        );
   }
 
   @override
@@ -1399,8 +1656,9 @@ class SupabaseDatabaseService implements DatabaseService {
       'p_abo': abo.name,
       'p_rh': rh.name,
       'p_volume_ml': volumeMl,
-      'p_collected_at':
-          AppDateTimeUtils.toUtcIsoRequired(collectedAt ?? DateTime.now()),
+      'p_collected_at': AppDateTimeUtils.toUtcIsoRequired(
+        collectedAt ?? DateTime.now(),
+      ),
       'p_expires_at': AppDateTimeUtils.toUtcIso(expiresAt),
       'p_is_fresh': isFresh,
       'p_location_code': locationCode,
@@ -1442,9 +1700,11 @@ class SupabaseDatabaseService implements DatabaseService {
     return _db
         .from('patient_blood_groups')
         .stream(primaryKey: ['id'])
-        .map((rows) => [
-              for (final r in rows) BloodGroupResult.fromMap(_toModelMap(r)),
-            ]..sort((a, b) => b.determinedAt.compareTo(a.determinedAt)));
+        .map(
+          (rows) =>
+              [for (final r in rows) BloodGroupResult.fromMap(_toModelMap(r))]
+                ..sort((a, b) => b.determinedAt.compareTo(a.determinedAt)),
+        );
   }
 
   @override
@@ -1474,9 +1734,11 @@ class SupabaseDatabaseService implements DatabaseService {
     return _db
         .from('blood_crossmatches')
         .stream(primaryKey: ['id'])
-        .map((rows) => [
-              for (final r in rows) BloodCrossmatch.fromMap(_toModelMap(r)),
-            ]..sort((a, b) => b.performedAt.compareTo(a.performedAt)));
+        .map(
+          (rows) =>
+              [for (final r in rows) BloodCrossmatch.fromMap(_toModelMap(r))]
+                ..sort((a, b) => b.performedAt.compareTo(a.performedAt)),
+        );
   }
 
   @override
@@ -1509,8 +1771,9 @@ class SupabaseDatabaseService implements DatabaseService {
       'p_blood_unit_id': bloodUnitId,
       'p_patient_id': patientId,
       'p_specimen_id': specimenId,
-      'p_specimen_collected_at':
-          AppDateTimeUtils.toUtcIsoRequired(specimenCollectedAt),
+      'p_specimen_collected_at': AppDateTimeUtils.toUtcIsoRequired(
+        specimenCollectedAt,
+      ),
       'p_compatible': compatible,
       'p_method': method,
       'p_notes': notes,
@@ -1532,8 +1795,10 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
-  Future<BloodUnitStatus> returnBloodUnit(String bloodUnitId,
-      {String? reason}) async {
+  Future<BloodUnitStatus> returnBloodUnit(
+    String bloodUnitId, {
+    String? reason,
+  }) async {
     final status = await _pharmacyRpc('return_blood_unit', {
       'p_blood_unit_id': bloodUnitId,
       'p_reason': reason,
@@ -1556,37 +1821,41 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Stream<List<BloodDonor>> getBloodDonorsStream() => _combineLatest2(
-        _db.from('blood_donors').stream(primaryKey: ['id']),
-        _db.from('blood_donations').stream(primaryKey: ['id']),
-        (List<Map<String, dynamic>> donorRows, List<Map<String, dynamic>> donationRows) {
-          final lastDonationByDonor = <String, DateTime>{};
-          for (final row in donationRows) {
-            final dMap = _toModelMap(row);
-            final donorId = dMap['donorId'] as String?;
-            final collectedAt = AppDateTimeUtils.parseToLocal(dMap['collectedAt']);
-            if (donorId != null && collectedAt != null) {
-              final prev = lastDonationByDonor[donorId];
-              if (prev == null || collectedAt.isAfter(prev)) {
-                lastDonationByDonor[donorId] = collectedAt;
-              }
-            }
+    _db.from('blood_donors').stream(primaryKey: ['id']),
+    _db.from('blood_donations').stream(primaryKey: ['id']),
+    (
+      List<Map<String, dynamic>> donorRows,
+      List<Map<String, dynamic>> donationRows,
+    ) {
+      final lastDonationByDonor = <String, DateTime>{};
+      for (final row in donationRows) {
+        final dMap = _toModelMap(row);
+        final donorId = dMap['donorId'] as String?;
+        final collectedAt = AppDateTimeUtils.parseToLocal(dMap['collectedAt']);
+        if (donorId != null && collectedAt != null) {
+          final prev = lastDonationByDonor[donorId];
+          if (prev == null || collectedAt.isAfter(prev)) {
+            lastDonationByDonor[donorId] = collectedAt;
           }
-          return [
-            for (final r in donorRows)
-              () {
-                final dMap = _toModelMap(r);
-                final id = dMap['id'] as String? ?? '';
-                final lastDonated = lastDonationByDonor[id];
-                return BloodDonor.fromMap({
-                  ...dMap,
-                  if (lastDonated != null) 'lastDonatedAt': AppDateTimeUtils.toUtcIso(lastDonated),
-                });
-              }(),
-          ]..sort((a, b) => a.name.compareTo(b.name));
-        },
-        defaultA: const <Map<String, dynamic>>[],
-        defaultB: const <Map<String, dynamic>>[],
-      );
+        }
+      }
+      return [
+        for (final r in donorRows)
+          () {
+            final dMap = _toModelMap(r);
+            final id = dMap['id'] as String? ?? '';
+            final lastDonated = lastDonationByDonor[id];
+            return BloodDonor.fromMap({
+              ...dMap,
+              if (lastDonated != null)
+                'lastDonatedAt': AppDateTimeUtils.toUtcIso(lastDonated),
+            });
+          }(),
+      ]..sort((a, b) => a.name.compareTo(b.name));
+    },
+    defaultA: const <Map<String, dynamic>>[],
+    defaultB: const <Map<String, dynamic>>[],
+  );
 
   @override
   Future<String> saveBloodDonor(BloodDonor donor) async {
@@ -1632,7 +1901,8 @@ class SupabaseDatabaseService implements DatabaseService {
             'donor_id': donorId,
             'volume_ml': volumeMl,
             'collected_at': AppDateTimeUtils.toUtcIsoRequired(
-                collectedAt ?? DateTime.now()),
+              collectedAt ?? DateTime.now(),
+            ),
             'notes': notes,
           })
           .select('id')
@@ -1641,7 +1911,8 @@ class SupabaseDatabaseService implements DatabaseService {
       if (bloodUnitIds.isNotEmpty) {
         await _db
             .from('blood_units')
-            .update({'donation_id': id}).inFilter('id', bloodUnitIds);
+            .update({'donation_id': id})
+            .inFilter('id', bloodUnitIds);
       }
       return id;
     } on PostgrestException catch (e) {
@@ -1651,7 +1922,7 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Future<List<({String patientId, String patientName, String donationNumber})>>
-      bloodLookbackRecipients(String donorId) async {
+  bloodLookbackRecipients(String donorId) async {
     final rows = await _pharmacyRpc('blood_lookback_recipients', {
       'p_donor_id': donorId,
     });
@@ -1693,11 +1964,10 @@ class SupabaseDatabaseService implements DatabaseService {
     return {
       for (final r in (rows as List? ?? const []))
         BloodComponent.fromString(r['component'] as String?) ??
-                BloodComponent.prbc:
-            (
-              released: (r['units_released'] as num?)?.toInt() ?? 0,
-              wanted: (r['units_wanted'] as num?)?.toInt() ?? 0,
-            ),
+            BloodComponent.prbc: (
+          released: (r['units_released'] as num?)?.toInt() ?? 0,
+          wanted: (r['units_wanted'] as num?)?.toInt() ?? 0,
+        ),
     };
   }
 
@@ -1786,7 +2056,10 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Future<void> setReorderLevel(String drugProductId, double? level) async {
-    await _pharmacyRpc('set_reorder_level', {'p_drug_product_id': drugProductId, 'p_level': level});
+    await _pharmacyRpc('set_reorder_level', {
+      'p_drug_product_id': drugProductId,
+      'p_level': level,
+    });
   }
 
   @override
@@ -1794,7 +2067,11 @@ class SupabaseDatabaseService implements DatabaseService {
     final rows = await _pharmacyRpc('pharmacy_witness_candidates', {});
     return [
       for (final r in (rows as List? ?? const []).whereType<Map>())
-        StaffRef(id: r['id'] as String, name: r['name']?.toString() ?? '', role: r['role']?.toString()),
+        StaffRef(
+          id: r['id'] as String,
+          name: r['name']?.toString() ?? '',
+          role: r['role']?.toString(),
+        ),
     ];
   }
 
@@ -1873,19 +2150,39 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Stream<List<StockLocation>> getStockLocationsStream() {
-    return _db.from('stock_locations').stream(primaryKey: ['code']).map((rows) => [
-          for (final r in rows) StockLocation.fromMap(_toModelMap(r)),
-        ]..sort((a, b) => a.name.compareTo(b.name)));
+    return _db
+        .from('stock_locations')
+        .stream(primaryKey: ['code'])
+        .map(
+          (rows) =>
+              [for (final r in rows) StockLocation.fromMap(_toModelMap(r))]
+                ..sort((a, b) => a.name.compareTo(b.name)),
+        );
   }
 
   @override
-  Stream<List<StockRequisition>> getStockRequisitionsStream() => _combineLatest2(
+  Stream<List<StockRequisition>> getStockRequisitionsStream() =>
+      _combineLatest2(
         _db.from('stock_requisitions').stream(primaryKey: ['id']),
         _db.from('stock_requisition_lines').stream(primaryKey: ['id']),
-        (List<Map<String, dynamic>> reqRows, List<Map<String, dynamic>> lineRows) =>
-            StockRequisition.withLines(
-          [for (final r in reqRows) StockRequisition.fromMap(_toModelMap(r), docId: r['id'] as String)],
-          [for (final r in lineRows) StockRequisitionLine.fromMap(_toModelMap(r), docId: r['id'] as String)],
+        (
+          List<Map<String, dynamic>> reqRows,
+          List<Map<String, dynamic>> lineRows,
+        ) => StockRequisition.withLines(
+          [
+            for (final r in reqRows)
+              StockRequisition.fromMap(
+                _toModelMap(r),
+                docId: r['id'] as String,
+              ),
+          ],
+          [
+            for (final r in lineRows)
+              StockRequisitionLine.fromMap(
+                _toModelMap(r),
+                docId: r['id'] as String,
+              ),
+          ],
         ),
         defaultA: const <Map<String, dynamic>>[],
         defaultB: const <Map<String, dynamic>>[],
@@ -1957,7 +2254,12 @@ class SupabaseDatabaseService implements DatabaseService {
         .from('actions')
         .stream(primaryKey: ['id'])
         .eq('category', 'disposition')
-        .map((rows) => rows.map(_actionFromRow).whereType<DispositionActionOrder>().toList());
+        .map(
+          (rows) => rows
+              .map(_actionFromRow)
+              .whereType<DispositionActionOrder>()
+              .toList(),
+        );
   }
 
   @override
@@ -1966,9 +2268,12 @@ class SupabaseDatabaseService implements DatabaseService {
         .from('stock_movements')
         .stream(primaryKey: ['id'])
         .gte('performed_at', since.toUtc().toIso8601String())
-        .map((rows) => [
-              for (final r in rows) StockMovement.fromMap(_toModelMap(r), docId: r['id'] as String),
-            ]..sort((a, b) => a.performedAt.compareTo(b.performedAt)));
+        .map(
+          (rows) => [
+            for (final r in rows)
+              StockMovement.fromMap(_toModelMap(r), docId: r['id'] as String),
+          ]..sort((a, b) => a.performedAt.compareTo(b.performedAt)),
+        );
   }
 
   // ===========================================================================
@@ -1981,20 +2286,34 @@ class SupabaseDatabaseService implements DatabaseService {
         .from('service_lines')
         .stream(primaryKey: ['id'])
         .order('sort_order')
-        .map((rows) => rows
-            .map((r) => ServiceLine.fromMap(_toModelMap(r), docId: r['id'] as String))
-            .toList());
+        .map(
+          (rows) => rows
+              .map(
+                (r) => ServiceLine.fromMap(
+                  _toModelMap(r),
+                  docId: r['id'] as String,
+                ),
+              )
+              .toList(),
+        );
   }
 
   // What a service line row never takes from the app: its id, and
   // uses_maternity_records, which the service_lines_sync_capabilities trigger
   // derives from capabilities.
-  static const Set<String> _serviceLineReadOnly = {'id', 'usesMaternityRecords'};
+  static const Set<String> _serviceLineReadOnly = {
+    'id',
+    'usesMaternityRecords',
+  };
 
   @override
   Future<String> addServiceLine(ServiceLine line) async {
     final row = _toRow(line.toMap(), drop: _serviceLineReadOnly);
-    final inserted = await _db.from('service_lines').insert(row).select('id').single();
+    final inserted = await _db
+        .from('service_lines')
+        .insert(row)
+        .select('id')
+        .single();
     return inserted['id'] as String;
   }
 
@@ -2012,36 +2331,53 @@ class SupabaseDatabaseService implements DatabaseService {
         .from('er_rooms')
         .stream(primaryKey: ['id'])
         .order('sort_order')
-        .map((rows) => rows
-            .map((r) => ErRoom.fromMap(_toModelMap(r), docId: r['id'] as String))
-            .toList());
+        .map(
+          (rows) => rows
+              .map(
+                (r) => ErRoom.fromMap(_toModelMap(r), docId: r['id'] as String),
+              )
+              .toList(),
+        );
   }
 
   @override
   Future<String> addErRoom(ErRoom room) async {
     final row = _toRow(room.toMap(), drop: {'id'});
-    final inserted = await _db.from('er_rooms').insert(row).select('id').single();
+    final inserted = await _db
+        .from('er_rooms')
+        .insert(row)
+        .select('id')
+        .single();
     return inserted['id'] as String;
   }
 
   @override
   Future<void> updateErRoom(ErRoom room) async {
-    await _db.from('er_rooms').update(_toRow(room.toMap(), drop: {'id'})).eq('id', room.id);
+    await _db
+        .from('er_rooms')
+        .update(_toRow(room.toMap(), drop: {'id'}))
+        .eq('id', room.id);
   }
 
   // ===========================================================================
   // Maternity: pregnancies, labour and the partograph (20260915700000)
   // ===========================================================================
 
-// --- Longitudinal pathways -------------------------------------------
+  // --- Longitudinal pathways -------------------------------------------
 
-  List<StomaPathway> _stomaPathwayRows(List<Map<String, dynamic>> rows) => rows
-      .map((r) => StomaPathway.fromMap(_toModelMap(r), docId: r['id'] as String))
-      .toList()
-    ..sort((a, b) => b.creationDate.compareTo(a.creationDate));
+  List<StomaPathway> _stomaPathwayRows(List<Map<String, dynamic>> rows) =>
+      rows
+          .map(
+            (r) =>
+                StomaPathway.fromMap(_toModelMap(r), docId: r['id'] as String),
+          )
+          .toList()
+        ..sort((a, b) => b.creationDate.compareTo(a.creationDate));
 
   @override
-  Stream<List<StomaPathway>> getStomaPathwaysForPatientStream(String patientId) => _db
+  Stream<List<StomaPathway>> getStomaPathwaysForPatientStream(
+    String patientId,
+  ) => _db
       .from('stoma_pathways')
       .stream(primaryKey: ['id'])
       .eq('patient_id', patientId)
@@ -2056,8 +2392,11 @@ class SupabaseDatabaseService implements DatabaseService {
   @override
   Future<String> addStomaPathway(StomaPathway pathway) async {
     final row = _toRow(pathway.toMap(), drop: {'id'});
-    final inserted =
-        await _db.from('stoma_pathways').insert(row).select('id').single();
+    final inserted = await _db
+        .from('stoma_pathways')
+        .insert(row)
+        .select('id')
+        .single();
     return inserted['id'] as String;
   }
 
@@ -2070,31 +2409,47 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
-  Stream<List<StomaObservation>> getStomaObservationsStream(String pathwayId) => _db
-      .from('stoma_observations')
-      .stream(primaryKey: ['id'])
-      .eq('pathway_id', pathwayId)
-      .order('observed_at')
-      .map((rows) => rows
-          .map((r) =>
-              StomaObservation.fromMap(_toModelMap(r), docId: r['id'] as String))
-          .toList());
+  Stream<List<StomaObservation>> getStomaObservationsStream(String pathwayId) =>
+      _db
+          .from('stoma_observations')
+          .stream(primaryKey: ['id'])
+          .eq('pathway_id', pathwayId)
+          .order('observed_at')
+          .map(
+            (rows) => rows
+                .map(
+                  (r) => StomaObservation.fromMap(
+                    _toModelMap(r),
+                    docId: r['id'] as String,
+                  ),
+                )
+                .toList(),
+          );
 
   @override
   Future<String> addStomaObservation(StomaObservation observation) async {
     final row = _toRow(observation.toMap(), drop: {'id'});
-    final inserted =
-        await _db.from('stoma_observations').insert(row).select('id').single();
+    final inserted = await _db
+        .from('stoma_observations')
+        .insert(row)
+        .select('id')
+        .single();
     return inserted['id'] as String;
   }
 
-  List<StumpPathway> _stumpPathwayRows(List<Map<String, dynamic>> rows) => rows
-      .map((r) => StumpPathway.fromMap(_toModelMap(r), docId: r['id'] as String))
-      .toList()
-    ..sort((a, b) => b.amputationDate.compareTo(a.amputationDate));
+  List<StumpPathway> _stumpPathwayRows(List<Map<String, dynamic>> rows) =>
+      rows
+          .map(
+            (r) =>
+                StumpPathway.fromMap(_toModelMap(r), docId: r['id'] as String),
+          )
+          .toList()
+        ..sort((a, b) => b.amputationDate.compareTo(a.amputationDate));
 
   @override
-  Stream<List<StumpPathway>> getStumpPathwaysForPatientStream(String patientId) => _db
+  Stream<List<StumpPathway>> getStumpPathwaysForPatientStream(
+    String patientId,
+  ) => _db
       .from('stump_pathways')
       .stream(primaryKey: ['id'])
       .eq('patient_id', patientId)
@@ -2109,8 +2464,11 @@ class SupabaseDatabaseService implements DatabaseService {
   @override
   Future<String> addStumpPathway(StumpPathway pathway) async {
     final row = _toRow(pathway.toMap(), drop: {'id'});
-    final inserted =
-        await _db.from('stump_pathways').insert(row).select('id').single();
+    final inserted = await _db
+        .from('stump_pathways')
+        .insert(row)
+        .select('id')
+        .single();
     return inserted['id'] as String;
   }
 
@@ -2123,37 +2481,51 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
-  Stream<List<StumpObservation>> getStumpObservationsStream(String pathwayId) => _db
-      .from('stump_observations')
-      .stream(primaryKey: ['id'])
-      .eq('pathway_id', pathwayId)
-      .order('observed_at')
-      .map((rows) => rows
-          .map((r) =>
-              StumpObservation.fromMap(_toModelMap(r), docId: r['id'] as String))
-          .toList());
+  Stream<List<StumpObservation>> getStumpObservationsStream(String pathwayId) =>
+      _db
+          .from('stump_observations')
+          .stream(primaryKey: ['id'])
+          .eq('pathway_id', pathwayId)
+          .order('observed_at')
+          .map(
+            (rows) => rows
+                .map(
+                  (r) => StumpObservation.fromMap(
+                    _toModelMap(r),
+                    docId: r['id'] as String,
+                  ),
+                )
+                .toList(),
+          );
 
   @override
   Future<String> addStumpObservation(StumpObservation observation) async {
     final row = _toRow(observation.toMap(), drop: {'id'});
-    final inserted =
-        await _db.from('stump_observations').insert(row).select('id').single();
+    final inserted = await _db
+        .from('stump_observations')
+        .insert(row)
+        .select('id')
+        .single();
     return inserted['id'] as String;
   }
 
-  List<PhysioEpisode> _physioEpisodeRows(List<Map<String, dynamic>> rows) => rows
-      .map((r) => PhysioEpisode.fromMap(_toModelMap(r), docId: r['id'] as String))
-      .toList()
-    ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+  List<PhysioEpisode> _physioEpisodeRows(List<Map<String, dynamic>> rows) =>
+      rows
+          .map(
+            (r) =>
+                PhysioEpisode.fromMap(_toModelMap(r), docId: r['id'] as String),
+          )
+          .toList()
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
   @override
   Stream<List<PhysioEpisode>> getPhysioEpisodesForPatientStream(
-          String patientId) =>
-      _db
-          .from('physio_episodes')
-          .stream(primaryKey: ['id'])
-          .eq('patient_id', patientId)
-          .map(_physioEpisodeRows);
+    String patientId,
+  ) => _db
+      .from('physio_episodes')
+      .stream(primaryKey: ['id'])
+      .eq('patient_id', patientId)
+      .map(_physioEpisodeRows);
 
   @override
   Stream<List<PhysioEpisode>> getOpenPhysioEpisodesStream() => _db
@@ -2166,8 +2538,11 @@ class SupabaseDatabaseService implements DatabaseService {
     // updatedAt and endedAt are the guard trigger's to set: it stamps them
     // when a status moves, and clears endedAt when a finished course reopens.
     final row = _toRow(episode.toMap(), drop: _physioEpisodeServerKeys);
-    final inserted =
-        await _db.from('physio_episodes').insert(row).select('id').single();
+    final inserted = await _db
+        .from('physio_episodes')
+        .insert(row)
+        .select('id')
+        .single();
     return inserted['id'] as String;
   }
 
@@ -2185,16 +2560,25 @@ class SupabaseDatabaseService implements DatabaseService {
       .stream(primaryKey: ['id'])
       .eq('episode_id', episodeId)
       .order('session_at')
-      .map((rows) => rows
-          .map((r) =>
-              PhysioSession.fromMap(_toModelMap(r), docId: r['id'] as String))
-          .toList());
+      .map(
+        (rows) => rows
+            .map(
+              (r) => PhysioSession.fromMap(
+                _toModelMap(r),
+                docId: r['id'] as String,
+              ),
+            )
+            .toList(),
+      );
 
   @override
   Future<String> addPhysioSession(PhysioSession session) async {
     final row = _toRow(session.toMap(), drop: {'id'});
-    final inserted =
-        await _db.from('physio_sessions').insert(row).select('id').single();
+    final inserted = await _db
+        .from('physio_sessions')
+        .insert(row)
+        .select('id')
+        .single();
     return inserted['id'] as String;
   }
 
@@ -2204,16 +2588,23 @@ class SupabaseDatabaseService implements DatabaseService {
       .stream(primaryKey: ['id'])
       .eq('episode_id', episodeId)
       .order('set_at')
-      .map((rows) => rows
-          .map((r) =>
-              PhysioGoal.fromMap(_toModelMap(r), docId: r['id'] as String))
-          .toList());
+      .map(
+        (rows) => rows
+            .map(
+              (r) =>
+                  PhysioGoal.fromMap(_toModelMap(r), docId: r['id'] as String),
+            )
+            .toList(),
+      );
 
   @override
   Future<String> addPhysioGoal(PhysioGoal goal) async {
     final row = _toRow(goal.toMap(), drop: {'id'});
-    final inserted =
-        await _db.from('physio_goals').insert(row).select('id').single();
+    final inserted = await _db
+        .from('physio_goals')
+        .insert(row)
+        .select('id')
+        .single();
     return inserted['id'] as String;
   }
 
@@ -2225,17 +2616,21 @@ class SupabaseDatabaseService implements DatabaseService {
         .eq('id', goal.id);
   }
 
-  List<Pregnancy> _pregnancyRows(List<Map<String, dynamic>> rows) => rows
-      .map((r) => Pregnancy.fromMap(_toModelMap(r), docId: r['id'] as String))
-      .toList()
-    ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+  List<Pregnancy> _pregnancyRows(List<Map<String, dynamic>> rows) =>
+      rows
+          .map(
+            (r) => Pregnancy.fromMap(_toModelMap(r), docId: r['id'] as String),
+          )
+          .toList()
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
   @override
-  Stream<List<Pregnancy>> getPregnanciesForPatientStream(String patientId) => _db
-      .from('pregnancies')
-      .stream(primaryKey: ['id'])
-      .eq('patient_id', patientId)
-      .map(_pregnancyRows);
+  Stream<List<Pregnancy>> getPregnanciesForPatientStream(String patientId) =>
+      _db
+          .from('pregnancies')
+          .stream(primaryKey: ['id'])
+          .eq('patient_id', patientId)
+          .map(_pregnancyRows);
 
   @override
   Stream<List<Pregnancy>> getCurrentPregnanciesStream() => _db
@@ -2263,23 +2658,40 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
-  Stream<List<LabourRecord>> getLabourRecordsForPatientStream(String patientId) => _db
+  Stream<List<LabourRecord>> getLabourRecordsForPatientStream(
+    String patientId,
+  ) => _db
       .from('labour_records')
       .stream(primaryKey: ['id'])
       .eq('patient_id', patientId)
-      .map((rows) => rows
-          .map((r) => LabourRecord.fromMap(_toModelMap(r), docId: r['id'] as String))
-          .toList()
-        ..sort((a, b) => b.createdAt.compareTo(a.createdAt)));
+      .map(
+        (rows) =>
+            rows
+                .map(
+                  (r) => LabourRecord.fromMap(
+                    _toModelMap(r),
+                    docId: r['id'] as String,
+                  ),
+                )
+                .toList()
+              ..sort((a, b) => b.createdAt.compareTo(a.createdAt)),
+      );
 
   @override
   Stream<List<LabourRecord>> getOpenLabourRecordsStream() => _db
       .from('labour_records')
       .stream(primaryKey: ['id'])
       .eq('status', 'active')
-      .map((rows) => rows
-          .map((r) => LabourRecord.fromMap(_toModelMap(r), docId: r['id'] as String))
-          .toList());
+      .map(
+        (rows) => rows
+            .map(
+              (r) => LabourRecord.fromMap(
+                _toModelMap(r),
+                docId: r['id'] as String,
+              ),
+            )
+            .toList(),
+      );
 
   @override
   Future<String> addLabourRecord(LabourRecord record) async {
@@ -2295,22 +2707,39 @@ class SupabaseDatabaseService implements DatabaseService {
   Future<void> updateLabourRecord(LabourRecord record) async {
     await _db
         .from('labour_records')
-        .update(_toRow(record.toMap(), drop: {'id', 'pregnancyId', 'encounterId', 'patientId'}))
+        .update(
+          _toRow(
+            record.toMap(),
+            drop: {'id', 'pregnancyId', 'encounterId', 'patientId'},
+          ),
+        )
         .eq('id', record.id);
   }
 
   @override
-  Stream<List<PartographObservation>> getPartographObservationsStream(String labourId) => _db
+  Stream<List<PartographObservation>> getPartographObservationsStream(
+    String labourId,
+  ) => _db
       .from('partograph_observations')
       .stream(primaryKey: ['id'])
       .eq('labour_id', labourId)
-      .map((rows) => rows
-          .map((r) => PartographObservation.fromMap(_toModelMap(r), docId: r['id'] as String))
-          .toList()
-        ..sort((a, b) => a.observedAt.compareTo(b.observedAt)));
+      .map(
+        (rows) =>
+            rows
+                .map(
+                  (r) => PartographObservation.fromMap(
+                    _toModelMap(r),
+                    docId: r['id'] as String,
+                  ),
+                )
+                .toList()
+              ..sort((a, b) => a.observedAt.compareTo(b.observedAt)),
+      );
 
   @override
-  Future<String> addPartographObservation(PartographObservation observation) async {
+  Future<String> addPartographObservation(
+    PartographObservation observation,
+  ) async {
     final inserted = await _db
         .from('partograph_observations')
         .insert(_toRow(observation.toMap(), drop: {'id'}))
@@ -2320,7 +2749,9 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
-  Future<void> updatePartographObservation(PartographObservation observation) async {
+  Future<void> updatePartographObservation(
+    PartographObservation observation,
+  ) async {
     await _db
         .from('partograph_observations')
         .update(_toRow(observation.toMap(), drop: {'id', 'labourId'}))
@@ -2334,10 +2765,18 @@ class SupabaseDatabaseService implements DatabaseService {
       .from('deliveries')
       .stream(primaryKey: ['id'])
       .eq('patient_id', patientId)
-      .map((rows) => rows
-          .map((r) => Delivery.fromMap(_toModelMap(r), docId: r['id'] as String))
-          .toList()
-        ..sort((a, b) => b.deliveredAt.compareTo(a.deliveredAt)));
+      .map(
+        (rows) =>
+            rows
+                .map(
+                  (r) => Delivery.fromMap(
+                    _toModelMap(r),
+                    docId: r['id'] as String,
+                  ),
+                )
+                .toList()
+              ..sort((a, b) => b.deliveredAt.compareTo(a.deliveredAt)),
+      );
 
   @override
   Future<String> addDelivery(Delivery delivery) async {
@@ -2353,19 +2792,30 @@ class SupabaseDatabaseService implements DatabaseService {
   Future<void> updateDelivery(Delivery delivery) async {
     await _db
         .from('deliveries')
-        .update(_toRow(delivery.toMap(), drop: {'id', 'pregnancyId', 'patientId'}))
+        .update(
+          _toRow(delivery.toMap(), drop: {'id', 'pregnancyId', 'patientId'}),
+        )
         .eq('id', delivery.id);
   }
 
   @override
-  Stream<List<Newborn>> getNewbornsForMotherStream(String motherPatientId) => _db
-      .from('newborns')
-      .stream(primaryKey: ['id'])
-      .eq('mother_patient_id', motherPatientId)
-      .map((rows) => rows
-          .map((r) => Newborn.fromMap(_toModelMap(r), docId: r['id'] as String))
-          .toList()
-        ..sort((a, b) => a.birthOrder.compareTo(b.birthOrder)));
+  Stream<List<Newborn>> getNewbornsForMotherStream(String motherPatientId) =>
+      _db
+          .from('newborns')
+          .stream(primaryKey: ['id'])
+          .eq('mother_patient_id', motherPatientId)
+          .map(
+            (rows) =>
+                rows
+                    .map(
+                      (r) => Newborn.fromMap(
+                        _toModelMap(r),
+                        docId: r['id'] as String,
+                      ),
+                    )
+                    .toList()
+                  ..sort((a, b) => a.birthOrder.compareTo(b.birthOrder)),
+          );
 
   @override
   Future<String> addNewborn(Newborn newborn) async {
@@ -2381,33 +2831,57 @@ class SupabaseDatabaseService implements DatabaseService {
   Future<void> updateNewborn(Newborn newborn) async {
     await _db
         .from('newborns')
-        .update(_toRow(newborn.toMap(), drop: {'id', 'deliveryId', 'motherPatientId'}))
+        .update(
+          _toRow(
+            newborn.toMap(),
+            drop: {'id', 'deliveryId', 'motherPatientId'},
+          ),
+        )
         .eq('id', newborn.id);
   }
 
   @override
-  Future<String> registerNewborn(String newbornId,
-      {required String name, String? nationalId, DateTime? dateOfBirth}) async {
-    final id = await _db.rpc('register_newborn', params: {
-      'p_newborn_id': newbornId,
-      'p_name': name,
-      'p_national_id': nationalId,
-      'p_date_of_birth': dateOfBirth == null ? null : AppDateTimeUtils.toDateOnlyIsoRequired(dateOfBirth),
-    });
+  Future<String> registerNewborn(
+    String newbornId, {
+    required String name,
+    String? nationalId,
+    DateTime? dateOfBirth,
+  }) async {
+    final id = await _db.rpc(
+      'register_newborn',
+      params: {
+        'p_newborn_id': newbornId,
+        'p_name': name,
+        'p_national_id': nationalId,
+        'p_date_of_birth': dateOfBirth == null
+            ? null
+            : AppDateTimeUtils.toDateOnlyIsoRequired(dateOfBirth),
+      },
+    );
     return id as String;
   }
 
   // --- Antenatal visits (20260915900000) ------------------------------------
 
   @override
-  Stream<List<AntenatalVisit>> getAntenatalVisitsForPatientStream(String patientId) => _db
+  Stream<List<AntenatalVisit>> getAntenatalVisitsForPatientStream(
+    String patientId,
+  ) => _db
       .from('antenatal_visits')
       .stream(primaryKey: ['id'])
       .eq('patient_id', patientId)
-      .map((rows) => rows
-          .map((r) => AntenatalVisit.fromMap(_toModelMap(r), docId: r['id'] as String))
-          .toList()
-        ..sort((a, b) => b.visitedAt.compareTo(a.visitedAt)));
+      .map(
+        (rows) =>
+            rows
+                .map(
+                  (r) => AntenatalVisit.fromMap(
+                    _toModelMap(r),
+                    docId: r['id'] as String,
+                  ),
+                )
+                .toList()
+              ..sort((a, b) => b.visitedAt.compareTo(a.visitedAt)),
+      );
 
   @override
   Future<String> addAntenatalVisit(AntenatalVisit visit) async {
@@ -2423,7 +2897,12 @@ class SupabaseDatabaseService implements DatabaseService {
   Future<void> updateAntenatalVisit(AntenatalVisit visit) async {
     await _db
         .from('antenatal_visits')
-        .update(_toRow(visit.toMap(), drop: {'id', 'pregnancyId', 'patientId', 'encounterId'}))
+        .update(
+          _toRow(
+            visit.toMap(),
+            drop: {'id', 'pregnancyId', 'patientId', 'encounterId'},
+          ),
+        )
         .eq('id', visit.id);
   }
 
@@ -2433,15 +2912,26 @@ class SupabaseDatabaseService implements DatabaseService {
         .from('outpatient_clinics')
         .stream(primaryKey: ['id'])
         .order('created_at', ascending: false)
-        .map((rows) => rows
-            .map((r) => OutpatientClinic.fromMap(_toModelMap(r), docId: r['id'] as String))
-            .toList());
+        .map(
+          (rows) => rows
+              .map(
+                (r) => OutpatientClinic.fromMap(
+                  _toModelMap(r),
+                  docId: r['id'] as String,
+                ),
+              )
+              .toList(),
+        );
   }
 
   @override
   Future<String> addOutpatientClinic(OutpatientClinic clinic) async {
     final row = _toRow(clinic.toMap(), drop: {'id'});
-    final inserted = await _db.from('outpatient_clinics').insert(row).select('id').single();
+    final inserted = await _db
+        .from('outpatient_clinics')
+        .insert(row)
+        .select('id')
+        .single();
     return inserted['id'] as String;
   }
 
@@ -2458,9 +2948,16 @@ class SupabaseDatabaseService implements DatabaseService {
     final user = Get.isRegistered<AuthService>()
         ? Get.find<AuthService>().currentUser
         : null;
-    final row = await _db.from('outpatient_clinics').select().eq('id', clinicId).maybeSingle();
+    final row = await _db
+        .from('outpatient_clinics')
+        .select()
+        .eq('id', clinicId)
+        .maybeSingle();
     if (row != null) {
-      final clinic = OutpatientClinic.fromMap(_toModelMap(row), docId: row['id'] as String);
+      final clinic = OutpatientClinic.fromMap(
+        _toModelMap(row),
+        docId: row['id'] as String,
+      );
       final audit = MasterDataAuditEvent(
         eventId: 'audit_${DateTime.now().millisecondsSinceEpoch}',
         timestamp: DateTime.now(),
@@ -2484,15 +2981,21 @@ class SupabaseDatabaseService implements DatabaseService {
   // ===========================================================================
 
   @override
-  Stream<List<AnthropometricMeasurement>> getAnthropometricsStream(String patientId) {
+  Stream<List<AnthropometricMeasurement>> getAnthropometricsStream(
+    String patientId,
+  ) {
     return _db
         .from('anthropometrics')
         .stream(primaryKey: ['id'])
         .eq('patient_id', patientId)
         .map((rows) {
           final list = rows
-              .map((r) =>
-                  AnthropometricMeasurement.fromMap(_toModelMap(r), docId: r['id'] as String))
+              .map(
+                (r) => AnthropometricMeasurement.fromMap(
+                  _toModelMap(r),
+                  docId: r['id'] as String,
+                ),
+              )
               .toList();
           list.sort((a, b) => b.timestamp.compareTo(a.timestamp));
           return list;
@@ -2501,15 +3004,20 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Stream<List<AnthropometricMeasurement>> getEncounterAnthropometricsStream(
-      String encounterId) {
+    String encounterId,
+  ) {
     return _db
         .from('anthropometrics')
         .stream(primaryKey: ['id'])
         .eq('encounter_id', encounterId)
         .map((rows) {
           final list = rows
-              .map((r) =>
-                  AnthropometricMeasurement.fromMap(_toModelMap(r), docId: r['id'] as String))
+              .map(
+                (r) => AnthropometricMeasurement.fromMap(
+                  _toModelMap(r),
+                  docId: r['id'] as String,
+                ),
+              )
               .toList();
           list.sort((a, b) => b.timestamp.compareTo(a.timestamp));
           return list;
@@ -2520,7 +3028,12 @@ class SupabaseDatabaseService implements DatabaseService {
   Stream<List<AnthropometricMeasurement>> getAllAnthropometricsStream() {
     return _db.from('anthropometrics').stream(primaryKey: ['id']).map((rows) {
       final list = rows
-          .map((r) => AnthropometricMeasurement.fromMap(_toModelMap(r), docId: r['id'] as String))
+          .map(
+            (r) => AnthropometricMeasurement.fromMap(
+              _toModelMap(r),
+              docId: r['id'] as String,
+            ),
+          )
           .toList();
       list.sort((a, b) => b.timestamp.compareTo(a.timestamp));
       return list;
@@ -2528,23 +3041,34 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
-  Future<String> addAnthropometricMeasurement(AnthropometricMeasurement measurement) async {
-    final user = Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
+  Future<String> addAnthropometricMeasurement(
+    AnthropometricMeasurement measurement,
+  ) async {
+    final user = Get.isRegistered<AuthService>()
+        ? Get.find<AuthService>().currentUser
+        : null;
     final row = _toRow(
       measurement
           .copyWith(
             createdBy: measurement.createdBy ?? user?.uid,
-            recordedById: measurement.recordedById ?? measurement.createdBy ?? user?.uid,
+            recordedById:
+                measurement.recordedById ?? measurement.createdBy ?? user?.uid,
           )
           .toMap(),
       drop: {'id'},
     );
-    final inserted = await _db.from('anthropometrics').insert(row).select('id').single();
+    final inserted = await _db
+        .from('anthropometrics')
+        .insert(row)
+        .select('id')
+        .single();
     return inserted['id'] as String;
   }
 
   @override
-  Future<void> updateAnthropometricMeasurement(AnthropometricMeasurement measurement) async {
+  Future<void> updateAnthropometricMeasurement(
+    AnthropometricMeasurement measurement,
+  ) async {
     await _db
         .from('anthropometrics')
         .update(_toRow(measurement.toMap(), drop: {'id'}))
@@ -2567,35 +3091,45 @@ class SupabaseDatabaseService implements DatabaseService {
         .stream(primaryKey: ['id'])
         .eq('category', 'laboratory')
         .map((rows) {
-          final list = rows.map((r) => _actionFromRow(r) as LabActionOrder).toList();
+          final list = rows
+              .map((r) => _actionFromRow(r) as LabActionOrder)
+              .toList();
           list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
           return list;
         });
   }
 
   @override
-  Stream<List<LabActionOrder>> getLabRequestsForEncounterStream(String encounterId) {
+  Stream<List<LabActionOrder>> getLabRequestsForEncounterStream(
+    String encounterId,
+  ) {
     return _db
         .from('actions')
         .stream(primaryKey: ['id'])
         .eq('encounter_id', encounterId)
         .eq('category', 'laboratory')
         .map((rows) {
-          final list = rows.map((r) => _actionFromRow(r) as LabActionOrder).toList();
+          final list = rows
+              .map((r) => _actionFromRow(r) as LabActionOrder)
+              .toList();
           list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
           return list;
         });
   }
 
   @override
-  Stream<List<LabActionOrder>> getLabRequestsForPatientStream(String patientId) {
+  Stream<List<LabActionOrder>> getLabRequestsForPatientStream(
+    String patientId,
+  ) {
     return _db
         .from('actions')
         .stream(primaryKey: ['id'])
         .eq('patient_id', patientId)
         .eq('category', 'laboratory')
         .map((rows) {
-          final list = rows.map((r) => _actionFromRow(r) as LabActionOrder).toList();
+          final list = rows
+              .map((r) => _actionFromRow(r) as LabActionOrder)
+              .toList();
           list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
           return list;
         });
@@ -2603,14 +3137,20 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Future<String> addLabRequest(LabActionOrder request) async {
-    final inserted =
-        await _db.from('actions').insert(_actionToRow(request)).select('id').single();
+    final inserted = await _db
+        .from('actions')
+        .insert(_actionToRow(request))
+        .select('id')
+        .single();
     return inserted['id'] as String;
   }
 
   @override
   Future<void> updateLabRequest(LabActionOrder request) async {
-    await _db.from('actions').update(_actionToRow(request)).eq('id', request.id);
+    await _db
+        .from('actions')
+        .update(_actionToRow(request))
+        .eq('id', request.id);
   }
 
   @override
@@ -2649,11 +3189,18 @@ class SupabaseDatabaseService implements DatabaseService {
       if (rows.isNotEmpty) {
         return rows.map<LabTest>((r) {
           final rawComponents = (r['lab_test_components'] as List?) ?? [];
-          final components = rawComponents
-              .map((c) => LabTestComponent.fromMap(Map<String, dynamic>.from(c)))
-              .toList()
-            ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
-          return LabTest.fromMap(Map<String, dynamic>.from(r), components: components);
+          final components =
+              rawComponents
+                  .map(
+                    (c) =>
+                        LabTestComponent.fromMap(Map<String, dynamic>.from(c)),
+                  )
+                  .toList()
+                ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+          return LabTest.fromMap(
+            Map<String, dynamic>.from(r),
+            components: components,
+          );
         }).toList();
       }
     } catch (e) {
@@ -2704,7 +3251,11 @@ class SupabaseDatabaseService implements DatabaseService {
       'updated_at': DateTime.now().toUtc().toIso8601String(),
     };
     if (technicianNotes != null) {
-      final existing = await _db.from('actions').select('details').eq('id', actionId).maybeSingle();
+      final existing = await _db
+          .from('actions')
+          .select('details')
+          .eq('id', actionId)
+          .maybeSingle();
       final details = Map<String, dynamic>.from(existing?['details'] ?? {});
       details['technicianNotes'] = technicianNotes;
       details['completedAt'] = DateTime.now().toUtc().toIso8601String();
@@ -2724,7 +3275,9 @@ class SupabaseDatabaseService implements DatabaseService {
         .stream(primaryKey: ['id'])
         .eq('category', 'radiology')
         .map((rows) {
-          final list = rows.map((r) => _actionFromRow(r) as RadiologyActionOrder).toList();
+          final list = rows
+              .map((r) => _actionFromRow(r) as RadiologyActionOrder)
+              .toList();
           list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
           return list;
         });
@@ -2732,28 +3285,35 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Stream<List<RadiologyActionOrder>> getRadiologyRequestsForEncounterStream(
-      String encounterId) {
+    String encounterId,
+  ) {
     return _db
         .from('actions')
         .stream(primaryKey: ['id'])
         .eq('encounter_id', encounterId)
         .eq('category', 'radiology')
         .map((rows) {
-          final list = rows.map((r) => _actionFromRow(r) as RadiologyActionOrder).toList();
+          final list = rows
+              .map((r) => _actionFromRow(r) as RadiologyActionOrder)
+              .toList();
           list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
           return list;
         });
   }
 
   @override
-  Stream<List<RadiologyActionOrder>> getRadiologyRequestsForPatientStream(String patientId) {
+  Stream<List<RadiologyActionOrder>> getRadiologyRequestsForPatientStream(
+    String patientId,
+  ) {
     return _db
         .from('actions')
         .stream(primaryKey: ['id'])
         .eq('patient_id', patientId)
         .eq('category', 'radiology')
         .map((rows) {
-          final list = rows.map((r) => _actionFromRow(r) as RadiologyActionOrder).toList();
+          final list = rows
+              .map((r) => _actionFromRow(r) as RadiologyActionOrder)
+              .toList();
           list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
           return list;
         });
@@ -2761,14 +3321,20 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Future<String> addRadiologyRequest(RadiologyActionOrder request) async {
-    final inserted =
-        await _db.from('actions').insert(_actionToRow(request)).select('id').single();
+    final inserted = await _db
+        .from('actions')
+        .insert(_actionToRow(request))
+        .select('id')
+        .single();
     return inserted['id'] as String;
   }
 
   @override
   Future<void> updateRadiologyRequest(RadiologyActionOrder request) async {
-    await _db.from('actions').update(_actionToRow(request)).eq('id', request.id);
+    await _db
+        .from('actions')
+        .update(_actionToRow(request))
+        .eq('id', request.id);
   }
 
   @override
@@ -2784,7 +3350,9 @@ class SupabaseDatabaseService implements DatabaseService {
       DiagnosisModel.fromMap(_toModelMap(row), documentId: row['id'] as String);
 
   @override
-  Stream<List<DiagnosisModel>> getDiagnosesForEncounterStream(String encounterId) {
+  Stream<List<DiagnosisModel>> getDiagnosesForEncounterStream(
+    String encounterId,
+  ) {
     return _db
         .from('diagnoses')
         .stream(primaryKey: ['id'])
@@ -2810,7 +3378,9 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
-  Stream<List<DiagnosisModel>> getChronicProblemsForPatientStream(String patientId) {
+  Stream<List<DiagnosisModel>> getChronicProblemsForPatientStream(
+    String patientId,
+  ) {
     // `scope` was a client-side filter over Firestore's patientId-only
     // query; it's a real WHERE clause here (see diagnoses table comment in
     // clinical_tables.sql).
@@ -2853,7 +3423,11 @@ class SupabaseDatabaseService implements DatabaseService {
       history: [...diagnosis.history, initialEvent],
     );
     final row = _toRow(modelToSave.toMap(), drop: {'id'});
-    final inserted = await _db.from('diagnoses').insert(row).select('id').single();
+    final inserted = await _db
+        .from('diagnoses')
+        .insert(row)
+        .select('id')
+        .single();
     return inserted['id'] as String;
   }
 
@@ -2874,7 +3448,11 @@ class SupabaseDatabaseService implements DatabaseService {
     String? userRole,
     String? note,
   }) async {
-    final row = await _db.from('diagnoses').select().eq('id', diagnosisId).maybeSingle();
+    final row = await _db
+        .from('diagnoses')
+        .select()
+        .eq('id', diagnosisId)
+        .maybeSingle();
     if (row == null) return;
     final current = _diagnosisFromRow(row);
     final newStage = stage ?? current.stage;
@@ -2895,18 +3473,26 @@ class SupabaseDatabaseService implements DatabaseService {
       note: note ?? 'Stage/Status modified',
     );
 
-    final isResolving = newStatus == DiagnosisClinicalStatus.resolved ||
+    final isResolving =
+        newStatus == DiagnosisClinicalStatus.resolved ||
         newStage == DiagnosisStage.ruledOut;
 
     final updatedModel = current.copyWith(
       stage: newStage,
       status: newStatus,
       updatedAt: now,
-      resolutionDate: isResolving ? (current.resolutionDate ?? now) : current.resolutionDate,
-      resolvedById: isResolving ? (current.resolvedById ?? userId) : current.resolvedById,
-      resolvedByName:
-          isResolving ? (current.resolvedByName ?? userName) : current.resolvedByName,
-      resolvedAt: isResolving ? (current.resolvedAt ?? now) : current.resolvedAt,
+      resolutionDate: isResolving
+          ? (current.resolutionDate ?? now)
+          : current.resolutionDate,
+      resolvedById: isResolving
+          ? (current.resolvedById ?? userId)
+          : current.resolvedById,
+      resolvedByName: isResolving
+          ? (current.resolvedByName ?? userName)
+          : current.resolvedByName,
+      resolvedAt: isResolving
+          ? (current.resolvedAt ?? now)
+          : current.resolvedAt,
       history: [...current.history, auditEvent],
     );
 
@@ -2923,7 +3509,11 @@ class SupabaseDatabaseService implements DatabaseService {
     String userId,
     String userName,
   ) async {
-    final row = await _db.from('diagnoses').select().eq('id', diagnosisId).maybeSingle();
+    final row = await _db
+        .from('diagnoses')
+        .select()
+        .eq('id', diagnosisId)
+        .maybeSingle();
     if (row == null) return;
     final current = _diagnosisFromRow(row);
     final now = DateTime.now();
@@ -2954,7 +3544,11 @@ class SupabaseDatabaseService implements DatabaseService {
     String userId,
     String userName,
   ) async {
-    final row = await _db.from('diagnoses').select().eq('id', diagnosisId).maybeSingle();
+    final row = await _db
+        .from('diagnoses')
+        .select()
+        .eq('id', diagnosisId)
+        .maybeSingle();
     if (row == null) return;
     final current = _diagnosisFromRow(row);
     final now = DateTime.now();
@@ -2965,7 +3559,8 @@ class SupabaseDatabaseService implements DatabaseService {
       userId: userId,
       userName: userName,
       action: 'converted_to_chronic',
-      note: 'Converted encounter diagnosis to patient problem list (chronic condition)',
+      note:
+          'Converted encounter diagnosis to patient problem list (chronic condition)',
     );
 
     final updated = current.copyWith(
@@ -2986,7 +3581,11 @@ class SupabaseDatabaseService implements DatabaseService {
     String activityType,
     String activityId,
   ) async {
-    final row = await _db.from('diagnoses').select().eq('id', diagnosisId).maybeSingle();
+    final row = await _db
+        .from('diagnoses')
+        .select()
+        .eq('id', diagnosisId)
+        .maybeSingle();
     if (row == null) return;
     final current = _diagnosisFromRow(row);
     final now = DateTime.now();
@@ -3067,7 +3666,12 @@ class SupabaseDatabaseService implements DatabaseService {
         .eq('encounter_id', encounterId)
         .map((rows) {
           final list = rows
-              .map((r) => ClinicalPlan.fromMap(_toModelMap(r), docId: r['id'] as String))
+              .map(
+                (r) => ClinicalPlan.fromMap(
+                  _toModelMap(r),
+                  docId: r['id'] as String,
+                ),
+              )
               .toList();
           list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
           return list;
@@ -3082,7 +3686,12 @@ class SupabaseDatabaseService implements DatabaseService {
         .eq('patient_id', patientId)
         .map((rows) {
           final list = rows
-              .map((r) => ClinicalPlan.fromMap(_toModelMap(r), docId: r['id'] as String))
+              .map(
+                (r) => ClinicalPlan.fromMap(
+                  _toModelMap(r),
+                  docId: r['id'] as String,
+                ),
+              )
               .toList();
           list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
           return list;
@@ -3104,7 +3713,9 @@ class SupabaseDatabaseService implements DatabaseService {
     // Disposition actions in a plan are orders only; they do not discharge
     // the encounter. executeEncounterDischarge carries them out.
     final now = DateTime.now();
-    final user = Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
+    final user = Get.isRegistered<AuthService>()
+        ? Get.find<AuthService>().currentUser
+        : null;
 
     final planRow = _toRow(
       plan
@@ -3121,21 +3732,28 @@ class SupabaseDatabaseService implements DatabaseService {
     final medicationOps = <Map<String, dynamic>>[];
     for (final action in actions) {
       if (action is MedicationActionOrder) {
-        final op = _medicationPlanOp(action, clinicianName: user?.name ?? 'Clinician');
+        final op = _medicationPlanOp(
+          action,
+          clinicianName: user?.name ?? 'Clinician',
+        );
         if (op != null) medicationOps.add(op);
         continue;
       }
       final row = _actionToRow(action);
-      row['requested_by_id'] = action.requestedById ?? user?.uid ?? _currentUserId;
+      row['requested_by_id'] =
+          action.requestedById ?? user?.uid ?? _currentUserId;
       actionRows.add(row);
     }
 
     try {
-      final planId = await _db.rpc('create_clinical_plan', params: {
-        'p_plan': planRow,
-        'p_actions': actionRows,
-        'p_medication_ops': medicationOps,
-      });
+      final planId = await _db.rpc(
+        'create_clinical_plan',
+        params: {
+          'p_plan': planRow,
+          'p_actions': actionRows,
+          'p_medication_ops': medicationOps,
+        },
+      );
       return planId as String;
     } on PostgrestException catch (e) {
       throw StateError('${e.message} The plan was not saved.');
@@ -3157,10 +3775,17 @@ class SupabaseDatabaseService implements DatabaseService {
     // A new order's row and its doses. The doses are calculated against a
     // placeholder id; the function stamps the real one on.
     Map<String, dynamic> newOrder(MedicationOrder o) => {
-      'order': _toRow(o.toMap(), overrides: _medOrderToRow, drop: _orderServerKeys),
-      'occurrences': MedicationSchedulerService.calculateDoseOccurrences(
-        o.copyWith(id: 'preview'),
-      ).map((d) => _toRow(d.toMap(), drop: {'id', 'medicationOrderId'})).toList(),
+      'order': _toRow(
+        o.toMap(),
+        overrides: _medOrderToRow,
+        drop: _orderServerKeys,
+      ),
+      'occurrences':
+          MedicationSchedulerService.calculateDoseOccurrences(
+                o.copyWith(id: 'preview'),
+              )
+              .map((d) => _toRow(d.toMap(), drop: {'id', 'medicationOrderId'}))
+              .toList(),
     };
 
     switch (kind) {
@@ -3237,25 +3862,30 @@ class SupabaseDatabaseService implements DatabaseService {
     // What was confirmed at the bedside travels as p_execution and is kept on
     // the order beside what was ordered.
     try {
-      await _db.rpc('execute_encounter_discharge', params: {
-        'p_encounter_id': encounterId,
-        'p_disposition': disposition.name,
-        'p_disposition_order_id': dispositionOrderId,
-        'p_discharged_at': AppDateTimeUtils.toUtcIso(dischargeDateTime),
-        'p_discharge_summary': dischargeSummary,
-        'p_execution': execution?.toMap(),
-        'p_is_daycare': isDaycare,
-        'p_is_immediate': isImmediate,
-        'p_scheduled_admission_at': AppDateTimeUtils.toUtcIso(scheduledAdmissionDate),
-        'p_ward': wardName ?? targetDepartment ?? wardId,
-        'p_bed_number': bedNumber,
-        'p_transfer_reason': transferReason,
-        'p_clinic_id': clinicId,
-        'p_clinic_name': clinicName,
-        'p_opd_follow_up_at': AppDateTimeUtils.toUtcIso(opdFollowUpDate),
-        'p_opd_reason': opdReason,
-        'p_receiving_facility': receivingFacility,
-      });
+      await _db.rpc(
+        'execute_encounter_discharge',
+        params: {
+          'p_encounter_id': encounterId,
+          'p_disposition': disposition.name,
+          'p_disposition_order_id': dispositionOrderId,
+          'p_discharged_at': AppDateTimeUtils.toUtcIso(dischargeDateTime),
+          'p_discharge_summary': dischargeSummary,
+          'p_execution': execution?.toMap(),
+          'p_is_daycare': isDaycare,
+          'p_is_immediate': isImmediate,
+          'p_scheduled_admission_at': AppDateTimeUtils.toUtcIso(
+            scheduledAdmissionDate,
+          ),
+          'p_ward': wardName ?? targetDepartment ?? wardId,
+          'p_bed_number': bedNumber,
+          'p_transfer_reason': transferReason,
+          'p_clinic_id': clinicId,
+          'p_clinic_name': clinicName,
+          'p_opd_follow_up_at': AppDateTimeUtils.toUtcIso(opdFollowUpDate),
+          'p_opd_reason': opdReason,
+          'p_receiving_facility': receivingFacility,
+        },
+      );
     } on PostgrestException catch (e) {
       throw StateError('${e.message} The discharge was not carried out.');
     }
@@ -3266,9 +3896,10 @@ class SupabaseDatabaseService implements DatabaseService {
     // Through dispatch_disposition_order: nurses dispatch referrals, and
     // actions_update would silently ignore the status change from them.
     try {
-      await _db.rpc('dispatch_disposition_order', params: {
-        'p_action_id': dispositionOrderId,
-      });
+      await _db.rpc(
+        'dispatch_disposition_order',
+        params: {'p_action_id': dispositionOrderId},
+      );
     } on PostgrestException catch (e) {
       throw StateError(e.message);
     }
@@ -3279,9 +3910,10 @@ class SupabaseDatabaseService implements DatabaseService {
     // One transaction: revert_encounter_discharge clears the discharge,
     // removes the follow-up it created and reopens the order it carried out.
     try {
-      await _db.rpc('revert_encounter_discharge', params: {
-        'p_encounter_id': encounterId,
-      });
+      await _db.rpc(
+        'revert_encounter_discharge',
+        params: {'p_encounter_id': encounterId},
+      );
     } on PostgrestException catch (e) {
       throw StateError(e.message);
     }
@@ -3323,15 +3955,20 @@ class SupabaseDatabaseService implements DatabaseService {
         .eq('encounter_id', encounterId)
         .eq('status', 'active');
 
-    final user = Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
+    final user = Get.isRegistered<AuthService>()
+        ? Get.find<AuthService>().currentUser
+        : null;
     final currentUserId = user?.uid;
 
     final activePlans = rows
-        .map((r) => ClinicalPlan.fromMap(_toModelMap(r), docId: r['id'] as String))
+        .map(
+          (r) => ClinicalPlan.fromMap(_toModelMap(r), docId: r['id'] as String),
+        )
         .toList();
 
     final userPlan = activePlans.firstWhereOrNull(
-        (p) => currentUserId != null && p.createdById == currentUserId);
+      (p) => currentUserId != null && p.createdById == currentUserId,
+    );
     if (userPlan != null) return userPlan;
     if (activePlans.isNotEmpty) return activePlans.first;
 
@@ -3360,9 +3997,17 @@ class SupabaseDatabaseService implements DatabaseService {
         .stream(primaryKey: ['id'])
         .eq('plan_id', planId)
         .map((rows) => rows.map(_actionFromRow).toList());
-    final medOrderActionsStream = _medicationOrderActionsAsClinicalActionsStream(planId);
-    final medStream = _medicationOrdersAsActionsStream(eqColumn: 'plan_id', eqValue: planId);
-    return _combinePlanActionStreams(actionsStream, medOrderActionsStream, medStream);
+    final medOrderActionsStream =
+        _medicationOrderActionsAsClinicalActionsStream(planId);
+    final medStream = _medicationOrdersAsActionsStream(
+      eqColumn: 'plan_id',
+      eqValue: planId,
+    );
+    return _combinePlanActionStreams(
+      actionsStream,
+      medOrderActionsStream,
+      medStream,
+    );
   }
 
   Stream<List<ClinicalAction>> _combinePlanActionStreams(
@@ -3403,38 +4048,44 @@ class SupabaseDatabaseService implements DatabaseService {
 
     controller = StreamController<List<ClinicalAction>>.broadcast(
       onListen: () {
-        subs.add(actionsStream.listen((list) {
-          latestActions = list;
-          if (!scheduled) {
-            scheduled = true;
-            scheduleMicrotask(() {
-              scheduled = false;
-              emitLatest();
-            });
-          }
-        }, onError: controller.addError));
+        subs.add(
+          actionsStream.listen((list) {
+            latestActions = list;
+            if (!scheduled) {
+              scheduled = true;
+              scheduleMicrotask(() {
+                scheduled = false;
+                emitLatest();
+              });
+            }
+          }, onError: controller.addError),
+        );
 
-        subs.add(medOrderActionsStream.listen((list) {
-          latestMedOrderActions = list;
-          if (!scheduled) {
-            scheduled = true;
-            scheduleMicrotask(() {
-              scheduled = false;
-              emitLatest();
-            });
-          }
-        }, onError: controller.addError));
+        subs.add(
+          medOrderActionsStream.listen((list) {
+            latestMedOrderActions = list;
+            if (!scheduled) {
+              scheduled = true;
+              scheduleMicrotask(() {
+                scheduled = false;
+                emitLatest();
+              });
+            }
+          }, onError: controller.addError),
+        );
 
-        subs.add(medOrdersStream.listen((list) {
-          latestMedOrders = list;
-          if (!scheduled) {
-            scheduled = true;
-            scheduleMicrotask(() {
-              scheduled = false;
-              emitLatest();
-            });
-          }
-        }, onError: controller.addError));
+        subs.add(
+          medOrdersStream.listen((list) {
+            latestMedOrders = list;
+            if (!scheduled) {
+              scheduled = true;
+              scheduleMicrotask(() {
+                scheduled = false;
+                emitLatest();
+              });
+            }
+          }, onError: controller.addError),
+        );
       },
       onCancel: () async {
         for (final s in subs) {
@@ -3447,33 +4098,38 @@ class SupabaseDatabaseService implements DatabaseService {
     return controller.stream;
   }
 
-  Stream<List<ClinicalAction>> _medicationOrderActionsAsClinicalActionsStream(String planId) {
+  Stream<List<ClinicalAction>> _medicationOrderActionsAsClinicalActionsStream(
+    String planId,
+  ) {
     return _db
         .from('medication_order_actions')
         .stream(primaryKey: ['id'])
         .eq('plan_id', planId)
-        .map((rows) => rows
-            .map((r) {
-              final log = MedicationOrderActionLog.fromMap(
-                _toModelMap(r),
-                docId: r['id'] as String,
-              );
-              return MedicationActionOrder.fromOrderActionLog(
-                log,
-              ) as ClinicalAction;
-            })
-            .toList());
+        .map(
+          (rows) => rows.map((r) {
+            final log = MedicationOrderActionLog.fromMap(
+              _toModelMap(r),
+              docId: r['id'] as String,
+            );
+            return MedicationActionOrder.fromOrderActionLog(log)
+                as ClinicalAction;
+          }).toList(),
+        );
   }
 
   @override
-  Stream<List<ClinicalAction>> getActionsForEncounterStream(String encounterId) {
+  Stream<List<ClinicalAction>> getActionsForEncounterStream(
+    String encounterId,
+  ) {
     final actionsStream = _db
         .from('actions')
         .stream(primaryKey: ['id'])
         .eq('encounter_id', encounterId)
         .map((rows) => rows.map(_actionFromRow).toList());
-    final medStream =
-        _medicationOrdersAsActionsStream(eqColumn: 'encounter_id', eqValue: encounterId);
+    final medStream = _medicationOrdersAsActionsStream(
+      eqColumn: 'encounter_id',
+      eqValue: encounterId,
+    );
     return _combineActionStreams([actionsStream, medStream]);
   }
 
@@ -3484,14 +4140,17 @@ class SupabaseDatabaseService implements DatabaseService {
         .stream(primaryKey: ['id'])
         .eq('patient_id', patientId)
         .map((rows) => rows.map(_actionFromRow).toList());
-    final medStream =
-        _medicationOrdersAsActionsStream(eqColumn: 'patient_id', eqValue: patientId);
+    final medStream = _medicationOrdersAsActionsStream(
+      eqColumn: 'patient_id',
+      eqValue: patientId,
+    );
     return _combineActionStreams([actionsStream, medStream]);
   }
 
   @override
   Stream<List<ConsultationActionOrder>> getDisciplineReferralsStream(
-      String specialtyWire) {
+    String specialtyWire,
+  ) {
     final wire = specialtyWire.trim().toLowerCase();
     // .stream() takes a single .eq, so the specialty is matched here rather
     // than in the query. actions_discipline_referral_idx serves the
@@ -3501,12 +4160,15 @@ class SupabaseDatabaseService implements DatabaseService {
         .from('actions')
         .stream(primaryKey: ['id'])
         .eq('category', 'consultation')
-        .map((rows) => rows
-            .map(_actionFromRow)
-            .whereType<ConsultationActionOrder>()
-            .where((c) => c.specialty.trim().toLowerCase() == wire)
-            .toList()
-          ..sort((a, b) => a.createdAt.compareTo(b.createdAt)));
+        .map(
+          (rows) =>
+              rows
+                  .map(_actionFromRow)
+                  .whereType<ConsultationActionOrder>()
+                  .where((c) => c.specialty.trim().toLowerCase() == wire)
+                  .toList()
+                ..sort((a, b) => a.createdAt.compareTo(b.createdAt)),
+        );
   }
 
   @override
@@ -3515,25 +4177,35 @@ class SupabaseDatabaseService implements DatabaseService {
           .from('physio_sessions')
           .stream(primaryKey: ['id'])
           .order('session_at', ascending: false)
-          .map((rows) => rows
-              .map((r) => PhysioSession.fromMap(_toModelMap(r),
-                  docId: r['id'] as String))
-              .where((s) => !s.sessionAt.isBefore(since))
-              .toList());
+          .map(
+            (rows) => rows
+                .map(
+                  (r) => PhysioSession.fromMap(
+                    _toModelMap(r),
+                    docId: r['id'] as String,
+                  ),
+                )
+                .where((s) => !s.sessionAt.isBefore(since))
+                .toList(),
+          );
 
-  List<MhpssEpisode> _mhpssEpisodeRows(List<Map<String, dynamic>> rows) => rows
-      .map((r) => MhpssEpisode.fromMap(_toModelMap(r), docId: r['id'] as String))
-      .toList()
-    ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+  List<MhpssEpisode> _mhpssEpisodeRows(List<Map<String, dynamic>> rows) =>
+      rows
+          .map(
+            (r) =>
+                MhpssEpisode.fromMap(_toModelMap(r), docId: r['id'] as String),
+          )
+          .toList()
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
   @override
   Stream<List<MhpssEpisode>> getMhpssEpisodesForPatientStream(
-          String patientId) =>
-      _db
-          .from('mhpss_episodes')
-          .stream(primaryKey: ['id'])
-          .eq('patient_id', patientId)
-          .map(_mhpssEpisodeRows);
+    String patientId,
+  ) => _db
+      .from('mhpss_episodes')
+      .stream(primaryKey: ['id'])
+      .eq('patient_id', patientId)
+      .map(_mhpssEpisodeRows);
 
   // A confidential episode is not filtered out here. It never arrives: the
   // select policy in 20260922300000 decides, so a client that skipped this
@@ -3547,8 +4219,11 @@ class SupabaseDatabaseService implements DatabaseService {
   @override
   Future<String> addMhpssEpisode(MhpssEpisode episode) async {
     final row = _toRow(episode.toMap(), drop: _mhpssEpisodeServerKeys);
-    final inserted =
-        await _db.from('mhpss_episodes').insert(row).select('id').single();
+    final inserted = await _db
+        .from('mhpss_episodes')
+        .insert(row)
+        .select('id')
+        .single();
     return inserted['id'] as String;
   }
 
@@ -3566,16 +4241,25 @@ class SupabaseDatabaseService implements DatabaseService {
       .stream(primaryKey: ['id'])
       .eq('episode_id', episodeId)
       .order('contact_at')
-      .map((rows) => rows
-          .map((r) =>
-              MhpssSession.fromMap(_toModelMap(r), docId: r['id'] as String))
-          .toList());
+      .map(
+        (rows) => rows
+            .map(
+              (r) => MhpssSession.fromMap(
+                _toModelMap(r),
+                docId: r['id'] as String,
+              ),
+            )
+            .toList(),
+      );
 
   @override
   Future<String> addMhpssSession(MhpssSession session) async {
     final row = _toRow(session.toMap(), drop: {'id'});
-    final inserted =
-        await _db.from('mhpss_sessions').insert(row).select('id').single();
+    final inserted = await _db
+        .from('mhpss_sessions')
+        .insert(row)
+        .select('id')
+        .single();
     return inserted['id'] as String;
   }
 
@@ -3586,16 +4270,25 @@ class SupabaseDatabaseService implements DatabaseService {
           .stream(primaryKey: ['id'])
           .eq('episode_id', episodeId)
           .order('created_at', ascending: false)
-          .map((rows) => rows
-              .map((r) => MhpssSafetyPlan.fromMap(_toModelMap(r),
-                  docId: r['id'] as String))
-              .toList());
+          .map(
+            (rows) => rows
+                .map(
+                  (r) => MhpssSafetyPlan.fromMap(
+                    _toModelMap(r),
+                    docId: r['id'] as String,
+                  ),
+                )
+                .toList(),
+          );
 
   @override
   Future<String> addMhpssSafetyPlan(MhpssSafetyPlan plan) async {
     final row = _toRow(plan.toMap(), drop: {'id'});
-    final inserted =
-        await _db.from('mhpss_safety_plans').insert(row).select('id').single();
+    final inserted = await _db
+        .from('mhpss_safety_plans')
+        .insert(row)
+        .select('id')
+        .single();
     return inserted['id'] as String;
   }
 
@@ -3614,48 +4307,62 @@ class SupabaseDatabaseService implements DatabaseService {
   }) async {
     // An RPC rather than two inserts, so the open row and the sealed note
     // either both land or neither does.
-    final id = await _db.rpc('record_mhpss_contact', params: {
-      'p_contact': _toRow(contact.toMap(), drop: {'id'}),
-      'p_note': note?.toRpcPayload(),
-    });
+    final id = await _db.rpc(
+      'record_mhpss_contact',
+      params: {
+        'p_contact': _toRow(contact.toMap(), drop: {'id'}),
+        'p_note': note?.toRpcPayload(),
+      },
+    );
     return id as String;
   }
 
   @override
-  Future<MhpssSessionNote> readMhpssNote(String noteId,
-      {String context = 'chart'}) async {
+  Future<MhpssSessionNote> readMhpssNote(
+    String noteId, {
+    String context = 'chart',
+  }) async {
     // Deliberately not a .stream() and not a .select(). The function logs the
     // read; reaching the table directly would not.
-    final row = await _db.rpc('read_mhpss_note', params: {
-      'p_note_id': noteId,
-      'p_context': context,
-    });
+    final row = await _db.rpc(
+      'read_mhpss_note',
+      params: {'p_note_id': noteId, 'p_context': context},
+    );
     return MhpssSessionNote.fromRpc(Map<String, dynamic>.from(row as Map));
   }
 
   @override
-  Future<MhpssSessionNote> readMhpssNoteForContact(String sessionId,
-      {String context = 'chart'}) async {
-    final row = await _db.rpc('read_mhpss_note_for_contact', params: {
-      'p_session_id': sessionId,
-      'p_context': context,
-    });
+  Future<MhpssSessionNote> readMhpssNoteForContact(
+    String sessionId, {
+    String context = 'chart',
+  }) async {
+    final row = await _db.rpc(
+      'read_mhpss_note_for_contact',
+      params: {'p_session_id': sessionId, 'p_context': context},
+    );
     return MhpssSessionNote.fromRpc(Map<String, dynamic>.from(row as Map));
   }
 
   @override
   Stream<List<TherapyGroupSession>> getTherapyGroupSessionsStream(
-          TherapyDiscipline discipline, {DateTime? since}) =>
-      _db
-          .from('therapy_group_sessions')
-          .stream(primaryKey: ['id'])
-          .eq('discipline', discipline.wire)
-          .order('held_at', ascending: false)
-          .map((rows) => rows
-              .map((r) => TherapyGroupSession.fromMap(_toModelMap(r),
-                  docId: r['id'] as String))
-              .where((g) => since == null || !g.heldAt.isBefore(since))
-              .toList());
+    TherapyDiscipline discipline, {
+    DateTime? since,
+  }) => _db
+      .from('therapy_group_sessions')
+      .stream(primaryKey: ['id'])
+      .eq('discipline', discipline.wire)
+      .order('held_at', ascending: false)
+      .map(
+        (rows) => rows
+            .map(
+              (r) => TherapyGroupSession.fromMap(
+                _toModelMap(r),
+                docId: r['id'] as String,
+              ),
+            )
+            .where((g) => since == null || !g.heldAt.isBefore(since))
+            .toList(),
+      );
 
   @override
   Future<String> addTherapyGroupSession(TherapyGroupSession session) async {
@@ -3681,15 +4388,21 @@ class SupabaseDatabaseService implements DatabaseService {
   // still see no rows.
   @override
   Stream<List<TherapyGroupAttendance>> getTherapyGroupAttendanceStream(
-          String groupSessionId) =>
-      _db
-          .from('therapy_group_attendance')
-          .stream(primaryKey: ['id'])
-          .eq('group_session_id', groupSessionId)
-          .map((rows) => rows
-              .map((r) => TherapyGroupAttendance.fromMap(_toModelMap(r),
-                  docId: r['id'] as String))
-              .toList());
+    String groupSessionId,
+  ) => _db
+      .from('therapy_group_attendance')
+      .stream(primaryKey: ['id'])
+      .eq('group_session_id', groupSessionId)
+      .map(
+        (rows) => rows
+            .map(
+              (r) => TherapyGroupAttendance.fromMap(
+                _toModelMap(r),
+                docId: r['id'] as String,
+              ),
+            )
+            .toList(),
+      );
 
   @override
   Future<String?> addGroupAttendee({
@@ -3700,12 +4413,15 @@ class SupabaseDatabaseService implements DatabaseService {
   }) async {
     // An RPC rather than two inserts: the roster entry and the patient's own
     // contact land together or not at all.
-    final id = await _db.rpc('add_group_attendee', params: {
-      'p_group_session_id': groupSessionId,
-      'p_patient_id': patientId,
-      'p_episode_id': episodeId,
-      'p_risk_level': riskLevel?.name,
-    });
+    final id = await _db.rpc(
+      'add_group_attendee',
+      params: {
+        'p_group_session_id': groupSessionId,
+        'p_patient_id': patientId,
+        'p_episode_id': episodeId,
+        'p_risk_level': riskLevel?.name,
+      },
+    );
     return id as String?;
   }
 
@@ -3717,12 +4433,18 @@ class SupabaseDatabaseService implements DatabaseService {
         .from('medication_orders')
         .stream(primaryKey: ['id'])
         .eq(eqColumn, eqValue)
-        .map((rows) => rows
-            .map((r) => MedicationActionOrder.fromMap(
-                  _toModelMap(r, overrides: _medOrderToModel),
-                  docId: r['id'] as String,
-                ) as ClinicalAction)
-            .toList());
+        .map(
+          (rows) => rows
+              .map(
+                (r) =>
+                    MedicationActionOrder.fromMap(
+                          _toModelMap(r, overrides: _medOrderToModel),
+                          docId: r['id'] as String,
+                        )
+                        as ClinicalAction,
+              )
+              .toList(),
+        );
   }
 
   @override
@@ -3741,7 +4463,8 @@ class SupabaseDatabaseService implements DatabaseService {
       // outright, so they're intentionally not attempted here.
       await _db
           .from('medication_orders')
-          .update({'status': newStatus, 'updated_at': now}).eq('id', actionId);
+          .update({'status': newStatus, 'updated_at': now})
+          .eq('id', actionId);
       return;
     }
 
@@ -3757,19 +4480,28 @@ class SupabaseDatabaseService implements DatabaseService {
       );
     }
 
-    await _db.from('actions').update({'status': newStatus, 'updated_at': now}).eq('id', actionId);
+    await _db
+        .from('actions')
+        .update({'status': newStatus, 'updated_at': now})
+        .eq('id', actionId);
 
     if (['completed', 'reviewed', 'performed'].contains(newStatus)) {
-      await _db.rpc('merge_action_details', params: {
-        'p_action_id': actionId,
-        'p_patch': {'completedAt': now},
-      });
+      await _db.rpc(
+        'merge_action_details',
+        params: {
+          'p_action_id': actionId,
+          'p_patch': {'completedAt': now},
+        },
+      );
     }
     if (notes != null && notes.isNotEmpty) {
-      await _db.rpc('merge_action_details', params: {
-        'p_action_id': actionId,
-        'p_patch': {'technicianNotes': notes, 'consultantNotes': notes},
-      });
+      await _db.rpc(
+        'merge_action_details',
+        params: {
+          'p_action_id': actionId,
+          'p_patch': {'technicianNotes': notes, 'consultantNotes': notes},
+        },
+      );
     }
   }
 
@@ -3778,15 +4510,21 @@ class SupabaseDatabaseService implements DatabaseService {
   // ===========================================================================
 
   @override
-  Stream<List<MedicationOrder>> getMedicationOrdersForEncounterStream(String encounterId) {
+  Stream<List<MedicationOrder>> getMedicationOrdersForEncounterStream(
+    String encounterId,
+  ) {
     return _db
         .from('medication_orders')
         .stream(primaryKey: ['id'])
         .eq('encounter_id', encounterId)
         .map((rows) {
           final list = rows
-              .map((r) => MedicationOrder.fromMap(_toModelMap(r, overrides: _medOrderToModel),
-                  docId: r['id'] as String))
+              .map(
+                (r) => MedicationOrder.fromMap(
+                  _toModelMap(r, overrides: _medOrderToModel),
+                  docId: r['id'] as String,
+                ),
+              )
               .toList();
           list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
           return list;
@@ -3794,27 +4532,41 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
-  Future<List<MedicationOrder>> getMedicationOrdersForEncounterOnce(String encounterId) async {
-    final rows =
-        await _db.from('medication_orders').select().eq('encounter_id', encounterId);
+  Future<List<MedicationOrder>> getMedicationOrdersForEncounterOnce(
+    String encounterId,
+  ) async {
+    final rows = await _db
+        .from('medication_orders')
+        .select()
+        .eq('encounter_id', encounterId);
     final list = rows
-        .map((r) => MedicationOrder.fromMap(_toModelMap(r, overrides: _medOrderToModel),
-            docId: r['id'] as String))
+        .map(
+          (r) => MedicationOrder.fromMap(
+            _toModelMap(r, overrides: _medOrderToModel),
+            docId: r['id'] as String,
+          ),
+        )
         .toList();
     list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
     return list;
   }
 
   @override
-  Stream<List<MedicationOrder>> getMedicationOrdersForPatientStream(String patientId) {
+  Stream<List<MedicationOrder>> getMedicationOrdersForPatientStream(
+    String patientId,
+  ) {
     return _db
         .from('medication_orders')
         .stream(primaryKey: ['id'])
         .eq('patient_id', patientId)
         .map((rows) {
           final list = rows
-              .map((r) => MedicationOrder.fromMap(_toModelMap(r, overrides: _medOrderToModel),
-                  docId: r['id'] as String))
+              .map(
+                (r) => MedicationOrder.fromMap(
+                  _toModelMap(r, overrides: _medOrderToModel),
+                  docId: r['id'] as String,
+                ),
+              )
               .toList();
           list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
           return list;
@@ -3831,15 +4583,26 @@ class SupabaseDatabaseService implements DatabaseService {
       );
       planId = plan.id;
     }
-    final row = _toRow(order.copyWith(planId: planId).toMap(),
-        overrides: _medOrderToRow, drop: _orderServerKeys);
-    final inserted = await _db.from('medication_orders').insert(row).select('id').single();
+    final row = _toRow(
+      order.copyWith(planId: planId).toMap(),
+      overrides: _medOrderToRow,
+      drop: _orderServerKeys,
+    );
+    final inserted = await _db
+        .from('medication_orders')
+        .insert(row)
+        .select('id')
+        .single();
     return inserted['id'] as String;
   }
 
   @override
   Future<void> updateMedicationOrder(MedicationOrder order) async {
-    final row = _toRow(order.toMap(), overrides: _medOrderToRow, drop: _orderServerKeys);
+    final row = _toRow(
+      order.toMap(),
+      overrides: _medOrderToRow,
+      drop: _orderServerKeys,
+    );
     await _db.from('medication_orders').update(row).eq('id', order.id);
   }
 
@@ -3861,33 +4624,40 @@ class SupabaseDatabaseService implements DatabaseService {
     // One transaction: record_infusion_event checks the order's status,
     // counts the volume infused, moves the order on, and writes the MAR
     // record and the trail entry.
-    final administrationRow =
-        _toRow(administration.toMap(), drop: {'id', 'createdAt'});
+    final administrationRow = _toRow(
+      administration.toMap(),
+      drop: {'id', 'createdAt'},
+    );
     final occurrenceId = administration.doseOccurrenceId;
     if (occurrenceId != null && !_uuidRegex.hasMatch(occurrenceId)) {
       administrationRow['dose_occurrence_id'] = null;
     }
     try {
-      final id = await _db.rpc('record_infusion_event', params: {
-        'p_order_id': administration.medicationOrderId,
-        'p_event_time': AppDateTimeUtils.toUtcIsoRequired(eventTime),
-        'p_required_statuses': [for (final s in requiredCurrentStatuses) s.name],
-        'p_next_status': nextStatus.name,
-        'p_next_state': {
-          ...nextState.toMap(),
-          if (newBag) 'newBag': true,
-          'pumpReadingMl': ?pumpReadingMl,
+      final id = await _db.rpc(
+        'record_infusion_event',
+        params: {
+          'p_order_id': administration.medicationOrderId,
+          'p_event_time': AppDateTimeUtils.toUtcIsoRequired(eventTime),
+          'p_required_statuses': [
+            for (final s in requiredCurrentStatuses) s.name,
+          ],
+          'p_next_status': nextStatus.name,
+          'p_next_state': {
+            ...nextState.toMap(),
+            if (newBag) 'newBag': true,
+            'pumpReadingMl': ?pumpReadingMl,
+          },
+          'p_administration': administrationRow,
+          'p_action': _toRow(actionLog.toMap(), drop: {'id'}),
+          'p_stop': stop
+              ? {
+                  'discontinued_by': discontinuedBy,
+                  'discontinued_by_id': discontinuedById,
+                  'discontinue_reason': discontinueReason,
+                }
+              : null,
         },
-        'p_administration': administrationRow,
-        'p_action': _toRow(actionLog.toMap(), drop: {'id'}),
-        'p_stop': stop
-            ? {
-                'discontinued_by': discontinuedBy,
-                'discontinued_by_id': discontinuedById,
-                'discontinue_reason': discontinueReason,
-              }
-            : null,
-      });
+      );
       return id as String;
     } on PostgrestException catch (e) {
       throw StateError(e.message);
@@ -3907,7 +4677,10 @@ class SupabaseDatabaseService implements DatabaseService {
     // and - after a reaction - the hold.
     Map<String, dynamic>? administrationRow;
     if (administration != null) {
-      administrationRow = _toRow(administration.toMap(), drop: {'id', 'createdAt'});
+      administrationRow = _toRow(
+        administration.toMap(),
+        drop: {'id', 'createdAt'},
+      );
       final occurrenceId = administration.doseOccurrenceId;
       if (occurrenceId != null && !_uuidRegex.hasMatch(occurrenceId)) {
         administrationRow['dose_occurrence_id'] = null;
@@ -3915,7 +4688,9 @@ class SupabaseDatabaseService implements DatabaseService {
     }
     Map<String, dynamic>? vitalsRow;
     if (vitals != null) {
-      final user = Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
+      final user = Get.isRegistered<AuthService>()
+          ? Get.find<AuthService>().currentUser
+          : null;
       vitalsRow = _toRow(
         vitals
             .copyWith(
@@ -3927,13 +4702,19 @@ class SupabaseDatabaseService implements DatabaseService {
       )..addAll(_criticalityColumns(vitals));
     }
     try {
-      final id = await _db.rpc('record_transfusion_event', params: {
-        'p_order_id': medicationOrderId,
-        'p_observation': _toRow(observation.toMap(), drop: {'id', 'createdAt'}),
-        'p_administration': administrationRow,
-        'p_vitals': vitalsRow,
-        'p_hold_reason': holdReason,
-      });
+      final id = await _db.rpc(
+        'record_transfusion_event',
+        params: {
+          'p_order_id': medicationOrderId,
+          'p_observation': _toRow(
+            observation.toMap(),
+            drop: {'id', 'createdAt'},
+          ),
+          'p_administration': administrationRow,
+          'p_vitals': vitalsRow,
+          'p_hold_reason': holdReason,
+        },
+      );
       return id as String;
     } on PostgrestException catch (e) {
       throw StateError(e.message);
@@ -3941,14 +4722,21 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
-  Stream<List<TransfusionObservation>> getTransfusionObservationsForPatientStream(String patientId) {
+  Stream<List<TransfusionObservation>>
+  getTransfusionObservationsForPatientStream(String patientId) {
     return _db
         .from('transfusion_observations')
         .stream(primaryKey: ['id'])
         .eq('patient_id', patientId)
-        .map((rows) => [
-              for (final r in rows) TransfusionObservation.fromMap(_toModelMap(r), docId: r['id'] as String),
-            ]..sort((a, b) => a.observedAt.compareTo(b.observedAt)));
+        .map(
+          (rows) => [
+            for (final r in rows)
+              TransfusionObservation.fromMap(
+                _toModelMap(r),
+                docId: r['id'] as String,
+              ),
+          ]..sort((a, b) => a.observedAt.compareTo(b.observedAt)),
+        );
   }
 
   @override
@@ -3961,10 +4749,7 @@ class SupabaseDatabaseService implements DatabaseService {
     String? planId,
   }) async {
     final now = AppDateTimeUtils.toUtcIsoRequired(DateTime.now());
-    final data = <String, dynamic>{
-      'status': status.name,
-      'updated_at': now,
-    };
+    final data = <String, dynamic>{'status': status.name, 'updated_at': now};
     if (status == MedicationOrderStatus.discontinued ||
         status == MedicationOrderStatus.completed) {
       data['stop_at'] = now;
@@ -3978,7 +4763,9 @@ class SupabaseDatabaseService implements DatabaseService {
       if (reason != null && reason.isNotEmpty) {
         data['discontinue_reason'] = reason;
       }
-    } else if (status == MedicationOrderStatus.onHold && reason != null && reason.isNotEmpty) {
+    } else if (status == MedicationOrderStatus.onHold &&
+        reason != null &&
+        reason.isNotEmpty) {
       data['discontinue_reason'] = reason;
     }
     if (planId != null && planId.isNotEmpty) {
@@ -3993,12 +4780,19 @@ class SupabaseDatabaseService implements DatabaseService {
     required MedicationOrder newOrder,
     required DateTime effectiveDate,
   }) async {
-    final row = _toRow(newOrder.toMap(), overrides: _medOrderToRow, drop: _orderServerKeys);
-    final result = await _db.rpc('modify_medication_order', params: {
-      'p_original_order_id': originalOrderId,
-      'p_new_order': row,
-      'p_effective_date': AppDateTimeUtils.toUtcIsoRequired(effectiveDate),
-    });
+    final row = _toRow(
+      newOrder.toMap(),
+      overrides: _medOrderToRow,
+      drop: _orderServerKeys,
+    );
+    final result = await _db.rpc(
+      'modify_medication_order',
+      params: {
+        'p_original_order_id': originalOrderId,
+        'p_new_order': row,
+        'p_effective_date': AppDateTimeUtils.toUtcIsoRequired(effectiveDate),
+      },
+    );
     return result as String;
   }
 
@@ -4011,7 +4805,11 @@ class SupabaseDatabaseService implements DatabaseService {
     Map<String, Map<String, String>>? changes,
     String? planTitle,
   }) async {
-    final newOrderRow = _toRow(newOrder.toMap(), overrides: _medOrderToRow, drop: _orderServerKeys);
+    final newOrderRow = _toRow(
+      newOrder.toMap(),
+      overrides: _medOrderToRow,
+      drop: _orderServerKeys,
+    );
 
     // Dose occurrences are computed the same way the Firebase implementation
     // did, against a preview of the final order — the RPC assigns the real
@@ -4023,35 +4821,44 @@ class SupabaseDatabaseService implements DatabaseService {
       startAt: effectiveDate,
       status: MedicationOrderStatus.active,
     );
-    final occurrences = MedicationSchedulerService.calculateDoseOccurrences(previewOrder);
+    final occurrences = MedicationSchedulerService.calculateDoseOccurrences(
+      previewOrder,
+    );
     final occurrenceRows = occurrences
         .map((o) => _toRow(o.toMap(), drop: {'id', 'medicationOrderId'}))
         .toList();
 
-    final result = await _db.rpc('modify_medication_order_atomic', params: {
-      'p_original_order_id': originalOrderId,
-      'p_new_order': newOrderRow,
-      'p_effective_date': AppDateTimeUtils.toUtcIsoRequired(effectiveDate),
-      'p_adjustment_reason': adjustmentReason,
-      'p_prescribing_clinician': 'Clinician',
-      'p_changes': changes,
-      'p_new_occurrences': occurrenceRows,
-      'p_prescribing_clinician_id': null,
-    });
+    final result = await _db.rpc(
+      'modify_medication_order_atomic',
+      params: {
+        'p_original_order_id': originalOrderId,
+        'p_new_order': newOrderRow,
+        'p_effective_date': AppDateTimeUtils.toUtcIsoRequired(effectiveDate),
+        'p_adjustment_reason': adjustmentReason,
+        'p_prescribing_clinician': 'Clinician',
+        'p_changes': changes,
+        'p_new_occurrences': occurrenceRows,
+        'p_prescribing_clinician_id': null,
+      },
+    );
     return result as String;
   }
 
   @override
-  Stream<List<MedicationAdministrationRecord>> getMedicationAdministrationsForEncounterStream(
-      String encounterId) {
+  Stream<List<MedicationAdministrationRecord>>
+  getMedicationAdministrationsForEncounterStream(String encounterId) {
     return _db
         .from('medication_administration')
         .stream(primaryKey: ['id'])
         .eq('encounter_id', encounterId)
         .map((rows) {
           final list = rows
-              .map((r) => MedicationAdministrationRecord.fromMap(_toModelMap(r),
-                  docId: r['id'] as String))
+              .map(
+                (r) => MedicationAdministrationRecord.fromMap(
+                  _toModelMap(r),
+                  docId: r['id'] as String,
+                ),
+              )
               .toList();
           list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
           return list;
@@ -4059,16 +4866,20 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
-  Stream<List<MedicationAdministrationRecord>> getMedicationAdministrationsForPatientStream(
-      String patientId) {
+  Stream<List<MedicationAdministrationRecord>>
+  getMedicationAdministrationsForPatientStream(String patientId) {
     return _db
         .from('medication_administration')
         .stream(primaryKey: ['id'])
         .eq('patient_id', patientId)
         .map((rows) {
           final list = rows
-              .map((r) => MedicationAdministrationRecord.fromMap(_toModelMap(r),
-                  docId: r['id'] as String))
+              .map(
+                (r) => MedicationAdministrationRecord.fromMap(
+                  _toModelMap(r),
+                  docId: r['id'] as String,
+                ),
+              )
               .toList();
           list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
           return list;
@@ -4080,8 +4891,11 @@ class SupabaseDatabaseService implements DatabaseService {
   );
 
   @override
-  Future<String> recordMedicationAdministration(MedicationAdministrationRecord record) async {
-    final validDoseOccurrenceId = record.doseOccurrenceId != null &&
+  Future<String> recordMedicationAdministration(
+    MedicationAdministrationRecord record,
+  ) async {
+    final validDoseOccurrenceId =
+        record.doseOccurrenceId != null &&
             _uuidRegex.hasMatch(record.doseOccurrenceId!)
         ? record.doseOccurrenceId
         : null;
@@ -4116,22 +4930,34 @@ class SupabaseDatabaseService implements DatabaseService {
       device: record.device,
     );
     final row = _toRow(newRecord.toMap(), drop: {'id'});
-    final inserted =
-        await _db.from('medication_administration').insert(row).select('id').single();
+    final inserted = await _db
+        .from('medication_administration')
+        .insert(row)
+        .select('id')
+        .single();
     return inserted['id'] as String;
   }
 
   @override
-  Stream<List<DoseOccurrence>> getDoseOccurrencesForEncounterStream(String encounterId) {
+  Stream<List<DoseOccurrence>> getDoseOccurrencesForEncounterStream(
+    String encounterId,
+  ) {
     return _db
         .from('medication_occurrences')
         .stream(primaryKey: ['id'])
         .eq('encounter_id', encounterId)
         .map((rows) {
           final list = rows
-              .map((r) => DoseOccurrence.fromMap(_toModelMap(r), docId: r['id'] as String))
+              .map(
+                (r) => DoseOccurrence.fromMap(
+                  _toModelMap(r),
+                  docId: r['id'] as String,
+                ),
+              )
               .toList();
-          list.sort((a, b) => a.scheduledDateTime.compareTo(b.scheduledDateTime));
+          list.sort(
+            (a, b) => a.scheduledDateTime.compareTo(b.scheduledDateTime),
+          );
           return list;
         });
   }
@@ -4146,7 +4972,9 @@ class SupabaseDatabaseService implements DatabaseService {
     // fresh uuid, and upsert's onConflict target reproduces the same
     // "same order + same time = same row, merged" semantics as
     // Firestore's SetOptions(merge: true).
-    final rows = occurrences.map((o) => _toRow(o.toMap(), drop: {'id'})).toList();
+    final rows = occurrences
+        .map((o) => _toRow(o.toMap(), drop: {'id'}))
+        .toList();
     await _db
         .from('medication_occurrences')
         .upsert(rows, onConflict: 'medication_order_id,scheduled_date_time');
@@ -4169,7 +4997,8 @@ class SupabaseDatabaseService implements DatabaseService {
     final data = <String, dynamic>{
       'status': newStatus,
       'is_amended': true,
-      if (clinicianId != null && clinicianId.isNotEmpty) 'amended_by_id': clinicianId,
+      if (clinicianId != null && clinicianId.isNotEmpty)
+        'amended_by_id': clinicianId,
       'amendment_reason': reason,
       'amended_at': AppDateTimeUtils.toUtcIsoRequired(DateTime.now()),
       if (previousStatus != null) 'previous_status': previousStatus,
@@ -4178,24 +5007,34 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
-  Future<String> logMedicationOrderAction(MedicationOrderActionLog actionLog) async {
+  Future<String> logMedicationOrderAction(
+    MedicationOrderActionLog actionLog,
+  ) async {
     final row = _toRow(actionLog.toMap(), drop: {'id'});
-    final inserted =
-        await _db.from('medication_order_actions').insert(row).select('id').single();
+    final inserted = await _db
+        .from('medication_order_actions')
+        .insert(row)
+        .select('id')
+        .single();
     return inserted['id'] as String;
   }
 
   @override
   Stream<List<MedicationOrderActionLog>> getMedicationOrderActionsStream(
-      String medicationOrderId) {
+    String medicationOrderId,
+  ) {
     return _db
         .from('medication_order_actions')
         .stream(primaryKey: ['id'])
         .eq('medication_order_id', medicationOrderId)
         .map((rows) {
           final list = rows
-              .map((r) =>
-                  MedicationOrderActionLog.fromMap(_toModelMap(r), docId: r['id'] as String))
+              .map(
+                (r) => MedicationOrderActionLog.fromMap(
+                  _toModelMap(r),
+                  docId: r['id'] as String,
+                ),
+              )
               .toList();
           list.sort((a, b) => b.performedAt.compareTo(a.performedAt));
           return list;
@@ -4207,21 +5046,34 @@ class SupabaseDatabaseService implements DatabaseService {
   // ===========================================================================
 
   @override
-  Stream<List<FluidRecord>> getFluidRecordsForEncounterStream(String encounterId) {
+  Stream<List<FluidRecord>> getFluidRecordsForEncounterStream(
+    String encounterId,
+  ) {
     return _db
         .from('fluid_records')
         .stream(primaryKey: ['id'])
         .eq('encounter_id', encounterId)
         .order('timestamp', ascending: false)
-        .map((rows) => rows
-            .map((r) => FluidRecord.fromMap(_toModelMap(r), docId: r['id'] as String))
-            .toList());
+        .map(
+          (rows) => rows
+              .map(
+                (r) => FluidRecord.fromMap(
+                  _toModelMap(r),
+                  docId: r['id'] as String,
+                ),
+              )
+              .toList(),
+        );
   }
 
   @override
   Future<String> addFluidRecord(FluidRecord record) async {
     final row = _toRow(record.toMap(), drop: {'id'});
-    final inserted = await _db.from('fluid_records').insert(row).select('id').single();
+    final inserted = await _db
+        .from('fluid_records')
+        .insert(row)
+        .select('id')
+        .single();
     return inserted['id'] as String;
   }
 
@@ -4252,16 +5104,26 @@ class SupabaseDatabaseService implements DatabaseService {
         .from('departments')
         .stream(primaryKey: ['id'])
         .order('sort_order', ascending: true)
-        .map((rows) => rows
-            .map((r) => Department.fromMap(_toModelMap(r), docId: r['id'] as String))
-            .toList());
+        .map(
+          (rows) => rows
+              .map(
+                (r) => Department.fromMap(
+                  _toModelMap(r),
+                  docId: r['id'] as String,
+                ),
+              )
+              .toList(),
+        );
   }
 
   @override
   Future<String> addDepartment(Department department) async {
     final row = _toRow(department.toMap(), drop: {'id'});
-    final inserted =
-        await _db.from('departments').insert(row).select('id').single();
+    final inserted = await _db
+        .from('departments')
+        .insert(row)
+        .select('id')
+        .single();
     return inserted['id'] as String;
   }
 
@@ -4288,9 +5150,14 @@ class SupabaseDatabaseService implements DatabaseService {
         .from('shift_types')
         .stream(primaryKey: ['id'])
         .order('sort_order', ascending: true)
-        .map((rows) => rows
-            .map((r) => ShiftType.fromMap(_toModelMap(r), docId: r['id'] as String))
-            .toList());
+        .map(
+          (rows) => rows
+              .map(
+                (r) =>
+                    ShiftType.fromMap(_toModelMap(r), docId: r['id'] as String),
+              )
+              .toList(),
+        );
   }
 
   @override
@@ -4299,16 +5166,24 @@ class SupabaseDatabaseService implements DatabaseService {
         .from('duty_roles')
         .stream(primaryKey: ['id'])
         .order('name', ascending: true)
-        .map((rows) => rows
-            .map((r) => DutyRole.fromMap(_toModelMap(r), docId: r['id'] as String))
-            .toList());
+        .map(
+          (rows) => rows
+              .map(
+                (r) =>
+                    DutyRole.fromMap(_toModelMap(r), docId: r['id'] as String),
+              )
+              .toList(),
+        );
   }
 
   @override
   Future<String> addDutyRole(DutyRole role) async {
     final row = _toRow(role.toMap(), drop: {'id'});
-    final inserted =
-        await _db.from('duty_roles').insert(row).select('id').single();
+    final inserted = await _db
+        .from('duty_roles')
+        .insert(row)
+        .select('id')
+        .single();
     return inserted['id'] as String;
   }
 
@@ -4340,8 +5215,9 @@ class SupabaseDatabaseService implements DatabaseService {
     required String id,
     required String reason,
   }) async {
-    final user =
-        Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
+    final user = Get.isRegistered<AuthService>()
+        ? Get.find<AuthService>().currentUser
+        : null;
     final row = await _db.from(table).select().eq('id', id).maybeSingle();
     if (row == null) return;
 
@@ -4357,10 +5233,13 @@ class SupabaseDatabaseService implements DatabaseService {
       reason: reason,
     );
 
-    await _db.from(table).update({
-      'is_active': false,
-      'history': [...existing, audit.toMap()],
-    }).eq('id', id);
+    await _db
+        .from(table)
+        .update({
+          'is_active': false,
+          'history': [...existing, audit.toMap()],
+        })
+        .eq('id', id);
   }
 
   @override
@@ -4369,17 +5248,26 @@ class SupabaseDatabaseService implements DatabaseService {
         .from('department_roles')
         .stream(primaryKey: ['id'])
         .order('sort_order', ascending: true)
-        .map((rows) => rows
-            .map((r) =>
-                DepartmentRole.fromMap(_toModelMap(r), docId: r['id'] as String))
-            .toList());
+        .map(
+          (rows) => rows
+              .map(
+                (r) => DepartmentRole.fromMap(
+                  _toModelMap(r),
+                  docId: r['id'] as String,
+                ),
+              )
+              .toList(),
+        );
   }
 
   @override
   Future<String> addDepartmentRole(DepartmentRole template) async {
     final row = _toRow(template.toMap(), drop: {'id'});
-    final inserted =
-        await _db.from('department_roles').insert(row).select('id').single();
+    final inserted = await _db
+        .from('department_roles')
+        .insert(row)
+        .select('id')
+        .single();
     return inserted['id'] as String;
   }
 
@@ -4402,11 +5290,16 @@ class SupabaseDatabaseService implements DatabaseService {
   Stream<List<DutyShift>> getShiftsStream({DateTime? from, DateTime? to}) {
     var stream = _db.from('shifts').stream(primaryKey: ['id']);
     if (from != null) {
-      stream = stream.gte('shift_date', AppDateTimeUtils.toDateOnlyIsoRequired(from));
+      stream = stream.gte(
+        'shift_date',
+        AppDateTimeUtils.toDateOnlyIsoRequired(from),
+      );
     }
     return stream.order('starts_at', ascending: false).map((rows) {
       final shifts = rows
-          .map((r) => DutyShift.fromMap(_toModelMap(r), docId: r['id'] as String))
+          .map(
+            (r) => DutyShift.fromMap(_toModelMap(r), docId: r['id'] as String),
+          )
           .toList();
       if (to == null) return shifts;
       // The server bound above consumed the single filter a realtime stream
@@ -4418,7 +5311,11 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Future<DutyShift?> getShift(String shiftId) async {
-    final row = await _db.from('shifts').select().eq('id', shiftId).maybeSingle();
+    final row = await _db
+        .from('shifts')
+        .select()
+        .eq('id', shiftId)
+        .maybeSingle();
     if (row == null) return null;
     return DutyShift.fromMap(_toModelMap(row), docId: row['id'] as String);
   }
@@ -4457,17 +5354,26 @@ class SupabaseDatabaseService implements DatabaseService {
         .stream(primaryKey: ['id'])
         .eq('shift_id', shiftId)
         .order('sort_order', ascending: true)
-        .map((rows) => rows
-            .map((r) =>
-                ShiftDepartment.fromMap(_toModelMap(r), docId: r['id'] as String))
-            .toList());
+        .map(
+          (rows) => rows
+              .map(
+                (r) => ShiftDepartment.fromMap(
+                  _toModelMap(r),
+                  docId: r['id'] as String,
+                ),
+              )
+              .toList(),
+        );
   }
 
   @override
   Future<String> addShiftDepartment(ShiftDepartment shiftDepartment) async {
     final row = _toRow(shiftDepartment.toMap(), drop: {'id'});
-    final inserted =
-        await _db.from('shift_departments').insert(row).select('id').single();
+    final inserted = await _db
+        .from('shift_departments')
+        .insert(row)
+        .select('id')
+        .single();
     return inserted['id'] as String;
   }
 
@@ -4491,17 +5397,26 @@ class SupabaseDatabaseService implements DatabaseService {
         .stream(primaryKey: ['id'])
         .eq('shift_id', shiftId)
         .order('sort_order', ascending: true)
-        .map((rows) => rows
-            .map((r) =>
-                ShiftAssignment.fromMap(_toModelMap(r), docId: r['id'] as String))
-            .toList());
+        .map(
+          (rows) => rows
+              .map(
+                (r) => ShiftAssignment.fromMap(
+                  _toModelMap(r),
+                  docId: r['id'] as String,
+                ),
+              )
+              .toList(),
+        );
   }
 
   @override
   Future<String> addShiftAssignment(ShiftAssignment assignment) async {
     final row = _assignmentRow(assignment);
-    final inserted =
-        await _db.from('shift_assignments').insert(row).select('id').single();
+    final inserted = await _db
+        .from('shift_assignments')
+        .insert(row)
+        .select('id')
+        .single();
     return inserted['id'] as String;
   }
 
@@ -4525,7 +5440,10 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
-  Future<void> deleteShiftAssignment(String assignmentId, {String? reason}) async {
+  Future<void> deleteShiftAssignment(
+    String assignmentId, {
+    String? reason,
+  }) async {
     // Stamped first so the BEFORE DELETE trigger has a reason to record. A
     // single delete cannot carry one, and losing the reason on a published
     // roster is exactly what requirement 12 forbids.
@@ -4562,10 +5480,16 @@ class SupabaseDatabaseService implements DatabaseService {
         .from('shift_assignments')
         .stream(primaryKey: ['id'])
         .eq('staff_id', staffId)
-        .map((rows) => rows
-            .map((r) =>
-                ShiftAssignment.fromMap(_toModelMap(r), docId: r['id'] as String))
-            .toList());
+        .map(
+          (rows) => rows
+              .map(
+                (r) => ShiftAssignment.fromMap(
+                  _toModelMap(r),
+                  docId: r['id'] as String,
+                ),
+              )
+              .toList(),
+        );
   }
 
   @override
@@ -4575,26 +5499,33 @@ class SupabaseDatabaseService implements DatabaseService {
     required DateTime endsAt,
     String? excludeShiftId,
   }) async {
-    final rows = await _db.rpc('roster_staff_conflicts', params: {
-      'p_staff_id': staffId,
-      'p_starts_at': startsAt.toUtc().toIso8601String(),
-      'p_ends_at': endsAt.toUtc().toIso8601String(),
-      'p_exclude_shift': excludeShiftId,
-    });
+    final rows = await _db.rpc(
+      'roster_staff_conflicts',
+      params: {
+        'p_staff_id': staffId,
+        'p_starts_at': startsAt.toUtc().toIso8601String(),
+        'p_ends_at': endsAt.toUtc().toIso8601String(),
+        'p_exclude_shift': excludeShiftId,
+      },
+    );
     if (rows is! List) return const [];
     return rows
         .whereType<Map>()
-        .map((r) => StaffConflict.fromRpc(
-              Map<String, dynamic>.from(r),
-              staffId: staffId,
-            ))
+        .map(
+          (r) => StaffConflict.fromRpc(
+            Map<String, dynamic>.from(r),
+            staffId: staffId,
+          ),
+        )
         .toList();
   }
 
   @override
   Future<List<UserProfile>> getEligibleStaff(String dutyRoleId) async {
-    final rows = await _db
-        .rpc('roster_eligible_staff', params: {'p_duty_role_id': dutyRoleId});
+    final rows = await _db.rpc(
+      'roster_eligible_staff',
+      params: {'p_duty_role_id': dutyRoleId},
+    );
     if (rows is! List) return const [];
     return rows
         .whereType<Map>()
@@ -4611,13 +5542,14 @@ class SupabaseDatabaseService implements DatabaseService {
     var query = _db.from('shift_assignment_history').select();
     if (shiftId != null) query = query.eq('shift_id', shiftId);
     if (assignmentId != null) query = query.eq('assignment_id', assignmentId);
-    final rows =
-        await query.order('changed_at', ascending: false).limit(limit);
+    final rows = await query.order('changed_at', ascending: false).limit(limit);
     return (rows as List)
-        .map((r) => ShiftAssignmentHistoryEntry.fromMap(
-              _toModelMap(Map<String, dynamic>.from(r as Map)),
-              docId: r['id'] as String,
-            ))
+        .map(
+          (r) => ShiftAssignmentHistoryEntry.fromMap(
+            _toModelMap(Map<String, dynamic>.from(r as Map)),
+            docId: r['id'] as String,
+          ),
+        )
         .toList();
   }
 
@@ -4627,34 +5559,30 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Stream<MciIncident?> getLiveMciIncidentStream() {
-    return _db
-        .from('mci_incidents')
-        .stream(primaryKey: ['id'])
-        .map((rows) {
-          final live = rows.where((r) => r['stood_down_at'] == null).toList();
-          if (live.isEmpty) return null;
-          return MciIncident.fromMap(
-            _toModelMap(Map<String, dynamic>.from(live.first)),
-            docId: live.first['id'] as String,
-          );
-        });
+    return _db.from('mci_incidents').stream(primaryKey: ['id']).map((rows) {
+      final live = rows.where((r) => r['stood_down_at'] == null).toList();
+      if (live.isEmpty) return null;
+      return MciIncident.fromMap(
+        _toModelMap(Map<String, dynamic>.from(live.first)),
+        docId: live.first['id'] as String,
+      );
+    });
   }
 
   @override
   Stream<List<MciIncident>> getAllMciIncidentsStream() {
-    return _db
-        .from('mci_incidents')
-        .stream(primaryKey: ['id'])
-        .map((rows) {
-          final list = rows
-              .map((r) => MciIncident.fromMap(
-                    _toModelMap(Map<String, dynamic>.from(r)),
-                    docId: r['id'] as String,
-                  ))
-              .toList();
-          list.sort((a, b) => b.declaredAt.compareTo(a.declaredAt));
-          return list;
-        });
+    return _db.from('mci_incidents').stream(primaryKey: ['id']).map((rows) {
+      final list = rows
+          .map(
+            (r) => MciIncident.fromMap(
+              _toModelMap(Map<String, dynamic>.from(r)),
+              docId: r['id'] as String,
+            ),
+          )
+          .toList();
+      list.sort((a, b) => b.declaredAt.compareTo(a.declaredAt));
+      return list;
+    });
   }
 
   @override
@@ -4663,12 +5591,16 @@ class SupabaseDatabaseService implements DatabaseService {
         .from('encounters')
         .stream(primaryKey: ['id'])
         .eq('mci_incident_id', incidentId)
-        .map((rows) => rows
-            .map((r) => ClinicalService.fromMap(
+        .map(
+          (rows) => rows
+              .map(
+                (r) => ClinicalService.fromMap(
                   _toModelMap(Map<String, dynamic>.from(r)),
                   docId: r['id'] as String,
-                ))
-            .toList());
+                ),
+              )
+              .toList(),
+        );
   }
 
   @override
@@ -4679,10 +5611,12 @@ class SupabaseDatabaseService implements DatabaseService {
         .eq('mci_incident_id', mciIncidentId)
         .map((rows) {
           final list = rows
-              .map((r) => MciEvent.fromMap(
-                    _toModelMap(Map<String, dynamic>.from(r)),
-                    docId: r['id'] as String,
-                  ))
+              .map(
+                (r) => MciEvent.fromMap(
+                  _toModelMap(Map<String, dynamic>.from(r)),
+                  docId: r['id'] as String,
+                ),
+              )
               .toList();
           list.sort((a, b) => a.declaredAt.compareTo(b.declaredAt));
           return list;
@@ -4695,11 +5629,14 @@ class SupabaseDatabaseService implements DatabaseService {
     String incidentType = 'other',
     String? notes,
   }) async {
-    final res = await _db.rpc('add_mci_event', params: {
-      'p_name': name,
-      'p_incident_type': incidentType,
-      'p_notes': notes,
-    });
+    final res = await _db.rpc(
+      'add_mci_event',
+      params: {
+        'p_name': name,
+        'p_incident_type': incidentType,
+        'p_notes': notes,
+      },
+    );
     return res.toString();
   }
 
@@ -4711,48 +5648,55 @@ class SupabaseDatabaseService implements DatabaseService {
     String? tagPrefix,
     List<Map<String, dynamic>>? events,
   }) async {
-    final res = await _db.rpc('declare_mci_incident', params: {
-      'p_name': name,
-      'p_incident_type': incidentType,
-      if (notes != null && notes.isNotEmpty) 'p_notes': notes,
-      if (tagPrefix != null && tagPrefix.trim().isNotEmpty)
-        'p_tag_prefix': tagPrefix.trim(),
-      if (events != null && events.isNotEmpty) 'p_events': events,
-    });
+    final res = await _db.rpc(
+      'declare_mci_incident',
+      params: {
+        'p_name': name,
+        'p_incident_type': incidentType,
+        if (notes != null && notes.isNotEmpty) 'p_notes': notes,
+        if (tagPrefix != null && tagPrefix.trim().isNotEmpty)
+          'p_tag_prefix': tagPrefix.trim(),
+        if (events != null && events.isNotEmpty) 'p_events': events,
+      },
+    );
     return res.toString();
   }
 
   @override
   Future<void> standDownMciIncident(String incidentId) async {
-    await _db.rpc('stand_down_mci_incident', params: {
-      'p_incident_id': incidentId,
-    });
+    await _db.rpc(
+      'stand_down_mci_incident',
+      params: {'p_incident_id': incidentId},
+    );
   }
 
   @override
   Future<MciIntakeResult> rapidIntake(MciIntakeDraft draft) async {
-    final res = await _db.rpc('mci_rapid_intake', params: {
-      if (draft.incidentId != null) 'p_incident_id': draft.incidentId,
-      if (draft.eventId != null) 'p_event_id': draft.eventId,
-      if (draft.tag != null && draft.tag!.isNotEmpty) 'p_tag': draft.tag,
-      'p_gender': draft.gender.name,
-      'p_age_years': draft.effectiveAge,
-      if (draft.unidentifiedLabel != null)
-        'p_unidentified_label': draft.unidentifiedLabel,
-      'p_triage_level': draft.triageLevel.name,
-      if (draft.chiefComplaint != null)
-        'p_chief_complaint': draft.chiefComplaint,
-      if (draft.systolic != null) 'p_systolic': draft.systolic,
-      if (draft.diastolic != null) 'p_diastolic': draft.diastolic,
-      if (draft.heartRate != null) 'p_heart_rate': draft.heartRate,
-      if (draft.respiratoryRate != null)
-        'p_respiratory_rate': draft.respiratoryRate,
-      if (draft.spo2 != null) 'p_spo2': draft.spo2,
-      if (draft.consciousLevel != null)
-        'p_conscious_level': draft.consciousLevel,
-      if (draft.injuries.isNotEmpty)
-        'p_injuries': AnatomicalInjury.toWire(draft.injuries),
-    });
+    final res = await _db.rpc(
+      'mci_rapid_intake',
+      params: {
+        if (draft.incidentId != null) 'p_incident_id': draft.incidentId,
+        if (draft.eventId != null) 'p_event_id': draft.eventId,
+        if (draft.tag != null && draft.tag!.isNotEmpty) 'p_tag': draft.tag,
+        'p_gender': draft.gender.name,
+        'p_age_years': draft.effectiveAge,
+        if (draft.unidentifiedLabel != null)
+          'p_unidentified_label': draft.unidentifiedLabel,
+        'p_triage_level': draft.triageLevel.name,
+        if (draft.chiefComplaint != null)
+          'p_chief_complaint': draft.chiefComplaint,
+        if (draft.systolic != null) 'p_systolic': draft.systolic,
+        if (draft.diastolic != null) 'p_diastolic': draft.diastolic,
+        if (draft.heartRate != null) 'p_heart_rate': draft.heartRate,
+        if (draft.respiratoryRate != null)
+          'p_respiratory_rate': draft.respiratoryRate,
+        if (draft.spo2 != null) 'p_spo2': draft.spo2,
+        if (draft.consciousLevel != null)
+          'p_conscious_level': draft.consciousLevel,
+        if (draft.injuries.isNotEmpty)
+          'p_injuries': AnatomicalInjury.toWire(draft.injuries),
+      },
+    );
     return MciIntakeResult.fromMap(Map<String, dynamic>.from(res as Map));
   }
 
@@ -4763,11 +5707,15 @@ class SupabaseDatabaseService implements DatabaseService {
         .stream(primaryKey: ['id'])
         .eq('encounter_id', encounterId)
         .order('recorded_at', ascending: false)
-        .map((rows) => rows
-            .map((r) => TriageEvent.fromJson(
+        .map(
+          (rows) => rows
+              .map(
+                (r) => TriageEvent.fromJson(
                   _toModelMap(Map<String, dynamic>.from(r)),
-                ))
-            .toList());
+                ),
+              )
+              .toList(),
+        );
   }
 
   @override
@@ -4776,11 +5724,14 @@ class SupabaseDatabaseService implements DatabaseService {
     required ErTriageLevel newLevel,
     String? reason,
   }) async {
-    await _db.rpc('retriage_encounter', params: {
-      'p_encounter_id': encounterId,
-      'p_new_level': newLevel.name,
-      if (reason != null && reason.isNotEmpty) 'p_reason': reason,
-    });
+    await _db.rpc(
+      'retriage_encounter',
+      params: {
+        'p_encounter_id': encounterId,
+        'p_new_level': newLevel.name,
+        if (reason != null && reason.isNotEmpty) 'p_reason': reason,
+      },
+    );
   }
 
   @override
@@ -4789,11 +5740,14 @@ class SupabaseDatabaseService implements DatabaseService {
     required String targetPatientId,
     String? notes,
   }) async {
-    final res = await _db.rpc('merge_mci_patient', params: {
-      'p_source_id': sourcePatientId,
-      'p_target_id': targetPatientId,
-      if (notes != null && notes.isNotEmpty) 'p_notes': notes,
-    });
+    final res = await _db.rpc(
+      'merge_mci_patient',
+      params: {
+        'p_source_id': sourcePatientId,
+        'p_target_id': targetPatientId,
+        if (notes != null && notes.isNotEmpty) 'p_notes': notes,
+      },
+    );
     return Map<String, dynamic>.from(res as Map);
   }
 
@@ -4803,12 +5757,15 @@ class SupabaseDatabaseService implements DatabaseService {
     String? incidentId,
     String? tag,
   }) async {
-    final res = await _db.rpc('enroll_encounter_in_mci', params: {
-      'p_encounter_id': encounterId,
-      if (incidentId != null && incidentId.isNotEmpty)
-        'p_incident_id': incidentId,
-      if (tag != null && tag.isNotEmpty) 'p_tag': tag,
-    });
+    final res = await _db.rpc(
+      'enroll_encounter_in_mci',
+      params: {
+        'p_encounter_id': encounterId,
+        if (incidentId != null && incidentId.isNotEmpty)
+          'p_incident_id': incidentId,
+        if (tag != null && tag.isNotEmpty) 'p_tag': tag,
+      },
+    );
     return Map<String, dynamic>.from(res as Map);
   }
 
@@ -4822,17 +5779,16 @@ class SupabaseDatabaseService implements DatabaseService {
         .from('smart_phrases')
         .stream(primaryKey: ['id'])
         .order('code')
-        .map((rows) => rows
-            .map((r) => SmartPhrase.fromMap(Map<String, dynamic>.from(r)))
-            .toList());
+        .map(
+          (rows) => rows
+              .map((r) => SmartPhrase.fromMap(Map<String, dynamic>.from(r)))
+              .toList(),
+        );
   }
 
   @override
   Future<List<SmartPhrase>> getSmartPhrasesOnce() async {
-    final rows = await _db
-        .from('smart_phrases')
-        .select()
-        .order('code');
+    final rows = await _db.from('smart_phrases').select().order('code');
     return (rows as List)
         .map((r) => SmartPhrase.fromMap(Map<String, dynamic>.from(r as Map)))
         .toList();
@@ -4849,7 +5805,8 @@ class SupabaseDatabaseService implements DatabaseService {
     row['updated_at'] = nowIso;
 
     final user = _db.auth.currentUser;
-    if (user != null && (phrase.createdBy == null || phrase.createdBy!.isEmpty)) {
+    if (user != null &&
+        (phrase.createdBy == null || phrase.createdBy!.isEmpty)) {
       row['created_by'] = user.id;
     }
 
@@ -4866,18 +5823,12 @@ class SupabaseDatabaseService implements DatabaseService {
     final row = phrase.toMap();
     row.remove('id');
     row['updated_at'] = AppDateTimeUtils.toUtcIsoRequired(DateTime.now());
-    await _db
-        .from('smart_phrases')
-        .update(row)
-        .eq('id', phrase.id);
+    await _db.from('smart_phrases').update(row).eq('id', phrase.id);
   }
 
   @override
   Future<void> deleteSmartPhrase(String id) async {
-    await _db
-        .from('smart_phrases')
-        .delete()
-        .eq('id', id);
+    await _db.from('smart_phrases').delete().eq('id', id);
   }
 
   // --- CUSTOMISABLE WIDGET SURFACES ---

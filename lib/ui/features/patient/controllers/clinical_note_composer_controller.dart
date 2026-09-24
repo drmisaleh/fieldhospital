@@ -48,8 +48,8 @@ class ClinicalNoteComposerController extends GetxController {
     required DatabaseService database,
     required ClinicalEntry note,
     this.checkpointDelay = const Duration(seconds: 20),
-  })  : _db = database,
-        _note = note.obs {
+  }) : _db = database,
+       _note = note.obs {
     _initSmartPhrases();
   }
 
@@ -163,10 +163,7 @@ class ClinicalNoteComposerController extends GetxController {
   ) {
     final recorded = provenance[key];
     if (recorded is! Map) {
-      return SectionNarrative(
-        narrative: text,
-        origin: NarrativeOrigin.unknown,
-      );
+      return SectionNarrative(narrative: text, origin: NarrativeOrigin.unknown);
     }
     // The text itself is authoritative: provenance records how it was made,
     // not what it says.
@@ -315,13 +312,29 @@ class ClinicalNoteComposerController extends GetxController {
         // Sections are written back into the payload under their own keys.
         // ClinicalEntry rebuilds the typed payload from them.
       );
-      await _db.updateClinicalEntry(_withSections(updated));
+      final toSave = _withSections(updated);
+
+      if (toSave.id.isEmpty) {
+        // A note opened as a blank draft has never been stored, so the first
+        // checkpoint is an insert. Updating instead asked the server for the
+        // row with id '', which is not a uuid and never could be — the save
+        // failed before it could decide insert or update, and every note
+        // written from scratch stayed on the device.
+        final assignedId = await _db.addClinicalEntry(toSave);
+        // Adopting the id matters as much as the insert: without it the next
+        // checkpoint would insert again, and a note would be duplicated once
+        // per save rather than edited.
+        _note.value = toSave.copyWith(id: assignedId);
+      } else {
+        await _db.updateClinicalEntry(toSave);
+      }
       status.value = ComposerStatus.saved;
     } catch (e) {
       // The draft is still on the device and still in the local buffer. This
       // reports the failure without throwing typing away.
       status.value = ComposerStatus.error;
-      errorMessage.value = 'Could not save to the server. '
+      errorMessage.value =
+          'Could not save to the server. '
           'Your text is kept on this device. ($e)';
     }
   }
@@ -403,15 +416,18 @@ class ClinicalNoteComposerController extends GetxController {
   void _initSmartPhrases() {
     smartPhrases.assignAll(SmartPhraseCatalog.defaults);
     try {
-      _smartPhrasesSub = _db.getSmartPhrasesStream().listen((phrases) {
-        if (phrases.isNotEmpty) {
-          smartPhrases.assignAll(phrases);
-        } else {
+      _smartPhrasesSub = _db.getSmartPhrasesStream().listen(
+        (phrases) {
+          if (phrases.isNotEmpty) {
+            smartPhrases.assignAll(phrases);
+          } else {
+            smartPhrases.assignAll(SmartPhraseCatalog.defaults);
+          }
+        },
+        onError: (_) {
           smartPhrases.assignAll(SmartPhraseCatalog.defaults);
-        }
-      }, onError: (_) {
-        smartPhrases.assignAll(SmartPhraseCatalog.defaults);
-      });
+        },
+      );
     } catch (_) {
       smartPhrases.assignAll(SmartPhraseCatalog.defaults);
     }
