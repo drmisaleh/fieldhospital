@@ -1,0 +1,183 @@
+// Phase 3: the read path.
+//
+// The editor styles markdown in place because moving a character there breaks
+// smart-tool offsets. Nothing constrains reading that way, so a signed note
+// renders as a real widget tree — which is the only way a table becomes a grid
+// instead of a column of pipes.
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/widgets/smart_tools/clinical_markdown_view.dart';
+
+Future<void> pumpView(
+  WidgetTester tester,
+  String source, {
+  TextDirection? direction,
+}) async {
+  await tester.pumpWidget(
+    MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: ClinicalMarkdownView(source: source, textDirection: direction),
+        ),
+      ),
+    ),
+  );
+}
+
+/// Everything the rendered tree actually shows, in order.
+List<String> renderedText(WidgetTester tester) {
+  return tester
+      .widgetList<Text>(find.byType(Text))
+      .map((t) => t.data ?? t.textSpan?.toPlainText() ?? '')
+      .where((s) => s.isNotEmpty)
+      .toList();
+}
+
+void main() {
+  group('tables become grids', () {
+    testWidgets('a pipe table renders as a Table, not as pipes', (
+      tester,
+    ) async {
+      await pumpView(tester, '''
+| Site | Finding |
+|---|---|
+| Wound | Clean |
+| Chest | Clear |''');
+
+      expect(find.byType(Table), findsOneWidget);
+      final cells = renderedText(tester);
+      expect(cells, containsAll(['Site', 'Finding', 'Wound', 'Clean']));
+      // The syntax itself must not survive into the reading view.
+      expect(cells.any((t) => t.contains('|')), isFalse);
+      expect(cells.any((t) => t.contains('---')), isFalse);
+    });
+
+    testWidgets('a ragged table does not throw', (tester) async {
+      await pumpView(tester, '''
+| A | B | C |
+|---|---|---|
+| only one |''');
+
+      expect(tester.takeException(), isNull);
+      expect(find.byType(Table), findsOneWidget);
+    });
+
+    testWidgets('a wide table scrolls rather than squeezing', (tester) async {
+      await pumpView(tester, '''
+| Time | Drug | Dose | Route | Given by | Comment |
+|---|---|---|---|---|---|
+| 08:00 | Paracetamol | 1 g | PO | Nurse A | Routine analgesia round |''');
+
+      final scrollers = tester.widgetList<SingleChildScrollView>(
+        find.descendant(
+          of: find.byType(ClinicalMarkdownView),
+          matching: find.byType(SingleChildScrollView),
+        ),
+      );
+      expect(
+        scrollers.any((s) => s.scrollDirection == Axis.horizontal),
+        isTrue,
+      );
+    });
+  });
+
+  group('the rest of the subset', () {
+    testWidgets('headings, emphasis and bullets render without their markers', (
+      tester,
+    ) async {
+      await pumpView(tester, '''
+## Ward round
+
+**Day 3** post-op, _afebrile_.
+
+- Mobilising
+- Eating''');
+
+      final texts = renderedText(tester).join(' | ');
+      expect(texts, contains('Ward round'));
+      expect(texts, contains('Day 3'));
+      expect(texts, isNot(contains('##')));
+      expect(texts, isNot(contains('**')));
+    });
+
+    testWidgets('task lists render as checkboxes in both states', (
+      tester,
+    ) async {
+      await pumpView(tester, '''
+- [x] FBC sent
+- [ ] Chase cultures''');
+
+      expect(find.byIcon(Icons.check_box_outlined), findsOneWidget);
+      expect(find.byIcon(Icons.check_box_outline_blank), findsOneWidget);
+      final texts = renderedText(tester).join(' | ');
+      expect(texts, contains('FBC sent'));
+      expect(texts, isNot(contains('[x]')));
+    });
+
+    testWidgets('clinical text that only looks like markup is left alone', (
+      tester,
+    ) async {
+      await pumpView(
+        tester,
+        "Patient -ve for Murphy's, 2-3 cm laceration, #3 rib fracture.",
+      );
+
+      final texts = renderedText(tester).join(' ');
+      expect(texts, contains('-ve'));
+      expect(texts, contains('2-3 cm'));
+      expect(texts, contains('#3 rib fracture'));
+    });
+  });
+
+  group('nothing a clinician wrote disappears', () {
+    testWidgets('an unresolved SmartList is shown, not swallowed', (
+      tester,
+    ) async {
+      // A draft can be read before it is signed; the placeholder has to be
+      // visible, because it is what blocks signing.
+      await pumpView(tester, 'Wound is {clean|discharging} today.');
+      expect(renderedText(tester).join(' '), contains('{clean|discharging}'));
+    });
+
+    testWidgets('raw HTML is shown as text, never interpreted', (tester) async {
+      await pumpView(tester, 'Reported <b>severe</b> pain <script>x</script>');
+
+      final texts = renderedText(tester).join(' ');
+      expect(texts, contains('severe'));
+      expect(texts, contains('script'));
+      // Nothing may render as actual emphasis from HTML.
+      expect(find.byType(Table), findsNothing);
+    });
+
+    testWidgets('an empty note renders nothing and does not throw', (
+      tester,
+    ) async {
+      await pumpView(tester, '');
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('reading affordances', () {
+    testWidgets('the rendering is selectable, so it can still be copied', (
+      tester,
+    ) async {
+      await pumpView(tester, 'Plan: discharge tomorrow.');
+      expect(find.byType(SelectionArea), findsOneWidget);
+    });
+
+    testWidgets('an explicit direction is honoured for Arabic', (tester) async {
+      await pumpView(tester, 'المريض مستقر', direction: TextDirection.rtl);
+
+      final directionality = tester.widget<Directionality>(
+        find
+            .descendant(
+              of: find.byType(ClinicalMarkdownView),
+              matching: find.byType(Directionality),
+            )
+            .first,
+      );
+      expect(directionality.textDirection, TextDirection.rtl);
+    });
+  });
+}

@@ -92,14 +92,18 @@ void main() {
   }
 
   group('1. a signed note cannot be typed into', () {
-    testWidgets('the field is disabled and Sign is unavailable',
+    testWidgets('there is no field at all, and Sign is unavailable',
         (tester) async {
       await pump(tester, note(status: ClinicalNoteStatus.signed));
 
-      final field = tester.widget<TextField>(
-        find.byKey(const Key('composer-field-content')),
+      // Stronger than a disabled field: a signed note is read, not typed
+      // into, so it renders its narrative instead of holding an editor. That
+      // is also what lets a table read as a grid rather than as pipes.
+      expect(find.byKey(const Key('composer-field-content')), findsNothing);
+      expect(
+        find.byKey(const Key('composer-rendered-content')),
+        findsOneWidget,
       );
-      expect(field.enabled, isFalse);
 
       // Not merely disabled — absent. A signed note has nothing left to
       // sign, and the action in its place is the one that does apply.

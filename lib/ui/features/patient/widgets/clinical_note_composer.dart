@@ -11,6 +11,7 @@ import '../../../../data/services/smart_tools/smart_list_parser.dart';
 import '../controllers/clinical_note_composer_controller.dart';
 import 'smart_tools/smart_list_picker_sheet.dart';
 import 'smart_tools/smart_phrase_autocomplete_overlay.dart';
+import 'smart_tools/clinical_markdown_view.dart';
 import 'smart_tools/smart_text_editing_controller.dart';
 import 'smart_tools/smart_tools_action_bar.dart';
 
@@ -65,9 +66,7 @@ String _titleFor(String key) {
     RegExp(r'(?<=[a-z0-9])([A-Z])'),
     (m) => ' ${m[1]}',
   );
-  return spaced.isEmpty
-      ? key
-      : spaced[0].toUpperCase() + spaced.substring(1);
+  return spaced.isEmpty ? key : spaced[0].toUpperCase() + spaced.substring(1);
 }
 
 /// The text sections of [note], in the order its payload lists them.
@@ -82,7 +81,9 @@ List<ComposerSection> composerSectionsFor(ClinicalEntry note) {
         ComposerSection(
           key: entry.key,
           title: _titleFor(entry.key),
-          minLines: entry.key == 'title' || entry.key == 'chiefComplaint' ? 1 : 3,
+          minLines: entry.key == 'title' || entry.key == 'chiefComplaint'
+              ? 1
+              : 3,
         ),
   ];
 }
@@ -160,7 +161,9 @@ class ClinicalNoteComposer extends StatelessWidget {
                         SizedBox(
                           width: 220,
                           child: _SectionNav(
-                              controller: controller, sections: sections),
+                            controller: controller,
+                            sections: sections,
+                          ),
                         ),
                         const VerticalDivider(width: 1),
                         Expanded(
@@ -208,9 +211,7 @@ class _ComposerHeader extends StatelessWidget {
       return Container(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
         decoration: BoxDecoration(
-          border: Border(
-            bottom: BorderSide(color: theme.dividerColor),
-          ),
+          border: Border(bottom: BorderSide(color: theme.dividerColor)),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -220,8 +221,9 @@ class _ComposerHeader extends StatelessWidget {
                 Expanded(
                   child: Text(
                     note.entryTitle,
-                    style: theme.textTheme.titleMedium
-                        ?.copyWith(fontWeight: FontWeight.bold),
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
                 _StatusChip(controller: controller),
@@ -331,7 +333,7 @@ class _SectionNav extends StatelessWidget {
           final state = controller.sections[section.key];
           final needsAttention =
               controller.pendingNarrative.containsKey(section.key) ||
-                  (state?.isUnreviewedAiDraft ?? false);
+              (state?.isUnreviewedAiDraft ?? false);
           return ListTile(
             dense: true,
             title: Text(section.title),
@@ -339,8 +341,8 @@ class _SectionNav extends StatelessWidget {
             trailing: needsAttention
                 ? const Icon(LucideIcons.circleAlert, size: 16)
                 : (state?.narrative.trim().isNotEmpty ?? false)
-                    ? const Icon(LucideIcons.check, size: 16)
-                    : null,
+                ? const Icon(LucideIcons.check, size: 16)
+                : null,
           );
         });
       },
@@ -480,8 +482,10 @@ class _SectionEditorState extends State<_SectionEditor> {
   }
 
   Future<void> _jumpToNextSmartList() async {
-    final match =
-        SmartListParser.findNext(_text.text, _text.selection.baseOffset);
+    final match = SmartListParser.findNext(
+      _text.text,
+      _text.selection.baseOffset,
+    );
     if (match == null) return;
 
     _text.selection = TextSelection(
@@ -518,11 +522,14 @@ class _SectionEditorState extends State<_SectionEditor> {
       if (firstMatch != null) {
         final selStart = prefix.length + sep.length + firstMatch.start;
         final selEnd = prefix.length + sep.length + firstMatch.end;
-        _text.selection =
-            TextSelection(baseOffset: selStart, extentOffset: selEnd);
+        _text.selection = TextSelection(
+          baseOffset: selStart,
+          extentOffset: selEnd,
+        );
       } else {
         _text.selection = TextSelection.collapsed(
-            offset: prefix.length + sep.length + resolved.length);
+          offset: prefix.length + sep.length + resolved.length,
+        );
       }
     }
 
@@ -546,8 +553,9 @@ class _SectionEditorState extends State<_SectionEditor> {
     final prefix = _text.text.substring(0, cur);
     final suffix = _text.text.substring(cur);
     _text.text = prefix + resolved + suffix;
-    _text.selection =
-        TextSelection.collapsed(offset: prefix.length + resolved.length);
+    _text.selection = TextSelection.collapsed(
+      offset: prefix.length + resolved.length,
+    );
     widget.controller.onNarrativeTyped(widget.section.key, _text.text);
   }
 
@@ -567,8 +575,7 @@ class _SectionEditorState extends State<_SectionEditor> {
     final key = widget.section.key;
 
     return Obx(() {
-      final state =
-          widget.controller.sections[key] ?? const SectionNarrative();
+      final state = widget.controller.sections[key] ?? const SectionNarrative();
       final pending = widget.controller.pendingNarrative[key];
 
       return Padding(
@@ -581,8 +588,9 @@ class _SectionEditorState extends State<_SectionEditor> {
                 Expanded(
                   child: Text(
                     widget.section.title,
-                    style: theme.textTheme.titleSmall
-                        ?.copyWith(fontWeight: FontWeight.w600),
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
                 _OriginBadge(origin: state.origin),
@@ -633,20 +641,41 @@ class _SectionEditorState extends State<_SectionEditor> {
                     ),
                   );
                 },
-                child: TextField(
-                  key: Key('composer-field-$key'),
-                  controller: _text,
-                  focusNode: _focus,
-                  enabled: widget.controller.isEditable,
-                  minLines: widget.section.minLines,
-                  maxLines: null,
-                  decoration: InputDecoration(
-                    hintText: widget.section.hint,
-                    border: const OutlineInputBorder(),
-                  ),
-                  onChanged: (value) =>
-                      widget.controller.onNarrativeTyped(key, value),
-                ),
+                // A note that can no longer be edited is read, not typed
+                // into, and a disabled TextField can only show a table as a
+                // column of pipes. The editor keeps the field; the reader
+                // gets the rendering.
+                child: widget.controller.isEditable
+                    ? TextField(
+                        key: Key('composer-field-$key'),
+                        controller: _text,
+                        focusNode: _focus,
+                        minLines: widget.section.minLines,
+                        maxLines: null,
+                        decoration: InputDecoration(
+                          hintText: widget.section.hint,
+                          border: const OutlineInputBorder(),
+                        ),
+                        onChanged: (value) =>
+                            widget.controller.onNarrativeTyped(key, value),
+                      )
+                    : Container(
+                        key: Key('composer-rendered-$key'),
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          border: Border.all(color: theme.dividerColor),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: state.narrative.trim().isEmpty
+                            ? Text(
+                                widget.section.hint ?? '',
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              )
+                            : ClinicalMarkdownView(source: state.narrative),
+                      ),
               ),
             ),
             if (state.isUnreviewedAiDraft)
@@ -682,15 +711,12 @@ class _OriginBadge extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
-            switch (origin) {
-              NarrativeOrigin.ai => LucideIcons.sparkles,
-              NarrativeOrigin.dictated => LucideIcons.mic,
-              NarrativeOrigin.generated => LucideIcons.wand,
-              _ => LucideIcons.clock,
-            },
-            size: 13,
-          ),
+          Icon(switch (origin) {
+            NarrativeOrigin.ai => LucideIcons.sparkles,
+            NarrativeOrigin.dictated => LucideIcons.mic,
+            NarrativeOrigin.generated => LucideIcons.wand,
+            _ => LucideIcons.clock,
+          }, size: 13),
           const SizedBox(width: 4),
           // Text as well as an icon: §50, no meaning carried by shape alone.
           Text(origin.displayName, style: theme.textTheme.labelSmall),
@@ -803,15 +829,16 @@ class _Banner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colour =
-        tone == _BannerTone.danger ? theme.colorScheme.error : null;
+    final colour = tone == _BannerTone.danger ? theme.colorScheme.error : null;
     return Row(
       children: [
         Icon(icon, size: 14, color: colour),
         const SizedBox(width: 6),
         Expanded(
-          child: Text(text,
-              style: theme.textTheme.bodySmall?.copyWith(color: colour)),
+          child: Text(
+            text,
+            style: theme.textTheme.bodySmall?.copyWith(color: colour),
+          ),
         ),
       ],
     );
@@ -866,8 +893,9 @@ Future<String?> _askForReason(
             ),
             FilledButton(
               key: const Key('composer-reason-confirm'),
-              onPressed:
-                  text.isEmpty ? null : () => Navigator.of(ctx).pop(text),
+              onPressed: text.isEmpty
+                  ? null
+                  : () => Navigator.of(ctx).pop(text),
               child: Text(confirmLabel),
             ),
           ],
@@ -925,7 +953,8 @@ class _ComposerActions extends StatelessWidget {
     final reason = await _askForReason(
       context,
       title: 'Add an addendum',
-      body: 'The signed note is not changed. Your addendum is recorded '
+      body:
+          'The signed note is not changed. Your addendum is recorded '
           'beneath it, under your name.',
       confirmLabel: 'Add addendum',
       fieldLabel: 'Why are you adding to this note?',
@@ -938,7 +967,8 @@ class _ComposerActions extends StatelessWidget {
     final reason = await _askForReason(
       context,
       title: 'Mark entered in error?',
-      body: 'The note stays on the chart, struck through, with your reason. '
+      body:
+          'The note stays on the chart, struck through, with your reason. '
           'It is left out of clinical summaries. Nothing is deleted.',
       confirmLabel: 'Mark entered in error',
       fieldLabel: 'Why is this being withdrawn?',
@@ -952,7 +982,8 @@ class _ComposerActions extends StatelessWidget {
     final theme = Theme.of(context);
     return Obx(() {
       final blocked = controller.signingBlockedReason;
-      final busy = controller.status.value == ComposerStatus.saving ||
+      final busy =
+          controller.status.value == ComposerStatus.saving ||
           controller.status.value == ComposerStatus.signing;
 
       return Container(
@@ -969,8 +1000,9 @@ class _ComposerActions extends StatelessWidget {
                 child: Text(
                   controller.errorMessage.value!,
                   key: const Key('composer-error'),
-                  style: theme.textTheme.bodySmall
-                      ?.copyWith(color: theme.colorScheme.error),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.error,
+                  ),
                 ),
               ),
             Row(
