@@ -413,6 +413,12 @@ class _SectionEditorState extends State<_SectionEditor> {
   DotTriggerMatch? _currentDotTrigger;
   Worker? _sync;
 
+  /// Whether this section is showing the rendering instead of the editor.
+  ///
+  /// Per section rather than per note: a clinician checking how one table came
+  /// out should not lose their place in the section they were writing.
+  bool _previewing = false;
+
   @override
   void initState() {
     super.initState();
@@ -544,6 +550,108 @@ class _SectionEditorState extends State<_SectionEditor> {
     });
   }
 
+  /// The editor, its rendering, or both side by side.
+  ///
+  /// Markdown is styled as it is typed, so the preview is not there to reveal
+  /// what the text means — it is there for the things inline styling cannot
+  /// show: a table as a grid, a checkbox as a box. On a wide screen both fit,
+  /// and nobody has to toggle to check a table came out right.
+  Widget _editorOrPreview(
+    BuildContext context,
+    ThemeData theme,
+    String key,
+    SectionNarrative state,
+  ) {
+    if (!widget.controller.isEditable) {
+      return _rendered(theme, key, state);
+    }
+    if (_previewing) {
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          final wide = constraints.maxWidth >= _splitBreakpoint;
+          if (!wide) return _rendered(theme, key, state);
+
+          return IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: _field(key)),
+                const SizedBox(width: 12),
+                Expanded(child: _rendered(theme, key, state)),
+              ],
+            ),
+          );
+        },
+      );
+    }
+    return _field(key);
+  }
+
+  /// Below this the split view is two columns too narrow to write in, so the
+  /// preview replaces the editor rather than sitting beside it.
+  static const double _splitBreakpoint = 900;
+
+  Widget _field(String key) {
+    return TextField(
+      key: Key('composer-field-$key'),
+      controller: _text,
+      focusNode: _focus,
+      minLines: widget.section.minLines,
+      maxLines: null,
+      decoration: InputDecoration(
+        hintText: widget.section.hint,
+        border: const OutlineInputBorder(),
+      ),
+      onChanged: (value) => widget.controller.onNarrativeTyped(key, value),
+    );
+  }
+
+  Widget _rendered(ThemeData theme, String key, SectionNarrative state) {
+    return Container(
+      key: Key('composer-rendered-$key'),
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        border: Border.all(color: theme.dividerColor),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: state.narrative.trim().isEmpty
+          ? Text(
+              widget.section.hint ?? '',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            )
+          : ClinicalMarkdownView(source: state.narrative),
+    );
+  }
+
+  void _onFormat(SmartFormat format) {
+    if (!widget.controller.isEditable) return;
+
+    switch (format) {
+      case SmartFormat.bold:
+        _text.toggleBold();
+      case SmartFormat.italic:
+        _text.toggleItalic();
+      case SmartFormat.bulletList:
+        _text.toggleBulletList();
+      case SmartFormat.numberedList:
+        _text.toggleNumberedList();
+      case SmartFormat.heading:
+        _text.toggleHeading(2);
+      case SmartFormat.quote:
+        _text.toggleQuote();
+      case SmartFormat.table:
+        _text.insertTable();
+    }
+
+    widget.controller.onNarrativeTyped(widget.section.key, _text.text);
+    // The buttons are on a toolbar, so pressing one takes focus off the
+    // field. Giving it back is what makes formatting then typing work.
+    _focus.requestFocus();
+  }
+
   void _onInsertToken(String token) {
     final resolved = SmartLinkResolver.resolve(
       token,
@@ -610,12 +718,26 @@ class _SectionEditorState extends State<_SectionEditor> {
                   ),
                 ),
                 _OriginBadge(origin: state.origin),
+                if (widget.controller.isEditable)
+                  IconButton(
+                    key: Key('composer-preview-toggle-$key'),
+                    tooltip: _previewing
+                        ? 'Back to editing'
+                        : 'Preview how this will read',
+                    icon: Icon(
+                      _previewing ? LucideIcons.pencil : LucideIcons.eye,
+                      size: 15,
+                    ),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => setState(() => _previewing = !_previewing),
+                  ),
               ],
             ),
             if (widget.controller.isEditable) ...[
               const SizedBox(height: 6),
               SmartToolsActionBar(
                 sectionKey: key,
+                onFormat: _onFormat,
                 unresolvedCount: SmartListParser.findAll(_text.text).length,
                 availablePhrases: widget.controller.smartPhrases.isNotEmpty
                     ? widget.controller.smartPhrases
@@ -661,37 +783,7 @@ class _SectionEditorState extends State<_SectionEditor> {
                 // into, and a disabled TextField can only show a table as a
                 // column of pipes. The editor keeps the field; the reader
                 // gets the rendering.
-                child: widget.controller.isEditable
-                    ? TextField(
-                        key: Key('composer-field-$key'),
-                        controller: _text,
-                        focusNode: _focus,
-                        minLines: widget.section.minLines,
-                        maxLines: null,
-                        decoration: InputDecoration(
-                          hintText: widget.section.hint,
-                          border: const OutlineInputBorder(),
-                        ),
-                        onChanged: (value) =>
-                            widget.controller.onNarrativeTyped(key, value),
-                      )
-                    : Container(
-                        key: Key('composer-rendered-$key'),
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          border: Border.all(color: theme.dividerColor),
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: state.narrative.trim().isEmpty
-                            ? Text(
-                                widget.section.hint ?? '',
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  color: theme.colorScheme.onSurfaceVariant,
-                                ),
-                              )
-                            : ClinicalMarkdownView(source: state.narrative),
-                      ),
+                child: _editorOrPreview(context, theme, key, state),
               ),
             ),
             if (state.isUnreviewedAiDraft)

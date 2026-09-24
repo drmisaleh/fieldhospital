@@ -4,6 +4,17 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../../data/models/smart_tools/smart_phrase.dart';
 import 'smart_phrase_management_dialog.dart';
 
+/// A formatting action a clinician can press.
+enum SmartFormat {
+  bold,
+  italic,
+  bulletList,
+  numberedList,
+  heading,
+  quote,
+  table,
+}
+
 /// Compact quick-action toolbar displayed alongside or above the active section editor.
 ///
 /// Designed especially for tablets and mobile touchscreens in field hospitals
@@ -13,6 +24,12 @@ class SmartToolsActionBar extends StatelessWidget {
   final VoidCallback onJumpNextSmartList;
   final ValueChanged<SmartPhrase> onSelectPhrase;
   final ValueChanged<String> onInsertToken;
+
+  /// Applies a formatting action to the field this bar belongs to.
+  ///
+  /// A callback rather than the controller itself: the bar stays a dumb
+  /// widget, and the editor keeps deciding what a button means.
+  final void Function(SmartFormat format)? onFormat;
 
   final String? sectionKey;
   final List<SmartPhrase>? availablePhrases;
@@ -24,6 +41,7 @@ class SmartToolsActionBar extends StatelessWidget {
     required this.onJumpNextSmartList,
     required this.onSelectPhrase,
     required this.onInsertToken,
+    this.onFormat,
     this.sectionKey,
     this.availablePhrases,
     this.onManagePhrases,
@@ -45,6 +63,70 @@ class SmartToolsActionBar extends StatelessWidget {
         runSpacing: 4,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
+          // Formatting. Markdown is styled as it is typed, so these are a
+          // shortcut for the markers rather than a different way of writing:
+          // what a button does is exactly what typing the characters does.
+          if (onFormat != null) ...[
+            _FormatButton(
+              format: SmartFormat.bold,
+              icon: LucideIcons.bold,
+              tooltip: 'Bold (**)',
+              sectionKey: sectionKey,
+              onFormat: onFormat!,
+            ),
+            _FormatButton(
+              format: SmartFormat.italic,
+              icon: LucideIcons.italic,
+              tooltip: 'Italic (*)',
+              sectionKey: sectionKey,
+              onFormat: onFormat!,
+            ),
+            _FormatButton(
+              format: SmartFormat.bulletList,
+              icon: LucideIcons.list,
+              tooltip: 'Bulleted list',
+              sectionKey: sectionKey,
+              onFormat: onFormat!,
+            ),
+            _FormatButton(
+              format: SmartFormat.numberedList,
+              icon: LucideIcons.listOrdered,
+              tooltip: 'Numbered list',
+              sectionKey: sectionKey,
+              onFormat: onFormat!,
+            ),
+            _FormatButton(
+              format: SmartFormat.heading,
+              icon: LucideIcons.heading,
+              tooltip: 'Heading',
+              sectionKey: sectionKey,
+              onFormat: onFormat!,
+            ),
+            _FormatButton(
+              format: SmartFormat.quote,
+              icon: LucideIcons.quote,
+              tooltip: 'Quote',
+              sectionKey: sectionKey,
+              onFormat: onFormat!,
+            ),
+            _FormatButton(
+              format: SmartFormat.table,
+              icon: LucideIcons.table,
+              tooltip: 'Insert a table',
+              sectionKey: sectionKey,
+              onFormat: onFormat!,
+            ),
+            // A plain rule, not a VerticalDivider: the composer's layout tests
+            // read VerticalDivider as "there is a side list", and a separator
+            // in a toolbar should not answer that question.
+            Container(
+              width: 1,
+              height: 20,
+              margin: const EdgeInsets.symmetric(horizontal: 4),
+              color: theme.dividerColor,
+            ),
+          ],
+
           // Jump to next SmartList { } button (F2)
           OutlinedButton.icon(
             key: Key(
@@ -249,6 +331,42 @@ class SmartToolsActionBar extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// One formatting button, sized for a gloved finger on a tablet.
+class _FormatButton extends StatelessWidget {
+  final SmartFormat format;
+  final IconData icon;
+  final String tooltip;
+  final String? sectionKey;
+  final void Function(SmartFormat) onFormat;
+
+  const _FormatButton({
+    required this.format,
+    required this.icon,
+    required this.tooltip,
+    required this.sectionKey,
+    required this.onFormat,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return IconButton(
+      key: Key(
+        sectionKey != null
+            ? 'smart-tools-format-${format.name}-$sectionKey'
+            : 'smart-tools-format-${format.name}',
+      ),
+      tooltip: tooltip,
+      icon: Icon(icon, size: 15),
+      visualDensity: VisualDensity.compact,
+      padding: const EdgeInsets.all(6),
+      constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+      color: theme.colorScheme.onSurfaceVariant,
+      onPressed: () => onFormat(format),
     );
   }
 }

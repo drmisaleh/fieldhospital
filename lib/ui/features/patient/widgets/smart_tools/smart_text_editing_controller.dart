@@ -236,6 +236,207 @@ class SmartTextEditingController extends TextEditingController {
     }
   }
 
+  // ------------------------------------------------------- formatting
+
+  /// Bold the selection, or unbold it if it already is.
+  ///
+  /// A real toggle, not a wrapper: pressing the button twice must give back
+  /// what you started with, not `****text****`.
+  void toggleBold() => _toggleWrap('**');
+  void toggleItalic() => _toggleWrap('*');
+  void toggleCode() => _toggleWrap('`');
+
+  /// Bullet the touched lines, or unbullet them if every one is already a
+  /// bullet.
+  void toggleBulletList() => _togglePrefix(_anyListMarker, (_) => '- ');
+
+  /// Number the touched lines from 1, or unnumber them.
+  void toggleNumberedList() =>
+      _togglePrefix(_anyListMarker, (index) => '${index + 1}. ');
+
+  /// Make the touched lines a heading of [level], replacing any heading marker
+  /// already there — `insertPrefix` alone would turn `# Foo` into `## # Foo`.
+  void toggleHeading(int level) {
+    final marker = '${'#' * level.clamp(1, 6)} ';
+    _togglePrefix(_anyHeading, (_) => marker);
+  }
+
+  void toggleQuote() => _togglePrefix(_anyQuote, (_) => '> ');
+
+  /// Drops a two-column table skeleton in as its own block.
+  ///
+  /// Markdown reads a table as a grid only when it starts its own line, so
+  /// this cannot simply be spliced at the cursor.
+  void insertTable() =>
+      insertBlock('| Column | Column |\n|---|---|\n|  |  |\n|  |  |');
+
+  /// Inserts [block] on its own lines, surrounded by blank lines.
+  void insertBlock(String block) {
+    final cursor = selection.baseOffset < 0 ? text.length : selection.start;
+    var prefix = text.substring(0, cursor);
+    var suffix = text.substring(selection.isValid ? selection.end : cursor);
+
+    if (prefix.isNotEmpty && !prefix.endsWith('\n\n')) {
+      prefix += prefix.endsWith('\n') ? '\n' : '\n\n';
+    }
+    if (suffix.isNotEmpty && !suffix.startsWith('\n')) {
+      suffix = '\n\n$suffix';
+    }
+
+    _apply(
+      prefix + block + suffix,
+      TextSelection.collapsed(offset: prefix.length + block.length),
+    );
+  }
+
+  /// Any list marker, bulleted or numbered. One pattern for both, so asking
+  /// for numbers on a bulleted line replaces the dash instead of giving
+  /// `1. - item`.
+  static final RegExp _anyListMarker = RegExp(
+    r'^(\s*)(?:[-*+]|\d{1,9}[.)])[ \t]+',
+  );
+  static final RegExp _anyHeading = RegExp(r'^(\s*)#{1,6}[ \t]+');
+  static final RegExp _anyQuote = RegExp(r'^(\s*)>[ \t]*');
+
+  /// Whether [selected] is itself wrapped in [marker].
+  ///
+  /// A single `*` must not match `**bold**`, or italicising a bold run would
+  /// quietly demote it to italic.
+  bool _wrappedIn(String selected, String marker) {
+    if (selected.length < marker.length * 2) return false;
+    if (!selected.startsWith(marker) || !selected.endsWith(marker)) {
+      return false;
+    }
+    if (marker == '*' && selected.startsWith('**')) return false;
+    return true;
+  }
+
+  void _toggleWrap(String marker) {
+    final sel = selection;
+    if (!sel.isValid || sel.isCollapsed) return;
+
+    final start = sel.start;
+    final end = sel.end;
+    final selected = text.substring(start, end);
+
+    // Markers inside the selection: strip them.
+    if (_wrappedIn(selected, marker)) {
+      final inner = selected.substring(
+        marker.length,
+        selected.length - marker.length,
+      );
+      _apply(
+        text.replaceRange(start, end, inner),
+        TextSelection(baseOffset: start, extentOffset: start + inner.length),
+      );
+      return;
+    }
+
+    // Markers just outside it — what you get by double-clicking a bold word,
+    // which selects the word and not the asterisks around it.
+    final before = start - marker.length;
+    final after = end + marker.length;
+    if (before >= 0 &&
+        after <= text.length &&
+        text.substring(before, start) == marker &&
+        text.substring(end, after) == marker &&
+        !(marker == '*' &&
+            before - 1 >= 0 &&
+            text.substring(before - 1, start) == '**')) {
+      _apply(
+        text.replaceRange(before, after, selected),
+        TextSelection(
+          baseOffset: before,
+          extentOffset: before + selected.length,
+        ),
+      );
+      return;
+    }
+
+    final wrapped = '$marker$selected$marker';
+    _apply(
+      text.replaceRange(start, end, wrapped),
+      TextSelection(
+        baseOffset: start + marker.length,
+        extentOffset: end + marker.length,
+      ),
+    );
+  }
+
+  /// Adds [prefixFor] to every line the selection touches, or removes the
+  /// existing one when all of them already have it.
+  void _togglePrefix(RegExp existing, String Function(int index) prefixFor) {
+    final sel = selection;
+    final caret = sel.isValid ? sel : const TextSelection.collapsed(offset: 0);
+
+    final from = _lineStart(caret.start);
+    final to = _lineEnd(caret.end);
+    final block = text.substring(from, to);
+    final lines = block.split('\n');
+
+    // Blank lines are ignored when deciding, or one trailing newline would
+    // make a fully bulleted block look partly bulleted and never toggle off.
+    // Applied means the line already carries the exact prefix asked for, not
+    // merely one from the same family: asking for a level-2 heading on a
+    // level-1 line should change the level, not strip the heading.
+    var probe = 0;
+    var allPrefixed = meaningfulCount(lines) > 0;
+    for (final line in lines) {
+      if (line.trim().isEmpty) continue;
+      if (!line.startsWith(prefixFor(probe))) {
+        allPrefixed = false;
+        break;
+      }
+      probe++;
+    }
+
+    final rebuilt = <String>[];
+    var index = 0;
+    for (final line in lines) {
+      if (line.trim().isEmpty) {
+        rebuilt.add(line);
+        continue;
+      }
+      final bare = line.replaceFirst(existing, '');
+      rebuilt.add(allPrefixed ? bare : '${prefixFor(index)}$bare');
+      index++;
+    }
+
+    final replacement = rebuilt.join('\n');
+    _apply(
+      text.replaceRange(from, to, replacement),
+      TextSelection(baseOffset: from, extentOffset: from + replacement.length),
+    );
+  }
+
+  static int meaningfulCount(List<String> lines) =>
+      lines.where((l) => l.trim().isNotEmpty).length;
+
+  int _lineStart(int offset) {
+    final safe = offset.clamp(0, text.length);
+    final newline = text.lastIndexOf('\n', safe > 0 ? safe - 1 : 0);
+    return newline < 0 ? 0 : newline + 1;
+  }
+
+  int _lineEnd(int offset) {
+    final safe = offset.clamp(0, text.length);
+    final newline = text.indexOf('\n', safe);
+    return newline < 0 ? text.length : newline;
+  }
+
+  /// Writes [next] and puts the selection where [after] says.
+  ///
+  /// Assigning `text` resets the selection, so the two always move together;
+  /// doing them separately is how a caret ends up at the start of the note
+  /// after every button press.
+  void _apply(String next, TextSelection after) {
+    value = value.copyWith(
+      text: next,
+      selection: after,
+      composing: TextRange.empty,
+    );
+  }
+
   /// Replaces the currently selected SmartList placeholder with [chosenOption].
   void replaceSmartList(SmartListMatch match, String chosenOption) {
     final newText = SmartListParser.replaceMatch(text, match, chosenOption);

@@ -200,6 +200,110 @@ void main() {
     });
   });
 
+  group('1c. formatting and preview', () {
+    testWidgets('the formatting buttons are offered on an editable note', (
+      tester,
+    ) async {
+      await pump(tester, note());
+
+      for (final name in [
+        'bold',
+        'italic',
+        'bulletList',
+        'numberedList',
+        'heading',
+        'quote',
+        'table',
+      ]) {
+        expect(
+          find.byKey(Key('smart-tools-format-$name-content')),
+          findsOneWidget,
+          reason: '$name should be offered',
+        );
+      }
+    });
+
+    testWidgets('bold wraps the selection and keeps the text in the field', (
+      tester,
+    ) async {
+      final c = await pump(tester, note());
+
+      await tester.enterText(
+        find.byKey(const Key('composer-field-content')),
+        'Patient is stable',
+      );
+      await tester.pump();
+
+      final field = tester.widget<TextField>(
+        find.byKey(const Key('composer-field-content')),
+      );
+      field.controller!.selection = const TextSelection(
+        baseOffset: 11,
+        extentOffset: 17,
+      );
+
+      await tester.tap(
+        find.byKey(const Key('smart-tools-format-bold-content')),
+      );
+      await tester.pump();
+
+      expect(field.controller!.text, 'Patient is **stable**');
+      // The controller is the record of truth, so the section must have it.
+      expect(c.sections['content']?.narrative, 'Patient is **stable**');
+    });
+
+    testWidgets('a signed note offers no formatting buttons', (tester) async {
+      await pump(tester, note(status: ClinicalNoteStatus.signed));
+      expect(
+        find.byKey(const Key('smart-tools-format-bold-content')),
+        findsNothing,
+      );
+    });
+
+    testWidgets('preview swaps the editor for the rendering and back', (
+      tester,
+    ) async {
+      await pump(tester, note(), size: const Size(500, 900));
+
+      expect(find.byKey(const Key('composer-field-content')), findsOneWidget);
+      expect(find.byKey(const Key('composer-rendered-content')), findsNothing);
+
+      await tester.tap(
+        find.byKey(const Key('composer-preview-toggle-content')),
+      );
+      await tester.pump();
+
+      // Narrow: the preview replaces the editor rather than squeezing beside it.
+      expect(
+        find.byKey(const Key('composer-rendered-content')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('composer-field-content')), findsNothing);
+
+      await tester.tap(
+        find.byKey(const Key('composer-preview-toggle-content')),
+      );
+      await tester.pump();
+      expect(find.byKey(const Key('composer-field-content')), findsOneWidget);
+    });
+
+    testWidgets('a wide screen shows both at once', (tester) async {
+      await pump(tester, note(), size: const Size(1400, 900));
+
+      await tester.tap(
+        find.byKey(const Key('composer-preview-toggle-content')),
+      );
+      await tester.pump();
+
+      expect(find.byKey(const Key('composer-field-content')), findsOneWidget);
+      expect(
+        find.byKey(const Key('composer-rendered-content')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
+  });
+
   group('2. typing, status and saving', () {
     testWidgets('typing shows unsaved, saving shows saved', (tester) async {
       final c = await pump(tester, note());
