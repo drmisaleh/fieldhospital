@@ -4,8 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../../data/models/clinical_authorship.dart';
 import '../../../../data/models/clinical_entry.dart';
 import '../../auth/controllers/auth_controller.dart';
+import '../../common/widgets/app_toast.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/mci_intake.dart';
 import '../../../../data/models/patient.dart';
@@ -68,7 +70,9 @@ class _MciEncounterResuscitationTabState
   }
 
   void _initTriageStream() {
-    final db = Get.isRegistered<DatabaseService>() ? Get.find<DatabaseService>() : null;
+    final db = Get.isRegistered<DatabaseService>()
+        ? Get.find<DatabaseService>()
+        : null;
     _triageEventsStream = db != null
         ? db.getTriageEventsStream(widget.encounter.id)
         : const Stream.empty();
@@ -120,8 +124,10 @@ class _MciEncounterResuscitationTabState
   void _openMergeDialog() {
     final effectivePatient = Get.isRegistered<PatientController>()
         ? (Get.find<PatientController>().patientsById[widget.patient.id] ??
-            Get.find<PatientController>().patientsById[widget.encounter.patientId] ??
-            widget.patient)
+              Get.find<PatientController>().patientsById[widget
+                  .encounter
+                  .patientId] ??
+              widget.patient)
         : widget.patient;
     showMergeMciPatientDialog(context, effectivePatient);
   }
@@ -184,14 +190,17 @@ class _MciEncounterResuscitationTabState
       if (referral != null && referral.contains('[Injuries:')) {
         await Get.find<PatientController>().updateEncounter(
           widget.encounter.copyWith(
-            referralSource: AnatomicalInjury.stripLegacyInjuries(referral) ?? '',
+            referralSource:
+                AnatomicalInjury.stripLegacyInjuries(referral) ?? '',
           ),
         );
       }
 
       if (Get.isRegistered<DatabaseService>()) {
-        await Get.find<DatabaseService>()
-            .setEncounterAnatomicalInjuries(widget.encounter.id, updated);
+        await Get.find<DatabaseService>().setEncounterAnatomicalInjuries(
+          widget.encounter.id,
+          updated,
+        );
       }
     }
   }
@@ -241,8 +250,10 @@ class _MciEncounterResuscitationTabState
     if (updated != null && mounted) {
       setState(() => _injuries = updated);
       if (Get.isRegistered<DatabaseService>()) {
-        await Get.find<DatabaseService>()
-            .setEncounterAnatomicalInjuries(widget.encounter.id, updated);
+        await Get.find<DatabaseService>().setEncounterAnatomicalInjuries(
+          widget.encounter.id,
+          updated,
+        );
       }
     }
   }
@@ -377,7 +388,9 @@ class _MciEncounterResuscitationTabState
             onPressed: () async {
               final sys = sysCtrl.text.trim();
               final dia = diaCtrl.text.trim();
-              final bp = (sys.isNotEmpty && dia.isNotEmpty) ? '$sys/$dia' : null;
+              final bp = (sys.isNotEmpty && dia.isNotEmpty)
+                  ? '$sys/$dia'
+                  : null;
               final hr = int.tryParse(hrCtrl.text.trim());
               final rr = int.tryParse(rrCtrl.text.trim());
               final spo2 = int.tryParse(spo2Ctrl.text.trim());
@@ -409,6 +422,17 @@ class _MciEncounterResuscitationTabState
   Future<void> _saveTraumaNote() async {
     final noteText = _noteCtrl.text.trim();
     if (noteText.isEmpty) return;
+
+    // The person typing, not whoever opened the encounter: in a resuscitation
+    // several people work one patient, and the note is the account of the one
+    // who wrote it. Refused rather than attributed to "Trauma Clinician",
+    // which named nobody who could be asked about it afterwards.
+    final author = ClinicalAuthor.of(Get.find<AuthController>().user.value);
+    if (author == null) {
+      AppToast.error('Cannot save this note', ClinicalAuthor.refusalMessage);
+      return;
+    }
+
     setState(() => _isSavingNote = true);
     try {
       final patientCtrl = Get.find<PatientController>();
@@ -417,11 +441,9 @@ class _MciEncounterResuscitationTabState
         encounterId: widget.encounter.id,
         patientId: widget.patient.id,
         type: ClinicalEntryType.genericNote,
-        // createdBy may hold a name rather than an id, so it cannot stand in
-        // for the author either.
-        authorId: Get.find<AuthController>().user.value?.uid ?? '',
-        authorName: 'Trauma Clinician',
-        authorRole: 'Clinician',
+        authorId: author.id,
+        authorName: author.name,
+        authorRole: author.role,
         createdAt: DateTime.now(),
         genericNote: GenericNoteData(
           title: 'Trauma Resuscitation Note',
@@ -446,7 +468,8 @@ class _MciEncounterResuscitationTabState
     // Vitals from PatientScope or reactive list
     List<VitalEntry> vitalsList;
     try {
-      vitalsList = PatientScope.maybeOf(context)?.selectedEncounterVitals ??
+      vitalsList =
+          PatientScope.maybeOf(context)?.selectedEncounterVitals ??
           (Get.isRegistered<PatientController>()
               ? Get.find<PatientController>().selectedEncounterVitals
               : const <VitalEntry>[]);
@@ -486,7 +509,10 @@ class _MciEncounterResuscitationTabState
                   children: [
                     // Large Tag Box
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 10,
+                      ),
                       decoration: BoxDecoration(
                         color: triageColor,
                         borderRadius: BorderRadius.circular(8),
@@ -504,7 +530,9 @@ class _MciEncounterResuscitationTabState
                             ),
                           ),
                           Text(
-                            widget.encounter.triageLevel?.displayName.toUpperCase() ?? 'TRIAGE',
+                            widget.encounter.triageLevel?.displayName
+                                    .toUpperCase() ??
+                                'TRIAGE',
                             style: TextStyle(
                               color: triageTextColor.withValues(alpha: 0.9),
                               fontSize: 10,
@@ -537,11 +565,16 @@ class _MciEncounterResuscitationTabState
                               if (widget.patient.isUnidentified) ...[
                                 const SizedBox(width: 8),
                                 Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 2,
+                                  ),
                                   decoration: BoxDecoration(
                                     color: Colors.amber.withValues(alpha: 0.2),
                                     borderRadius: BorderRadius.circular(4),
-                                    border: Border.all(color: Colors.amber.shade700),
+                                    border: Border.all(
+                                      color: Colors.amber.shade700,
+                                    ),
                                   ),
                                   child: Text(
                                     'UNIDENTIFIED',
@@ -559,7 +592,9 @@ class _MciEncounterResuscitationTabState
                           Text(
                             '${widget.patient.gender.displayName} • ${widget.patient.ageString} • Arrival: ${widget.encounter.timestamp.toString().substring(11, 16)}',
                             style: theme.textTheme.bodySmall?.copyWith(
-                              color: isDark ? Colors.grey.shade400 : Colors.grey.shade600,
+                              color: isDark
+                                  ? Colors.grey.shade400
+                                  : Colors.grey.shade600,
                             ),
                           ),
                           // Live Retriage Progression indicator (if retriaged)
@@ -567,9 +602,11 @@ class _MciEncounterResuscitationTabState
                             stream: _triageEventsStream,
                             builder: (context, snap) {
                               final events = snap.data ?? [];
-                              if (events.length <= 1) return const SizedBox.shrink();
+                              if (events.length <= 1)
+                                return const SizedBox.shrink();
                               final latest = events.first;
-                              if (latest.previousLevel == null) return const SizedBox.shrink();
+                              if (latest.previousLevel == null)
+                                return const SizedBox.shrink();
 
                               return Padding(
                                 padding: const EdgeInsets.only(top: 4),
@@ -585,7 +622,11 @@ class _MciEncounterResuscitationTabState
                                   child: Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      Icon(LucideIcons.history, size: 12, color: latest.level.color),
+                                      Icon(
+                                        LucideIcons.history,
+                                        size: 12,
+                                        color: latest.level.color,
+                                      ),
                                       const SizedBox(width: 4),
                                       Text(
                                         'Progression: ${latest.previousLevel!.shortName} → ${latest.level.shortName}',
@@ -595,7 +636,8 @@ class _MciEncounterResuscitationTabState
                                           color: latest.level.color,
                                         ),
                                       ),
-                                      if (latest.reason != null && latest.reason!.isNotEmpty) ...[
+                                      if (latest.reason != null &&
+                                          latest.reason!.isNotEmpty) ...[
                                         const SizedBox(width: 4),
                                         Flexible(
                                           child: Text(
@@ -603,7 +645,9 @@ class _MciEncounterResuscitationTabState
                                             style: TextStyle(
                                               fontSize: 10,
                                               fontStyle: FontStyle.italic,
-                                              color: isDark ? Colors.grey.shade400 : Colors.grey.shade600,
+                                              color: isDark
+                                                  ? Colors.grey.shade400
+                                                  : Colors.grey.shade600,
                                             ),
                                             overflow: TextOverflow.ellipsis,
                                           ),
@@ -628,11 +672,18 @@ class _MciEncounterResuscitationTabState
                           icon: const Icon(LucideIcons.history, size: 14),
                           label: const Text('Triage Audit'),
                           style: OutlinedButton.styleFrom(
-                            foregroundColor: isDark ? Colors.grey.shade200 : Colors.grey.shade800,
+                            foregroundColor: isDark
+                                ? Colors.grey.shade200
+                                : Colors.grey.shade800,
                             side: BorderSide(
-                              color: isDark ? const Color(0xFF475569) : const Color(0xFFCBD5E1),
+                              color: isDark
+                                  ? const Color(0xFF475569)
+                                  : const Color(0xFFCBD5E1),
                             ),
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 8,
+                            ),
                           ),
                           onPressed: () => showTriageAuditHistorySheet(
                             context,
@@ -648,18 +699,27 @@ class _MciEncounterResuscitationTabState
                           style: OutlinedButton.styleFrom(
                             foregroundColor: triageColor,
                             side: BorderSide(color: triageColor),
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
                           ),
                           onPressed: _openRetriageDialog,
                         ),
                         Builder(
                           builder: (context) {
-                            final effectivePatient = Get.isRegistered<PatientController>()
-                                ? (Get.find<PatientController>().patientsById[widget.patient.id] ??
-                                    Get.find<PatientController>().patientsById[widget.encounter.patientId] ??
-                                    widget.patient)
+                            final effectivePatient =
+                                Get.isRegistered<PatientController>()
+                                ? (Get.find<PatientController>()
+                                          .patientsById[widget.patient.id] ??
+                                      Get.find<PatientController>()
+                                          .patientsById[widget
+                                          .encounter
+                                          .patientId] ??
+                                      widget.patient)
                                 : widget.patient;
-                            final canMerge = effectivePatient.isUnidentified &&
+                            final canMerge =
+                                effectivePatient.isUnidentified &&
                                 !effectivePatient.isMerged &&
                                 effectivePatient.mergedIntoId == null &&
                                 effectivePatient.identifiedAt == null;
@@ -672,7 +732,10 @@ class _MciEncounterResuscitationTabState
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: const Color(0xFF2563EB),
                                 foregroundColor: Colors.white,
-                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 8,
+                                ),
                               ),
                               onPressed: _openMergeDialog,
                             );
@@ -735,18 +798,26 @@ class _MciEncounterResuscitationTabState
                       color: const Color(0xFFDC2626).withValues(alpha: 0.1),
                       borderRadius: BorderRadius.circular(6),
                     ),
-                    child: const Icon(LucideIcons.heartPulse, color: Color(0xFFDC2626), size: 18),
+                    child: const Icon(
+                      LucideIcons.heartPulse,
+                      color: Color(0xFFDC2626),
+                      size: 18,
+                    ),
                   ),
                   const SizedBox(width: 8),
                   Text(
                     'Rapid Vitals',
-                    style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                   if (v != null) ...[
                     const SizedBox(width: 8),
                     Text(
                       '(${v.timestamp.toString().substring(11, 16)})',
-                      style: theme.textTheme.bodySmall?.copyWith(color: Colors.grey),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: Colors.grey,
+                      ),
                     ),
                   ],
                 ],
@@ -757,7 +828,10 @@ class _MciEncounterResuscitationTabState
                 style: ElevatedButton.styleFrom(
                   backgroundColor: const Color(0xFFDC2626),
                   foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
                 ),
                 onPressed: _recordQuickVitals,
               ),
@@ -778,13 +852,16 @@ class _MciEncounterResuscitationTabState
                   'HEART RATE',
                   v?.heartRate != null ? '${v!.heartRate}' : '--',
                   'bpm',
-                  isCritical: (v?.heartRate ?? 75) > 115 || (v?.heartRate ?? 75) < 50,
+                  isCritical:
+                      (v?.heartRate ?? 75) > 115 || (v?.heartRate ?? 75) < 50,
                 ),
                 _vitalTile(
                   'RESP RATE',
                   v?.respiratoryRate != null ? '${v!.respiratoryRate}' : '--',
                   '/min',
-                  isCritical: (v?.respiratoryRate ?? 18) > 26 || (v?.respiratoryRate ?? 18) < 10,
+                  isCritical:
+                      (v?.respiratoryRate ?? 18) > 26 ||
+                      (v?.respiratoryRate ?? 18) < 10,
                 ),
                 _vitalTile(
                   'SPO2',
@@ -794,28 +871,36 @@ class _MciEncounterResuscitationTabState
                 ),
                 _vitalTile(
                   'TEMP',
-                  v?.temperature != null ? '${v!.temperature!.toStringAsFixed(1)}°C' : '--',
+                  v?.temperature != null
+                      ? '${v!.temperature!.toStringAsFixed(1)}°C'
+                      : '--',
                   '°C',
-                  isCritical: (v?.temperature ?? 37.0) < 35.0 || (v?.temperature ?? 37.0) > 38.5,
+                  isCritical:
+                      (v?.temperature ?? 37.0) < 35.0 ||
+                      (v?.temperature ?? 37.0) > 38.5,
                 ),
               ];
 
               if (isWide) {
                 return Row(
                   children: items
-                      .map((widget) => Expanded(
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 4),
-                              child: widget,
-                            ),
-                          ))
+                      .map(
+                        (widget) => Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 4),
+                            child: widget,
+                          ),
+                        ),
+                      )
                       .toList(),
                 );
               } else {
                 return Wrap(
                   spacing: 8,
                   runSpacing: 8,
-                  children: items.map((w) => SizedBox(width: 100, child: w)).toList(),
+                  children: items
+                      .map((w) => SizedBox(width: 100, child: w))
+                      .toList(),
                 );
               }
             },
@@ -825,7 +910,12 @@ class _MciEncounterResuscitationTabState
     );
   }
 
-  Widget _vitalTile(String label, String value, String unit, {bool isCritical = false}) {
+  Widget _vitalTile(
+    String label,
+    String value,
+    String unit, {
+    bool isCritical = false,
+  }) {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
@@ -845,7 +935,9 @@ class _MciEncounterResuscitationTabState
             style: TextStyle(
               fontSize: 11,
               fontWeight: FontWeight.w700,
-              color: isCritical ? const Color(0xFFDC2626) : const Color(0xFF64748B),
+              color: isCritical
+                  ? const Color(0xFFDC2626)
+                  : const Color(0xFF64748B),
             ),
           ),
           const SizedBox(height: 4),
@@ -883,12 +975,18 @@ class _MciEncounterResuscitationTabState
                   color: const Color(0xFFD97706).withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(6),
                 ),
-                child: const Icon(LucideIcons.shieldCheck, color: Color(0xFFD97706), size: 18),
+                child: const Icon(
+                  LucideIcons.shieldCheck,
+                  color: Color(0xFFD97706),
+                  size: 18,
+                ),
               ),
               const SizedBox(width: 8),
               Text(
                 'Primary Survey (MARCHE / ATLS)',
-                style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.bold,
+                ),
               ),
             ],
           ),
@@ -918,7 +1016,12 @@ class _MciEncounterResuscitationTabState
               _surveyPill(
                 'C: Circulation',
                 _circulationStatus,
-                ['Pulse Palpable', 'Weak/Thready', '2x Large Bore IV', 'IO Access'],
+                [
+                  'Pulse Palpable',
+                  'Weak/Thready',
+                  '2x Large Bore IV',
+                  'IO Access',
+                ],
                 (val) => setState(() => _circulationStatus = val),
               ),
               _surveyPill(
@@ -961,10 +1064,16 @@ class _MciEncounterResuscitationTabState
               isExpanded: true,
               value: selected,
               items: options
-                  .map((opt) => DropdownMenuItem(
-                        value: opt,
-                        child: Text(opt, style: const TextStyle(fontSize: 12), overflow: TextOverflow.ellipsis),
-                      ))
+                  .map(
+                    (opt) => DropdownMenuItem(
+                      value: opt,
+                      child: Text(
+                        opt,
+                        style: const TextStyle(fontSize: 12),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  )
                   .toList(),
               onChanged: (val) {
                 if (val != null) onSelected(val);
@@ -1000,12 +1109,18 @@ class _MciEncounterResuscitationTabState
                       color: const Color(0xFFDC2626).withValues(alpha: 0.1),
                       borderRadius: BorderRadius.circular(6),
                     ),
-                    child: const Icon(LucideIcons.activity, color: Color(0xFFDC2626), size: 18),
+                    child: const Icon(
+                      LucideIcons.activity,
+                      color: Color(0xFFDC2626),
+                      size: 18,
+                    ),
                   ),
                   const SizedBox(width: 8),
                   Text(
                     'Documented Injuries (${_injuries.length})',
-                    style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ],
               ),
@@ -1038,12 +1153,21 @@ class _MciEncounterResuscitationTabState
               runSpacing: 8,
               children: _injuries.map((inj) {
                 return Chip(
-                  avatar: const Icon(LucideIcons.alertTriangle, size: 14, color: Color(0xFFDC2626)),
+                  avatar: const Icon(
+                    LucideIcons.alertTriangle,
+                    size: 14,
+                    color: Color(0xFFDC2626),
+                  ),
                   label: Text(
                     '${inj.bodyRegion}${inj.isPosterior ? " (Back)" : ""}: ${inj.finding}',
-                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
-                  backgroundColor: const Color(0xFFDC2626).withValues(alpha: 0.08),
+                  backgroundColor: const Color(
+                    0xFFDC2626,
+                  ).withValues(alpha: 0.08),
                   side: const BorderSide(color: Color(0xFFDC2626), width: 0.8),
                 );
               }).toList(),
@@ -1074,12 +1198,18 @@ class _MciEncounterResuscitationTabState
                   color: const Color(0xFF2563EB).withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(6),
                 ),
-                child: const Icon(LucideIcons.fileText, color: Color(0xFF2563EB), size: 18),
+                child: const Icon(
+                  LucideIcons.fileText,
+                  color: Color(0xFF2563EB),
+                  size: 18,
+                ),
               ),
               const SizedBox(width: 8),
               Text(
                 'Trauma Clinical Log & Progress Notes',
-                style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.bold,
+                ),
               ),
             ],
           ),
@@ -1092,7 +1222,8 @@ class _MciEncounterResuscitationTabState
                   controller: _noteCtrl,
                   maxLines: 2,
                   decoration: const InputDecoration(
-                    hintText: 'Add quick trauma entry (e.g., "Left chest tube placed, 400ml dark blood drained...")',
+                    hintText:
+                        'Add quick trauma entry (e.g., "Left chest tube placed, 400ml dark blood drained...")',
                     border: OutlineInputBorder(),
                     isDense: true,
                   ),
@@ -1103,13 +1234,19 @@ class _MciEncounterResuscitationTabState
                 style: ElevatedButton.styleFrom(
                   backgroundColor: const Color(0xFF2563EB),
                   foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 16,
+                  ),
                 ),
                 icon: _isSavingNote
                     ? const SizedBox(
                         width: 14,
                         height: 14,
-                        child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                        child: CircularProgressIndicator(
+                          color: Colors.white,
+                          strokeWidth: 2,
+                        ),
                       )
                     : const Icon(LucideIcons.send, size: 16),
                 label: const Text('Add Entry'),
