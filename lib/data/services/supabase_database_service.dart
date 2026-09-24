@@ -640,6 +640,19 @@ class SupabaseDatabaseService implements DatabaseService {
         });
   }
 
+  @override
+  Stream<List<ClinicalEntry>> getClinicalEntriesForPatientStream(String patientId) {
+    return _db
+        .from('clinical_entries')
+        .stream(primaryKey: ['id'])
+        .eq('patient_id', patientId)
+        .map((rows) {
+          final list = rows.map(_clinicalEntryFromRow).toList();
+          list.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+          return list;
+        });
+  }
+
   /// Refuses a note that names nobody.
   ///
   /// Authoring screens used to invent an author when nobody was signed in, so

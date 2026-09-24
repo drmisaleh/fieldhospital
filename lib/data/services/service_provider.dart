@@ -431,6 +431,10 @@ class DelegatingDatabaseService implements DatabaseService {
       _sp.db.getClinicalEntriesStream(encounterId);
 
   @override
+  Stream<List<ClinicalEntry>> getClinicalEntriesForPatientStream(String patientId) =>
+      _sp.db.getClinicalEntriesForPatientStream(patientId);
+
+  @override
   Future<String> addClinicalEntry(ClinicalEntry entry) =>
       _sp.db.addClinicalEntry(entry);
 

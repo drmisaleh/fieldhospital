@@ -10,6 +10,7 @@ import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_contr
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/diagnosis_form_dialog.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../smart_tools/smart_text_editing_controller.dart';
+import '../smart_tools/clinical_copy_forward_dialog.dart';
 
 /// OPD SOAP Note Section: Single-page linear documentation capturing
 /// Subjective, Objective, Assessment, and Plan for outpatient visits.
@@ -99,7 +100,7 @@ ${p.isNotEmpty ? p : 'Not recorded'}
         id: '',
         patientId: widget.patient.id,
         encounterId: widget.encounter.id,
-        type: ClinicalEntryType.genericNote,
+        type: ClinicalEntryType.clinicalProgress,
         authorId: authCtrl.user.value?.uid ?? '',
         authorName: authCtrl.user.value?.name ?? '',
         authorRole:
@@ -107,6 +108,13 @@ ${p.isNotEmpty ? p : 'Not recorded'}
             authCtrl.user.value?.role ??
             'Clinician',
         createdAt: DateTime.now(),
+        clinicalProgress: ClinicalProgressNoteData(
+          subjective: s,
+          objective: o,
+          assessment: a,
+          plan: p,
+          patientCondition: 'Stable',
+        ),
         genericNote: GenericNoteData(
           title: s.isNotEmpty ? 'OPD SOAP: $s' : 'OPD Consultation Note',
           content: fullNote,
@@ -177,28 +185,76 @@ ${p.isNotEmpty ? p : 'Not recorded'}
                   ],
                 ),
                 if (widget.canEdit)
-                  ElevatedButton.icon(
-                    onPressed: _isSaving ? null : _saveSoapNote,
-                    icon: _isSaving
-                        ? const SizedBox(
-                            width: 14,
-                            height: 14,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
-                            ),
-                          )
-                        : const Icon(LucideIcons.save, size: 14),
-                    label: const Text('Save Note'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF2563EB),
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      OutlinedButton.icon(
+                        icon: const Icon(LucideIcons.copy, size: 14),
+                        label: const Text('Import Context'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: const Color(0xFF2563EB),
+                          side: const BorderSide(color: Color(0xFF2563EB)),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 8,
+                          ),
+                          textStyle: const TextStyle(fontSize: 12),
+                        ),
+                        onPressed: () async {
+                          final draft = await ClinicalCopyForwardDialog.show(
+                            context: context,
+                            patient: widget.patient,
+                            currentEncounterId: widget.encounter.id,
+                          );
+                          if (draft != null) {
+                            final p = draft.draft.payload;
+                            if (p['subjective'] != null || p['hpi'] != null) {
+                              _subjectiveCtrl.text =
+                                  (p['subjective'] ?? p['hpi'])?.toString() ??
+                                      '';
+                            }
+                            if (p['assessment'] != null ||
+                                p['initialImpression'] != null) {
+                              _assessmentCtrl.text =
+                                  (p['assessment'] ?? p['initialImpression'])
+                                          ?.toString() ??
+                                      '';
+                            }
+                            if (p['plan'] != null) {
+                              _planCtrl.text = p['plan']?.toString() ?? '';
+                            }
+                            AppToast.success(
+                              'Imported',
+                              'Clinical context loaded into SOAP note',
+                            );
+                          }
+                        },
                       ),
-                      textStyle: const TextStyle(fontSize: 12),
-                    ),
+                      const SizedBox(width: 8),
+                      ElevatedButton.icon(
+                        onPressed: _isSaving ? null : _saveSoapNote,
+                        icon: _isSaving
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Icon(LucideIcons.save, size: 14),
+                        label: const Text('Save Note'),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF2563EB),
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          textStyle: const TextStyle(fontSize: 12),
+                        ),
+                      ),
+                    ],
                   ),
               ],
             ),

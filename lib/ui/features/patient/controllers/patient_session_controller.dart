@@ -44,6 +44,8 @@ class PatientSessionController extends GetxController {
   final RxList<RadiologyActionOrder> selectedPatientRadiologyRequests =
       <RadiologyActionOrder>[].obs;
   final RxList<VitalEntry> selectedPatientVitals = <VitalEntry>[].obs;
+  final RxList<ClinicalEntry> selectedPatientClinicalEntries =
+      <ClinicalEntry>[].obs;
 
   /// This chart's medications.
   ///
@@ -203,6 +205,9 @@ class PatientSessionController extends GetxController {
           .getRadiologyRequestsForPatient(id)
           .listen(selectedPatientRadiologyRequests.assignAll),
       _repo.getVitalsForPatient(id).listen(selectedPatientVitals.assignAll),
+      _repo
+          .getClinicalEntriesForPatient(id)
+          .listen(selectedPatientClinicalEntries.assignAll),
     ]);
   }
 

@@ -166,7 +166,6 @@ class _FullHxExFormWidgetState extends State<FullHxExFormWidget>
       if (d.linkedDiagnosisIds.isNotEmpty) {
         try {
           if (Get.isRegistered<PatientController>()) {
-            final patientCtrl = Get.find<PatientController>();
             for (final id in d.linkedDiagnosisIds) {
               final dxEntry = PatientScope.sessionFor(widget.patient.id).selectedEncounterClinicalEntries
                   .firstWhereOrNull((e) => e.id == id);
@@ -249,7 +248,6 @@ class _FullHxExFormWidgetState extends State<FullHxExFormWidget>
   List<DiagnosisModel> getPendingDiagnoses() => List.from(_linkedDiagnoses);
 
   String _formatVitals(ClinicalService enc) {
-    final patientCtrl = Get.find<PatientController>();
     final vitals = PatientScope.sessionFor(widget.patient.id).selectedEncounterVitals;
     if (vitals.isEmpty) return '';
     final v = vitals.first;
@@ -358,7 +356,6 @@ class _FullHxExFormWidgetState extends State<FullHxExFormWidget>
 
     // 1. Check PatientController selectedEncounterClinicalEntries
     if (Get.isRegistered<PatientController>()) {
-      final patientCtrl = Get.find<PatientController>();
       for (final entry in PatientScope.sessionFor(widget.patient.id).selectedEncounterClinicalEntries) {
         if (entry.diagnosis != null) {
           final dData = entry.diagnosis!;

@@ -13,8 +13,11 @@ import 'smart_tools/smart_list_picker_sheet.dart';
 import 'smart_tools/smart_phrase_autocomplete_overlay.dart';
 import 'clinical_markdown_pdf.dart';
 import 'smart_tools/clinical_markdown_view.dart';
+import 'smart_tools/clinical_copy_forward_dialog.dart';
 import 'smart_tools/smart_text_editing_controller.dart';
 import 'smart_tools/smart_tools_action_bar.dart';
+import '../controllers/patient_controller.dart';
+import '../../../../data/models/patient.dart';
 import '../../common/widgets/app_toast.dart';
 
 /// One writable section of a note.
@@ -71,6 +74,30 @@ String _titleFor(String key) {
   return spaced.isEmpty ? key : spaced[0].toUpperCase() + spaced.substring(1);
 }
 
+/// String fields that are codes, not prose.
+///
+/// A consultation's `status` serialises as the enum's name. Offered as a
+/// section it would be free text, and `requestd` would silently fall back
+/// to the default on the next read.
+const Set<String> _codedKeys = {'status'};
+
+/// Whether the composer is the editor for notes of this type.
+///
+/// True for the types whose payload is narrative only. Initial assessment
+/// and Full Hx & Ex carry an examination and linked diagnoses that still
+/// need the per-type form until those editors move into `structuredBody`;
+/// diagnosis and plan/orders are records, not notes.
+bool composerAuthorsType(ClinicalEntryType type) => switch (type) {
+  ClinicalEntryType.clinicalProgress ||
+  ClinicalEntryType.nurseProgress ||
+  ClinicalEntryType.consultation ||
+  ClinicalEntryType.genericNote => true,
+  ClinicalEntryType.initialAssessment ||
+  ClinicalEntryType.fullHxEx ||
+  ClinicalEntryType.diagnosis ||
+  ClinicalEntryType.planOrders => false,
+};
+
 /// The text sections of [note], in the order its payload lists them.
 ///
 /// Only string fields. A payload also carries structured objects — an
@@ -79,7 +106,7 @@ String _titleFor(String key) {
 List<ComposerSection> composerSectionsFor(ClinicalEntry note) {
   return [
     for (final entry in note.payload.entries)
-      if (entry.value is String)
+      if (entry.value is String && !_codedKeys.contains(entry.key))
         ComposerSection(
           key: entry.key,
           title: _titleFor(entry.key),
@@ -188,6 +215,7 @@ class ClinicalNoteComposer extends StatelessWidget {
             _ComposerActions(
               controller: controller,
               sections: sections,
+              smartLinkContext: smartLinkContext,
               onSigned: onSigned,
               onAddAddendum: onAddAddendum,
               onRetract: onRetract,
@@ -1028,6 +1056,7 @@ class _ComposerActions extends StatelessWidget {
   /// Needed for printing: the footer has the note, but only the caller knows
   /// which sections it is showing and what each is called.
   final List<ComposerSection> sections;
+  final SmartLinkContext? smartLinkContext;
   final VoidCallback? onSigned;
   final Future<void> Function(String reason)? onAddAddendum;
   final Future<void> Function(String reason)? onRetract;
@@ -1035,10 +1064,31 @@ class _ComposerActions extends StatelessWidget {
   const _ComposerActions({
     required this.controller,
     required this.sections,
+    this.smartLinkContext,
     this.onSigned,
     this.onAddAddendum,
     this.onRetract,
   });
+
+  void _openCopyForward(BuildContext context) {
+    Patient? p = smartLinkContext?.patient;
+    if (p == null && Get.isRegistered<PatientController>()) {
+      p = Get.find<PatientController>().patientsById[controller.note.patientId];
+    }
+    if (p != null) {
+      ClinicalCopyForwardDialog.show(
+        context: context,
+        patient: p,
+        currentEncounterId: controller.note.encounterId,
+        activeComposerController: controller,
+      );
+    } else {
+      AppToast.error(
+        'Patient Missing',
+        'Cannot copy forward without active patient context',
+      );
+    }
+  }
 
   Future<void> _confirmAndSign(BuildContext context) async {
     // §30: concise, and honest about what signing costs.
@@ -1186,6 +1236,12 @@ class _ComposerActions extends StatelessWidget {
                       child: const Text('Entered in error'),
                     ),
                   if (controller.isEditable) ...[
+                    OutlinedButton.icon(
+                      key: const Key('composer-copy-forward'),
+                      icon: const Icon(LucideIcons.copy, size: 14),
+                      label: const Text('Import Context'),
+                      onPressed: busy ? null : () => _openCopyForward(context),
+                    ),
                     TextButton(
                       key: const Key('composer-save'),
                       onPressed: busy ? null : controller.checkpointNow,

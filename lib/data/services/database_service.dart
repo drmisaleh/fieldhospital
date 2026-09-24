@@ -126,6 +126,7 @@ abstract class DatabaseService {
   Future<void> revertEncounterDischarge(String encounterId);
 
   Stream<List<ClinicalEntry>> getClinicalEntriesStream(String encounterId);
+  Stream<List<ClinicalEntry>> getClinicalEntriesForPatientStream(String patientId);
   Future<String> addClinicalEntry(ClinicalEntry entry);
   Future<void> updateClinicalEntry(ClinicalEntry entry);
   Future<void> deleteClinicalEntry(String entryId);
@@ -2218,6 +2219,21 @@ class MockDatabaseService implements DatabaseService {
     List<ClinicalEntry> filter() =>
         _clinicalEntries.where((e) => e.encounterId == encounterId).toList()
           ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+
+    yield filter();
+
+    await for (final _ in _clinicalEntries.stream) {
+      yield filter();
+    }
+  }
+
+  @override
+  Stream<List<ClinicalEntry>> getClinicalEntriesForPatientStream(
+    String patientId,
+  ) async* {
+    List<ClinicalEntry> filter() =>
+        _clinicalEntries.where((e) => e.patientId == patientId).toList()
+          ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
     yield filter();
 

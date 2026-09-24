@@ -81,6 +81,8 @@ class PatientController extends GetxController {
       session.selectedPatientRadiologyRequests;
   RxList<ClinicalEntry> get selectedEncounterClinicalEntries =>
       session.selectedEncounterClinicalEntries;
+  RxList<ClinicalEntry> get selectedPatientClinicalEntries =>
+      session.selectedPatientClinicalEntries;
   RxList<VitalEntry> get selectedPatientVitals => session.selectedPatientVitals;
   RxList<VitalEntry> get selectedEncounterVitals =>
       session.selectedEncounterVitals;

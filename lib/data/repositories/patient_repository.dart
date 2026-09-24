@@ -205,6 +205,10 @@ class PatientRepository {
     return _db.getClinicalEntriesStream(encounterId);
   }
 
+  Stream<List<ClinicalEntry>> getClinicalEntriesForPatient(String patientId) {
+    return _db.getClinicalEntriesForPatientStream(patientId);
+  }
+
   Future<String> addClinicalEntry(ClinicalEntry entry) {
     return _db.addClinicalEntry(entry);
   }

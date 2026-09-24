@@ -27,6 +27,11 @@ String sheetSource() => File(
   'lib/ui/features/patient/widgets/clinical_note_composer_sheet.dart',
 ).readAsStringSync();
 
+/// The condition on the per-type form's Edit button, in both action rows.
+final RegExp _editGuard = RegExp(
+  r'if \(canEdit &&\s*entry\.status\.isEditable &&\s*!composerAuthorsType\(entry\.type\)\)',
+);
+
 void main() {
   group('1. the composer is reachable from a note', () {
     test('both the card and its detail sheet open it', () {
@@ -50,7 +55,7 @@ void main() {
       final opener = source.indexOf("key: const Key('entry-open-composer')");
       expect(opener, greaterThan(-1));
 
-      final guarded = source.indexOf('if (canEdit && entry.status.isEditable)');
+      final guarded = _editGuard.firstMatch(source)?.start ?? -1;
       expect(
         guarded,
         greaterThan(opener),
@@ -67,11 +72,24 @@ void main() {
 
       // A signed note is immutable and the server refuses the update, so an
       // Edit button on one leads nowhere.
-      expect(source, contains('if (canEdit && entry.status.isEditable)'));
+      expect(source, matches(_editGuard));
       expect(
         RegExp(r'if \(canEdit\)\s*\n\s*IconButton').hasMatch(source),
         isFalse,
         reason: 'an unguarded Edit button would offer a save RLS refuses',
+      );
+    });
+
+    test('and only for the types the composer does not author', () {
+      final source = cardSource();
+
+      // For a narrative note the composer beside the Edit button is the
+      // editor; a second way in that saves without provenance or a
+      // checkpoint would be the split this build is closing.
+      expect(
+        _editGuard.allMatches(source).length,
+        2,
+        reason: 'the compact card and the detail sheet each guard their Edit',
       );
     });
   });
