@@ -4,10 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-import '../../../../data/models/clinical_authorship.dart';
 import '../../../../data/models/clinical_entry.dart';
-import '../../auth/controllers/auth_controller.dart';
-import '../../common/widgets/app_toast.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/mci_intake.dart';
 import '../../../../data/models/patient.dart';
@@ -21,6 +18,7 @@ import 'anatomical_injury_selector.dart';
 import 'detailed_injury_map.dart';
 import 'mci_theme.dart';
 import 'merge_mci_patient_dialog.dart';
+import '../../patient/widgets/embedded_clinical_note_composer.dart';
 
 class MciEncounterResuscitationTab extends StatefulWidget {
   final ClinicalService encounter;
@@ -41,8 +39,6 @@ class MciEncounterResuscitationTab extends StatefulWidget {
 
 class _MciEncounterResuscitationTabState
     extends State<MciEncounterResuscitationTab> {
-  final TextEditingController _noteCtrl = TextEditingController();
-  bool _isSavingNote = false;
 
   // Primary survey rapid state
   String _hemorrhageStatus = 'Controlled';
@@ -93,7 +89,6 @@ class _MciEncounterResuscitationTabState
 
   @override
   void dispose() {
-    _noteCtrl.dispose();
     super.dispose();
   }
 
@@ -430,44 +425,6 @@ class _MciEncounterResuscitationTabState
         ],
       ),
     );
-  }
-
-  Future<void> _saveTraumaNote() async {
-    final noteText = _noteCtrl.text.trim();
-    if (noteText.isEmpty) return;
-
-    // The person typing, not whoever opened the encounter: in a resuscitation
-    // several people work one patient, and the note is the account of the one
-    // who wrote it. Refused rather than attributed to "Trauma Clinician",
-    // which named nobody who could be asked about it afterwards.
-    final author = ClinicalAuthor.of(Get.find<AuthController>().user.value);
-    if (author == null) {
-      AppToast.error('Cannot save this note', ClinicalAuthor.refusalMessage);
-      return;
-    }
-
-    setState(() => _isSavingNote = true);
-    try {
-      final patientCtrl = Get.find<PatientController>();
-      final entry = ClinicalEntry(
-        id: '',
-        encounterId: widget.encounter.id,
-        patientId: widget.patient.id,
-        type: ClinicalEntryType.genericNote,
-        authorId: author.id,
-        authorName: author.name,
-        authorRole: author.role,
-        createdAt: DateTime.now(),
-        genericNote: GenericNoteData(
-          title: 'Trauma Resuscitation Note',
-          content: noteText,
-        ),
-      );
-      await patientCtrl.addClinicalEntry(entry);
-      _noteCtrl.clear();
-    } finally {
-      if (mounted) setState(() => _isSavingNote = false);
-    }
   }
 
   @override
@@ -1226,45 +1183,16 @@ class _MciEncounterResuscitationTabState
             ],
           ),
           const SizedBox(height: 12),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _noteCtrl,
-                  maxLines: 2,
-                  decoration: const InputDecoration(
-                    hintText:
-                        'Add quick trauma entry (e.g., "Left chest tube placed, 400ml dark blood drained...")',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF2563EB),
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 16,
-                  ),
-                ),
-                icon: _isSavingNote
-                    ? const SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(
-                          color: Colors.white,
-                          strokeWidth: 2,
-                        ),
-                      )
-                    : const Icon(LucideIcons.send, size: 16),
-                label: const Text('Add Entry'),
-                onPressed: _isSavingNote ? null : _saveTraumaNote,
-              ),
-            ],
+          // The resuscitation account is a progress note in the same
+          // composer as everywhere else: the person typing is its author,
+          // it checkpoints as they go, and it is signed here rather than
+          // saved line by line as titled free text.
+          EmbeddedClinicalNoteComposer(
+            key: ValueKey('mci-resus-note-${widget.encounter.id}'),
+            patientId: widget.patient.id,
+            encounterId: widget.encounter.id,
+            type: ClinicalEntryType.clinicalProgress,
+            canEdit: widget.canEdit,
           ),
         ],
       ),

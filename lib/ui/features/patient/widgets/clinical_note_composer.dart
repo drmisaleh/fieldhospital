@@ -18,6 +18,7 @@ import 'smart_tools/smart_text_editing_controller.dart';
 import 'smart_tools/smart_tools_action_bar.dart';
 import '../controllers/patient_controller.dart';
 import '../../../../data/models/patient.dart';
+import '../../../../data/models/clinical_authorship.dart';
 import '../../common/widgets/app_toast.dart';
 
 /// One writable section of a note.
@@ -170,6 +171,116 @@ bool composerAuthorsType(ClinicalEntryType type) => switch (type) {
   ClinicalEntryType.fullHxEx => true,
   ClinicalEntryType.diagnosis || ClinicalEntryType.planOrders => false,
 };
+
+/// An unsaved draft of [type] with every field blank, or null for a type
+/// the composer does not author.
+///
+/// Blank rather than defaulted: a shift or a patient condition the
+/// clinician did not choose would otherwise be signed as if they had.
+ClinicalEntry? blankNoteDraft({
+  required ClinicalEntryType type,
+  required String encounterId,
+  required String patientId,
+  required ClinicalAuthor author,
+}) {
+  ClinicalEntry base({
+    InitialAssessmentData? initialAssessment,
+    FullHxExData? fullHxEx,
+    ClinicalProgressNoteData? clinicalProgress,
+    NurseProgressNoteData? nurseProgress,
+    ConsultationData? consultation,
+    GenericNoteData? genericNote,
+  }) => ClinicalEntry(
+    id: '',
+    encounterId: encounterId,
+    patientId: patientId,
+    type: type,
+    authorId: author.id,
+    authorName: author.name,
+    authorRole: author.role,
+    status: ClinicalNoteStatus.draft,
+    createdAt: DateTime.now(),
+    initialAssessment: initialAssessment,
+    fullHxEx: fullHxEx,
+    clinicalProgress: clinicalProgress,
+    nurseProgress: nurseProgress,
+    consultation: consultation,
+    genericNote: genericNote,
+  );
+
+  switch (type) {
+    case ClinicalEntryType.clinicalProgress:
+      return base(
+        clinicalProgress: ClinicalProgressNoteData(
+          subjective: '',
+          objective: '',
+          assessment: '',
+          plan: '',
+          patientCondition: '',
+        ),
+      );
+    case ClinicalEntryType.nurseProgress:
+      return base(
+        nurseProgress: NurseProgressNoteData(
+          shift: '',
+          nursingAssessment: '',
+          interventions: '',
+          vitalSignsSummary: '',
+          nursingPlanHandover: '',
+          patientCondition: '',
+        ),
+      );
+    case ClinicalEntryType.consultation:
+      return base(
+        consultation: ConsultationData(
+          specialty: '',
+          consultantName: '',
+          reasonForConsultation: '',
+          assessment: '',
+          recommendations: '',
+          followUpDetails: '',
+          status: ConsultationStatus.requested,
+        ),
+      );
+    case ClinicalEntryType.genericNote:
+      return base(
+        genericNote: GenericNoteData(title: '', content: ''),
+      );
+    case ClinicalEntryType.initialAssessment:
+      return base(
+        initialAssessment: InitialAssessmentData(
+          chiefComplaint: '',
+          hpi: '',
+          pastMedicalHistory: '',
+          allergies: '',
+          currentMedications: '',
+          physicalExam: PhysicalExamData(generalAppearance: ''),
+          initialImpression: '',
+          differentialDiagnosis: '',
+        ),
+      );
+    case ClinicalEntryType.fullHxEx:
+      return base(
+        fullHxEx: FullHxExData(
+          chiefComplaint: '',
+          hpi: '',
+          pastMedicalHistory: '',
+          familySocialHistory: '',
+          allergies: '',
+          currentMedications: '',
+          rosNarrative: '',
+          physicalExamNarrative: '',
+          physicalExam: PhysicalExamData(generalAppearance: ''),
+          clinicalImpression: '',
+          differentialDiagnosis: '',
+          assessmentAndPlan: '',
+        ),
+      );
+    case ClinicalEntryType.diagnosis:
+    case ClinicalEntryType.planOrders:
+      return null;
+  }
+}
 
 /// The text sections of [note], in the order its payload lists them.
 ///

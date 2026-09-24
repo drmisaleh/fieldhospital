@@ -13,7 +13,6 @@ import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
 import 'package:icrc_fieldhospital/data/models/patient.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:icrc_fieldhospital/ui/features/dashboard/controllers/dashboard_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/diagnosis_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
@@ -28,6 +27,7 @@ import 'package:icrc_fieldhospital/ui/features/workspace/widgets/patient_scope.d
 import 'package:icrc_fieldhospital/ui/widgets/edit_triage_dialog.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../controllers/patient_session_controller.dart';
+import '../widgets/embedded_clinical_note_composer.dart';
 
 /// ER Action Canvas: The dedicated, rapid-action encounter workstation for
 /// Emergency Department visits. Replaces the monolithic multi-day inpatient
@@ -64,9 +64,6 @@ class _ErEncounterViewState extends State<ErEncounterView> {
   Stream<List<ClinicalPlan>>? _plansStream;
   Stream<List<ClinicalAction>>? _actionsStream;
 
-  final TextEditingController _chiefComplaintCtrl = TextEditingController();
-  final TextEditingController _acuteNotesCtrl = TextEditingController();
-  bool _isSavingNotes = false;
   Timer? _clockTimer;
 
   // Selected section to highlight/scroll or view
@@ -144,8 +141,6 @@ class _ErEncounterViewState extends State<ErEncounterView> {
   @override
   void dispose() {
     _clockTimer?.cancel();
-    _chiefComplaintCtrl.dispose();
-    _acuteNotesCtrl.dispose();
     super.dispose();
   }
 
@@ -180,64 +175,6 @@ class _ErEncounterViewState extends State<ErEncounterView> {
         return const Color(0xFF334155); // Black
       case null:
         return Colors.grey;
-    }
-  }
-
-  Future<void> _saveAcuteNote(
-    ClinicalService encounter,
-    Patient patient,
-  ) async {
-    final text = _acuteNotesCtrl.text.trim();
-    if (text.isEmpty) return;
-
-    setState(() => _isSavingNotes = true);
-    try {
-      final patientCtrl = Get.find<PatientController>();
-      final authCtrl = Get.find<AuthController>();
-
-      final entry = ClinicalEntry(
-        id: '',
-        patientId: patient.id,
-        encounterId: encounter.id,
-        type: ClinicalEntryType.genericNote,
-        authorId: authCtrl.user.value?.uid ?? '',
-        authorName: authCtrl.user.value?.name ?? '',
-        authorRole:
-            authCtrl.user.value?.roleDisplayName ??
-            authCtrl.user.value?.role ??
-            'Emergency Clinician',
-        createdAt: DateTime.now(),
-        genericNote: GenericNoteData(
-          title: _chiefComplaintCtrl.text.trim().isNotEmpty
-              ? 'ER: ${_chiefComplaintCtrl.text.trim()}'
-              : 'ER Acute Assessment Note',
-          content: text,
-          category: 'ER Assessment',
-        ),
-      );
-
-      await patientCtrl.addClinicalEntry(entry);
-
-      if (mounted) {
-        _acuteNotesCtrl.clear();
-        AppToast.snackbar(
-          'Assessment Note Logged',
-          'Clinical note recorded for ${patient.name}',
-          backgroundColor: const Color(0xFF10B981),
-          colorText: Colors.white,
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        AppToast.snackbar(
-          'Note Error',
-          'Could not save assessment: $e',
-          backgroundColor: Colors.red,
-          colorText: Colors.white,
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _isSavingNotes = false);
     }
   }
 
@@ -948,32 +885,6 @@ class _ErEncounterViewState extends State<ErEncounterView> {
                     ),
                   ],
                 ),
-                if (canEdit)
-                  ElevatedButton.icon(
-                    onPressed: _isSavingNotes
-                        ? null
-                        : () => _saveAcuteNote(encounter, patient),
-                    icon: _isSavingNotes
-                        ? const SizedBox(
-                            width: 14,
-                            height: 14,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
-                            ),
-                          )
-                        : const Icon(LucideIcons.save, size: 14),
-                    label: const Text('Save Note'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF10B981),
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
-                      ),
-                      textStyle: const TextStyle(fontSize: 12),
-                    ),
-                  ),
               ],
             ),
             const SizedBox(height: 12),
@@ -1028,40 +939,17 @@ class _ErEncounterViewState extends State<ErEncounterView> {
             ),
             const SizedBox(height: 12),
 
-            // Chief Complaint Field
-            TextFormField(
-              controller: _chiefComplaintCtrl,
-              enabled: canEdit,
-              style: const TextStyle(fontSize: 13),
-              decoration: const InputDecoration(
-                labelText: 'Chief Complaint / Presenting Problem',
-                hintText:
-                    'e.g. Shrapnel wound right thigh, Severe acute dyspnea...',
-                border: OutlineInputBorder(),
-                isDense: true,
-                contentPadding: EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 8,
-                ),
-              ),
-            ),
-            const SizedBox(height: 10),
-
-            // Acute Notes Field
-            TextFormField(
-              controller: _acuteNotesCtrl,
-              enabled: canEdit,
-              maxLines: 3,
-              style: const TextStyle(fontSize: 13),
-              decoration: const InputDecoration(
-                labelText:
-                    'Emergency Physical Examination & Resuscitation Note',
-                hintText:
-                    'Record immediate exam findings, interventions given, responsiveness...',
-                border: OutlineInputBorder(),
-                alignLabelWithHint: true,
-                contentPadding: EdgeInsets.all(10),
-              ),
+            // The initial assessment itself: the same composer as the notes
+            // tab, editing this encounter's open draft. Chief complaint, HPI
+            // and impression are its sections; the examination is its
+            // structured body. It checkpoints as they type and is signed
+            // here, so nothing is saved as a titled dump of free text.
+            EmbeddedClinicalNoteComposer(
+              key: ValueKey('er-assessment-${encounter.id}'),
+              patientId: patient.id,
+              encounterId: encounter.id,
+              type: ClinicalEntryType.initialAssessment,
+              canEdit: canEdit,
             ),
           ],
         ),

@@ -12,6 +12,7 @@ import '../../../../common/widgets/app_toast.dart';
 import '../../../../workspace/widgets/patient_scope.dart';
 import '../../generate_document_dialog.dart';
 import '../../clinical_entry_history_dialog.dart';
+import '../../clinical_note_composer.dart' show blankNoteDraft;
 import '../../clinical_note_composer_sheet.dart';
 import '../../smart_tools/clinical_copy_forward_dialog.dart';
 import '../../../controllers/patient_controller.dart';
@@ -172,7 +173,12 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
       return;
     }
 
-    final draft = _emptyDraft(type, author);
+    final draft = blankNoteDraft(
+      type: type,
+      encounterId: encounter.id,
+      patientId: patient.id,
+      author: author,
+    );
     if (draft == null) {
       AppToast.error(
         'Cannot start a note',
@@ -181,111 +187,6 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
       return;
     }
     ClinicalNoteComposerSheet.show(context: context, note: draft);
-  }
-
-  /// An unsaved draft of [type] with every field blank.
-  ///
-  /// Blank rather than defaulted: a shift or a patient condition the
-  /// clinician did not choose would otherwise be signed as if they had.
-  /// Null for a type the composer does not author.
-  ClinicalEntry? _emptyDraft(ClinicalEntryType type, ClinicalAuthor author) {
-    ClinicalEntry base({
-      InitialAssessmentData? initialAssessment,
-      FullHxExData? fullHxEx,
-      ClinicalProgressNoteData? clinicalProgress,
-      NurseProgressNoteData? nurseProgress,
-      ConsultationData? consultation,
-      GenericNoteData? genericNote,
-    }) => ClinicalEntry(
-      id: '',
-      encounterId: encounter.id,
-      patientId: patient.id,
-      type: type,
-      authorId: author.id,
-      authorName: author.name,
-      authorRole: author.role,
-      status: ClinicalNoteStatus.draft,
-      createdAt: DateTime.now(),
-      initialAssessment: initialAssessment,
-      fullHxEx: fullHxEx,
-      clinicalProgress: clinicalProgress,
-      nurseProgress: nurseProgress,
-      consultation: consultation,
-      genericNote: genericNote,
-    );
-
-    switch (type) {
-      case ClinicalEntryType.clinicalProgress:
-        return base(
-          clinicalProgress: ClinicalProgressNoteData(
-            subjective: '',
-            objective: '',
-            assessment: '',
-            plan: '',
-            patientCondition: '',
-          ),
-        );
-      case ClinicalEntryType.nurseProgress:
-        return base(
-          nurseProgress: NurseProgressNoteData(
-            shift: '',
-            nursingAssessment: '',
-            interventions: '',
-            vitalSignsSummary: '',
-            nursingPlanHandover: '',
-            patientCondition: '',
-          ),
-        );
-      case ClinicalEntryType.consultation:
-        return base(
-          consultation: ConsultationData(
-            specialty: '',
-            consultantName: '',
-            reasonForConsultation: '',
-            assessment: '',
-            recommendations: '',
-            followUpDetails: '',
-            status: ConsultationStatus.requested,
-          ),
-        );
-      case ClinicalEntryType.genericNote:
-        return base(
-          genericNote: GenericNoteData(title: '', content: ''),
-        );
-      case ClinicalEntryType.initialAssessment:
-        return base(
-          initialAssessment: InitialAssessmentData(
-            chiefComplaint: '',
-            hpi: '',
-            pastMedicalHistory: '',
-            allergies: '',
-            currentMedications: '',
-            physicalExam: PhysicalExamData(generalAppearance: ''),
-            initialImpression: '',
-            differentialDiagnosis: '',
-          ),
-        );
-      case ClinicalEntryType.fullHxEx:
-        return base(
-          fullHxEx: FullHxExData(
-            chiefComplaint: '',
-            hpi: '',
-            pastMedicalHistory: '',
-            familySocialHistory: '',
-            allergies: '',
-            currentMedications: '',
-            rosNarrative: '',
-            physicalExamNarrative: '',
-            physicalExam: PhysicalExamData(generalAppearance: ''),
-            clinicalImpression: '',
-            differentialDiagnosis: '',
-            assessmentAndPlan: '',
-          ),
-        );
-      case ClinicalEntryType.diagnosis:
-      case ClinicalEntryType.planOrders:
-        return null;
-    }
   }
 
   bool _matchesCategory(ClinicalEntry entry, String category) {

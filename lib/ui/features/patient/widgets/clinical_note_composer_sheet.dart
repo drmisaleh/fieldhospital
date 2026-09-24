@@ -1,21 +1,15 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
 import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/clinical_entry.dart';
-import '../../../../data/models/lab_models.dart';
-import '../../../../data/models/patient.dart';
-import '../../../../data/models/vital_entry.dart';
 import '../../../../data/services/database_service.dart';
 import '../../../../data/services/service_provider.dart';
-import '../../../../data/services/smart_tools/smart_link_resolver.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../common/widgets/app_toast.dart';
 import '../controllers/clinical_note_composer_controller.dart';
-import '../controllers/patient_controller.dart';
 import 'clinical_note_composer.dart';
+import 'composer_smart_link_source.dart';
 import 'structured_note_body.dart';
 
 /// Opens a note in the composer, and owns everything around it: the
@@ -75,12 +69,7 @@ class _ClinicalNoteComposerSheetState extends State<ClinicalNoteComposerSheet> {
   DatabaseService get _db => Get.find<ServiceProvider>().db;
   bool _changed = false;
 
-  /// Results behind @LABS_TABLE@. Vitals are already in memory on the patient
-  /// controller; results are not, so they are subscribed to here rather than
-  /// fetched when the menu is opened — a clinician picking the token should
-  /// not wait on a round trip, and on a field link might not get one.
-  StreamSubscription<List<LabResult>>? _labs;
-  List<LabResult> _recentLabs = const [];
+  late final ComposerSmartLinkSource _links;
 
   @override
   void initState() {
@@ -90,24 +79,18 @@ class _ClinicalNoteComposerSheetState extends State<ClinicalNoteComposerSheet> {
       note: widget.note,
     );
     _controller.onInit();
-
-    _labs = _db
-        .getLabResultsForPatientStream(widget.note.patientId)
-        .listen(
-          (results) {
-            if (!mounted) return;
-            setState(() => _recentLabs = results);
-          },
-          onError: (_) {
-            // A note is still writable without its results. The token says there
-            // are none rather than the sheet failing to open.
-          },
-        );
+    _links = ComposerSmartLinkSource(
+      db: _db,
+      patientId: widget.note.patientId,
+      onChanged: () {
+        if (mounted) setState(() {});
+      },
+    );
   }
 
   @override
   void dispose() {
-    _labs?.cancel();
+    _links.dispose();
     _controller.onClose();
     super.dispose();
   }
@@ -170,38 +153,6 @@ class _ClinicalNoteComposerSheetState extends State<ClinicalNoteComposerSheet> {
     AppToast.success('Note signed', 'It can no longer be edited.');
   }
 
-  SmartLinkContext _buildSmartLinkContext() {
-    Patient? patient;
-    VitalEntry? vitals;
-    String? clinicianName;
-
-    var recentVitals = const <VitalEntry>[];
-
-    if (Get.isRegistered<PatientController>()) {
-      final patientCtrl = Get.find<PatientController>();
-      patient = patientCtrl.patientsById[widget.note.patientId];
-      try {
-        recentVitals = patientCtrl.allVitals
-            .where((v) => v.patientId == widget.note.patientId)
-            .toList();
-        vitals = recentVitals.firstOrNull;
-      } catch (_) {}
-    }
-
-    if (Get.isRegistered<AuthController>()) {
-      final auth = Get.find<AuthController>();
-      clinicianName = auth.user.value?.name;
-    }
-
-    return SmartLinkContext(
-      patient: patient,
-      latestVitals: vitals,
-      recentVitals: recentVitals,
-      recentLabs: _recentLabs,
-      clinicianName: clinicianName,
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return PopScope(
@@ -227,7 +178,7 @@ class _ClinicalNoteComposerSheetState extends State<ClinicalNoteComposerSheet> {
               controller: _controller,
               sections: composerSectionsFor(widget.note),
               structuredBody: structuredNoteBodyFor(_controller),
-              smartLinkContext: _buildSmartLinkContext(),
+              smartLinkContext: _links.build(),
               onSigned: _onSigned,
               onAddAddendum: _canAddAddendum ? _addAddendum : null,
               onRetract: _canRetract ? _retract : null,
