@@ -133,11 +133,11 @@ void main() {
       );
       await tester.pumpAndSettle();
       // The bar belongs to the region being written: it appears with focus.
-      await tester.tap(find.byKey(const Key('composer-field-content')));
+      await tester.tap(find.byKey(const Key('composer-field-note')));
       await tester.pump();
 
       expect(
-        find.byKey(const Key('smart-tools-next-f2-btn-content')),
+        find.byKey(const Key('smart-tools-next-f2-btn-note')),
         findsOneWidget,
       );
       // Badge displays "2" for the two placeholders
@@ -181,11 +181,11 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('composer-field-content')));
+      await tester.tap(find.byKey(const Key('composer-field-note')));
       await tester.pump();
 
       // Tap Next { } (F2)
-      await tester.tap(find.byKey(const Key('smart-tools-next-f2-btn-content')));
+      await tester.tap(find.byKey(const Key('smart-tools-next-f2-btn-note')));
       await tester.pumpAndSettle();
 
       // SmartListPickerSheet appears with options "mild" and "severe"
@@ -198,7 +198,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Text field has updated
-      expect(find.text('Pain is mild at rest.'), findsOneWidget);
+      expect(find.textContaining('Pain is mild at rest.'), findsOneWidget);
       // No more unresolved placeholders
       expect(controller.canSign, isTrue);
     });

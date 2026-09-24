@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
@@ -13,6 +15,7 @@ import 'smart_tools/smart_list_picker_sheet.dart';
 import 'smart_tools/smart_phrase_autocomplete_overlay.dart';
 import 'clinical_markdown_pdf.dart';
 import 'smart_tools/clinical_markdown_view.dart';
+import 'smart_tools/note_document.dart';
 import 'smart_tools/clinical_copy_forward_dialog.dart';
 import 'smart_tools/smart_text_editing_controller.dart';
 import 'smart_tools/smart_tools_action_bar.dart';
@@ -385,7 +388,7 @@ List<NoteSectionSpec>? noteSectionTemplateOf(ClinicalEntry note) {
 /// Responsive per §48, and not by shrinking one layout: narrow lays the
 /// sections out in a single column with the actions pinned to the bottom,
 /// wide puts a section list beside them. Both are the same section widgets.
-class ClinicalNoteComposer extends StatelessWidget {
+class ClinicalNoteComposer extends StatefulWidget {
   final ClinicalNoteComposerController controller;
   final List<ComposerSection> sections;
 
@@ -434,13 +437,30 @@ class ClinicalNoteComposer extends StatelessWidget {
   static const double _wideBreakpoint = 900;
 
   @override
+  State<ClinicalNoteComposer> createState() => _ClinicalNoteComposerState();
+}
+
+class _ClinicalNoteComposerState extends State<ClinicalNoteComposer> {
+  /// The one editor, so the navigator can put the cursor at a section.
+  final _editorKey = GlobalKey<_NoteDocumentEditorState>();
+
+  @override
   Widget build(BuildContext context) {
+    final w = widget;
+    final editor = _NoteDocumentEditor(
+      key: _editorKey,
+      controller: w.controller,
+      sections: w.sections,
+      structuredBody: w.structuredBody,
+      smartLinkContext: w.smartLinkContext,
+    );
     return LayoutBuilder(
       builder: (context, constraints) {
-        final wide = constraints.maxWidth >= _wideBreakpoint;
+        final wide =
+            constraints.maxWidth >= ClinicalNoteComposer._wideBreakpoint;
         return Column(
           children: [
-            _ComposerHeader(controller: controller, custom: header),
+            _ComposerHeader(controller: w.controller, custom: w.header),
             Expanded(
               child: wide
                   ? Row(
@@ -449,35 +469,25 @@ class ClinicalNoteComposer extends StatelessWidget {
                         SizedBox(
                           width: 220,
                           child: _SectionNav(
-                            controller: controller,
-                            sections: sections,
+                            controller: w.controller,
+                            sections: w.sections,
+                            onJumpTo: (key) =>
+                                _editorKey.currentState?.jumpTo(key),
                           ),
                         ),
                         const VerticalDivider(width: 1),
-                        Expanded(
-                          child: _SectionList(
-                            controller: controller,
-                            sections: sections,
-                            structuredBody: structuredBody,
-                            smartLinkContext: smartLinkContext,
-                          ),
-                        ),
+                        Expanded(child: editor),
                       ],
                     )
-                  : _SectionList(
-                      controller: controller,
-                      sections: sections,
-                      structuredBody: structuredBody,
-                      smartLinkContext: smartLinkContext,
-                    ),
+                  : editor,
             ),
             _ComposerActions(
-              controller: controller,
-              sections: sections,
-              smartLinkContext: smartLinkContext,
-              onSigned: onSigned,
-              onAddAddendum: onAddAddendum,
-              onRetract: onRetract,
+              controller: w.controller,
+              sections: w.sections,
+              smartLinkContext: w.smartLinkContext,
+              onSigned: w.onSigned,
+              onAddAddendum: w.onAddAddendum,
+              onRetract: w.onRetract,
             ),
           ],
         );
@@ -610,7 +620,14 @@ class _SectionNav extends StatelessWidget {
   final ClinicalNoteComposerController controller;
   final List<ComposerSection> sections;
 
-  const _SectionNav({required this.controller, required this.sections});
+  /// Puts the cursor at the section: the outline is a way in, not a list.
+  final void Function(String key)? onJumpTo;
+
+  const _SectionNav({
+    required this.controller,
+    required this.sections,
+    this.onJumpTo,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -626,6 +643,7 @@ class _SectionNav extends StatelessWidget {
               (state?.isUnreviewedAiDraft ?? false);
           return ListTile(
             dense: true,
+            onTap: onJumpTo == null ? null : () => onJumpTo!(section.key),
             title: Text(section.title),
             // Not colour alone (§50): an icon carries the same meaning.
             trailing: needsAttention
@@ -640,24 +658,29 @@ class _SectionNav extends StatelessWidget {
   }
 }
 
-/// The canvas: one document whose headings are fixed lines and whose text
-/// between them is the sections.
+/// The note as one field.
 ///
-/// Each region is still its own keyed editor underneath — same provenance,
-/// same regeneration rule, same storage — so this is presentation, not a
-/// change of model. What makes it read as one page: no boxes, headings
-/// styled as headings, fields that grow with their text, and the cursor
-/// crossing from the end of one region into the start of the next with the
-/// arrow keys, the way it would in a single field. Focus nodes live here
-/// rather than in the editors so a region can hand the cursor to its
-/// neighbour.
-class _SectionList extends StatefulWidget {
+/// One markdown document holds every section: a fixed heading line, the
+/// section's text, the next heading — see [NoteDocument]. The clinician
+/// writes in one place and moves through the note as through a page. The
+/// headings are not theirs to edit: a keystroke or a tool that would alter,
+/// delete, repeat or reorder one is refused, so the text under a heading is
+/// always the section that heading names.
+///
+/// Underneath, nothing changed. Every edit re-reads the regions between the
+/// headings and writes the ones that moved into the controller's keyed
+/// sections, with their provenance, regeneration rule and storage as
+/// before. A regeneration or dictation landing while the field is not
+/// focused is adopted by rebuilding the document from the sections; while
+/// it is focused, the clinician's typing is never interrupted.
+class _NoteDocumentEditor extends StatefulWidget {
   final ClinicalNoteComposerController controller;
   final List<ComposerSection> sections;
   final Widget? structuredBody;
   final SmartLinkContext? smartLinkContext;
 
-  const _SectionList({
+  const _NoteDocumentEditor({
+    super.key,
     required this.controller,
     required this.sections,
     this.structuredBody,
@@ -665,219 +688,210 @@ class _SectionList extends StatefulWidget {
   });
 
   @override
-  State<_SectionList> createState() => _SectionListState();
+  State<_NoteDocumentEditor> createState() => _NoteDocumentEditorState();
 }
 
-class _SectionListState extends State<_SectionList> {
-  final Map<String, FocusNode> _nodes = {};
+class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
+  /// The suffix on this editor's keys. There is one field, not one per
+  /// section, so it is named for the note.
+  static const String _key = 'note';
 
-  /// Where the cursor should land in the region about to receive focus:
-  /// the start when arriving from above, the end when arriving from below.
-  /// Read once by that region, then cleared.
-  _CursorLanding? _landing;
-
-  FocusNode _nodeFor(String key) =>
-      _nodes.putIfAbsent(key, () => FocusNode(debugLabel: 'section:$key'));
-
-  @override
-  void dispose() {
-    for (final n in _nodes.values) {
-      n.dispose();
-    }
-    super.dispose();
-  }
-
-  void _moveFocus(int from, int delta) {
-    final to = from + delta;
-    if (to < 0 || to >= widget.sections.length) return;
-    _landing = delta > 0 ? _CursorLanding.start : _CursorLanding.end;
-    _nodeFor(widget.sections[to].key).requestFocus();
-  }
-
-  _CursorLanding? _takeLanding() {
-    final l = _landing;
-    _landing = null;
-    return l;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    // ListView.builder rather than a Column in a scroll view (§28): a note
-    // type with many sections should not build them all to show three.
-    final sections = widget.sections;
-    final count = sections.length + (widget.structuredBody != null ? 1 : 0);
-    return ListView.builder(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-      itemCount: count,
-      itemBuilder: (context, i) {
-        if (i >= sections.length) {
-          return RepaintBoundary(child: widget.structuredBody!);
-        }
-        return RepaintBoundary(
-          child: _SectionEditor(
-            controller: widget.controller,
-            section: sections[i],
-            smartLinkContext: widget.smartLinkContext,
-            focusNode: _nodeFor(sections[i].key),
-            onMoveFocus: (delta) => _moveFocus(i, delta),
-            takeLanding: _takeLanding,
-          ),
-        );
-      },
-    );
-  }
-}
-
-enum _CursorLanding { start, end }
-
-/// One section: its text, its provenance, and anything waiting on a decision.
-class _SectionEditor extends StatefulWidget {
-  final ClinicalNoteComposerController controller;
-  final ComposerSection section;
-  final SmartLinkContext? smartLinkContext;
-
-  /// Owned by the list, so a neighbour can be given the cursor.
-  final FocusNode focusNode;
-  final void Function(int delta) onMoveFocus;
-  final _CursorLanding? Function() takeLanding;
-
-  const _SectionEditor({
-    required this.controller,
-    required this.section,
-    required this.focusNode,
-    required this.onMoveFocus,
-    required this.takeLanding,
-    this.smartLinkContext,
-  });
-
-  @override
-  State<_SectionEditor> createState() => _SectionEditorState();
-}
-
-class _SectionEditorState extends State<_SectionEditor> {
   late final SmartTextEditingController _text;
-  FocusNode get _focus => widget.focusNode;
+  late final FocusNode _focus;
+  late final TextInputFormatter _keepHeadings;
   final LayerLink _layerLink = LayerLink();
   final OverlayPortalController _overlayController = OverlayPortalController();
   DotTriggerMatch? _currentDotTrigger;
   Worker? _sync;
 
-  /// The pointer is over this region. With focus, decides whether the
-  /// smart-tools bar is shown: on a page of prose the bar belongs to the
-  /// region being written, not to every heading at once.
-  bool _hovering = false;
-
-  /// Whether this section is showing the rendering instead of the editor.
-  ///
-  /// Per section rather than per note: a clinician checking how one table came
-  /// out should not lose their place in the section they were writing.
+  /// Whether the rendering is shown instead of the editor.
   bool _previewing = false;
+
+  /// Each section's text as the document last wrote it or adopted it,
+  /// trimmed. The document writes a section only when its own region moved
+  /// away from this, and adopts a section only when the section moved
+  /// away from this: the two directions cannot then overwrite each other.
+  final Map<String, String> _lastSynced = {};
+
+  ClinicalNoteComposerController get _c => widget.controller;
+
+  List<NoteSectionSpec> get _specs => [
+    for (final s in widget.sections)
+      NoteSectionSpec(s.key, s.title, hint: s.hint),
+  ];
+
+  String _compose() =>
+      NoteDocument.compose(_specs, (k) => _c.sections[k]?.narrative ?? '');
 
   @override
   void initState() {
     super.initState();
-    _text = SmartTextEditingController(
-      text: widget.controller.sections[widget.section.key]?.narrative ?? '',
-    );
-    _focus
-      ..onKeyEvent = _onKey
-      ..addListener(_onFocusChange);
-
+    for (final spec in _specs) {
+      _lastSynced[spec.key] = (_c.sections[spec.key]?.narrative ?? '').trim();
+    }
+    _text = SmartTextEditingController(text: _compose());
+    // The headings are the layout. An edit that leaves them anything but
+    // intact, once each, in order, is refused before it lands.
+    _keepHeadings = TextInputFormatter.withFunction((oldValue, newValue) {
+      if (newValue.text == oldValue.text) return newValue;
+      return NoteDocument.parse(_specs, newValue.text) == null
+          ? oldValue
+          : newValue;
+    });
+    _focus = FocusNode(
+      onKeyEvent: (node, event) {
+        if (event is KeyDownEvent &&
+            event.logicalKey == LogicalKeyboardKey.f2) {
+          _jumpToNextSmartList();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+    )..addListener(_onFocusChange);
     _text.addListener(_onTextChanged);
+    // Adopting external changes happens here rather than in build():
+    // assigning to a TextEditingController notifies its listeners, and
+    // doing that during a build schedules another build that assigns again.
+    _sync = ever(_c.sections, (_) => _adoptExternalText());
+  }
 
-    // Adopting external changes — a dictation landing, a regeneration being
-    // accepted — happens here rather than in build(). Assigning to a
-    // TextEditingController notifies its listeners, and doing that during a
-    // build schedules another build, which assigns again: the widget never
-    // settles and the frame loop spins forever.
-    _sync = ever(widget.controller.sections, (_) => _adoptExternalText());
+  @override
+  void dispose() {
+    _sync?.dispose();
+    _text.removeListener(_onTextChanged);
+    _focus.removeListener(_onFocusChange);
+    _focus.dispose();
+    _text.dispose();
+    super.dispose();
+  }
+
+  /// Puts the cursor at the start of [key]'s text and focuses the field.
+  void jumpTo(String key) {
+    final range = NoteDocument.regions(_specs, _text.text)?[key];
+    if (range == null) return;
+    if (_previewing) setState(() => _previewing = false);
+    _focus.requestFocus();
+    _text.selection = TextSelection.collapsed(offset: range.start);
   }
 
   void _onTextChanged() {
-    if (!mounted || !widget.controller.isEditable) return;
+    if (!mounted || !_c.isEditable) return;
     final trigger = _text.getActiveDotTrigger();
     if (trigger != null) {
-      setState(() {
-        _currentDotTrigger = trigger;
-      });
-      if (!_overlayController.isShowing) {
-        _overlayController.show();
-      }
+      setState(() => _currentDotTrigger = trigger);
+      if (!_overlayController.isShowing) _overlayController.show();
     } else {
-      if (_overlayController.isShowing) {
-        _overlayController.hide();
-      }
+      if (_overlayController.isShowing) _overlayController.hide();
       if (_currentDotTrigger != null) {
-        setState(() {
-          _currentDotTrigger = null;
-        });
+        setState(() => _currentDotTrigger = null);
       }
     }
+    _syncSections();
   }
 
-  /// Only while the field is not being typed in, so a clinician is never
-  /// interrupted mid-word.
+  /// Writes each region the document changed into its section. Only the
+  /// regions that moved since the last sync: a section changed from
+  /// outside — a regeneration accepted, a dictation landing — is not
+  /// overwritten by a document that has not caught up with it yet.
+  void _syncSections() {
+    if (!_c.isEditable) return;
+    final parsed = NoteDocument.parse(_specs, _text.text);
+    if (parsed == null) return;
+    for (final entry in parsed.entries) {
+      if (_lastSynced[entry.key] == entry.value) continue;
+      _lastSynced[entry.key] = entry.value;
+      _c.onNarrativeTyped(entry.key, entry.value);
+    }
+  }
+
+  /// Rebuilds the document around the sections that changed from outside,
+  /// keeping the clinician's text — whitespace and all — in every other
+  /// region, and keeping the cursor where it was. In the region that
+  /// changed, the cursor goes to the end of the new text.
   void _adoptExternalText() {
-    if (!mounted || _focus.hasFocus) return;
-    final text =
-        widget.controller.sections[widget.section.key]?.narrative ?? '';
-    if (_text.text != text) _text.text = text;
-  }
+    if (!mounted) return;
+    final specs = _specs;
+    final doc = _text.text;
+    final ranges = NoteDocument.regions(specs, doc);
+    final changed = <String>{};
+    for (final spec in specs) {
+      final stored = (_c.sections[spec.key]?.narrative ?? '').trim();
+      if (stored != _lastSynced[spec.key]) changed.add(spec.key);
+    }
+    if (changed.isEmpty) return;
 
-  /// F2 jumps to the next smart list. The arrow keys, at the very end or
-  /// the very start of a region, carry the cursor into the neighbouring
-  /// region — what a single field would do, and what makes the sections
-  /// read as one document rather than five boxes.
-  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
-    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
-      return KeyEventResult.ignored;
+    String regionText(String key) {
+      final r = ranges?[key];
+      return r == null ? '' : doc.substring(r.start, r.end);
     }
-    if (event.logicalKey == LogicalKeyboardKey.f2) {
-      _jumpToNextSmartList();
-      return KeyEventResult.handled;
-    }
+
     final sel = _text.selection;
-    if (!sel.isValid || !sel.isCollapsed) return KeyEventResult.ignored;
-    if (event.logicalKey == LogicalKeyboardKey.arrowDown &&
-        sel.baseOffset >= _text.text.length) {
-      widget.onMoveFocus(1);
-      return KeyEventResult.handled;
+    final cursorKey = sel.isValid && ranges != null
+        ? NoteDocument.sectionAt(specs, doc, sel.baseOffset)
+        : null;
+    final cursorInRegion = cursorKey == null
+        ? 0
+        : sel.baseOffset - ranges![cursorKey]!.start;
+
+    final texts = <String, String>{
+      for (final spec in specs)
+        spec.key: changed.contains(spec.key)
+            ? (_c.sections[spec.key]?.narrative ?? '')
+            : regionText(spec.key),
+    };
+    for (final key in changed) {
+      _lastSynced[key] = texts[key]!.trim();
     }
-    if (event.logicalKey == LogicalKeyboardKey.arrowUp && sel.baseOffset == 0) {
-      widget.onMoveFocus(-1);
-      return KeyEventResult.handled;
+    final rebuilt = NoteDocument.compose(specs, (k) => texts[k] ?? '');
+
+    var offset = -1;
+    if (cursorKey != null) {
+      final r = NoteDocument.regions(specs, rebuilt)?[cursorKey];
+      if (r != null) {
+        offset = changed.contains(cursorKey)
+            ? r.end
+            : math.min(r.start + cursorInRegion, r.end);
+      }
     }
-    return KeyEventResult.ignored;
+    _text.value = TextEditingValue(
+      text: rebuilt,
+      selection: TextSelection.collapsed(offset: offset),
+    );
   }
 
   void _onFocusChange() {
-    if (_focus.hasFocus) {
-      switch (widget.takeLanding()) {
-        case _CursorLanding.start:
-          _text.selection = const TextSelection.collapsed(offset: 0);
-        case _CursorLanding.end:
-          _text.selection = TextSelection.collapsed(offset: _text.text.length);
-        case null:
-          break;
-      }
-    } else {
-      if (_overlayController.isShowing) {
-        _overlayController.hide();
-      }
-      // Losing focus is a checkpoint (§29): the clinician has moved on from
-      // this section, which is a better moment to tell the server than an
-      // arbitrary timer.
-      widget.controller.checkpointNow();
+    if (!_focus.hasFocus) {
+      if (_overlayController.isShowing) _overlayController.hide();
+      // Losing focus is a checkpoint (§29): the clinician has moved on,
+      // which is a better moment to tell the server than an arbitrary timer.
+      _c.checkpointNow();
     }
-    // The smart-tools bar follows focus.
-    if (mounted) setState(() {});
+  }
+
+  /// A change made by a tool rather than a keystroke bypasses the input
+  /// formatter, so it is checked the same way afterwards and undone if it
+  /// touched a heading. Returns whether it stood.
+  bool _mutate(void Function() change) {
+    final before = _text.value;
+    change();
+    if (NoteDocument.parse(_specs, _text.text) == null) {
+      _text.value = before;
+      AppToast.warning('Not applied', 'That would change a section heading.');
+      return false;
+    }
+    _syncSections();
+    return true;
   }
 
   Future<void> _jumpToNextSmartList() async {
-    final match = SmartListParser.findNext(
-      _text.text,
-      _text.selection.baseOffset,
-    );
+    final from = _text.selection.baseOffset < 0
+        ? 0
+        : _text.selection.baseOffset;
+    // From the cursor, then from the top: the note is one page, and the
+    // next placeholder may be above.
+    final match =
+        SmartListParser.findNext(_text.text, from) ??
+        SmartListParser.findNext(_text.text, 0);
     if (match == null) return;
 
     _text.selection = TextSelection(
@@ -886,162 +900,37 @@ class _SectionEditorState extends State<_SectionEditor> {
     );
 
     final selected = await SmartListPickerSheet.show(context, match);
-    if (selected != null && mounted) {
-      if (!_text.replaceSmartList(match, selected)) {
-        AppToast.warning(
-          'Not applied',
-          'The text changed while the list was open and the placeholder is gone.',
-        );
-        return;
-      }
-      widget.controller.onNarrativeTyped(widget.section.key, _text.text);
-    }
-  }
-
-  void _onSelectPhrase(SmartPhrase phrase) {
-    final resolved = SmartLinkResolver.resolve(
-      phrase.content,
-      widget.smartLinkContext ?? const SmartLinkContext(),
-    );
-
-    if (_currentDotTrigger != null) {
-      _text.expandTrigger(_currentDotTrigger!, resolved);
-    } else {
-      final cur = _text.selection.baseOffset < 0
-          ? _text.text.length
-          : _text.selection.baseOffset;
-      final prefix = _text.text.substring(0, cur);
-      final suffix = _text.text.substring(cur);
-      final sep = prefix.isEmpty || prefix.endsWith('\n') ? '' : '\n';
-      final newText = prefix + sep + resolved + suffix;
-      _text.text = newText;
-
-      final firstMatch = SmartListParser.regex.firstMatch(resolved);
-      if (firstMatch != null) {
-        final selStart = prefix.length + sep.length + firstMatch.start;
-        final selEnd = prefix.length + sep.length + firstMatch.end;
-        _text.selection = TextSelection(
-          baseOffset: selStart,
-          extentOffset: selEnd,
-        );
-      } else {
-        _text.selection = TextSelection.collapsed(
-          offset: prefix.length + sep.length + resolved.length,
-        );
-      }
-    }
-
-    widget.controller.onNarrativeTyped(widget.section.key, _text.text);
-    if (_overlayController.isShowing) {
-      _overlayController.hide();
-    }
-    setState(() {
-      _currentDotTrigger = null;
-    });
-  }
-
-  /// The editor, its rendering, or both side by side.
-  ///
-  /// Markdown is styled as it is typed, so the preview is not there to reveal
-  /// what the text means — it is there for the things inline styling cannot
-  /// show: a table as a grid, a checkbox as a box. On a wide screen both fit,
-  /// and nobody has to toggle to check a table came out right.
-  Widget _editorOrPreview(
-    BuildContext context,
-    ThemeData theme,
-    String key,
-    SectionNarrative state,
-  ) {
-    if (!widget.controller.isEditable) {
-      return _rendered(theme, key, state);
-    }
-    if (_previewing) {
-      return LayoutBuilder(
-        builder: (context, constraints) {
-          final wide = constraints.maxWidth >= _splitBreakpoint;
-          if (!wide) return _rendered(theme, key, state);
-
-          return IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(child: _field(key)),
-                const SizedBox(width: 12),
-                Expanded(child: _rendered(theme, key, state)),
-              ],
-            ),
-          );
-        },
+    if (selected == null || !mounted) return;
+    var applied = false;
+    _mutate(() => applied = _text.replaceSmartList(match, selected));
+    if (!applied) {
+      AppToast.warning(
+        'Not applied',
+        'The text changed while the list was open and the placeholder is gone.',
       );
     }
-    return _field(key);
-  }
-
-  /// Below this the split view is two columns too narrow to write in, so the
-  /// preview replaces the editor rather than sitting beside it.
-  static const double _splitBreakpoint = 900;
-
-  /// The prose of one region: no border, no fill, growing with its text.
-  /// The heading above it is the only chrome, which is what lets the
-  /// regions read as one page.
-  Widget _field(String key) {
-    final theme = Theme.of(context);
-    return TextField(
-      key: Key('composer-field-$key'),
-      controller: _text,
-      focusNode: _focus,
-      minLines: widget.section.minLines,
-      maxLines: null,
-      style: theme.textTheme.bodyMedium?.copyWith(fontSize: 14.5, height: 1.55),
-      decoration: InputDecoration.collapsed(
-        hintText: widget.section.hint ?? 'Write here, or type . for a phrase',
-        hintStyle: theme.textTheme.bodyMedium?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
-          fontSize: 14.5,
-          height: 1.55,
-        ),
-      ),
-      onChanged: (value) => widget.controller.onNarrativeTyped(key, value),
-    );
-  }
-
-  Widget _rendered(ThemeData theme, String key, SectionNarrative state) {
-    return Container(
-      key: Key('composer-rendered-$key'),
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: state.narrative.trim().isEmpty
-          ? Text(
-              widget.section.hint ?? '',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            )
-          : ClinicalMarkdownView(source: state.narrative),
-    );
   }
 
   void _onFormat(SmartFormat format) {
-    if (!widget.controller.isEditable) return;
-
-    switch (format) {
-      case SmartFormat.bold:
-        _text.toggleBold();
-      case SmartFormat.italic:
-        _text.toggleItalic();
-      case SmartFormat.bulletList:
-        _text.toggleBulletList();
-      case SmartFormat.numberedList:
-        _text.toggleNumberedList();
-      case SmartFormat.heading:
-        _text.toggleHeading(2);
-      case SmartFormat.quote:
-        _text.toggleQuote();
-      case SmartFormat.table:
-        _text.insertTable();
-    }
-
-    widget.controller.onNarrativeTyped(widget.section.key, _text.text);
+    if (!_c.isEditable) return;
+    _mutate(() {
+      switch (format) {
+        case SmartFormat.bold:
+          _text.toggleBold();
+        case SmartFormat.italic:
+          _text.toggleItalic();
+        case SmartFormat.bulletList:
+          _text.toggleBulletList();
+        case SmartFormat.numberedList:
+          _text.toggleNumberedList();
+        case SmartFormat.heading:
+          _text.toggleHeading(2);
+        case SmartFormat.quote:
+          _text.toggleQuote();
+        case SmartFormat.table:
+          _text.insertTable();
+      }
+    });
     // The buttons are on a toolbar, so pressing one takes focus off the
     // field. Giving it back is what makes formatting then typing work.
     _focus.requestFocus();
@@ -1052,85 +941,156 @@ class _SectionEditorState extends State<_SectionEditor> {
       token,
       widget.smartLinkContext ?? const SmartLinkContext(),
     );
-    final cur = _text.selection.baseOffset < 0
-        ? _text.text.length
-        : _text.selection.baseOffset;
-    var prefix = _text.text.substring(0, cur);
-    var suffix = _text.text.substring(cur);
+    _mutate(() {
+      final cur = _text.selection.baseOffset < 0
+          ? _text.text.length
+          : _text.selection.baseOffset;
+      var prefix = _text.text.substring(0, cur);
+      var suffix = _text.text.substring(cur);
 
-    // A generated table is a block: markdown reads it as a grid only when it
-    // starts its own line and is not run into whatever follows. Dropped at the
-    // cursor mid-sentence it would stay a row of pipes, so a multi-line token
-    // opens and closes its own paragraph.
-    if (resolved.contains('\n')) {
-      if (prefix.isNotEmpty && !prefix.endsWith('\n\n')) {
-        prefix += prefix.endsWith('\n') ? '\n' : '\n\n';
+      // A generated table is a block: markdown reads it as a grid only when
+      // it starts its own line and is not run into whatever follows.
+      if (resolved.contains('\n')) {
+        if (prefix.isNotEmpty && !prefix.endsWith('\n\n')) {
+          prefix += prefix.endsWith('\n') ? '\n' : '\n\n';
+        }
+        if (suffix.isNotEmpty && !suffix.startsWith('\n')) {
+          suffix = '\n\n$suffix';
+        }
       }
-      if (suffix.isNotEmpty && !suffix.startsWith('\n')) {
-        suffix = '\n\n$suffix';
-      }
-    }
 
-    _text.text = prefix + resolved + suffix;
-    _text.selection = TextSelection.collapsed(
-      offset: prefix.length + resolved.length,
-    );
-    widget.controller.onNarrativeTyped(widget.section.key, _text.text);
+      _text.text = prefix + resolved + suffix;
+      _text.selection = TextSelection.collapsed(
+        offset: prefix.length + resolved.length,
+      );
+    });
   }
 
-  @override
-  void dispose() {
-    _sync?.dispose();
-    _text.removeListener(_onTextChanged);
-    _focus
-      ..removeListener(_onFocusChange)
-      ..onKeyEvent = null;
-    // The node is the list's; it outlives this region being scrolled away.
-    _text.dispose();
-    super.dispose();
+  void _onSelectPhrase(SmartPhrase phrase) {
+    final resolved = SmartLinkResolver.resolve(
+      phrase.content,
+      widget.smartLinkContext ?? const SmartLinkContext(),
+    );
+
+    _mutate(() {
+      if (_currentDotTrigger != null) {
+        _text.expandTrigger(_currentDotTrigger!, resolved);
+        return;
+      }
+      final cur = _text.selection.baseOffset < 0
+          ? _text.text.length
+          : _text.selection.baseOffset;
+      final prefix = _text.text.substring(0, cur);
+      final suffix = _text.text.substring(cur);
+      final sep = prefix.isEmpty || prefix.endsWith('\n') ? '' : '\n';
+      _text.text = prefix + sep + resolved + suffix;
+
+      final firstMatch = SmartListParser.regex.firstMatch(resolved);
+      if (firstMatch != null) {
+        _text.selection = TextSelection(
+          baseOffset: prefix.length + sep.length + firstMatch.start,
+          extentOffset: prefix.length + sep.length + firstMatch.end,
+        );
+      } else {
+        _text.selection = TextSelection.collapsed(
+          offset: prefix.length + sep.length + resolved.length,
+        );
+      }
+    });
+
+    if (_overlayController.isShowing) _overlayController.hide();
+    setState(() => _currentDotTrigger = null);
+  }
+
+  /// The editor, its rendering, or both side by side.
+  ///
+  /// Markdown is styled as it is typed, so the preview is there for what
+  /// inline styling cannot show — a table as a grid. On a wide screen both
+  /// fit, and nobody has to toggle to check a table came out right.
+  Widget _editorOrPreview(ThemeData theme, bool editable) {
+    if (!editable) return _rendered(theme);
+    if (!_previewing) return _field(theme);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < _splitBreakpoint) return _rendered(theme);
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: _field(theme)),
+            const SizedBox(width: 12),
+            Expanded(child: _rendered(theme)),
+          ],
+        );
+      },
+    );
+  }
+
+  /// Below this the split view is two columns too narrow to write in.
+  static const double _splitBreakpoint = 900;
+
+  Widget _field(ThemeData theme) {
+    return TextField(
+      key: const Key('composer-field-$_key'),
+      controller: _text,
+      focusNode: _focus,
+      minLines: 8,
+      maxLines: null,
+      inputFormatters: [_keepHeadings],
+      style: theme.textTheme.bodyMedium?.copyWith(fontSize: 14.5, height: 1.6),
+      decoration: const InputDecoration.collapsed(hintText: null),
+    );
+  }
+
+  Widget _rendered(ThemeData theme) {
+    return Container(
+      key: const Key('composer-rendered-$_key'),
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: ClinicalMarkdownView(source: _text.text),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final key = widget.section.key;
+    final editable = _c.isEditable;
+    final phrases = _c.smartPhrases.isNotEmpty
+        ? _c.smartPhrases
+        : SmartPhraseCatalog.defaults;
 
-    return Obx(() {
-      final state = widget.controller.sections[key] ?? const SectionNarrative();
-      final pending = widget.controller.pendingNarrative[key];
-
-      final active = _focus.hasFocus || _hovering;
-      final headingColor = _focus.hasFocus
-          ? theme.colorScheme.primary
-          : theme.colorScheme.onSurface;
-
-      return MouseRegion(
-        onEnter: (_) => setState(() => _hovering = true),
-        onExit: (_) => setState(() => _hovering = false),
-        child: Padding(
-          padding: const EdgeInsets.only(bottom: 26),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+      children: [
+        Obx(() {
+          // Reads the sections so the bar's placeholder count and the
+          // provenance strip follow what is typed.
+          _c.sections.length;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // The heading is a fixed line: a clinician can neither delete
-              // nor retype it, so the key beneath it can never be wrong.
+              if (editable) ...[
+                SmartToolsActionBar(
+                  sectionKey: _key,
+                  onFormat: _onFormat,
+                  unresolvedCount: SmartListParser.findAll(_text.text).length,
+                  availablePhrases: phrases,
+                  onJumpNextSmartList: _jumpToNextSmartList,
+                  onSelectPhrase: _onSelectPhrase,
+                  onInsertToken: _onInsertToken,
+                ),
+                const SizedBox(height: 8),
+              ],
               Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   Expanded(
-                    child: Text(
-                      widget.section.title,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.2,
-                        color: headingColor,
-                      ),
+                    child: _ProvenanceStrip(
+                      controller: _c,
+                      sections: widget.sections,
                     ),
                   ),
-                  _OriginBadge(origin: state.origin),
-                  if (widget.controller.isEditable)
+                  if (editable)
                     IconButton(
-                      key: Key('composer-preview-toggle-$key'),
+                      key: const Key('composer-preview-toggle-$_key'),
                       tooltip: _previewing
                           ? 'Back to editing'
                           : 'Preview how this will read',
@@ -1144,77 +1104,149 @@ class _SectionEditorState extends State<_SectionEditor> {
                     ),
                 ],
               ),
-              Container(
-                height: 1,
-                margin: const EdgeInsets.only(top: 2, bottom: 8),
-                color: theme.dividerColor.withValues(alpha: 0.6),
-              ),
-              if (widget.controller.isEditable && active) ...[
-                SmartToolsActionBar(
-                  sectionKey: key,
-                  onFormat: _onFormat,
-                  unresolvedCount: SmartListParser.findAll(_text.text).length,
-                  availablePhrases: widget.controller.smartPhrases.isNotEmpty
-                      ? widget.controller.smartPhrases
-                      : SmartPhraseCatalog.defaults,
-                  onJumpNextSmartList: _jumpToNextSmartList,
-                  onSelectPhrase: _onSelectPhrase,
-                  onInsertToken: _onInsertToken,
-                ),
-                const SizedBox(height: 6),
-              ],
-              CompositedTransformTarget(
-                link: _layerLink,
-                child: OverlayPortal(
-                  controller: _overlayController,
-                  overlayChildBuilder: (context) {
-                    if (_currentDotTrigger == null) {
-                      return const SizedBox.shrink();
-                    }
-                    return CompositedTransformFollower(
-                      link: _layerLink,
-                      targetAnchor: Alignment.bottomLeft,
-                      followerAnchor: Alignment.topLeft,
-                      offset: const Offset(0, 4),
-                      child: Align(
-                        alignment: Alignment.topLeft,
-                        child: SmartPhraseAutocompleteOverlay(
-                          trigger: _currentDotTrigger!,
-                          phrases: widget.controller.smartPhrases.isNotEmpty
-                              ? widget.controller.smartPhrases
-                              : SmartPhraseCatalog.defaults,
-                          onSelect: _onSelectPhrase,
-                          onDismiss: () {
-                            _overlayController.hide();
-                            setState(() {
-                              _currentDotTrigger = null;
-                            });
-                          },
-                        ),
-                      ),
-                    );
-                  },
-                  // A note that can no longer be edited is read, not typed
-                  // into, and a disabled TextField can only show a table as a
-                  // column of pipes. The editor keeps the field; the reader
-                  // gets the rendering.
-                  child: _editorOrPreview(context, theme, key, state),
-                ),
-              ),
-              if (state.isUnreviewedAiDraft)
-                _AiReviewPrompt(
-                  onAccept: () => widget.controller.markSectionReviewed(key),
-                ),
-              if (pending != null)
-                _RegenerationPrompt(
-                  proposed: pending,
-                  onAccept: () => widget.controller.acceptPendingNarrative(key),
-                  onDismiss: () =>
-                      widget.controller.dismissPendingNarrative(key),
-                ),
             ],
+          );
+        }),
+        // What is waiting on a decision sits above the document, where a
+        // long note cannot push it out of sight.
+        _SectionPrompts(controller: _c, sections: widget.sections),
+        const SizedBox(height: 4),
+        CompositedTransformTarget(
+          link: _layerLink,
+          child: OverlayPortal(
+            controller: _overlayController,
+            overlayChildBuilder: (context) {
+              if (_currentDotTrigger == null) return const SizedBox.shrink();
+              return CompositedTransformFollower(
+                link: _layerLink,
+                targetAnchor: Alignment.bottomLeft,
+                followerAnchor: Alignment.topLeft,
+                offset: const Offset(0, 4),
+                child: Align(
+                  alignment: Alignment.topLeft,
+                  child: SmartPhraseAutocompleteOverlay(
+                    trigger: _currentDotTrigger!,
+                    phrases: phrases,
+                    onSelect: _onSelectPhrase,
+                    onDismiss: () {
+                      _overlayController.hide();
+                      setState(() => _currentDotTrigger = null);
+                    },
+                  ),
+                ),
+              );
+            },
+            // A note that can no longer be edited is read, not typed into,
+            // and a disabled field can only show a table as a column of
+            // pipes: the reader gets the rendering.
+            child: _editorOrPreview(theme, editable),
           ),
         ),
+        if (widget.structuredBody != null) ...[
+          const SizedBox(height: 16),
+          RepaintBoundary(child: widget.structuredBody!),
+        ],
+      ],
+    );
+  }
+}
+
+/// Where each section's text came from, named in words beside its title.
+/// One line above the document rather than a badge per box: the note is
+/// one page now.
+class _ProvenanceStrip extends StatelessWidget {
+  final ClinicalNoteComposerController controller;
+  final List<ComposerSection> sections;
+
+  const _ProvenanceStrip({required this.controller, required this.sections});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Obx(
+      () => Wrap(
+        spacing: 12,
+        runSpacing: 4,
+        children: [
+          for (final s in sections)
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(
+                    s.title,
+                    overflow: TextOverflow.ellipsis,
+                    softWrap: false,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                _OriginBadge(
+                  origin:
+                      controller.sections[s.key]?.origin ??
+                      NarrativeOrigin.human,
+                ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// What is waiting on a decision, section by section, above the document:
+/// an AI draft to review, a regenerated sentence to take or leave.
+class _SectionPrompts extends StatelessWidget {
+  final ClinicalNoteComposerController controller;
+  final List<ComposerSection> sections;
+
+  const _SectionPrompts({required this.controller, required this.sections});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Obx(() {
+      final children = <Widget>[];
+      for (final s in sections) {
+        final state = controller.sections[s.key];
+        final pending = controller.pendingNarrative[s.key];
+        if (!(state?.isUnreviewedAiDraft ?? false) && pending == null) {
+          continue;
+        }
+        children.add(
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              s.title,
+              style: theme.textTheme.labelMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        );
+        if (state?.isUnreviewedAiDraft ?? false) {
+          children.add(
+            _AiReviewPrompt(
+              onAccept: () => controller.markSectionReviewed(s.key),
+            ),
+          );
+        }
+        if (pending != null) {
+          children.add(
+            _RegenerationPrompt(
+              proposed: pending,
+              onAccept: () => controller.acceptPendingNarrative(s.key),
+              onDismiss: () => controller.dismissPendingNarrative(s.key),
+            ),
+          );
+        }
+      }
+      if (children.isEmpty) return const SizedBox.shrink();
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
       );
     });
   }

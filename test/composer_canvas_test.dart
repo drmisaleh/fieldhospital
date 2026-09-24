@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_entry.dart';
+import 'package:icrc_fieldhospital/data/models/clinical_narrative.dart';
+import 'package:icrc_fieldhospital/data/models/clinical_note_type.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/clinical_note_composer_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/clinical_note_composer.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/widgets/smart_tools/note_document.dart';
 
 ClinicalEntry progress() => ClinicalEntry(
   id: 'n1',
@@ -24,155 +26,274 @@ ClinicalEntry progress() => ClinicalEntry(
   ),
 );
 
+const specs = [
+  NoteSectionSpec('subjective', 'Subjective'),
+  NoteSectionSpec('objective', 'Objective'),
+  NoteSectionSpec('plan', 'Plan'),
+];
+
 void main() {
-  late MockDatabaseService db;
+  group('1. the document format', () {
+    test('composes headings and bodies in order', () {
+      final doc = NoteDocument.compose(
+        specs,
+        (k) => {'subjective': 'A', 'plan': 'C'}[k] ?? '',
+      );
+      expect(doc, '## Subjective\nA\n\n## Objective\n\n\n## Plan\nC');
+    });
 
-  setUp(() {
-    Get.reset();
-    db = MockDatabaseService();
+    test('parses the bodies back, trimmed', () {
+      final parsed = NoteDocument.parse(
+        specs,
+        '## Subjective\n A \n\n\n## Objective\n\n## Plan\nC\n',
+      );
+      expect(parsed, {'subjective': 'A', 'objective': '', 'plan': 'C'});
+    });
+
+    test('refuses a document whose headings are not intact', () {
+      expect(
+        NoteDocument.parse(specs, '## Subjective\nA\n\n## Plan\nC'),
+        isNull,
+        reason: 'missing',
+      );
+      expect(
+        NoteDocument.parse(
+          specs,
+          '## Subjectiv\nA\n\n## Objective\n\n## Plan\n',
+        ),
+        isNull,
+        reason: 'altered',
+      );
+      expect(
+        NoteDocument.parse(
+          specs,
+          'x\n## Subjective\nA\n\n## Objective\n\n## Plan\n',
+        ),
+        isNull,
+        reason: 'text before the first',
+      );
+      expect(
+        NoteDocument.parse(
+          specs,
+          '## Objective\n\n## Subjective\nA\n\n## Plan\n',
+        ),
+        isNull,
+        reason: 'out of order',
+      );
+      expect(
+        NoteDocument.parse(
+          specs,
+          '## Subjective\nA\n## Plan\n\n## Objective\n\n## Plan\n',
+        ),
+        isNull,
+        reason: 'repeated',
+      );
+      expect(
+        NoteDocument.parse(
+          specs,
+          '## Subjective\nsee ## Objective below\n\n## Objective\n\n## Plan\n',
+        ),
+        isNotNull,
+        reason: 'a heading mid-line is just text',
+      );
+    });
+
+    test('knows which section an offset is in', () {
+      const doc = '## Subjective\nA\n\n## Objective\nB\n\n## Plan\nC';
+      expect(
+        NoteDocument.sectionAt(specs, doc, doc.indexOf('A')),
+        'subjective',
+      );
+      expect(NoteDocument.sectionAt(specs, doc, doc.indexOf('B')), 'objective');
+      expect(
+        NoteDocument.sectionAt(specs, doc, 3),
+        isNull,
+        reason: 'on a heading line',
+      );
+    });
   });
-  tearDown(Get.reset);
 
-  Future<ClinicalNoteComposerController> pump(WidgetTester tester) async {
-    tester.view.physicalSize = const Size(700, 1400);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    final c = ClinicalNoteComposerController(
-      database: db,
-      note: progress(),
-      checkpointDelay: Duration.zero,
-    )..onInit();
-    addTearDown(c.onClose);
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: ClinicalNoteComposer(
-            controller: c,
-            sections: composerSectionsFor(progress()),
+  group('2. the composer is one field', () {
+    late MockDatabaseService db;
+    setUp(() {
+      Get.reset();
+      db = MockDatabaseService();
+    });
+    tearDown(Get.reset);
+
+    Future<ClinicalNoteComposerController> pump(
+      WidgetTester tester, {
+      Size size = const Size(700, 1400),
+    }) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final c = ClinicalNoteComposerController(
+        database: db,
+        note: progress(),
+        checkpointDelay: Duration.zero,
+      )..onInit();
+      addTearDown(c.onClose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ClinicalNoteComposer(
+              controller: c,
+              sections: composerSectionsFor(progress()),
+            ),
           ),
         ),
-      ),
-    );
-    await tester.pump();
-    return c;
-  }
+      );
+      await tester.pump();
+      return c;
+    }
 
-  TextField field(WidgetTester tester, String key) =>
-      tester.widget<TextField>(find.byKey(Key('composer-field-$key')));
+    TextField field(WidgetTester tester) =>
+        tester.widget<TextField>(find.byKey(const Key('composer-field-note')));
 
-  group('1. the sections read as one page', () {
-    testWidgets('no region is boxed', (tester) async {
+    testWidgets('holds every section under its fixed heading', (tester) async {
       await pump(tester);
-      for (final key in ['subjective', 'objective', 'assessment', 'plan']) {
-        final f = field(tester, key);
-        expect(
-          f.decoration?.border,
-          isNot(isA<OutlineInputBorder>()),
-          reason: '$key is a region of a page, not a form field',
-        );
-        expect(f.maxLines, isNull, reason: '$key grows with its text');
-      }
+      expect(find.byType(TextField), findsOneWidget);
+      final text = field(tester).controller!.text;
+      expect(text, startsWith('## Subjective\nSlept well.\n\n## Objective\n'));
+      expect(text, contains('\n## Plan\n'));
+      expect(text, contains('\n## Patient Condition'));
     });
 
-    testWidgets('every heading is a fixed line, once', (tester) async {
-      await pump(tester);
-      for (final title in ['Subjective', 'Objective', 'Assessment', 'Plan']) {
-        expect(find.text(title), findsOneWidget);
-        expect(
-          find.widgetWithText(TextField, title),
-          findsNothing,
-          reason: 'a heading is never inside a field where it could be retyped',
-        );
-      }
+    testWidgets('typing under a heading writes that section', (tester) async {
+      final c = await pump(tester);
+      final before = field(tester).controller!.text;
+      final at = before.indexOf('## Objective\n') + '## Objective\n'.length;
+      await tester.enterText(
+        find.byKey(const Key('composer-field-note')),
+        '${before.substring(0, at)}Afebrile, chest clear.${before.substring(at)}',
+      );
+      await tester.pump();
+
+      expect(c.sections['objective']?.narrative, 'Afebrile, chest clear.');
+      expect(c.sections['objective']?.origin, NarrativeOrigin.human);
+      expect(
+        c.sections['subjective']?.narrative,
+        'Slept well.',
+        reason: 'untouched',
+      );
+      expect(find.text('Unsaved changes'), findsOneWidget);
     });
 
-    testWidgets('the smart-tools bar belongs to the region being written', (
+    testWidgets('an edit that would damage a heading is refused', (
       tester,
     ) async {
-      await pump(tester);
-      expect(
-        find.byKey(const Key('smart-tools-format-bold-subjective')),
-        findsNothing,
-      );
+      final c = await pump(tester);
+      final before = field(tester).controller!.text;
 
-      await tester.tap(find.byKey(const Key('composer-field-subjective')));
+      await tester.enterText(
+        find.byKey(const Key('composer-field-note')),
+        before.replaceFirst('## Objective', '## Objectives'),
+      );
       await tester.pump();
+      expect(
+        field(tester).controller!.text,
+        before,
+        reason: 'a retyped heading',
+      );
+
+      await tester.enterText(
+        find.byKey(const Key('composer-field-note')),
+        before.replaceFirst('## Plan\n', ''),
+      );
+      await tester.pump();
+      expect(
+        field(tester).controller!.text,
+        before,
+        reason: 'a deleted heading',
+      );
+
+      await tester.enterText(
+        find.byKey(const Key('composer-field-note')),
+        'Just prose',
+      );
+      await tester.pump();
+      expect(
+        field(tester).controller!.text,
+        before,
+        reason: 'everything replaced',
+      );
 
       expect(
-        find.byKey(const Key('smart-tools-format-bold-subjective')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const Key('smart-tools-format-bold-plan')),
-        findsNothing,
+        c.sections['objective']?.narrative,
+        '',
+        reason: 'nothing leaked into a section',
       );
     });
-  });
 
-  group('2. the cursor crosses regions with the arrow keys', () {
-    testWidgets('down at the end of a region lands at the start of the next', (
-      tester,
-    ) async {
-      await pump(tester);
-      await tester.tap(find.byKey(const Key('composer-field-subjective')));
-      await tester.pump();
-      final first = field(tester, 'subjective');
-      first.controller!.selection = TextSelection.collapsed(
-        offset: first.controller!.text.length,
-      );
-
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-      await tester.pump();
-
-      final second = field(tester, 'objective');
-      expect(second.focusNode!.hasFocus, isTrue);
-      expect(second.controller!.selection.baseOffset, 0);
-      expect(first.focusNode!.hasFocus, isFalse);
-    });
-
-    testWidgets(
-      'up at the start of a region lands at the end of the previous',
-      (tester) async {
-        await pump(tester);
-        await tester.tap(find.byKey(const Key('composer-field-objective')));
-        await tester.pump();
-        field(tester, 'objective').controller!.selection =
-            const TextSelection.collapsed(offset: 0);
-
-        await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
-        await tester.pump();
-
-        final first = field(tester, 'subjective');
-        expect(first.focusNode!.hasFocus, isTrue);
-        expect(first.controller!.selection.baseOffset, 'Slept well.'.length);
-      },
-    );
-
-    testWidgets('mid-text, the arrows stay inside the region', (tester) async {
-      await pump(tester);
-      await tester.tap(find.byKey(const Key('composer-field-subjective')));
-      await tester.pump();
-      final first = field(tester, 'subjective');
-      first.controller!.selection = const TextSelection.collapsed(offset: 3);
-
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-      await tester.pump();
-
-      expect(first.focusNode!.hasFocus, isTrue);
-      expect(field(tester, 'objective').focusNode!.hasFocus, isFalse);
-    });
-
-    testWidgets('the last region has nowhere further to go', (tester) async {
-      await pump(tester);
-      await tester.tap(
-        find.byKey(const Key('composer-field-patientCondition')),
+    testWidgets('an accepted regeneration lands in its region', (tester) async {
+      final c = await pump(tester);
+      c.applyStructuredChange(
+        sectionKey: 'objective',
+        structured: const {'t': 37.2},
+        generate: (_) => 'Temp 37.2.',
       );
       await tester.pump();
 
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      expect(
+        field(tester).controller!.text,
+        contains('## Objective\nTemp 37.2.\n\n## Assessment'),
+      );
+      expect(
+        field(tester).controller!.text,
+        contains('## Subjective\nSlept well.'),
+      );
+    });
+
+    testWidgets('the navigator puts the cursor at a section', (tester) async {
+      await pump(tester, size: const Size(1100, 1400));
+      await tester.tap(find.widgetWithText(ListTile, 'Plan'));
       await tester.pump();
 
-      expect(field(tester, 'patientCondition').focusNode!.hasFocus, isTrue);
+      final f = field(tester);
+      expect(f.focusNode!.hasFocus, isTrue);
+      final at = f.controller!.selection.baseOffset;
+      expect(
+        NoteDocument.sectionAt(
+          composerSectionsFor(
+            progress(),
+          ).map((s) => NoteSectionSpec(s.key, s.title)).toList(),
+          f.controller!.text,
+          at,
+        ),
+        'plan',
+      );
+    });
+
+    testWidgets('a signed note is rendered, headings and all', (tester) async {
+      tester.view.physicalSize = const Size(700, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final signed = progress().copyWith(
+        status: ClinicalNoteStatus.signed,
+        signedBy: 'Dr A',
+        signedAt: DateTime(2026, 9, 25),
+      );
+      final c = ClinicalNoteComposerController(
+        database: db,
+        note: signed,
+        checkpointDelay: Duration.zero,
+      )..onInit();
+      addTearDown(c.onClose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ClinicalNoteComposer(
+              controller: c,
+              sections: composerSectionsFor(signed),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.byType(TextField), findsNothing);
+      expect(find.byKey(const Key('composer-rendered-note')), findsOneWidget);
     });
   });
 }

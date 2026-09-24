@@ -44,6 +44,9 @@ const sections = [
   ComposerSection(key: 'content', title: 'Clinical Note', minLines: 2),
 ];
 
+/// The one field holds the whole note: the fixed heading, then the text.
+String doc(String content) => '## Clinical Note\n$content';
+
 void main() {
   late MockDatabaseService db;
 
@@ -101,9 +104,9 @@ void main() {
       // Stronger than a disabled field: a signed note is read, not typed
       // into, so it renders its narrative instead of holding an editor. That
       // is also what lets a table read as a grid rather than as pipes.
-      expect(find.byKey(const Key('composer-field-content')), findsNothing);
+      expect(find.byKey(const Key('composer-field-note')), findsNothing);
       expect(
-        find.byKey(const Key('composer-rendered-content')),
+        find.byKey(const Key('composer-rendered-note')),
         findsOneWidget,
       );
 
@@ -206,7 +209,7 @@ void main() {
     ) async {
       await pump(tester, note());
       // The bar belongs to the region being written: it appears with focus.
-      await tester.tap(find.byKey(const Key('composer-field-content')));
+      await tester.tap(find.byKey(const Key('composer-field-note')));
       await tester.pump();
 
       for (final name in [
@@ -219,7 +222,7 @@ void main() {
         'table',
       ]) {
         expect(
-          find.byKey(Key('smart-tools-format-$name-content')),
+          find.byKey(Key('smart-tools-format-$name-note')),
           findsOneWidget,
           reason: '$name should be offered',
         );
@@ -232,25 +235,26 @@ void main() {
       final c = await pump(tester, note());
 
       await tester.enterText(
-        find.byKey(const Key('composer-field-content')),
-        'Patient is stable',
+        find.byKey(const Key('composer-field-note')),
+        doc('Patient is stable'),
       );
       await tester.pump();
 
       final field = tester.widget<TextField>(
-        find.byKey(const Key('composer-field-content')),
+        find.byKey(const Key('composer-field-note')),
       );
-      field.controller!.selection = const TextSelection(
-        baseOffset: 11,
-        extentOffset: 17,
+      final at = field.controller!.text.indexOf('stable');
+      field.controller!.selection = TextSelection(
+        baseOffset: at,
+        extentOffset: at + 'stable'.length,
       );
 
       await tester.tap(
-        find.byKey(const Key('smart-tools-format-bold-content')),
+        find.byKey(const Key('smart-tools-format-bold-note')),
       );
       await tester.pump();
 
-      expect(field.controller!.text, 'Patient is **stable**');
+      expect(field.controller!.text, doc('Patient is **stable**'));
       // The controller is the record of truth, so the section must have it.
       expect(c.sections['content']?.narrative, 'Patient is **stable**');
     });
@@ -258,7 +262,7 @@ void main() {
     testWidgets('a signed note offers no formatting buttons', (tester) async {
       await pump(tester, note(status: ClinicalNoteStatus.signed));
       expect(
-        find.byKey(const Key('smart-tools-format-bold-content')),
+        find.byKey(const Key('smart-tools-format-bold-note')),
         findsNothing,
       );
     });
@@ -268,39 +272,39 @@ void main() {
     ) async {
       await pump(tester, note(), size: const Size(500, 900));
 
-      expect(find.byKey(const Key('composer-field-content')), findsOneWidget);
-      expect(find.byKey(const Key('composer-rendered-content')), findsNothing);
+      expect(find.byKey(const Key('composer-field-note')), findsOneWidget);
+      expect(find.byKey(const Key('composer-rendered-note')), findsNothing);
 
       await tester.tap(
-        find.byKey(const Key('composer-preview-toggle-content')),
+        find.byKey(const Key('composer-preview-toggle-note')),
       );
       await tester.pump();
 
       // Narrow: the preview replaces the editor rather than squeezing beside it.
       expect(
-        find.byKey(const Key('composer-rendered-content')),
+        find.byKey(const Key('composer-rendered-note')),
         findsOneWidget,
       );
-      expect(find.byKey(const Key('composer-field-content')), findsNothing);
+      expect(find.byKey(const Key('composer-field-note')), findsNothing);
 
       await tester.tap(
-        find.byKey(const Key('composer-preview-toggle-content')),
+        find.byKey(const Key('composer-preview-toggle-note')),
       );
       await tester.pump();
-      expect(find.byKey(const Key('composer-field-content')), findsOneWidget);
+      expect(find.byKey(const Key('composer-field-note')), findsOneWidget);
     });
 
     testWidgets('a wide screen shows both at once', (tester) async {
       await pump(tester, note(), size: const Size(1400, 900));
 
       await tester.tap(
-        find.byKey(const Key('composer-preview-toggle-content')),
+        find.byKey(const Key('composer-preview-toggle-note')),
       );
       await tester.pump();
 
-      expect(find.byKey(const Key('composer-field-content')), findsOneWidget);
+      expect(find.byKey(const Key('composer-field-note')), findsOneWidget);
       expect(
-        find.byKey(const Key('composer-rendered-content')),
+        find.byKey(const Key('composer-rendered-note')),
         findsOneWidget,
       );
       expect(tester.takeException(), isNull);
@@ -312,8 +316,8 @@ void main() {
       final c = await pump(tester, note());
 
       await tester.enterText(
-        find.byKey(const Key('composer-field-content')),
-        'abdominal pain',
+        find.byKey(const Key('composer-field-note')),
+        doc('abdominal pain'),
       );
       await tester.pump();
 
@@ -331,8 +335,8 @@ void main() {
     testWidgets('the status is never a dialog', (tester) async {
       final c = await pump(tester, note());
       await tester.enterText(
-        find.byKey(const Key('composer-field-content')),
-        'text',
+        find.byKey(const Key('composer-field-note')),
+        doc('text'),
       );
       unawaited(c.checkpointNow());
       await tester.pump(const Duration(milliseconds: 300));
@@ -544,8 +548,10 @@ void main() {
       expect(find.text('Past Medical History'), findsOneWidget);
 
       // The text is in the fields, not just the model.
-      expect(find.text('Abdominal pain for 1 day'), findsOneWidget);
-      expect(find.text('Sudden onset colicky pain.'), findsOneWidget);
+      // One field holds the whole note, so the text is in it, not equal
+      // to it.
+      expect(find.textContaining('Abdominal pain for 1 day'), findsOneWidget);
+      expect(find.textContaining('Sudden onset colicky pain.'), findsOneWidget);
     });
 
     testWidgets('structured objects are not offered as free text', (
