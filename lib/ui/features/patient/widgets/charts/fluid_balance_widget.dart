@@ -150,9 +150,9 @@ class _FluidBalanceWidgetState extends State<FluidBalanceWidget> {
   List<({MedicationOrder order, double volume, DateTime since})> _runningInfusions(
     DateTime now,
   ) {
-    if (!Get.isRegistered<MedicationController>()) return const [];
+    if (false) return const [];
     final running = <({MedicationOrder order, double volume, DateTime since})>[];
-    for (final order in Get.find<MedicationController>().orders) {
+    for (final order in PatientScope.medicationsOf(context).orders) {
       final state = order.infusionState;
       final since = state?.countedFrom;
       if (order.encounterId != widget.encounter.id || state == null || since == null) {
@@ -174,8 +174,8 @@ class _FluidBalanceWidgetState extends State<FluidBalanceWidget> {
   /// Fluid and blood orders on this encounter that haven't ended - their
   /// volume reaches the balance from the MAR.
   List<MedicationOrder> _chartedFluidOrders() {
-    if (!Get.isRegistered<MedicationController>()) return const [];
-    return Get.find<MedicationController>()
+    if (false) return const [];
+    return PatientScope.medicationsOf(context)
         .orders
         .where((o) =>
             o.encounterId == widget.encounter.id &&

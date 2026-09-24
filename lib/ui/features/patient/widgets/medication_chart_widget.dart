@@ -21,6 +21,7 @@ import 'quick_titrate_medication_dialog.dart';
 import 'fluid_mar_section.dart';
 import '../../../../data/models/fluid_mar.dart';
 import '../../../../data/models/transfusion.dart';
+import '../../workspace/widgets/patient_scope.dart';
 
 class MedicationChartWidget extends StatefulWidget {
   final String patientId;
@@ -58,9 +59,10 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
   @override
   void initState() {
     super.initState();
-    _medController = Get.isRegistered<MedicationController>()
-        ? Get.find<MedicationController>()
-        : Get.put(MedicationController());
+    // Resolved by patient id rather than through the scope: this runs in
+    // initState, where an inherited lookup is not allowed, and the widget
+    // already knows whose chart it is.
+    _medController = PatientScope.medicationsFor(widget.patientId);
 
     _medController.bindEncounter(
       patientId: widget.patientId,

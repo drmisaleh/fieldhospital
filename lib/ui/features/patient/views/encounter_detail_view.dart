@@ -379,10 +379,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
             : Get.put(DiagnosisController());
         diagCtrl.initEncounter(targetId, targetPatientId);
 
-        final medCtrl = Get.isRegistered<MedicationController>()
-            ? Get.find<MedicationController>()
-            : Get.put(MedicationController());
-        medCtrl.bindEncounter(
+        session.medications.bindEncounter(
           patientId: targetPatientId,
           encounterId: targetId,
         );

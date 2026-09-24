@@ -11,6 +11,7 @@ import '../../../../data/models/patient.dart';
 import '../../../../data/repositories/patient_repository.dart';
 import '../../../../data/services/database_service.dart';
 import 'form_draft.dart';
+import 'medication_controller.dart';
 import 'patient_controller.dart';
 
 /// One open patient chart: everything that used to be the single-slot
@@ -43,6 +44,21 @@ class PatientSessionController extends GetxController {
   final RxList<RadiologyActionOrder> selectedPatientRadiologyRequests =
       <RadiologyActionOrder>[].obs;
   final RxList<VitalEntry> selectedPatientVitals = <VitalEntry>[].obs;
+
+  /// This chart's medications.
+  ///
+  /// Owned by the session rather than registered globally. One shared
+  /// controller meant the second chart opened rebound it and the first chart
+  /// then showed the second patient's drug chart — the exact failure the
+  /// per-chart sessions exist to prevent, still live in the one place a
+  /// mix-up is hardest to notice and most dangerous.
+  ///
+  /// Built on first use: a chart that never opens medications should not pay
+  /// for one, and a test that never asks should not need a DatabaseService.
+  MedicationController? _medications;
+
+  MedicationController get medications =>
+      _medications ??= MedicationController();
 
   // --- per-encounter, within this patient ------------------------------
   final RxList<AnthropometricMeasurement> selectedEncounterAnthropometrics =
@@ -95,6 +111,10 @@ class PatientSessionController extends GetxController {
   @override
   void onClose() {
     drafts.discardAll();
+    // Cancels this chart's medication streams with the chart, as the tab
+    // closing is what used to leave them running.
+    _medications?.onClose();
+    _medications = null;
     _patientsWorker?.dispose();
     for (final sub in _patientSubs) {
       sub.cancel();

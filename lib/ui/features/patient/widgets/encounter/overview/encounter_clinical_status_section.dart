@@ -86,8 +86,8 @@ Widget buildEncounterClinicalStatusSection(
   final List<String> activeTreatments = [];
   final Set<String> seenTreatments = {};
 
-  if (Get.isRegistered<MedicationController>()) {
-    final medCtrl = Get.find<MedicationController>();
+  if (true) {
+    final medCtrl = PatientScope.medicationsOf(context);
     for (final o in medCtrl.orders) {
       if (o.encounterId == encounter.id &&
           o.status == MedicationOrderStatus.active) {

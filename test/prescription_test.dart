@@ -13,6 +13,9 @@ import 'package:icrc_fieldhospital/data/models/pharmacy_queue.dart';
 import 'package:icrc_fieldhospital/data/models/prescription.dart';
 import 'package:icrc_fieldhospital/data/services/medication_scheduler_service.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/unified_medication_form_dialog.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_session_registry.dart';
+import 'package:icrc_fieldhospital/data/services/database_service.dart';
+import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
 
 final _start = DateTime(2026, 9, 14, 9);
 
@@ -20,84 +23,154 @@ MedicationOrder _order({
   String id = 'rx1',
   String dose = '500',
   String unit = 'mg',
-  MedicationSchedule schedule = const MedicationSchedule(kind: ScheduleKind.fixedInterval, intervalHours: 8),
-  MedicationCourse course = const MedicationCourse(kind: CourseKind.duration, durationDays: 7),
+  MedicationSchedule schedule = const MedicationSchedule(
+    kind: ScheduleKind.fixedInterval,
+    intervalHours: 8,
+  ),
+  MedicationCourse course = const MedicationCourse(
+    kind: CourseKind.duration,
+    durationDays: 7,
+  ),
   MedicationOrderKind kind = MedicationOrderKind.prescription,
   PrescriptionSupply? supply = PrescriptionSupply.pharmacy,
-}) =>
-    MedicationOrder(
-      id: id,
-      patientId: 'p1',
-      encounterId: 'e1',
-      planId: 'plan1',
-      medicationId: 'Amoxicillin',
-      medicationName: 'Amoxicillin',
-      dose: dose,
-      unit: unit,
-      route: 'PO',
-      schedule: schedule,
-      course: course,
-      startAt: _start,
-      createdAt: _start,
-      updatedAt: _start,
-      orderKind: kind,
-      supplySource: kind == MedicationOrderKind.prescription ? supply : null,
-    );
+}) => MedicationOrder(
+  id: id,
+  patientId: 'p1',
+  encounterId: 'e1',
+  planId: 'plan1',
+  medicationId: 'Amoxicillin',
+  medicationName: 'Amoxicillin',
+  dose: dose,
+  unit: unit,
+  route: 'PO',
+  schedule: schedule,
+  course: course,
+  startAt: _start,
+  createdAt: _start,
+  updatedAt: _start,
+  orderKind: kind,
+  supplySource: kind == MedicationOrderKind.prescription ? supply : null,
+);
 
 const _amoxicillin = DrugProduct(
-  genericName: 'Amoxicillin', form: DrugForm.capsule, strength: '500 mg',
-  doseUnit: 'mg', routes: ['PO'], dispensingUnit: 'capsule',
+  genericName: 'Amoxicillin',
+  form: DrugForm.capsule,
+  strength: '500 mg',
+  doseUnit: 'mg',
+  routes: ['PO'],
+  dispensingUnit: 'capsule',
 );
 const _paracetamol = DrugProduct(
-  genericName: 'Paracetamol', form: DrugForm.tablet, strength: '500 mg',
-  doseUnit: 'mg', routes: ['PO'], dispensingUnit: 'tablet',
+  genericName: 'Paracetamol',
+  form: DrugForm.tablet,
+  strength: '500 mg',
+  doseUnit: 'mg',
+  routes: ['PO'],
+  dispensingUnit: 'tablet',
 );
 const _gentamicin = DrugProduct(
-  genericName: 'Gentamicin', form: DrugForm.injection, strength: '40 mg/mL (2 mL)',
-  doseUnit: 'mg', routes: ['IM', 'IV'], dispensingUnit: 'ampoule',
+  genericName: 'Gentamicin',
+  form: DrugForm.injection,
+  strength: '40 mg/mL (2 mL)',
+  doseUnit: 'mg',
+  routes: ['IM', 'IV'],
+  dispensingUnit: 'ampoule',
 );
 const _syrup = DrugProduct(
-  genericName: 'Amoxicillin', form: DrugForm.oralLiquid, strength: '125 mg/5 mL',
-  doseUnit: 'mg', routes: ['PO'], dispensingUnit: 'bottle',
+  genericName: 'Amoxicillin',
+  form: DrugForm.oralLiquid,
+  strength: '125 mg/5 mL',
+  doseUnit: 'mg',
+  routes: ['PO'],
+  dispensingUnit: 'bottle',
 );
 
 void main() {
   group('MedicationOrder kind', () {
-    test('an order is administered unless it says otherwise, and keeps that out of its map', () {
-      final order = _order(kind: MedicationOrderKind.administered);
-      expect(order.isPrescription, isFalse);
-      expect(order.toMap().containsKey('orderKind'), isFalse);
-      expect(order.toMap().containsKey('supplySource'), isFalse);
-      final restored = MedicationOrder.fromMap(order.toMap());
-      expect(restored.orderKind, MedicationOrderKind.administered);
-      expect(restored.supplySource, isNull);
-    });
+    test(
+      'an order is administered unless it says otherwise, and keeps that out of its map',
+      () {
+        final order = _order(kind: MedicationOrderKind.administered);
+        expect(order.isPrescription, isFalse);
+        expect(order.toMap().containsKey('orderKind'), isFalse);
+        expect(order.toMap().containsKey('supplySource'), isFalse);
+        final restored = MedicationOrder.fromMap(order.toMap());
+        expect(restored.orderKind, MedicationOrderKind.administered);
+        expect(restored.supplySource, isNull);
+      },
+    );
 
     test('a prescription round-trips with who supplies it', () {
-      final restored = MedicationOrder.fromMap(_order(supply: PrescriptionSupply.outside).toMap());
+      final restored = MedicationOrder.fromMap(
+        _order(supply: PrescriptionSupply.outside).toMap(),
+      );
       expect(restored.isPrescription, isTrue);
       expect(restored.supplySource, PrescriptionSupply.outside);
-      expect(restored.copyWith(dose: '250').supplySource, PrescriptionSupply.outside);
+      expect(
+        restored.copyWith(dose: '250').supplySource,
+        PrescriptionSupply.outside,
+      );
       expect(restored.copyWith(supplySource: null).supplySource, isNull);
     });
 
     test('knows when its course runs out', () {
       expect(_order().prescriptionEndsAt, _start.add(const Duration(days: 7)));
       final tenDoses = _order(
-        schedule: const MedicationSchedule(kind: ScheduleKind.fixedInterval, intervalHours: 12),
-        course: const MedicationCourse(kind: CourseKind.doseCount, maxDoseCount: 10),
+        schedule: const MedicationSchedule(
+          kind: ScheduleKind.fixedInterval,
+          intervalHours: 12,
+        ),
+        course: const MedicationCourse(
+          kind: CourseKind.doseCount,
+          maxDoseCount: 10,
+        ),
       );
       expect(tenDoses.prescriptionEndsAt, _start.add(const Duration(days: 5)));
-      expect(_order(course: const MedicationCourse(kind: CourseKind.untilDiscontinued)).prescriptionEndsAt, isNull);
+      expect(
+        _order(
+          course: const MedicationCourse(kind: CourseKind.untilDiscontinued),
+        ).prescriptionEndsAt,
+        isNull,
+      );
     });
 
     test('counts doses a day from its schedule', () {
-      expect(const MedicationSchedule(kind: ScheduleKind.fixedInterval, intervalHours: 6).dosesPerDay, 4);
-      expect(const MedicationSchedule(kind: ScheduleKind.daily, timesPerDay: 3).dosesPerDay, 3);
-      expect(const MedicationSchedule(kind: ScheduleKind.fixedTimes, clockTimes: ['08:00', '20:00']).dosesPerDay, 2);
-      expect(const MedicationSchedule(kind: ScheduleKind.prn, maxDosesPer24h: 4).dosesPerDay, 4);
-      expect(const MedicationSchedule(kind: ScheduleKind.prn).dosesPerDay, isNull);
-      expect(const MedicationSchedule(kind: ScheduleKind.oneTime).dosesPerDay, isNull);
+      expect(
+        const MedicationSchedule(
+          kind: ScheduleKind.fixedInterval,
+          intervalHours: 6,
+        ).dosesPerDay,
+        4,
+      );
+      expect(
+        const MedicationSchedule(
+          kind: ScheduleKind.daily,
+          timesPerDay: 3,
+        ).dosesPerDay,
+        3,
+      );
+      expect(
+        const MedicationSchedule(
+          kind: ScheduleKind.fixedTimes,
+          clockTimes: ['08:00', '20:00'],
+        ).dosesPerDay,
+        2,
+      );
+      expect(
+        const MedicationSchedule(
+          kind: ScheduleKind.prn,
+          maxDosesPer24h: 4,
+        ).dosesPerDay,
+        4,
+      );
+      expect(
+        const MedicationSchedule(kind: ScheduleKind.prn).dosesPerDay,
+        isNull,
+      );
+      expect(
+        const MedicationSchedule(kind: ScheduleKind.oneTime).dosesPerDay,
+        isNull,
+      );
     });
   });
 
@@ -110,20 +183,43 @@ void main() {
       expect(q.label, '21 capsule for 7 days');
     });
 
-    test('converts the dose to the strength\'s unit: 1 g four times a day of 500 mg tablets', () {
-      final q = PrescriptionQuantity.estimate(
-        _order(dose: '1', unit: 'g', schedule: const MedicationSchedule(kind: ScheduleKind.daily, timesPerDay: 4),
-            course: const MedicationCourse(kind: CourseKind.duration, durationDays: 3)),
-        _paracetamol,
-      )!;
-      expect(q.quantity, 24);
-      expect(q.unit, 'tablet');
-    });
+    test(
+      'converts the dose to the strength\'s unit: 1 g four times a day of 500 mg tablets',
+      () {
+        final q = PrescriptionQuantity.estimate(
+          _order(
+            dose: '1',
+            unit: 'g',
+            schedule: const MedicationSchedule(
+              kind: ScheduleKind.daily,
+              timesPerDay: 4,
+            ),
+            course: const MedicationCourse(
+              kind: CourseKind.duration,
+              durationDays: 3,
+            ),
+          ),
+          _paracetamol,
+        )!;
+        expect(q.quantity, 24);
+        expect(q.unit, 'tablet');
+      },
+    );
 
     test('a dose in tablets needs no product', () {
       final q = PrescriptionQuantity.estimate(
-        _order(dose: '2', unit: 'tablets', schedule: const MedicationSchedule(kind: ScheduleKind.fixedInterval, intervalHours: 12),
-            course: const MedicationCourse(kind: CourseKind.duration, durationDays: 5)),
+        _order(
+          dose: '2',
+          unit: 'tablets',
+          schedule: const MedicationSchedule(
+            kind: ScheduleKind.fixedInterval,
+            intervalHours: 12,
+          ),
+          course: const MedicationCourse(
+            kind: CourseKind.duration,
+            durationDays: 5,
+          ),
+        ),
         null,
       )!;
       expect(q.quantity, 20);
@@ -132,8 +228,17 @@ void main() {
 
     test('counts ampoules from a concentration and volume', () {
       final q = PrescriptionQuantity.estimate(
-        _order(dose: '80', schedule: const MedicationSchedule(kind: ScheduleKind.fixedInterval, intervalHours: 24),
-            course: const MedicationCourse(kind: CourseKind.duration, durationDays: 5)),
+        _order(
+          dose: '80',
+          schedule: const MedicationSchedule(
+            kind: ScheduleKind.fixedInterval,
+            intervalHours: 24,
+          ),
+          course: const MedicationCourse(
+            kind: CourseKind.duration,
+            durationDays: 5,
+          ),
+        ),
         _gentamicin,
       )!;
       expect(q.quantity, 5);
@@ -142,8 +247,17 @@ void main() {
 
     test('a dose count at half a tablet a dose', () {
       final q = PrescriptionQuantity.estimate(
-        _order(dose: '250', schedule: const MedicationSchedule(kind: ScheduleKind.fixedInterval, intervalHours: 12),
-            course: const MedicationCourse(kind: CourseKind.doseCount, maxDoseCount: 10)),
+        _order(
+          dose: '250',
+          schedule: const MedicationSchedule(
+            kind: ScheduleKind.fixedInterval,
+            intervalHours: 12,
+          ),
+          course: const MedicationCourse(
+            kind: CourseKind.doseCount,
+            maxDoseCount: 10,
+          ),
+        ),
         _paracetamol,
       )!;
       expect(q.quantity, 5);
@@ -151,30 +265,80 @@ void main() {
     });
 
     test('PRN counts up to its ceiling, and nothing without one', () {
-      final capped = _order(dose: '1', unit: 'tablets',
-          schedule: const MedicationSchedule(kind: ScheduleKind.prn, maxDosesPer24h: 4),
-          course: const MedicationCourse(kind: CourseKind.duration, durationDays: 3));
+      final capped = _order(
+        dose: '1',
+        unit: 'tablets',
+        schedule: const MedicationSchedule(
+          kind: ScheduleKind.prn,
+          maxDosesPer24h: 4,
+        ),
+        course: const MedicationCourse(
+          kind: CourseKind.duration,
+          durationDays: 3,
+        ),
+      );
       expect(PrescriptionQuantity.estimate(capped, null)!.quantity, 12);
-      final uncapped = _order(dose: '1', unit: 'tablets', schedule: const MedicationSchedule(kind: ScheduleKind.prn),
-          course: const MedicationCourse(kind: CourseKind.duration, durationDays: 3));
+      final uncapped = _order(
+        dose: '1',
+        unit: 'tablets',
+        schedule: const MedicationSchedule(kind: ScheduleKind.prn),
+        course: const MedicationCourse(
+          kind: CourseKind.duration,
+          durationDays: 3,
+        ),
+      );
       expect(PrescriptionQuantity.estimate(uncapped, null), isNull);
     });
 
-    test('leaves the quantity to the pharmacist when it can\'t be worked out', () {
-      expect(PrescriptionQuantity.estimate(_order(), _syrup), isNull, reason: 'dispensed by the bottle');
-      expect(PrescriptionQuantity.estimate(_order(course: const MedicationCourse(kind: CourseKind.untilDiscontinued)), _amoxicillin),
-          isNull, reason: 'no end');
-      expect(PrescriptionQuantity.estimate(_order(unit: 'units'), _amoxicillin), isNull, reason: 'units do not convert');
-      expect(PrescriptionQuantity.estimate(_order(), null), isNull, reason: 'mg with no product');
-    });
+    test(
+      'leaves the quantity to the pharmacist when it can\'t be worked out',
+      () {
+        expect(
+          PrescriptionQuantity.estimate(_order(), _syrup),
+          isNull,
+          reason: 'dispensed by the bottle',
+        );
+        expect(
+          PrescriptionQuantity.estimate(
+            _order(
+              course: const MedicationCourse(
+                kind: CourseKind.untilDiscontinued,
+              ),
+            ),
+            _amoxicillin,
+          ),
+          isNull,
+          reason: 'no end',
+        );
+        expect(
+          PrescriptionQuantity.estimate(_order(unit: 'units'), _amoxicillin),
+          isNull,
+          reason: 'units do not convert',
+        );
+        expect(
+          PrescriptionQuantity.estimate(_order(), null),
+          isNull,
+          reason: 'mg with no product',
+        );
+      },
+    );
   });
 
   group('A prescription stays off the MAR', () {
-    final administered = _order(id: 'a1', kind: MedicationOrderKind.administered);
+    final administered = _order(
+      id: 'a1',
+      kind: MedicationOrderKind.administered,
+    );
 
     test('it gets no dose slots, where an administered order does', () {
-      expect(MedicationSchedulerService.calculateDoseOccurrences(_order()), isEmpty);
-      expect(MedicationSchedulerService.calculateDoseOccurrences(administered), isNotEmpty);
+      expect(
+        MedicationSchedulerService.calculateDoseOccurrences(_order()),
+        isEmpty,
+      );
+      expect(
+        MedicationSchedulerService.calculateDoseOccurrences(administered),
+        isNotEmpty,
+      );
     });
 
     test('the chart projection leaves it out', () {
@@ -187,16 +351,34 @@ void main() {
     });
 
     test('it completes when its course runs out', () {
-      bool done(MedicationOrder o, Duration after) => MedicationSchedulerService.checkAndCompleteOrderCourse(
-            o, const [], const [], referenceTime: _start.add(after));
+      bool done(MedicationOrder o, Duration after) =>
+          MedicationSchedulerService.checkAndCompleteOrderCourse(
+            o,
+            const [],
+            const [],
+            referenceTime: _start.add(after),
+          );
       final tenDoses = _order(
-        schedule: const MedicationSchedule(kind: ScheduleKind.fixedInterval, intervalHours: 12),
-        course: const MedicationCourse(kind: CourseKind.doseCount, maxDoseCount: 10),
+        schedule: const MedicationSchedule(
+          kind: ScheduleKind.fixedInterval,
+          intervalHours: 12,
+        ),
+        course: const MedicationCourse(
+          kind: CourseKind.doseCount,
+          maxDoseCount: 10,
+        ),
       );
       expect(done(tenDoses, const Duration(days: 4)), isFalse);
       expect(done(tenDoses, const Duration(days: 5)), isTrue);
-      expect(done(_order(course: const MedicationCourse(kind: CourseKind.untilDiscontinued)), const Duration(days: 90)),
-          isFalse);
+      expect(
+        done(
+          _order(
+            course: const MedicationCourse(kind: CourseKind.untilDiscontinued),
+          ),
+          const Duration(days: 90),
+        ),
+        isFalse,
+      );
     });
 
     test('the pharmacy\'s ward queue leaves it out', () {
@@ -206,33 +388,60 @@ void main() {
   });
 
   group('Continue at home', () {
-    test('a medicine given here goes home as a prescription on the same regimen', () {
-      final given = _order(id: 'a1', kind: MedicationOrderKind.administered)
-          .copyWith(drugProductId: 'dp_amx', formulation: '500 mg capsule');
-      expect(Prescriptions.canContinueAtHome(given), isTrue);
-      final rx = Prescriptions.continueAtHome(given, days: 5, supply: PrescriptionSupply.pharmacy, now: _start);
-      expect(rx.id, isEmpty);
-      expect(rx.isPrescription, isTrue);
-      expect(rx.supplySource, PrescriptionSupply.pharmacy);
-      expect(rx.drugProductId, 'dp_amx');
-      expect(rx.formulation, '500 mg capsule');
-      expect(rx.dose, '500');
-      expect(rx.schedule.intervalHours, 8);
-      expect(rx.course.durationDays, 5);
-      expect(rx.startAt, _start);
-    });
+    test(
+      'a medicine given here goes home as a prescription on the same regimen',
+      () {
+        final given = _order(
+          id: 'a1',
+          kind: MedicationOrderKind.administered,
+        ).copyWith(drugProductId: 'dp_amx', formulation: '500 mg capsule');
+        expect(Prescriptions.canContinueAtHome(given), isTrue);
+        final rx = Prescriptions.continueAtHome(
+          given,
+          days: 5,
+          supply: PrescriptionSupply.pharmacy,
+          now: _start,
+        );
+        expect(rx.id, isEmpty);
+        expect(rx.isPrescription, isTrue);
+        expect(rx.supplySource, PrescriptionSupply.pharmacy);
+        expect(rx.drugProductId, 'dp_amx');
+        expect(rx.formulation, '500 mg capsule');
+        expect(rx.dose, '500');
+        expect(rx.schedule.intervalHours, 8);
+        expect(rx.course.durationDays, 5);
+        expect(rx.startAt, _start);
+      },
+    );
 
     test('a one-off dose, an infusion or a prescription cannot', () {
-      expect(Prescriptions.canContinueAtHome(_order(kind: MedicationOrderKind.administered,
-          schedule: const MedicationSchedule(kind: ScheduleKind.oneTime))), isFalse);
-      expect(Prescriptions.canContinueAtHome(_order(kind: MedicationOrderKind.administered,
-          schedule: const MedicationSchedule(kind: ScheduleKind.continuous))), isFalse);
+      expect(
+        Prescriptions.canContinueAtHome(
+          _order(
+            kind: MedicationOrderKind.administered,
+            schedule: const MedicationSchedule(kind: ScheduleKind.oneTime),
+          ),
+        ),
+        isFalse,
+      );
+      expect(
+        Prescriptions.canContinueAtHome(
+          _order(
+            kind: MedicationOrderKind.administered,
+            schedule: const MedicationSchedule(kind: ScheduleKind.continuous),
+          ),
+        ),
+        isFalse,
+      );
       expect(Prescriptions.canContinueAtHome(_order()), isFalse);
     });
 
     test('writes the line a disposition keeps', () {
       final rx = _order().copyWith(formulation: '500 mg capsule');
-      expect(Prescriptions.takeHomeLine(rx), 'Amoxicillin 500 mg capsule 500 mg PO Q8H x 7 days');
+      expect(
+        Prescriptions.takeHomeLine(rx),
+        'Amoxicillin 500 mg capsule 500 mg PO Q8H x 7 days',
+      );
     });
   });
 
@@ -249,63 +458,82 @@ void main() {
       status: 'ordered',
     );
 
-    test("lists the visit's pharmacy prescriptions, not doses given here nor those filled outside", () {
-      final list = PharmacyDischarge.build(
-        dispositions: [goingHome],
-        orders: [
-          _order(id: 'given', kind: MedicationOrderKind.administered),
-          _order(id: 'rx-pharmacy'),
-          _order(id: 'rx-outside', supply: PrescriptionSupply.outside),
-        ],
-        now: at,
-      );
-      expect(list.single.lines.map((l) => l.order.id), ['rx-pharmacy']);
-    });
+    test(
+      "lists the visit's pharmacy prescriptions, not doses given here nor those filled outside",
+      () {
+        final list = PharmacyDischarge.build(
+          dispositions: [goingHome],
+          orders: [
+            _order(id: 'given', kind: MedicationOrderKind.administered),
+            _order(id: 'rx-pharmacy'),
+            _order(id: 'rx-outside', supply: PrescriptionSupply.outside),
+          ],
+          now: at,
+        );
+        expect(list.single.lines.map((l) => l.order.id), ['rx-pharmacy']);
+      },
+    );
 
-    test('lists the live orders of a visit without prescriptions, as before', () {
-      final list = PharmacyDischarge.build(
-        dispositions: [goingHome],
-        orders: [_order(id: 'given', kind: MedicationOrderKind.administered)],
-        now: at,
-      );
-      expect(list.single.lines.map((l) => l.order.id), ['given']);
-    });
+    test(
+      'lists the live orders of a visit without prescriptions, as before',
+      () {
+        final list = PharmacyDischarge.build(
+          dispositions: [goingHome],
+          orders: [_order(id: 'given', kind: MedicationOrderKind.administered)],
+          now: at,
+        );
+        expect(list.single.lines.map((l) => l.order.id), ['given']);
+      },
+    );
   });
 
   group("The pharmacy's prescriptions to supply", () {
     final at = DateTime(2026, 9, 14, 12);
-    DispenseEvent supplied(String orderId, DateTime when, {String encounterId = 'e1'}) => DispenseEvent(
-          id: 'ev-$orderId',
-          medicationOrderId: orderId,
-          patientId: 'p1',
-          encounterId: encounterId,
-          medicationName: 'Amoxicillin',
-          kind: DispenseKind.takeHome,
-          quantity: 21,
-          unit: 'capsule',
-          dispensedBy: 'Pharmacy',
-          dispensedAt: when,
-        );
+    DispenseEvent supplied(
+      String orderId,
+      DateTime when, {
+      String encounterId = 'e1',
+    }) => DispenseEvent(
+      id: 'ev-$orderId',
+      medicationOrderId: orderId,
+      patientId: 'p1',
+      encounterId: encounterId,
+      medicationName: 'Amoxicillin',
+      kind: DispenseKind.takeHome,
+      quantity: 21,
+      unit: 'capsule',
+      dispensedBy: 'Pharmacy',
+      dispensedAt: when,
+    );
 
-    test('lists the pharmacy prescriptions by visit, those still waiting first', () {
-      final visits = PharmacyPrescriptionVisit.build(
-        orders: [
-          _order(id: 'rx-e2').copyWith(encounterId: 'e2'),
-          _order(id: 'rx-e1'),
-          _order(id: 'rx-outside', supply: PrescriptionSupply.outside),
-          _order(id: 'given', kind: MedicationOrderKind.administered),
-        ],
-        events: [supplied('rx-e2', at.subtract(const Duration(hours: 2)), encounterId: 'e2')],
-        patientNames: const {'p1': 'Amina'},
-        now: at,
-      );
-      expect(visits.map((v) => v.encounterId), ['e1', 'e2']);
-      expect(visits.first.lines.single.order.id, 'rx-e1');
-      expect(visits.first.isWaiting, isTrue);
-      expect(visits.first.patientName, 'Amina');
-      expect(visits.last.suppliedCount, 1);
-      expect(visits.last.isWaiting, isFalse);
-    });
+    test(
+      'lists the pharmacy prescriptions by visit, those still waiting first',
+      () {
+        final visits = PharmacyPrescriptionVisit.build(
+          orders: [
+            _order(id: 'rx-e2').copyWith(encounterId: 'e2'),
+            _order(id: 'rx-e1'),
+            _order(id: 'rx-outside', supply: PrescriptionSupply.outside),
+            _order(id: 'given', kind: MedicationOrderKind.administered),
+          ],
+          events: [
+            supplied(
+              'rx-e2',
+              at.subtract(const Duration(hours: 2)),
+              encounterId: 'e2',
+            ),
+          ],
+          patientNames: const {'p1': 'Amina'},
+          now: at,
+        );
+        expect(visits.map((v) => v.encounterId), ['e1', 'e2']);
+        expect(visits.first.lines.single.order.id, 'rx-e1');
+        expect(visits.first.isWaiting, isTrue);
+        expect(visits.first.patientName, 'Amina');
+        expect(visits.last.suppliedCount, 1);
+        expect(visits.last.isWaiting, isFalse);
+      },
+    );
 
     test('a supply more than three days old drops off the list', () {
       final visits = PharmacyPrescriptionVisit.build(
@@ -320,82 +548,137 @@ void main() {
   group("The patient's prescription sheet", () {
     final at = DateTime(2026, 9, 14, 12);
 
-    test('says each medicine, how to take it in words, for how long and where from', () {
-      final sheet = PrescriptionSheet.build(
-        patientName: 'Amina',
-        patientDetails: 'Age 34',
-        visit: 'OPD Visit',
-        printedBy: 'Dr Salah',
-        prescriptions: [
-          _order().copyWith(formulation: '500 mg capsule'),
-          _order(
-            id: 'rx2',
-            dose: '1',
-            unit: 'tablets',
-            supply: PrescriptionSupply.outside,
-            schedule: const MedicationSchedule(kind: ScheduleKind.prn, maxDosesPer24h: 4, prnIndication: 'Pain'),
-            course: const MedicationCourse(kind: CourseKind.duration, durationDays: 3),
-          ).copyWith(medicationName: 'Paracetamol'),
-          _order(id: 'given', kind: MedicationOrderKind.administered).copyWith(medicationName: 'Ceftriaxone'),
-        ],
-        supplied: const {'rx1': '21 capsule'},
-        printedAt: at,
-      );
-      expect(sheet.items.map((i) => i.medicine), ['Amoxicillin 500 mg capsule', 'Paracetamol']);
-      final amoxicillin = sheet.items.first;
-      expect(amoxicillin.howToTake, '500 mg by mouth, every 8 hours');
-      expect(amoxicillin.course, 'For 7 days (until 21 Sep)');
-      expect(amoxicillin.supply, 'Given by the hospital pharmacy: 21 capsule');
-      final paracetamol = sheet.items.last;
-      expect(paracetamol.howToTake, '1 tablets by mouth, when needed, for pain, no more than 4 times a day');
-      expect(paracetamol.supply, 'Fill at a pharmacy outside the hospital');
+    test(
+      'says each medicine, how to take it in words, for how long and where from',
+      () {
+        final sheet = PrescriptionSheet.build(
+          patientName: 'Amina',
+          patientDetails: 'Age 34',
+          visit: 'OPD Visit',
+          printedBy: 'Dr Salah',
+          prescriptions: [
+            _order().copyWith(formulation: '500 mg capsule'),
+            _order(
+              id: 'rx2',
+              dose: '1',
+              unit: 'tablets',
+              supply: PrescriptionSupply.outside,
+              schedule: const MedicationSchedule(
+                kind: ScheduleKind.prn,
+                maxDosesPer24h: 4,
+                prnIndication: 'Pain',
+              ),
+              course: const MedicationCourse(
+                kind: CourseKind.duration,
+                durationDays: 3,
+              ),
+            ).copyWith(medicationName: 'Paracetamol'),
+            _order(
+              id: 'given',
+              kind: MedicationOrderKind.administered,
+            ).copyWith(medicationName: 'Ceftriaxone'),
+          ],
+          supplied: const {'rx1': '21 capsule'},
+          printedAt: at,
+        );
+        expect(sheet.items.map((i) => i.medicine), [
+          'Amoxicillin 500 mg capsule',
+          'Paracetamol',
+        ]);
+        final amoxicillin = sheet.items.first;
+        expect(amoxicillin.howToTake, '500 mg by mouth, every 8 hours');
+        expect(amoxicillin.course, 'For 7 days (until 21 Sep)');
+        expect(
+          amoxicillin.supply,
+          'Given by the hospital pharmacy: 21 capsule',
+        );
+        final paracetamol = sheet.items.last;
+        expect(
+          paracetamol.howToTake,
+          '1 tablets by mouth, when needed, for pain, no more than 4 times a day',
+        );
+        expect(paracetamol.supply, 'Fill at a pharmacy outside the hospital');
 
-      // And in Arabic, from the same fields.
-      expect(amoxicillin.howToTakeAr, '500 ملغ عن طريق الفم، كل 8 ساعات');
-      expect(amoxicillin.courseAr, 'لمدة 7 أيام (حتى 21 سبتمبر)');
-      expect(amoxicillin.supplyAr, 'صرفت من صيدلية المستشفى: 21 كبسولة');
-      expect(paracetamol.howToTakeAr, '1 قرص عن طريق الفم، عند الحاجة، بحد أقصى 4 مرات يوميا');
-      expect(paracetamol.courseAr, 'لمدة 3 أيام (حتى 17 سبتمبر)');
-      expect(paracetamol.supplyAr, 'تصرف من صيدلية خارج المستشفى');
-      expect(sheet.text, contains('Prescription / ${PrescriptionSheet.titleAr}'));
-      expect(sheet.text, contains('1. Amoxicillin 500 mg capsule'));
-      expect(sheet.text, contains('Printed 14 Sep 2026 12:00 by Dr Salah'));
-    });
+        // And in Arabic, from the same fields.
+        expect(amoxicillin.howToTakeAr, '500 ملغ عن طريق الفم، كل 8 ساعات');
+        expect(amoxicillin.courseAr, 'لمدة 7 أيام (حتى 21 سبتمبر)');
+        expect(amoxicillin.supplyAr, 'صرفت من صيدلية المستشفى: 21 كبسولة');
+        expect(
+          paracetamol.howToTakeAr,
+          '1 قرص عن طريق الفم، عند الحاجة، بحد أقصى 4 مرات يوميا',
+        );
+        expect(paracetamol.courseAr, 'لمدة 3 أيام (حتى 17 سبتمبر)');
+        expect(paracetamol.supplyAr, 'تصرف من صيدلية خارج المستشفى');
+        expect(
+          sheet.text,
+          contains('Prescription / ${PrescriptionSheet.titleAr}'),
+        );
+        expect(sheet.text, contains('1. Amoxicillin 500 mg capsule'));
+        expect(sheet.text, contains('Printed 14 Sep 2026 12:00 by Dr Salah'));
+      },
+    );
 
-    test('renders to a PDF with the bundled Arabic font, an Arabic name included', () async {
-      TestWidgetsFlutterBinding.ensureInitialized();
-      final bytes = await prescriptionPdf(
-        PrescriptionSheet.build(patientName: 'أمينة', prescriptions: [_order()], printedAt: at),
-      );
-      expect(String.fromCharCodes(bytes.take(4)), '%PDF');
-    });
+    test(
+      'renders to a PDF with the bundled Arabic font, an Arabic name included',
+      () async {
+        TestWidgetsFlutterBinding.ensureInitialized();
+        final bytes = await prescriptionPdf(
+          PrescriptionSheet.build(
+            patientName: 'أمينة',
+            prescriptions: [_order()],
+            printedAt: at,
+          ),
+        );
+        expect(String.fromCharCodes(bytes.take(4)), '%PDF');
+      },
+    );
   });
 
   group('Prescribing a prescription', () {
-    setUp(Get.reset);
+    setUp(() {
+      Get.reset();
+      // The chart's medications are resolved through PatientScope, so the
+      // registry has to exist the way it does in the app.
+      final _db = MockDatabaseService();
+      Get.put<DatabaseService>(_db);
+      Get.put<PatientRepository>(PatientRepository(_db));
+      Get.put(PatientSessionRegistry());
+    });
     const amoxicillin = DrugProduct(
-      id: 'dp_amx', genericName: 'Amoxicillin', form: DrugForm.capsule, strength: '500 mg',
-      doseUnit: 'mg', routes: ['PO'], dispensingUnit: 'capsule',
+      id: 'dp_amx',
+      genericName: 'Amoxicillin',
+      form: DrugForm.capsule,
+      strength: '500 mg',
+      doseUnit: 'mg',
+      routes: ['PO'],
+      dispensingUnit: 'capsule',
     );
 
-    Future<List<MedicationOrder>> pumpForm(WidgetTester tester, {MedicationOrderKind? kind, bool er = false}) async {
+    Future<List<MedicationOrder>> pumpForm(
+      WidgetTester tester, {
+      MedicationOrderKind? kind,
+      bool er = false,
+    }) async {
       tester.view.physicalSize = const Size(1200, 1600);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       final submitted = <MedicationOrder>[];
-      await tester.pumpWidget(MaterialApp(
-        home: Scaffold(
-          body: UnifiedMedicationFormDialog(
-            patientId: 'p1',
-            encounterId: 'e1',
-            planId: 'plan1',
-            isErEncounter: er,
-            initialOrderKind: kind,
-            drugProducts: const [amoxicillin],
-            onSubmit: (order, {changes, adjustmentReason}) => submitted.add(order),
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: UnifiedMedicationFormDialog(
+              patientId: 'p1',
+              encounterId: 'e1',
+              planId: 'plan1',
+              isErEncounter: er,
+              initialOrderKind: kind,
+              drugProducts: const [amoxicillin],
+              onSubmit: (order, {changes, adjustmentReason}) =>
+                  submitted.add(order),
+            ),
           ),
         ),
-      ));
+      );
       await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const Key('med-name')), 'amox');
       await tester.pumpAndSettle();
@@ -409,29 +692,44 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('saves the course and who supplies it, and says what to dispense', (tester) async {
-      final submitted = await pumpForm(tester, kind: MedicationOrderKind.prescription);
-      expect(find.byKey(const Key('prescription-card')), findsOneWidget);
-      expect(find.textContaining('Dispense: 7 capsule for 7 days'), findsOneWidget);
+    testWidgets(
+      'saves the course and who supplies it, and says what to dispense',
+      (tester) async {
+        final submitted = await pumpForm(
+          tester,
+          kind: MedicationOrderKind.prescription,
+        );
+        expect(find.byKey(const Key('prescription-card')), findsOneWidget);
+        expect(
+          find.textContaining('Dispense: 7 capsule for 7 days'),
+          findsOneWidget,
+        );
 
-      await tapText(tester, 'Save Prescription');
-      final order = submitted.single;
-      expect(order.isPrescription, isTrue);
-      expect(order.supplySource, PrescriptionSupply.pharmacy);
-      expect(order.medicationName, 'Amoxicillin');
-      expect(order.course.kind, CourseKind.duration);
-      expect(order.course.durationDays, 7);
-    });
+        await tapText(tester, 'Save Prescription');
+        final order = submitted.single;
+        expect(order.isPrescription, isTrue);
+        expect(order.supplySource, PrescriptionSupply.pharmacy);
+        expect(order.medicationName, 'Amoxicillin');
+        expect(order.course.kind, CourseKind.duration);
+        expect(order.course.durationDays, 7);
+      },
+    );
 
     testWidgets('can be filled outside', (tester) async {
-      final submitted = await pumpForm(tester, kind: MedicationOrderKind.prescription);
+      final submitted = await pumpForm(
+        tester,
+        kind: MedicationOrderKind.prescription,
+      );
       await tapText(tester, 'Filled outside');
       await tapText(tester, 'Save Prescription');
       expect(submitted.single.supplySource, PrescriptionSupply.outside);
     });
 
     testWidgets('needs a course', (tester) async {
-      final submitted = await pumpForm(tester, kind: MedicationOrderKind.prescription);
+      final submitted = await pumpForm(
+        tester,
+        kind: MedicationOrderKind.prescription,
+      );
       await tester.enterText(find.byKey(const Key('rx-duration')), '');
       await tester.pumpAndSettle();
       await tapText(tester, 'Save Prescription');
@@ -440,7 +738,10 @@ void main() {
     });
 
     testWidgets('Given here saves an ordinary MAR order', (tester) async {
-      final submitted = await pumpForm(tester, kind: MedicationOrderKind.prescription);
+      final submitted = await pumpForm(
+        tester,
+        kind: MedicationOrderKind.prescription,
+      );
       await tapText(tester, 'Given here');
       expect(find.byKey(const Key('prescription-card')), findsNothing);
       await tapText(tester, 'Activate Medication Order');
@@ -448,14 +749,22 @@ void main() {
       expect(submitted.single.supplySource, isNull);
     });
 
-    testWidgets('the ER prescribes to take home without forcing a STAT dose', (tester) async {
-      final submitted = await pumpForm(tester, kind: MedicationOrderKind.prescription, er: true);
+    testWidgets('the ER prescribes to take home without forcing a STAT dose', (
+      tester,
+    ) async {
+      final submitted = await pumpForm(
+        tester,
+        kind: MedicationOrderKind.prescription,
+        er: true,
+      );
       await tapText(tester, 'Save Prescription');
       expect(submitted.single.isPrescription, isTrue);
       expect(submitted.single.isStat, isFalse);
     });
 
-    testWidgets('outside an OPD visit a new order is given here', (tester) async {
+    testWidgets('outside an OPD visit a new order is given here', (
+      tester,
+    ) async {
       final submitted = await pumpForm(tester);
       expect(find.byKey(const Key('prescription-card')), findsNothing);
       await tapText(tester, 'Activate Medication Order');

@@ -464,8 +464,8 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
   final List<String> _takeHomeMeds = [];
 
   /// The visit's current prescriptions, as the lines a disposition keeps.
-  Iterable<String> _currentPrescriptionLines() => Get.isRegistered<MedicationController>()
-      ? Get.find<MedicationController>()
+  Iterable<String> _currentPrescriptionLines() => PatientScope.medicationsOf(context) != null
+        ? PatientScope.medicationsOf(context)
           .orders
           .where((o) => o.encounterId == widget.encounterId && o.isPrescription && o.isLive)
           .map(Prescriptions.takeHomeLine)
@@ -998,8 +998,8 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
   }
 
   MedicationController _getMedController() {
-    final medController = Get.isRegistered<MedicationController>()
-        ? Get.find<MedicationController>()
+    final medController = PatientScope.medicationsOf(context) != null
+        ? PatientScope.medicationsOf(context)
         : Get.put(MedicationController());
     medController.bindEncounter(
       patientId: widget.patientId,
@@ -4526,8 +4526,8 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         );
 
       case ActionCategory.medication:
-        final medController = Get.isRegistered<MedicationController>()
-            ? Get.find<MedicationController>()
+        final medController = PatientScope.medicationsOf(context) != null
+        ? PatientScope.medicationsOf(context)
             : null;
         final activeCount =
             medController?.orders

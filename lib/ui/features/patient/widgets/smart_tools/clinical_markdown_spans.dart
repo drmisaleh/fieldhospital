@@ -179,26 +179,53 @@ abstract final class ClinicalMarkdownSpans {
     }
     live.sort((a, b) => a.priority.compareTo(b.priority));
 
+    // A sweep that carries the open marks with it, rather than asking every
+    // mark about every interval. The obvious nested loop is O(intervals x
+    // marks), which is quadratic in the length of the note and showed up as
+    // four times the text costing eleven times the work — paid on every
+    // keystroke, on exactly the long ward rounds where typing has to stay
+    // smooth.
+    final starts = <int, List<StyleMark>>{};
+    final ends = <int, List<StyleMark>>{};
     final cuts = <int>{0, text.length};
-    for (final m in live) {
-      if (m.start > 0 && m.start < text.length) cuts.add(m.start);
-      if (m.end > 0 && m.end < text.length) cuts.add(m.end);
-    }
-    final bounds = cuts.toList()..sort();
 
+    for (final m in live) {
+      final from = m.start.clamp(0, text.length);
+      final to = m.end.clamp(0, text.length);
+      if (to <= from) continue;
+      (starts[from] ??= <StyleMark>[]).add(m);
+      (ends[to] ??= <StyleMark>[]).add(m);
+      cuts.add(from);
+      cuts.add(to);
+    }
+
+    final bounds = cuts.toList()..sort();
     final baseStyle = base ?? const TextStyle();
     final children = <InlineSpan>[];
+    final open = <StyleMark>[];
     String? pendingText;
     TextStyle? pendingStyle;
 
     for (var i = 0; i < bounds.length - 1; i++) {
       final start = bounds[i];
       final end = bounds[i + 1];
+
+      // Marks ending here close before the next interval opens.
+      final closing = ends[start];
+      if (closing != null) open.removeWhere(closing.contains);
+      final opening = starts[start];
+      if (opening != null) open.addAll(opening);
+
       if (end <= start) continue;
 
       var style = baseStyle;
-      for (final m in live) {
-        if (m.start <= start && m.end >= end) style = m.apply(style);
+      if (open.isNotEmpty) {
+        // Only the handful covering this interval, folded in priority order.
+        final covering = open.toList()
+          ..sort((a, b) => a.priority.compareTo(b.priority));
+        for (final m in covering) {
+          style = m.apply(style);
+        }
       }
 
       // Coalesce equal neighbours, so unstyled prose stays one span.

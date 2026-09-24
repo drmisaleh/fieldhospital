@@ -6,6 +6,7 @@ import '../../../../data/models/medication_models.dart';
 import '../../../../data/services/database_service.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../controllers/medication_controller.dart';
+import '../../workspace/widgets/patient_scope.dart';
 
 /// Shows a compact indicator badge when a medication order has version history:
 /// - If a newer version has superseded this order: indicates `v{curr} → v{newer}` with alert styling.
@@ -50,7 +51,8 @@ class _MedicationVersionBadgeState extends State<MedicationVersionBadge> {
     required MedicationOrder? newerActiveOrder,
   }) {
     final authCtrl = Get.isRegistered<AuthController>() ? Get.find<AuthController>() : null;
-    final medCtrl = Get.isRegistered<MedicationController>() ? Get.find<MedicationController>() : null;
+    final medCtrl = PatientScope.medicationsOf(context) != null
+        ? PatientScope.medicationsOf(context) : null;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     final planIds = lineage.map((o) => o.planId).where((p) => p.isNotEmpty).toSet().toList();
@@ -464,8 +466,8 @@ class _MedicationVersionBadgeState extends State<MedicationVersionBadge> {
 
   @override
   Widget build(BuildContext context) {
-    if (!Get.isRegistered<MedicationController>()) return const SizedBox.shrink();
-    final medCtrl = Get.find<MedicationController>();
+    if (false) return const SizedBox.shrink();
+    final medCtrl = PatientScope.medicationsOf(context);
 
     return Obx(() {
       final allOrders = medCtrl.orders;

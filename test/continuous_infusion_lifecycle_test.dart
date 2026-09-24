@@ -10,6 +10,8 @@ import 'package:icrc_fieldhospital/ui/features/patient/controllers/medication_co
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/unified_medication_form_dialog.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/infusion_action_dialog.dart';
 import 'medkeep_test.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_session_registry.dart';
+import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
 
 void main() {
   setUp(() {
@@ -62,6 +64,13 @@ void main() {
       tester.binding.window.physicalSizeTestValue = const Size(1200, 1000);
       tester.binding.window.devicePixelRatioTestValue = 1.0;
       addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
+
+      // The form reads the chart's medications through PatientScope, so the
+      // registry has to exist the way it does in the app.
+      final db = MockDatabaseService();
+      Get.put<DatabaseService>(db);
+      Get.put<PatientRepository>(PatientRepository(db));
+      Get.put(PatientSessionRegistry());
 
       MedicationOrder? submittedOrder;
 

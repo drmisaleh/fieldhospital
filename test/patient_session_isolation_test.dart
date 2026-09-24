@@ -16,8 +16,12 @@ void main() {
   late PatientRepository repo;
 
   setUp(() {
-    repo = PatientRepository(MockDatabaseService());
+    final db = MockDatabaseService();
+    repo = PatientRepository(db);
     Get.put<PatientRepository>(repo);
+    // A chart's medications resolve their own DatabaseService, so a test that
+    // touches them needs one registered.
+    Get.put<DatabaseService>(db);
   });
 
   tearDown(Get.reset);
@@ -64,10 +68,14 @@ void main() {
         b.onClose();
       });
 
-      expect(identical(a.selectedPatientEncounters, b.selectedPatientEncounters),
-          isFalse);
-      expect(identical(a.selectedEncounterVitals, b.selectedEncounterVitals),
-          isFalse);
+      expect(
+        identical(a.selectedPatientEncounters, b.selectedPatientEncounters),
+        isFalse,
+      );
+      expect(
+        identical(a.selectedEncounterVitals, b.selectedEncounterVitals),
+        isFalse,
+      );
       expect(identical(a.selectedPatient, b.selectedPatient), isFalse);
     });
 
@@ -112,8 +120,11 @@ void main() {
       detached.bindEncounterVitals('enc-a');
 
       expect(detached.boundVitalsEncounterId, 'enc-a');
-      expect(detached.selectedPatient.value, isNull,
-          reason: 'patient-scoped state must stay empty even so');
+      expect(
+        detached.selectedPatient.value,
+        isNull,
+        reason: 'patient-scoped state must stay empty even so',
+      );
     });
   });
 
@@ -122,7 +133,10 @@ void main() {
       final registry = Get.put(PatientSessionRegistry());
 
       expect(identical(registry.session('p1'), registry.session('p1')), isTrue);
-      expect(identical(registry.session('p1'), registry.session('p2')), isFalse);
+      expect(
+        identical(registry.session('p1'), registry.session('p2')),
+        isFalse,
+      );
     });
 
     test('release disposes the session so its streams stop', () {
@@ -145,8 +159,11 @@ void main() {
       expect(registry.current.patientId, 'p1');
 
       registry.focus(null);
-      expect(registry.current.isDetached, isTrue,
-          reason: 'unfocusing must not leave the last patient readable');
+      expect(
+        registry.current.isDetached,
+        isTrue,
+        reason: 'unfocusing must not leave the last patient readable',
+      );
     });
 
     test('asking about drafts never creates a session', () {
@@ -185,6 +202,61 @@ void main() {
 
       expect(registry.currentPatientId.value, isNull);
       expect(registry.current.isDetached, isTrue);
+    });
+  });
+
+  group('medications belong to their chart', () {
+    // The last piece of chart state that was still global. One shared
+    // MedicationController meant the second chart opened rebound it, and the
+    // first chart then showed the second patient's drug chart — the same
+    // fault these sessions exist to prevent, in the one place a mix-up is
+    // hardest to spot and most dangerous.
+    test('each chart has its own', () {
+      final a = sessionFor('p1');
+      final b = sessionFor('p2');
+      addTearDown(() {
+        a.onClose();
+        b.onClose();
+      });
+
+      expect(identical(a.medications, b.medications), isFalse);
+    });
+
+    test('the same chart keeps one', () {
+      final a = sessionFor('p1');
+      addTearDown(a.onClose);
+
+      expect(identical(a.medications, a.medications), isTrue);
+    });
+
+    test('binding one chart does not rebind the other', () {
+      final a = sessionFor('p1');
+      final b = sessionFor('p2');
+      addTearDown(() {
+        a.onClose();
+        b.onClose();
+      });
+
+      a.medications.bindEncounter(patientId: 'p1', encounterId: 'enc-a');
+      b.medications.bindEncounter(patientId: 'p2', encounterId: 'enc-b');
+
+      expect(a.medications.currentEncounterId, 'enc-a');
+      expect(
+        b.medications.currentEncounterId,
+        'enc-b',
+        reason: 'one controller could not hold two charts; this was the bug',
+      );
+    });
+
+    test('closing a chart lets go of its medications', () {
+      final a = sessionFor('p1');
+      final first = a.medications;
+      a.onClose();
+
+      // A closed chart must not keep its drug streams running, and a session
+      // asked again builds a fresh one rather than handing back a dead one.
+      expect(identical(a.medications, first), isFalse);
+      a.onClose();
     });
   });
 }

@@ -6,6 +6,7 @@ import '../../../../../data/models/patient.dart';
 import '../../controllers/medication_controller.dart';
 import '../medication_chart_widget.dart';
 import '../prescription_list_widget.dart';
+import '../../../workspace/widgets/patient_scope.dart';
 
 /// What the patient is being given here, and what they are going home with.
 ///
@@ -58,12 +59,12 @@ class EncounterMedicationsTab extends StatelessWidget {
     // home below. An OPD visit prescribes to take home; its chart shows only
     // once a dose is ordered to be given in clinic (a STAT injection, say).
     final isOpd = encounter.type == ServiceType.opd &&
-        Get.isRegistered<MedicationController>();
+        true;
     if (!isOpd) {
       return _panes(chart: chart, list: prescriptions, chartFirst: true);
     }
 
-    final medCtrl = Get.find<MedicationController>();
+    final medCtrl = PatientScope.medicationsOf(context);
     return Obx(() {
       final givenHere = medCtrl.orders
           .any((o) => o.encounterId == encounter.id && !o.isPrescription);

@@ -7,6 +7,8 @@ import 'package:icrc_fieldhospital/data/models/master_data_audit_event.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/ui/features/dashboard/widgets/drug_formulary_panel.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/unified_medication_form_dialog.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_session_registry.dart';
+import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
 
 const ceftriaxone = DrugProduct(
   id: 'dp_cef', genericName: 'Ceftriaxone', form: DrugForm.injection, strength: '1 g',
@@ -315,6 +317,14 @@ void main() {
 
   group('Prescribing from the formulary', () {
     Future<List<MedicationOrder>> pumpForm(WidgetTester tester) async {
+      // The form reads the chart's medications through PatientScope, so the
+      // registry has to exist the way it does in the app.
+      final db = MockDatabaseService();
+      Get.put<DatabaseService>(db);
+      Get.put<PatientRepository>(PatientRepository(db));
+      Get.put(PatientSessionRegistry());
+      addTearDown(Get.reset);
+
       tester.view.physicalSize = const Size(1200, 1400);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);

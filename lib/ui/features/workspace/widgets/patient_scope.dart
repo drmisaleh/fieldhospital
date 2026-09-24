@@ -3,6 +3,7 @@ import 'package:get/get.dart';
 
 import '../../patient/controllers/patient_session_controller.dart';
 import '../../patient/controllers/patient_session_registry.dart';
+import '../../patient/controllers/medication_controller.dart';
 
 /// Marks the subtree that belongs to one patient's chart, and hands widgets in
 /// it that chart's [PatientSessionController].
@@ -63,6 +64,19 @@ class PatientScope extends InheritedWidget {
   /// they are about, so they resolve their chart by id instead.
   static PatientSessionController sessionFor(String patientId) =>
       Get.find<PatientSessionRegistry>().session(patientId);
+
+  /// This chart's medications.
+  ///
+  /// Resolved the same way the rest of the chart is, so the drug chart on
+  /// screen belongs to the patient the widget is under. A single global
+  /// controller meant the second chart opened rebound it and the first then
+  /// showed the wrong patient's medications.
+  static MedicationController medicationsOf(BuildContext context) =>
+      sessionOrFocused(context).medications;
+
+  /// Medications for [patientId], for dialogs with no scope above them.
+  static MedicationController medicationsFor(String patientId) =>
+      sessionFor(patientId).medications;
 
   /// The patient this subtree belongs to, without resolving a session.
   static String? patientIdOf(BuildContext context) =>

@@ -1083,8 +1083,8 @@ class _UnifiedMedicationFormDialogState
         : session.selectedEncounterFluidRecords
             .where((r) => r.encounterId == widget.encounterId)
             .toList();
-    final orders = Get.isRegistered<MedicationController>()
-        ? Get.find<MedicationController>()
+    final orders = PatientScope.medicationsOf(context) != null
+        ? PatientScope.medicationsOf(context)
             .orders
             .where((o) => o.encounterId == widget.encounterId)
             .toList()
@@ -1135,8 +1135,8 @@ class _UnifiedMedicationFormDialogState
   /// The order the fluid panel's draft prescribes, versioned like any other.
   /// The next massive transfusion pack's number in this encounter.
   int _nextTransfusionPack() {
-    final orders = Get.isRegistered<MedicationController>()
-        ? Get.find<MedicationController>().orders.where((o) => o.encounterId == widget.encounterId)
+    final orders = PatientScope.medicationsOf(context) != null
+        ? PatientScope.medicationsOf(context).orders.where((o) => o.encounterId == widget.encounterId)
         : const <MedicationOrder>[];
     return orders.fold<int>(0, (last, o) {
           final pack = o.fluidProfile?.blood?.mtpPack ?? 0;
@@ -1201,7 +1201,8 @@ class _UnifiedMedicationFormDialogState
         ? widget.originalOrder!.computeDiff(candidateOrder)
         : <String, Map<String, String>>{};
 
-    final medCtrl = Get.isRegistered<MedicationController>() ? Get.find<MedicationController>() : null;
+    final medCtrl = PatientScope.medicationsOf(context) != null
+        ? PatientScope.medicationsOf(context) : null;
     final lastMar = isAdjust && widget.originalOrder != null && medCtrl != null
         ? medCtrl.administrations
             .where((m) =>

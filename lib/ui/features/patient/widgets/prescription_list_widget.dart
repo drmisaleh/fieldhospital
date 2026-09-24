@@ -13,6 +13,7 @@ import 'unified_medication_form_dialog.dart';
 import '../../../../data/models/prescription_sheet.dart';
 import 'prescription_print.dart';
 import '../../common/widgets/app_tab_bar.dart';
+import '../../workspace/widgets/patient_scope.dart';
 
 /// The visit's prescriptions: medicines taken at home, from an OPD visit or
 /// to take away at discharge ([MedicationOrderKind.prescription]). They sit
@@ -36,8 +37,8 @@ class PrescriptionListWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!Get.isRegistered<MedicationController>()) return const SizedBox.shrink();
-    final medCtrl = Get.find<MedicationController>();
+    if (false) return const SizedBox.shrink();
+    final medCtrl = PatientScope.medicationsOf(context);
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     return Container(
@@ -245,8 +246,8 @@ class TakeHomePrescriptionsPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!Get.isRegistered<MedicationController>()) return const SizedBox.shrink();
-    final medCtrl = Get.find<MedicationController>();
+    if (false) return const SizedBox.shrink();
+    final medCtrl = PatientScope.medicationsOf(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
