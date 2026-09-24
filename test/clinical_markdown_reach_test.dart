@@ -11,7 +11,14 @@ import 'package:flutter_test/flutter_test.dart';
 /// Files that compose clinical prose and should style it as it is typed.
 const _narrativeSurfaces = <String>[
   'lib/ui/features/patient/widgets/clinical_note_composer.dart',
+];
+
+/// Screens that write a note inline. None of them owns a text field any
+/// more: each embeds the composer, which is where the styling lives.
+const _inlineHosts = <String>[
   'lib/ui/features/patient/widgets/opd/opd_soap_note_section.dart',
+  'lib/ui/features/patient/views/er_encounter_view.dart',
+  'lib/ui/features/mci/widgets/mci_encounter_resuscitation_tab.dart',
 ];
 
 String read(String path) => File(path).readAsStringSync();
@@ -25,6 +32,17 @@ void main() {
           contains('SmartTextEditingController('),
           reason: '$path composes clinical prose and should style it',
         );
+      });
+    }
+  });
+
+  group('inline hosts write through the composer', () {
+    for (final path in _inlineHosts) {
+      test('${path.split('/').last} embeds the composer', () {
+        // A screen may still keep plain controllers for numbers — the MCI
+        // tab's quick vitals — but the note itself goes through the
+        // composer, which is where styling, provenance and checkpoints are.
+        expect(read(path), contains('EmbeddedClinicalNoteComposer('));
       });
     }
   });

@@ -12,7 +12,9 @@ import '../../../../common/widgets/app_toast.dart';
 import '../../../../workspace/widgets/patient_scope.dart';
 import '../../generate_document_dialog.dart';
 import '../../clinical_entry_history_dialog.dart';
-import '../../clinical_note_composer.dart' show blankNoteDraft;
+import '../../../../../../data/models/clinical_note_type.dart';
+import '../../clinical_note_composer.dart'
+    show blankNoteDraft, offeredNoteTypes;
 import '../../clinical_note_composer_sheet.dart';
 import '../../smart_tools/clinical_copy_forward_dialog.dart';
 import '../../../controllers/patient_controller.dart';
@@ -164,7 +166,11 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
     }
   }
 
-  void _openNewSmartNote(BuildContext context, ClinicalEntryType type) {
+  void _openNewSmartNote(
+    BuildContext context,
+    ClinicalEntryType type, {
+    String? typeCode,
+  }) {
     // Refused rather than attributed to an invented clinician: a note signed
     // by nobody reads as somebody's judgement and cannot be followed up.
     final author = ClinicalAuthor.of(authCtrl.user.value);
@@ -175,6 +181,7 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
 
     final draft = blankNoteDraft(
       type: type,
+      typeCode: typeCode,
       encounterId: encounter.id,
       patientId: patient.id,
       author: author,
@@ -599,64 +606,124 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
         ),
         child: Column(
           children: [
-            // TOP HEADER & ACTION TOOLBAR
+            // UNIFIED CLINICAL TOOLBAR (Filters, Search & Actions in a Single Compact Bar)
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
-              child: Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 12,
-                runSpacing: 12,
-                children: [
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: const Color(
-                            0xFF0D9488,
-                          ).withValues(alpha: 0.15),
-                          shape: BoxShape.circle,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              child: LayoutBuilder(
+                builder: (context, toolbarConstraints) {
+                  final isNarrowToolbar = toolbarConstraints.maxWidth < 750;
+                  final searchWidget = SizedBox(
+                    width: isNarrowToolbar ? 140 : 180,
+                    height: 32,
+                    child: TextField(
+                      controller: _searchController,
+                      onChanged: (val) => _searchQuery.value = val.trim(),
+                      style: const TextStyle(fontSize: 12),
+                      decoration: InputDecoration(
+                        hintText: 'Search notes...',
+                        prefixIcon: const Icon(LucideIcons.search, size: 14),
+                        suffixIcon: query.isNotEmpty
+                            ? IconButton(
+                                icon: const Icon(LucideIcons.x, size: 12),
+                                padding: EdgeInsets.zero,
+                                onPressed: () {
+                                  _searchController.clear();
+                                  _searchQuery.value = '';
+                                },
+                              )
+                            : null,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 0,
                         ),
-                        child: const Icon(
-                          LucideIcons.fileText,
-                          color: Color(0xFF0D9488),
-                          size: 20,
+                        filled: true,
+                        fillColor: isDark
+                            ? const Color(0xFF1E293B)
+                            : const Color(0xFFF1F5F9),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(6),
+                          borderSide: BorderSide(
+                            color: isDark
+                                ? const Color(0xFF334155)
+                                : const Color(0xFFCBD5E1),
+                          ),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(6),
+                          borderSide: BorderSide(
+                            color: isDark
+                                ? const Color(0xFF334155)
+                                : const Color(0xFFCBD5E1),
+                          ),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(6),
+                          borderSide: const BorderSide(
+                            color: Color(0xFF0D9488),
+                          ),
                         ),
                       ),
-                      const SizedBox(width: 10),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Clinical Documentation & Notes',
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
-                              color: isDark
-                                  ? Colors.white
-                                  : const Color(0xFF0F172A),
-                            ),
-                          ),
-                          Text(
-                            'Progress notes, consultations, nursing handover & assessments',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: isDark
-                                  ? Colors.grey[400]
-                                  : const Color(0xFF64748B),
-                            ),
+                    ),
+                  );
+
+                  final filterChipsWidget = SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        _buildFilterChip(
+                          'all',
+                          'All (${notes.length})',
+                          activeFilter,
+                          isDark,
+                        ),
+                        const SizedBox(width: 6),
+                        _buildFilterChip(
+                          'progress',
+                          'Medical ($progressCount)',
+                          activeFilter,
+                          isDark,
+                          activeColor: const Color(0xFF3B82F6),
+                        ),
+                        const SizedBox(width: 6),
+                        _buildFilterChip(
+                          'nurse',
+                          'Nursing ($nurseCount)',
+                          activeFilter,
+                          isDark,
+                          activeColor: const Color(0xFFEC4899),
+                        ),
+                        const SizedBox(width: 6),
+                        _buildFilterChip(
+                          'consult',
+                          'Consults ($consultCount)',
+                          activeFilter,
+                          isDark,
+                          activeColor: const Color(0xFF0284C7),
+                        ),
+                        const SizedBox(width: 6),
+                        _buildFilterChip(
+                          'assessment',
+                          'Assessments ($assessCount)',
+                          activeFilter,
+                          isDark,
+                          activeColor: const Color(0xFF6366F1),
+                        ),
+                        if (draftsCount > 0) ...[
+                          const SizedBox(width: 6),
+                          _buildFilterChip(
+                            'drafts',
+                            'Drafts ($draftsCount)',
+                            activeFilter,
+                            isDark,
+                            activeColor: const Color(0xFFD97706),
                           ),
                         ],
-                      ),
-                    ],
-                  ),
+                      ],
+                    ),
+                  );
 
-                  // PRIMARY ACTIONS
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
+                  final actionsWidget = Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
                       // Compose Smart Note
                       FilledButton.icon(
@@ -665,14 +732,15 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                           backgroundColor: const Color(0xFF0D9488),
                           foregroundColor: Colors.white,
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 10,
+                            horizontal: 10,
+                            vertical: 6,
                           ),
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(8),
+                            borderRadius: BorderRadius.circular(6),
                           ),
+                          visualDensity: VisualDensity.compact,
                         ),
-                        icon: const Icon(LucideIcons.penLine, size: 15),
+                        icon: const Icon(LucideIcons.penLine, size: 13),
                         label: const Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -684,7 +752,7 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                               ),
                             ),
                             SizedBox(width: 4),
-                            Icon(LucideIcons.sparkles, size: 13),
+                            Icon(LucideIcons.sparkles, size: 11),
                           ],
                         ),
                         onPressed: () {
@@ -698,141 +766,108 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                           );
                         },
                       ),
+                      const SizedBox(width: 6),
 
                       // Structured Form Entry Menu
-                      PopupMenuButton<ClinicalEntryType>(
-                        icon: Container(
+                      PopupMenuButton<ClinicalNoteTypeDefinition>(
+                        tooltip: 'New Clinical Entry',
+                        child: Container(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 8,
+                            horizontal: 10,
+                            vertical: 6,
                           ),
                           decoration: BoxDecoration(
                             color: const Color(0xFF6366F1),
-                            borderRadius: BorderRadius.circular(8),
+                            borderRadius: BorderRadius.circular(6),
                           ),
                           child: const Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Icon(
                                 LucideIcons.plus,
-                                size: 15,
+                                size: 13,
                                 color: Colors.white,
                               ),
-                              SizedBox(width: 6),
+                              SizedBox(width: 4),
                               Text(
-                                '+ Clinical Entry',
+                                'Entry',
                                 style: TextStyle(
                                   color: Colors.white,
                                   fontSize: 12,
                                   fontWeight: FontWeight.bold,
                                 ),
                               ),
-                              SizedBox(width: 4),
+                              SizedBox(width: 2),
                               Icon(
                                 LucideIcons.chevronDown,
-                                size: 14,
+                                size: 12,
                                 color: Colors.white,
                               ),
                             ],
                           ),
                         ),
-                        onSelected: (entryType) {
+                        onSelected: (noteType) {
                           if (!canEdit) {
                             showEncounterPermissionDenied();
                             return;
                           }
-                          _openNewSmartNote(context, entryType);
+                          _openNewSmartNote(
+                            context,
+                            ClinicalEntryType.fromString(noteType.code),
+                            typeCode: noteType.code,
+                          );
                         },
-                        itemBuilder: (context) => [
-                          const PopupMenuItem(
-                            value: ClinicalEntryType.clinicalProgress,
-                            child: Row(
-                              children: [
-                                Icon(
-                                  LucideIcons.trendingUp,
-                                  size: 16,
-                                  color: Color(0xFF3B82F6),
+                        itemBuilder: (context) {
+                          final catalogue = patientCtrl.noteTypes.isEmpty
+                              ? ClinicalNoteTypeDefinition.seeded()
+                              : patientCtrl.noteTypes.toList();
+                          return [
+                            for (final t in offeredNoteTypes(
+                              catalogue,
+                              can: authCtrl.can,
+                            ))
+                              PopupMenuItem(
+                                value: t,
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      t.hasBespokeShape
+                                          ? ClinicalEntryType.fromString(
+                                              t.code,
+                                            ).icon
+                                          : LucideIcons.fileText,
+                                      size: 16,
+                                      color: t.hasBespokeShape
+                                          ? ClinicalEntryType.fromString(
+                                              t.code,
+                                            ).color
+                                          : const Color(0xFF64748B),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Text(t.name),
+                                  ],
                                 ),
-                                SizedBox(width: 8),
-                                Text('Clinical Progress Note'),
-                              ],
-                            ),
-                          ),
-                          const PopupMenuItem(
-                            value: ClinicalEntryType.nurseProgress,
-                            child: Row(
-                              children: [
-                                Icon(
-                                  LucideIcons.heartPulse,
-                                  size: 16,
-                                  color: Color(0xFFEC4899),
-                                ),
-                                SizedBox(width: 8),
-                                Text('Nurse Progress Note'),
-                              ],
-                            ),
-                          ),
-                          const PopupMenuItem(
-                            value: ClinicalEntryType.consultation,
-                            child: Row(
-                              children: [
-                                Icon(
-                                  LucideIcons.userCheck,
-                                  size: 16,
-                                  color: Color(0xFF0284C7),
-                                ),
-                                SizedBox(width: 8),
-                                Text('Consultation'),
-                              ],
-                            ),
-                          ),
-                          const PopupMenuItem(
-                            value: ClinicalEntryType.initialAssessment,
-                            child: Row(
-                              children: [
-                                Icon(
-                                  LucideIcons.stethoscope,
-                                  size: 16,
-                                  color: Color(0xFF6366F1),
-                                ),
-                                SizedBox(width: 8),
-                                Text('Initial Assessment'),
-                              ],
-                            ),
-                          ),
-                          const PopupMenuItem(
-                            value: ClinicalEntryType.fullHxEx,
-                            child: Row(
-                              children: [
-                                Icon(
-                                  LucideIcons.clipboardCheck,
-                                  size: 16,
-                                  color: Color(0xFF2563EB),
-                                ),
-                                SizedBox(width: 8),
-                                Text('Full Hx & Ex'),
-                              ],
-                            ),
-                          ),
-                          const PopupMenuItem(
-                            value: ClinicalEntryType.genericNote,
-                            child: Row(
-                              children: [
-                                Icon(
-                                  LucideIcons.fileText,
-                                  size: 16,
-                                  color: Color(0xFFF59E0B),
-                                ),
-                                SizedBox(width: 8),
-                                Text('Generic Note'),
-                              ],
-                            ),
-                          ),
-                        ],
+                              ),
+                          ];
+                        },
                       ),
+                      const SizedBox(width: 6),
 
                       // Generate Document
-                      OutlinedButton.icon(
+                      IconButton(
+                        tooltip: 'Export Document',
+                        icon: const Icon(LucideIcons.fileDown, size: 15),
+                        color: const Color(0xFF6366F1),
+                        style: IconButton.styleFrom(
+                          padding: const EdgeInsets.all(6),
+                          visualDensity: VisualDensity.compact,
+                          side: BorderSide(
+                            color: const Color(0xFF6366F1).withValues(alpha: 0.4),
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                        ),
                         onPressed: () {
                           GenerateDocumentDialog.show(
                             context: context,
@@ -841,138 +876,38 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                             entries: notes,
                           );
                         },
-                        icon: const Icon(LucideIcons.fileDown, size: 15),
-                        label: const Text('Export Document'),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: const Color(0xFF6366F1),
-                          side: const BorderSide(color: Color(0xFF6366F1)),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 8,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                        ),
                       ),
                     ],
-                  ),
-                ],
-              ),
-            ),
+                  );
 
-            const Divider(height: 1),
-
-            // FILTER & SEARCH STRIP
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: [
-                          _buildFilterChip(
-                            'all',
-                            'All Notes (${notes.length})',
-                            activeFilter,
-                            isDark,
-                          ),
-                          const SizedBox(width: 8),
-                          _buildFilterChip(
-                            'progress',
-                            'Medical ($progressCount)',
-                            activeFilter,
-                            isDark,
-                            activeColor: const Color(0xFF3B82F6),
-                          ),
-                          const SizedBox(width: 8),
-                          _buildFilterChip(
-                            'nurse',
-                            'Nursing ($nurseCount)',
-                            activeFilter,
-                            isDark,
-                            activeColor: const Color(0xFFEC4899),
-                          ),
-                          const SizedBox(width: 8),
-                          _buildFilterChip(
-                            'consult',
-                            'Consults ($consultCount)',
-                            activeFilter,
-                            isDark,
-                            activeColor: const Color(0xFF0284C7),
-                          ),
-                          const SizedBox(width: 8),
-                          _buildFilterChip(
-                            'assessment',
-                            'Assessments ($assessCount)',
-                            activeFilter,
-                            isDark,
-                            activeColor: const Color(0xFF6366F1),
-                          ),
-                          if (draftsCount > 0) ...[
+                  if (isNarrowToolbar) {
+                    return Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(child: searchWidget),
                             const SizedBox(width: 8),
-                            _buildFilterChip(
-                              'drafts',
-                              'Drafts ($draftsCount)',
-                              activeFilter,
-                              isDark,
-                              activeColor: const Color(0xFFD97706),
-                            ),
+                            actionsWidget,
                           ],
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  SizedBox(
-                    width: 220,
-                    height: 36,
-                    child: TextField(
-                      controller: _searchController,
-                      onChanged: (val) => _searchQuery.value = val.trim(),
-                      style: const TextStyle(fontSize: 13),
-                      decoration: InputDecoration(
-                        hintText: 'Search notes...',
-                        prefixIcon: const Icon(LucideIcons.search, size: 15),
-                        suffixIcon: query.isNotEmpty
-                            ? IconButton(
-                                icon: const Icon(LucideIcons.x, size: 14),
-                                onPressed: () {
-                                  _searchController.clear();
-                                  _searchQuery.value = '';
-                                },
-                              )
-                            : null,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 0,
                         ),
-                        filled: true,
-                        fillColor: isDark
-                            ? const Color(0xFF1E293B)
-                            : Colors.white,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(8),
-                          borderSide: BorderSide(
-                            color: isDark
-                                ? const Color(0xFF334155)
-                                : const Color(0xFFCBD5E1),
-                          ),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(8),
-                          borderSide: BorderSide(
-                            color: isDark
-                                ? const Color(0xFF334155)
-                                : const Color(0xFFE2E8F0),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
+                        const SizedBox(height: 6),
+                        filterChipsWidget,
+                      ],
+                    );
+                  }
+
+                  return Row(
+                    children: [
+                      Expanded(child: filterChipsWidget),
+                      const SizedBox(width: 10),
+                      searchWidget,
+                      const SizedBox(width: 10),
+                      actionsWidget,
+                    ],
+                  );
+                },
               ),
             ),
 

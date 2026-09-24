@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/widgets/clinical_note_composer.dart'
+    show noteTitleOf;
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/clinical_note_composer_sheet.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
@@ -134,7 +136,7 @@ Widget buildEncounterClinicalEntryNode(
                       // is the element that can afford to give way.
                       Flexible(
                         child: Text(
-                          entry.entryTitle.toUpperCase(),
+                          noteTitleOf(entry).toUpperCase(),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -638,7 +640,7 @@ void showEncounterClinicalEntryDetailSheet(
                           children: [
                             Flexible(
                               child: Text(
-                                entry.entryTitle,
+                                noteTitleOf(entry),
                                 style: TextStyle(
                                   fontSize: 18,
                                   fontWeight: FontWeight.bold,

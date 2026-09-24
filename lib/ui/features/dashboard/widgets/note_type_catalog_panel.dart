@@ -237,6 +237,14 @@ class NoteTypeCatalogPanel extends StatelessWidget {
                       color: isDark ? Colors.white38 : Colors.grey.shade600,
                     ),
                   ),
+                if (t.sections.isNotEmpty)
+                  Text(
+                    t.sections.map((s) => s.title).join(' · '),
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: isDark ? Colors.white30 : Colors.grey.shade500,
+                    ),
+                  ),
               ],
             ),
           ),

@@ -19,6 +19,7 @@ import 'smart_tools/smart_tools_action_bar.dart';
 import '../controllers/patient_controller.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/models/clinical_authorship.dart';
+import '../../../../data/models/clinical_note_type.dart';
 import '../../common/widgets/app_toast.dart';
 
 /// One writable section of a note.
@@ -71,61 +72,6 @@ const Map<String, String> _sectionTitles = {
   'vitalSignsSummary': 'Vital Signs Summary',
   'reasonForConsultation': 'Reason for Consultation',
   'followUpDetails': 'Follow-up Details',
-};
-
-/// The narrative fields of each note type, in the order a reader expects.
-///
-/// Listed rather than read off the payload because a stored payload drops
-/// its null fields: an assessment written before this build, with no review
-/// of systems recorded, would otherwise open with no section to write one
-/// in. Fields not listed here still appear if the payload holds them.
-const Map<ClinicalEntryType, List<String>> _narrativeKeys = {
-  ClinicalEntryType.initialAssessment: [
-    'chiefComplaint',
-    'hpi',
-    'pastMedicalHistory',
-    'allergies',
-    'currentMedications',
-    'initialImpression',
-    'differentialDiagnosis',
-  ],
-  ClinicalEntryType.fullHxEx: [
-    'chiefComplaint',
-    'hpi',
-    'pastMedicalHistory',
-    'familySocialHistory',
-    'allergies',
-    'currentMedications',
-    'rosNarrative',
-    'physicalExamNarrative',
-    'clinicalImpression',
-    'differentialDiagnosis',
-    'assessmentAndPlan',
-  ],
-  ClinicalEntryType.clinicalProgress: [
-    'subjective',
-    'objective',
-    'assessment',
-    'plan',
-    'patientCondition',
-  ],
-  ClinicalEntryType.nurseProgress: [
-    'shift',
-    'nursingAssessment',
-    'interventions',
-    'vitalSignsSummary',
-    'nursingPlanHandover',
-    'patientCondition',
-  ],
-  ClinicalEntryType.consultation: [
-    'specialty',
-    'consultantName',
-    'reasonForConsultation',
-    'assessment',
-    'recommendations',
-    'followUpDetails',
-  ],
-  ClinicalEntryType.genericNote: ['title', 'content'],
 };
 
 /// Fields short enough that a tall box would only invite a paragraph.
@@ -182,6 +128,7 @@ ClinicalEntry? blankNoteDraft({
   required String encounterId,
   required String patientId,
   required ClinicalAuthor author,
+  String? typeCode,
 }) {
   ClinicalEntry base({
     InitialAssessmentData? initialAssessment,
@@ -195,6 +142,7 @@ ClinicalEntry? blankNoteDraft({
     encounterId: encounterId,
     patientId: patientId,
     type: type,
+    typeCode: typeCode,
     authorId: author.id,
     authorName: author.name,
     authorRole: author.role,
@@ -282,27 +230,120 @@ ClinicalEntry? blankNoteDraft({
   }
 }
 
+/// The catalogue types a clinician may start a note of, in catalogue order.
+///
+/// Active, authored by the composer — the eight built-in shapes minus
+/// diagnosis and plan/orders, which are records — or added by the facility,
+/// which document through the generic shape. A type that names an authoring
+/// permission is offered only to somebody who holds it.
+List<ClinicalNoteTypeDefinition> offeredNoteTypes(
+  List<ClinicalNoteTypeDefinition> catalogue, {
+  required bool Function(String permission) can,
+}) {
+  return [
+    for (final t in catalogue)
+      if (t.active &&
+          (!t.hasBespokeShape ||
+              composerAuthorsType(ClinicalEntryType.fromString(t.code))) &&
+          (t.allowedPermission == null || can(t.allowedPermission!)))
+        t,
+  ]..sort(ClinicalNoteTypeDefinition.compare);
+}
+
+/// What to call [note]'s type: the catalogue's name when the catalogue is
+/// loaded and knows the code, else the built-in name.
+String noteTypeNameOf(ClinicalEntry note) {
+  if (Get.isRegistered<PatientController>()) {
+    final match = Get.find<PatientController>().noteTypes.firstWhereOrNull(
+      (t) => t.code == note.typeCode,
+    );
+    if (match != null) return match.name;
+  }
+  return note.type.displayName;
+}
+
+/// A heading for [note]: a generic note's own title if it has one, else
+/// its type's name. A transfer note with no title reads "Transfer Note",
+/// not "Generic Note".
+String noteTitleOf(ClinicalEntry note) {
+  final title = note.genericNote?.title.trim() ?? '';
+  if (note.type == ClinicalEntryType.genericNote && title.isNotEmpty) {
+    return title;
+  }
+  return noteTypeNameOf(note);
+}
+
 /// The text sections of [note], in the order its payload lists them.
 ///
 /// Only string fields. A payload also carries structured objects — an
 /// examination, a set of orders — which have their own editors and are not
 /// free text; those are shown by whatever the host puts in `structuredBody`.
-List<ComposerSection> composerSectionsFor(ClinicalEntry note) {
-  final keys = <String>[
-    ...?_narrativeKeys[note.type],
-    for (final entry in note.payload.entries)
-      if (entry.value is String && !_codedKeys.contains(entry.key)) entry.key,
-  ];
-  final seen = <String>{};
+List<ComposerSection> composerSectionsFor(
+  ClinicalEntry note, {
+  List<NoteSectionSpec>? template,
+}) {
+  // The shape's own fields, in the app's order: what the note can store.
+  // Listed rather than read off the payload because a stored payload drops
+  // its null fields — an assessment with no review of systems recorded
+  // must still open with somewhere to write one.
+  final shape = NoteSectionSpec.builtInFor(note.type);
+  final shapeKeys = {for (final s in shape) s.key};
+
+  // The catalogue's template decides order and headings. A key the shape
+  // cannot store is left out: the typed payload class would drop the text
+  // on the next save, and a section that silently loses what was typed is
+  // worse than one that is missing. (Catalogue-only types have the generic
+  // shape until their payload is a free map.)
+  final ordered = template == null || template.isEmpty
+      ? List<NoteSectionSpec>.of(shape)
+      : [
+          for (final s in template)
+            if (shapeKeys.contains(s.key)) s,
+        ];
+  final listed = {for (final s in ordered) s.key};
+
+  // A template that hides a shape field hides it only while it is empty:
+  // text a clinician wrote under it must still be shown. And anything the
+  // note holds that neither list names — a field written under an older
+  // template — stays visible, titled from its key.
+  for (final s in shape) {
+    final value = note.payload[s.key];
+    if (!listed.contains(s.key) && value is String && value.isNotEmpty) {
+      ordered.add(s);
+      listed.add(s.key);
+    }
+  }
+  for (final entry in note.payload.entries) {
+    if (entry.value is String &&
+        !_codedKeys.contains(entry.key) &&
+        !shapeKeys.contains(entry.key) &&
+        !listed.contains(entry.key)) {
+      ordered.add(NoteSectionSpec(entry.key, _titleFor(entry.key)));
+      listed.add(entry.key);
+    }
+  }
+
   return [
-    for (final key in keys)
-      if (seen.add(key))
-        ComposerSection(
-          key: key,
-          title: _titleFor(key),
-          minLines: _singleLineKeys.contains(key) ? 1 : 3,
-        ),
+    for (final s in ordered)
+      ComposerSection(
+        key: s.key,
+        title: s.title,
+        hint: s.hint,
+        minLines: _singleLineKeys.contains(s.key) ? 1 : 3,
+      ),
   ];
+}
+
+/// The catalogue's section template for [note]'s type, or null when the
+/// catalogue is not loaded or has none: the composer then shows the
+/// built-in list.
+List<NoteSectionSpec>? noteSectionTemplateOf(ClinicalEntry note) {
+  if (!Get.isRegistered<PatientController>()) return null;
+  final match = Get.find<PatientController>().noteTypes.firstWhereOrNull(
+    (t) => t.code == note.typeCode,
+  );
+  if (match == null || match.sections.isEmpty) return null;
+  return match.sections;
 }
 
 /// The clinical note composer (§7).
@@ -439,7 +480,7 @@ class _ComposerHeader extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    note.entryTitle,
+                    noteTitleOf(note),
                     style: theme.textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.bold,
                     ),

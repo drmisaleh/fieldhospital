@@ -174,7 +174,10 @@ class _ClinicalNoteComposerSheetState extends State<ClinicalNoteComposerSheet> {
           Expanded(
             child: ClinicalNoteComposer(
               controller: _controller,
-              sections: composerSectionsFor(widget.note),
+              sections: composerSectionsFor(
+                widget.note,
+                template: noteSectionTemplateOf(widget.note),
+              ),
               structuredBody: structuredNoteBodyFor(_controller),
               smartLinkContext: _links.build(),
               onSigned: _onSigned,

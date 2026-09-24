@@ -361,7 +361,7 @@ class SupabaseDatabaseService implements DatabaseService {
     return {
       'encounter_id': entry.encounterId,
       'patient_id': entry.patientId,
-      'type': entry.type.name,
+      'type': entry.typeCode,
       'author_id': entry.authorId,
       'author_name': entry.authorName,
       'author_role': entry.authorRole,

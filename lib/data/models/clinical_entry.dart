@@ -814,6 +814,14 @@ class ClinicalEntry {
   final String patientId;
   final ClinicalEntryType type;
 
+  /// The catalogue code the row carries, which is [type]'s name for the
+  /// eight built-in shapes and something else for a type a facility added
+  /// to `clinical_note_types`. Such a note documents through the generic
+  /// shape — [type] is [ClinicalEntryType.genericNote] — but is stored,
+  /// listed and governed under its own code. Losing it would relabel a
+  /// transfer note as a plain note on the next save.
+  final String typeCode;
+
   // Author details
   final String authorId;
   final String authorName;
@@ -890,6 +898,7 @@ class ClinicalEntry {
     required this.encounterId,
     required this.patientId,
     required this.type,
+    String? typeCode,
     required this.authorId,
     required this.authorName,
     required this.authorRole,
@@ -919,13 +928,18 @@ class ClinicalEntry {
     this.clinicalProgress,
     this.nurseProgress,
     this.genericNote,
-  });
+  }) : typeCode = typeCode ?? type.name;
+
+  /// Whether this note's type is one the catalogue holds but the app has no
+  /// bespoke shape for.
+  bool get hasCatalogueOnlyType => typeCode != type.name;
 
   ClinicalEntry copyWith({
     String? id,
     String? encounterId,
     String? patientId,
     ClinicalEntryType? type,
+    String? typeCode,
     String? authorId,
     String? authorName,
     String? authorRole,
@@ -961,6 +975,11 @@ class ClinicalEntry {
       encounterId: encounterId ?? this.encounterId,
       patientId: patientId ?? this.patientId,
       type: type ?? this.type,
+      // A new type is a new code unless the caller says otherwise; keeping
+      // the old code under a different shape would misfile the note.
+      typeCode:
+          typeCode ??
+          (type != null && type != this.type ? type.name : this.typeCode),
       authorId: authorId ?? this.authorId,
       authorName: authorName ?? this.authorName,
       authorRole: authorRole ?? this.authorRole,
@@ -998,7 +1017,7 @@ class ClinicalEntry {
       'id': id,
       'encounterId': encounterId,
       'patientId': patientId,
-      'type': type.name,
+      'type': typeCode,
       'authorId': authorId,
       'authorName': authorName,
       'authorRole': authorRole,
@@ -1034,11 +1053,22 @@ class ClinicalEntry {
   }
 
   factory ClinicalEntry.fromMap(Map<String, dynamic> map, {String? docId}) {
+    final rawType = map['type']?.toString();
+    final type = ClinicalEntryType.fromString(rawType ?? 'initialAssessment');
+    // A row of a catalogue-only type keeps its payload under its own code —
+    // the row adapter keys it by the type column — so a generic-shaped note
+    // looks there when nothing sits under the generic key.
+    final genericPayload =
+        map['genericNote'] ??
+        (type == ClinicalEntryType.genericNote && rawType != null
+            ? map[rawType]
+            : null);
     return ClinicalEntry(
       id: docId ?? map['id'] ?? '',
       encounterId: map['encounterId'] ?? '',
       patientId: map['patientId'] ?? '',
-      type: ClinicalEntryType.fromString(map['type'] ?? 'initialAssessment'),
+      type: type,
+      typeCode: rawType == null || rawType.isEmpty ? type.name : rawType,
       authorId: map['authorId'] ?? '',
       authorName: map['authorName'] ?? 'Unknown Provider',
       authorRole: map['authorRole'] ?? 'Doctor',
@@ -1083,8 +1113,8 @@ class ClinicalEntry {
       nurseProgress: map['nurseProgress'] != null
           ? NurseProgressNoteData.fromMap(Map<String, dynamic>.from(map['nurseProgress']))
           : null,
-      genericNote: map['genericNote'] != null
-          ? GenericNoteData.fromMap(Map<String, dynamic>.from(map['genericNote']))
+      genericNote: genericPayload is Map
+          ? GenericNoteData.fromMap(Map<String, dynamic>.from(genericPayload))
           : null,
     );
   }
@@ -1119,12 +1149,13 @@ class ClinicalEntry {
     required int version,
     required DateTime occurredAt,
     String? authorName,
+    String? typeCode,
   }) {
     return ClinicalEntry.fromMap({
       'id': identity.id,
       'encounterId': identity.encounterId,
       'patientId': identity.patientId,
-      'type': type.name,
+      'type': typeCode ?? type.name,
       'authorId': identity.authorId,
       'authorName': authorName ?? identity.authorName,
       'authorRole': identity.authorRole,

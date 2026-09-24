@@ -1,5 +1,119 @@
 import 'clinical_entry.dart';
 
+/// One section of a note type: the key its text is stored under, the
+/// heading a clinician sees, and an optional hint.
+///
+/// The key is the identity and never changes once notes hold text under
+/// it; the title is a label an administrator may rename. Renaming moves no
+/// text, which is what makes headings safe to preset.
+class NoteSectionSpec {
+  final String key;
+  final String title;
+  final String? hint;
+
+  const NoteSectionSpec(this.key, this.title, {this.hint});
+
+  Map<String, dynamic> toMap() => {'key': key, 'title': title, 'hint': ?hint};
+
+  static NoteSectionSpec? fromMap(Object? raw) {
+    if (raw is! Map) return null;
+    final key = raw['key']?.toString().trim() ?? '';
+    final title = raw['title']?.toString().trim() ?? '';
+    if (key.isEmpty) return null;
+    final hint = raw['hint']?.toString().trim();
+    return NoteSectionSpec(
+      key,
+      title.isEmpty ? key : title,
+      hint: hint == null || hint.isEmpty ? null : hint,
+    );
+  }
+
+  static List<NoteSectionSpec> listFrom(Object? raw) => [
+    if (raw is List)
+      for (final item in raw) ?fromMap(item),
+  ];
+
+  /// The sections of a built-in shape, as the app has always shown them:
+  /// the string fields of its payload class, in reading order. The
+  /// catalogue is seeded from this and, for these eight codes, may only
+  /// retitle, reorder and hide — a key the class does not have would be
+  /// dropped on the next save.
+  static List<NoteSectionSpec> builtInFor(ClinicalEntryType type) {
+    switch (type) {
+      case ClinicalEntryType.initialAssessment:
+        return const [
+          NoteSectionSpec('chiefComplaint', 'Chief Complaint'),
+          NoteSectionSpec('hpi', 'History of Present Illness'),
+          NoteSectionSpec('pastMedicalHistory', 'Past Medical History'),
+          NoteSectionSpec('allergies', 'Allergies'),
+          NoteSectionSpec('currentMedications', 'Current Medications'),
+          NoteSectionSpec('initialImpression', 'Initial Impression'),
+          NoteSectionSpec('differentialDiagnosis', 'Differential Diagnosis'),
+        ];
+      case ClinicalEntryType.fullHxEx:
+        return const [
+          NoteSectionSpec('chiefComplaint', 'Chief Complaint'),
+          NoteSectionSpec('hpi', 'History of Present Illness'),
+          NoteSectionSpec('pastMedicalHistory', 'Past Medical History'),
+          NoteSectionSpec('familySocialHistory', 'Family & Social History'),
+          NoteSectionSpec('allergies', 'Allergies'),
+          NoteSectionSpec('currentMedications', 'Current Medications'),
+          NoteSectionSpec('rosNarrative', 'Review of Systems'),
+          NoteSectionSpec('physicalExamNarrative', 'Physical Examination'),
+          NoteSectionSpec('clinicalImpression', 'Clinical Impression'),
+          NoteSectionSpec('differentialDiagnosis', 'Differential Diagnosis'),
+          NoteSectionSpec('assessmentAndPlan', 'Assessment & Plan'),
+        ];
+      case ClinicalEntryType.diagnosis:
+        return const [
+          NoteSectionSpec('diagnosisName', 'Diagnosis'),
+          NoteSectionSpec('icd10Code', 'ICD-10 Code'),
+          NoteSectionSpec('notes', 'Notes'),
+        ];
+      case ClinicalEntryType.consultation:
+        return const [
+          NoteSectionSpec('specialty', 'Specialty'),
+          NoteSectionSpec('consultantName', 'Consultant'),
+          NoteSectionSpec('reasonForConsultation', 'Reason for Consultation'),
+          NoteSectionSpec('assessment', 'Assessment'),
+          NoteSectionSpec('recommendations', 'Recommendations'),
+          NoteSectionSpec('followUpDetails', 'Follow-up Details'),
+        ];
+      case ClinicalEntryType.planOrders:
+        return const [
+          NoteSectionSpec('nursingInstructions', 'Nursing Instructions'),
+          NoteSectionSpec('followUpPlan', 'Follow-up Plan'),
+          NoteSectionSpec(
+            'admissionDispositionPlan',
+            'Admission / Disposition Plan',
+          ),
+        ];
+      case ClinicalEntryType.clinicalProgress:
+        return const [
+          NoteSectionSpec('subjective', 'Subjective'),
+          NoteSectionSpec('objective', 'Objective'),
+          NoteSectionSpec('assessment', 'Assessment'),
+          NoteSectionSpec('plan', 'Plan'),
+          NoteSectionSpec('patientCondition', 'Patient Condition'),
+        ];
+      case ClinicalEntryType.nurseProgress:
+        return const [
+          NoteSectionSpec('shift', 'Shift'),
+          NoteSectionSpec('nursingAssessment', 'Nursing Assessment'),
+          NoteSectionSpec('interventions', 'Interventions'),
+          NoteSectionSpec('vitalSignsSummary', 'Vital Signs Summary'),
+          NoteSectionSpec('nursingPlanHandover', 'Nursing Plan / Handover'),
+          NoteSectionSpec('patientCondition', 'Patient Condition'),
+        ];
+      case ClinicalEntryType.genericNote:
+        return const [
+          NoteSectionSpec('title', 'Title'),
+          NoteSectionSpec('content', 'Note'),
+        ];
+    }
+  }
+}
+
 /// One row of `clinical_note_types`: a note type the facility offers.
 ///
 /// The catalogue is display and policy metadata, not a schema. The eight
@@ -31,6 +145,11 @@ class ClinicalNoteTypeDefinition {
   /// Whether the facility offers it. Inactive types keep their notes.
   final bool active;
   final int sortOrder;
+
+  /// The sections the composer shows, in order. Empty means the app's
+  /// built-in list for the code, which is what every row had before the
+  /// column existed.
+  final List<NoteSectionSpec> sections;
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
@@ -45,6 +164,7 @@ class ClinicalNoteTypeDefinition {
     this.allowedPermission,
     this.active = true,
     this.sortOrder = 1000,
+    this.sections = const [],
     this.createdAt,
     this.updatedAt,
   });
@@ -87,6 +207,7 @@ class ClinicalNoteTypeDefinition {
     String? allowedPermission,
     bool? active,
     int? sortOrder,
+    List<NoteSectionSpec>? sections,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) => ClinicalNoteTypeDefinition(
@@ -100,6 +221,7 @@ class ClinicalNoteTypeDefinition {
     allowedPermission: allowedPermission ?? this.allowedPermission,
     active: active ?? this.active,
     sortOrder: sortOrder ?? this.sortOrder,
+    sections: sections ?? this.sections,
     createdAt: createdAt ?? this.createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
   );
@@ -115,6 +237,7 @@ class ClinicalNoteTypeDefinition {
     'allowedPermission': allowedPermission,
     'active': active,
     'sortOrder': sortOrder,
+    'sections': [for (final s in sections) s.toMap()],
     'createdAt': createdAt?.toIso8601String(),
     'updatedAt': updatedAt?.toIso8601String(),
   };
@@ -141,6 +264,7 @@ class ClinicalNoteTypeDefinition {
       allowedPermission: text(map['allowedPermission']),
       active: map['active'] != false,
       sortOrder: (map['sortOrder'] as num?)?.toInt() ?? 1000,
+      sections: NoteSectionSpec.listFrom(map['sections']),
       createdAt: date(map['createdAt']),
       updatedAt: date(map['updatedAt']),
     );
@@ -158,6 +282,7 @@ class ClinicalNoteTypeDefinition {
       int order, {
       bool active = true,
       bool cosign = false,
+      List<NoteSectionSpec>? sections,
     }) => ClinicalNoteTypeDefinition(
       id: 'nt_$code',
       code: code,
@@ -167,8 +292,12 @@ class ClinicalNoteTypeDefinition {
       sortOrder: order,
       active: active,
       requiresCosign: cosign,
+      sections:
+          sections ??
+          NoteSectionSpec.builtInFor(ClinicalEntryType.fromString(code)),
       createdAt: DateTime(2026, 9, 23),
     );
+    const s = NoteSectionSpec.new;
     return [
       t(
         'initialAssessment',
@@ -227,6 +356,14 @@ class ClinicalNoteTypeDefinition {
         'procedure',
         90,
         active: false,
+        sections: [
+          s('indication', 'Indication'),
+          s('consent', 'Consent'),
+          s('procedure', 'Procedure'),
+          s('findings', 'Findings'),
+          s('complications', 'Complications'),
+          s('postProcedurePlan', 'Post-procedure Plan'),
+        ],
       ),
       t(
         'operativeNote',
@@ -235,6 +372,15 @@ class ClinicalNoteTypeDefinition {
         'procedure',
         100,
         active: false,
+        sections: [
+          s('preoperativeDiagnosis', 'Pre-operative Diagnosis'),
+          s('postoperativeDiagnosis', 'Post-operative Diagnosis'),
+          s('procedure', 'Procedure'),
+          s('findings', 'Findings'),
+          s('technique', 'Technique'),
+          s('complications', 'Complications'),
+          s('postoperativePlan', 'Post-operative Plan'),
+        ],
       ),
       t(
         'preoperativeNote',
@@ -243,6 +389,14 @@ class ClinicalNoteTypeDefinition {
         'procedure',
         110,
         active: false,
+        sections: [
+          s('plannedProcedure', 'Planned Procedure'),
+          s('indication', 'Indication'),
+          s('history', 'History'),
+          s('examination', 'Examination'),
+          s('anaestheticRisk', 'Anaesthetic Risk'),
+          s('plan', 'Plan'),
+        ],
       ),
       t(
         'postoperativeNote',
@@ -251,6 +405,13 @@ class ClinicalNoteTypeDefinition {
         'procedure',
         120,
         active: false,
+        sections: [
+          s('procedurePerformed', 'Procedure Performed'),
+          s('condition', 'Condition'),
+          s('analgesia', 'Analgesia'),
+          s('instructions', 'Instructions'),
+          s('plan', 'Plan'),
+        ],
       ),
       t(
         'dischargeSummary',
@@ -260,6 +421,13 @@ class ClinicalNoteTypeDefinition {
         130,
         active: false,
         cosign: true,
+        sections: [
+          s('presentingComplaint', 'Presenting Complaint'),
+          s('hospitalCourse', 'Hospital Course'),
+          s('diagnoses', 'Diagnoses'),
+          s('dischargeMedications', 'Medications on Discharge'),
+          s('followUp', 'Follow-up'),
+        ],
       ),
       t(
         'transferNote',
@@ -268,6 +436,12 @@ class ClinicalNoteTypeDefinition {
         'discharge',
         140,
         active: false,
+        sections: [
+          s('reasonForTransfer', 'Reason for Transfer'),
+          s('conditionAtTransfer', 'Condition at Transfer'),
+          s('treatmentGiven', 'Treatment Given'),
+          s('outstandingTasks', 'Outstanding Tasks'),
+        ],
       ),
     ];
   }

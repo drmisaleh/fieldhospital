@@ -196,7 +196,10 @@ class _EmbeddedClinicalNoteComposerState
       height: widget.height,
       child: ClinicalNoteComposer(
         controller: controller,
-        sections: composerSectionsFor(controller.note),
+        sections: composerSectionsFor(
+          controller.note,
+          template: noteSectionTemplateOf(controller.note),
+        ),
         structuredBody: structuredNoteBodyFor(controller),
         smartLinkContext: _links?.build(),
         onSigned: _onSigned,

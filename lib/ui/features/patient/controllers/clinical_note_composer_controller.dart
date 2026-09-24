@@ -375,6 +375,7 @@ class ClinicalNoteComposerController extends GetxController {
   ClinicalEntry _withPayload(ClinicalEntry base, Map<String, dynamic> payload) {
     return ClinicalEntry.fromTypedPayload(
       type: base.type,
+      typeCode: base.typeCode,
       payload: payload,
       identity: base,
       version: base.version,
