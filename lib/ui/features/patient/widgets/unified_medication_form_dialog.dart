@@ -398,7 +398,7 @@ class _UnifiedMedicationFormDialogState
         text: orig.schedule.maxDosesPer24h?.toString() ?? '',
       );
       _rateController = TextEditingController(
-        text: _numericRatePrefix(orig.currentInfusionRate ?? orig.infusionRate, fallback: '10'),
+        text: _numericRatePrefix(orig.currentInfusionRate ?? orig.infusionRate),
       );
       _dosingUnitController.text = orig.dosingUnit ?? orig.schedule.dosingUnit ?? 'mL/hr';
       _carrierFluidController.text = orig.carrierFluid ?? orig.schedule.carrierFluid ?? '50 mL D5W';
@@ -449,7 +449,7 @@ class _UnifiedMedicationFormDialogState
       _minIntervalController = TextEditingController(text: '240');
       _maxDoseAmountController = TextEditingController();
       _maxDosesCountController = TextEditingController();
-      _rateController = TextEditingController(text: '10');
+      _rateController = TextEditingController();
       _concentrationController = TextEditingController(
         text: '100 units / 100 mL NS',
       );
@@ -548,7 +548,9 @@ class _UnifiedMedicationFormDialogState
 
     final rateVal = _rateController.text.trim();
     final dosingUnit = _dosingUnitController.text.trim();
-    final combinedRate = rateVal.isNotEmpty ? '$rateVal $dosingUnit' : '10 mL/hr';
+    // The field validates as required for a continuous order, so an empty
+    // rate never reaches the order as an invented number.
+    final combinedRate = rateVal.isNotEmpty ? '$rateVal $dosingUnit' : '';
     final carrier = _carrierFluidController.text.trim();
     final target = _titrationTargetController.text.trim();
     final minRate = _minRateController.text.trim().isNotEmpty ? '${_minRateController.text.trim()} $dosingUnit' : null;
@@ -677,6 +679,17 @@ class _UnifiedMedicationFormDialogState
               ? orig?.infusionState?.copyWith(
                   pausedAtRate: orig.status == MedicationOrderStatus.onHold ? combinedRate : orig.infusionState?.pausedAtRate,
                   currentRate: orig.status == MedicationOrderStatus.active ? combinedRate : null,
+                  // The volume rate for the new rate; the server settles the
+                  // old run and restarts the clock on the new version.
+                  rateMlPerHr: orig.status == MedicationOrderStatus.active
+                      ? MedicationInfusionState.mlPerHour(
+                          combinedRate,
+                          dose: dose,
+                          unit: unit,
+                          carrierFluid: carrier.isNotEmpty ? carrier : null,
+                          concentration: _concentrationController.text.trim(),
+                        )
+                      : null,
                 )
               : MedicationInfusionState(
                   status: 'paused',
@@ -910,6 +923,8 @@ class _UnifiedMedicationFormDialogState
       return;
     }
 
+    if (!_guardrailsMatchDosingUnit()) return;
+
     var newOrder = _buildResultingOrder();
 
     // The drug against the allergy record. The controller does the same
@@ -1070,6 +1085,37 @@ class _UnifiedMedicationFormDialogState
                 _fluidWarnings = const [];
               }),
     );
+  }
+
+  /// A guardrail is stored with the unit it was written in. Changing the
+  /// dosing unit on an adjustment used to strip that unit and re-append the
+  /// new one, so "500-2000 units/hr" quietly became "500-2000 mL/hr". If the
+  /// unit changed and the numbers did not, they have to be re-entered.
+  bool _guardrailsMatchDosingUnit() {
+    final orig = widget.originalOrder;
+    if (orig == null || widget.mode != UnifiedMedicationFormMode.adjust) return true;
+    if (_scheduleType != MedicationScheduleType.continuous) return true;
+    final dosingUnit = _dosingUnitController.text.trim();
+    String? unitOf(String? combined) {
+      final n = _numericRatePrefix(combined);
+      if (combined == null || n.isEmpty) return null;
+      final rest = combined.trim().substring(n.length).trim();
+      return rest.isEmpty ? null : rest;
+    }
+    final origMin = orig.minInfusionRate ?? orig.schedule.minInfusionRate;
+    final origMax = orig.maxInfusionRate ?? orig.schedule.maxInfusionRate;
+    final origUnit = unitOf(origMin) ?? unitOf(origMax);
+    if (origUnit == null || origUnit == dosingUnit) return true;
+    final minText = _minRateController.text.trim();
+    final maxText = _maxRateController.text.trim();
+    final minUnchanged = minText.isNotEmpty && minText == _numericRatePrefix(origMin);
+    final maxUnchanged = maxText.isNotEmpty && maxText == _numericRatePrefix(origMax);
+    if (!minUnchanged && !maxUnchanged) return true;
+    AppToast.warning(
+      'Rate limits are in $origUnit',
+      'The dosing unit is now $dosingUnit. Re-enter the minimum and maximum in $dosingUnit, or clear them.',
+    );
+    return false;
   }
 
   /// This patient's drug chart, by id. A dialog sits above the workspace

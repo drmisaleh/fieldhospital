@@ -55,6 +55,7 @@ dependencies:
   # editor does its own span styling; this is only for rendering.
   markdown: ^7.3.1
   printing: ^5.15.0
+  flutter_secure_storage: ^10.3.4
 
 dev_dependencies:
   flutter_test:

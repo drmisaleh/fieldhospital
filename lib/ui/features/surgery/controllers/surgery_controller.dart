@@ -280,13 +280,26 @@ class SurgeryController extends GetxController {
   }
 
   // Categorized List Getters
+  /// The queue in the order the coordinator set: by sequence, then by time
+  /// for cases that were never sequenced. Reordering changes the sequence
+  /// and nothing else, so a case keeps the time it was actually booked for.
   List<SurgeryActionOrder> get scheduledSurgeries => filteredSurgeries
       .where(
         (s) =>
             SurgeryStatus.fromString(s.status) == SurgeryStatus.pending ||
             SurgeryStatus.fromString(s.status) == SurgeryStatus.scheduled,
       )
-      .toList();
+      .toList()
+    ..sort(compareQueueOrder);
+
+  /// Sequenced cases first in sequence order, then the rest by time.
+  static int compareQueueOrder(SurgeryActionOrder a, SurgeryActionOrder b) {
+    final aSeq = a.sequence > 0;
+    final bSeq = b.sequence > 0;
+    if (aSeq && bSeq && a.sequence != b.sequence) return a.sequence.compareTo(b.sequence);
+    if (aSeq != bSeq) return aSeq ? -1 : 1;
+    return a.scheduledDateTime.compareTo(b.scheduledDateTime);
+  }
 
   List<SurgeryActionOrder> get calledSurgeries => filteredSurgeries
       .where((s) => SurgeryStatus.fromString(s.status) == SurgeryStatus.called)
@@ -1816,23 +1829,17 @@ class SurgeryController extends GetxController {
     if (reorderedList.isEmpty) return;
     try {
       isLoading.value = true;
-      final baseDate = reorderedList.first.scheduledDateTime;
-      final baseTime = DateTime(
-        baseDate.year,
-        baseDate.month,
-        baseDate.day,
-        baseDate.hour,
-        baseDate.minute,
-      );
-
+      // Only the position changes. This used to rewrite every case's time
+      // to a 30-minute cadence from the first one, so dragging a four-hour
+      // laparotomy to the top gave the five cases behind it times that were
+      // known to be wrong the moment they were saved.
       for (int i = 0; i < reorderedList.length; i++) {
         final s = reorderedList[i];
         final targetSequence = i + 1;
-        final targetTime = baseTime.add(Duration(minutes: i * 30));
+        if (s.sequence == targetSequence) continue;
 
         final updated = s.copyWith(
           sequence: targetSequence,
-          preferredDate: targetTime,
           updatedAt: DateTime.now(),
         );
         await _surgeryRepo.updateSurgery(updated);

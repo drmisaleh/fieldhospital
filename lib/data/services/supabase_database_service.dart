@@ -965,6 +965,14 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Future<String> addSurgicalRecord(SurgeryActionOrder record) async {
+    // The operative record is a legal document; it is not written under a
+    // name nobody has. Notes already refuse this, and so does this now.
+    final authorId = record.requestedById ?? _currentUserId;
+    if (!ClinicalAuthor.isRealAuthorId(authorId)) {
+      throw StateError(
+        'A surgery cannot be booked without a signed-in clinician to record it.',
+      );
+    }
     final inserted = await _db
         .from('actions')
         .insert(_actionToRow(record))
@@ -972,6 +980,23 @@ class SupabaseDatabaseService implements DatabaseService {
         .single();
     final surgId = inserted['id'] as String;
 
+    try {
+      await _insertBookingProcedures(record, surgId, authorId!);
+    } catch (e) {
+      // Two inserts, no transaction: a surgery action with no procedure row
+      // would sit in the queue with the booking's diagnosis and plan lost.
+      // Take the action back out and let the caller see the failure.
+      await _db.from('actions').delete().eq('id', surgId);
+      rethrow;
+    }
+    return surgId;
+  }
+
+  Future<void> _insertBookingProcedures(
+    SurgeryActionOrder record,
+    String surgId,
+    String authorId,
+  ) async {
     if (record.procedures.isNotEmpty) {
       final rows = record.procedures.map((p) {
         final m = p.toMap();
@@ -1001,14 +1026,14 @@ class SupabaseDatabaseService implements DatabaseService {
         findings: record.findings,
         surgicalNotes: record.surgicalNotes,
         postOpPlan: record.postOpPlan,
-        createdBy: record.requestedById ?? _currentUserId ?? 'System',
+        createdBy: record.requestedBy.trim().isNotEmpty ? record.requestedBy : 'Clinician',
+        createdById: authorId,
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
       );
       final m = primaryProc.toMap()..remove('id');
       await _db.from('surgery_procedures').insert(m);
     }
-    return surgId;
   }
 
   @override
@@ -1123,16 +1148,25 @@ class SupabaseDatabaseService implements DatabaseService {
     } else {
       final actionRow = await _db
           .from('actions')
-          .select('patient_id, encounter_id, requested_by_id')
+          .select('patient_id, encounter_id, requested_by, requested_by_id')
           .eq('id', surgeryId)
           .single();
+      final authorId = (actionRow['requested_by_id'] as String?) ?? _currentUserId;
+      if (!ClinicalAuthor.isRealAuthorId(authorId)) {
+        throw StateError(
+          'An operative report cannot be started without a signed-in clinician to record it.',
+        );
+      }
       payload['surgery_id'] = surgeryId;
       payload['patient_id'] = actionRow['patient_id'];
       payload['encounter_id'] = actionRow['encounter_id'];
       payload['procedure_name'] = 'Surgical Procedure';
       payload['is_primary'] = true;
       payload['created_by'] =
-          actionRow['requested_by_id'] ?? _currentUserId ?? 'System';
+          (actionRow['requested_by'] as String?)?.trim().isNotEmpty == true
+              ? actionRow['requested_by']
+              : 'Clinician';
+      payload['created_by_id'] = authorId;
       payload['created_at'] = DateTime.now().toUtc().toIso8601String();
       await _db.from('surgery_procedures').insert(payload);
     }

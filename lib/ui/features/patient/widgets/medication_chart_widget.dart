@@ -300,6 +300,29 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
     MedicationOrder order, [
     MedicationChartSlot? slot,
   ]) {
+    // A slot that is already charted is shown, not charted again.
+    if (slot != null) {
+      final charted = slot.administrationRecord ??
+          _medController.administrations.firstWhereOrNull(
+            (m) =>
+                m.medicationOrderId == order.id &&
+                m.status.countsAsAdministered &&
+                ((m.doseOccurrenceId != null && m.doseOccurrenceId == slot.occurrence.id) ||
+                    (m.scheduledTime != null &&
+                        m.scheduledTime!.difference(slot.scheduledTime).abs() <
+                            const Duration(minutes: 30))),
+          );
+      if (charted != null && charted.status.countsAsAdministered) {
+        AppToast.snackbar(
+          'Already Charted',
+          DuplicateAdministrationException(charted).message,
+          backgroundColor: const Color(0xFFD97706),
+          colorText: Colors.white,
+          icon: const Icon(LucideIcons.info, color: Colors.white),
+        );
+        return;
+      }
+    }
     // A replacement dose is worked out from the losses in its window.
     if (slot != null &&
         ReplacementDose.isReplacementOrder(order) &&
@@ -463,6 +486,15 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
         overrideReason: overrideReason,
         overrideAllergy: true,
         overrideAllergyReason: reason,
+      );
+    } on DuplicateAdministrationException catch (e) {
+      if (!mounted) return;
+      AppToast.snackbar(
+        'Already Charted',
+        e.message,
+        backgroundColor: const Color(0xFFD97706),
+        colorText: Colors.white,
+        icon: const Icon(LucideIcons.info, color: Colors.white),
       );
     } on MedicationOnHoldException catch (e) {
       if (!mounted) return;
@@ -2721,11 +2753,11 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                 ? (order.pausedAtRate ??
                       order.infusionRate ??
                       order.schedule.infusionRate ??
-                      '10 mL/hr')
+                      'rate not set')
                 : (order.currentInfusionRate ??
                       order.infusionRate ??
                       order.schedule.infusionRate ??
-                      '10 mL/hr');
+                      'rate not set');
             final targetGoal =
                 order.titrationTarget ?? order.schedule.titrationTarget;
             final minLimit =

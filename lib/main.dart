@@ -11,6 +11,7 @@ import 'supabase_options.dart';
 import 'ui/features/auth/widgets/shared_device_host.dart';
 import 'ui/features/common/widgets/app_toast.dart';
 import 'ui/features/patient/controllers/draft_persistence.dart';
+import 'data/services/secure_session_storage.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -20,6 +21,11 @@ void main() async {
     await Supabase.initialize(
       url: supabaseUrl,
       publishableKey: supabaseAnonKey,
+      // Shared ward tablets: the session lives in the keystore, not in plain
+      // preferences that a backup or another app can read.
+      authOptions: FlutterAuthClientOptions(
+        localStorage: SecureSessionStorage.forPlatform(),
+      ),
     );
   } catch (e) {
     debugPrint("Supabase configuration not detected or initialized: $e");

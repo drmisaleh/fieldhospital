@@ -197,13 +197,15 @@ class MedicationSchedulerService {
   /// with plenty of runway left, or orders whose course has already ended
   /// (the underlying generator naturally returns nothing past courseEnd).
   ///
-  /// Always resumes from the start of the calendar day *after* the latest
-  /// existing occurrence, never a same-day time. The fixed-times/daily/
-  /// weekly generators walk whole calendar days from their start window, so
-  /// resuming mid-day would re-walk a day that already has rows — and since
+  /// Resumes from the latest existing occurrence and drops every slot that
+  /// already has a row. Every generator anchors on the order's own start
+  /// time, so resuming mid-day keeps the phase; and because
   /// [saveDoseOccurrences] upserts on (medicationOrderId, scheduledDateTime),
-  /// that would silently overwrite the status of a dose already
-  /// administered/held/missed earlier that day back to "scheduled".
+  /// a slot that already exists must never be re-emitted, or a dose given,
+  /// held or missed earlier that day would be reset to "scheduled". The old
+  /// rule resumed from the next calendar day for that reason, and lost the
+  /// rest of the last generated day for good: a q6h order whose horizon
+  /// ended at 04:00 never got that day's 10:00, 16:00 and 22:00 doses.
   static List<DoseOccurrence> topUpDoseOccurrences(
     MedicationOrder order,
     List<DoseOccurrence> existingOccurrences, {
@@ -224,15 +226,15 @@ class MedicationSchedulerService {
       return const [];
     }
 
-    final resumeFrom =
-        DateTime(lastScheduled.year, lastScheduled.month, lastScheduled.day)
-            .add(const Duration(days: 1));
+    final existingSlots = orderOccurrences
+        .map((o) => generateOccurrenceId(order.id, o.scheduledDateTime))
+        .toSet();
 
     return calculateDoseOccurrences(
       order,
-      startWindow: resumeFrom,
+      startWindow: lastScheduled,
       endWindow: effectiveNow.add(occurrenceHorizonExtension),
-    );
+    ).where((o) => !existingSlots.contains(o.id)).toList();
   }
 
   static DoseOccurrenceStatus _determineOccurrenceInitialStatus(MedicationOrder order, DateTime slotTime) {

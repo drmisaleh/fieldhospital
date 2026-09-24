@@ -58,6 +58,25 @@ class AllergyConflictException implements Exception {
   String toString() => message;
 }
 
+/// Thrown when a dose is charted against a slot that already has one. A
+/// second tap on a charted cell must not give the patient a second dose on
+/// paper, decrement ward stock twice, or post a bolus to the balance twice.
+class DuplicateAdministrationException implements Exception {
+  final MedicationAdministrationRecord existing;
+  DuplicateAdministrationException(this.existing);
+
+  String get message {
+    final at = existing.administeredTime ?? existing.createdAt;
+    final hh = at.hour.toString().padLeft(2, '0');
+    final mm = at.minute.toString().padLeft(2, '0');
+    return 'This dose is already charted as ${existing.status.displayName} at $hh:$mm. '
+        'Amend that record rather than charting it again.';
+  }
+
+  @override
+  String toString() => message;
+}
+
 class MedicationController extends GetxController {
   final DatabaseService _db = Get.find<DatabaseService>();
 
@@ -809,7 +828,21 @@ class MedicationController extends GetxController {
     double? volumeMl,
     String? lotNumber,
   }) async {
-    final targetOrder = orders.firstWhereOrNull((o) => o.id == medicationOrderId);
+    var targetOrder = orders.firstWhereOrNull((o) => o.id == medicationOrderId);
+    if (targetOrder == null && status.countsAsAdministered) {
+      // The bound list is empty for a moment after a rebind, and every
+      // safety check below reads the order. A check that is skipped because
+      // the cache is cold is no check: fetch the order, and refuse the dose
+      // if it cannot be found.
+      final fresh = await _db.getMedicationOrdersForEncounterOnce(encounterId);
+      targetOrder = fresh.firstWhereOrNull((o) => o.id == medicationOrderId);
+      if (targetOrder == null) {
+        throw StateError(
+          'The order for this dose could not be loaded, so it was not charted. '
+          'Reload the chart and try again.',
+        );
+      }
+    }
     final actualTime = administeredTime ?? DateTime.now();
     final activeUser = Get.isRegistered<AuthController>() ? Get.find<AuthController>().user.value : null;
     final effectiveAdministeredById = administeredById ?? activeUser?.uid;
@@ -931,6 +964,30 @@ class MedicationController extends GetxController {
       matchedOcc = occurrences.firstWhereOrNull((o) =>
           o.medicationOrderId == medicationOrderId &&
           o.scheduledDateTime.difference(scheduledTime).abs().inMinutes < 5);
+    }
+
+    // Guard: this slot is already charted. A PRN or infusion event has no
+    // slot and is not affected; a scheduled dose is one record per slot.
+    if (status.countsAsAdministered) {
+      final slotOccurrenceIds = <String>{
+        if (matchedOcc != null) matchedOcc.id,
+        if (doseOccurrenceId != null && doseOccurrenceId.isNotEmpty) doseOccurrenceId,
+      };
+      final already = administrations.firstWhereOrNull((m) {
+        if (m.medicationOrderId != medicationOrderId || !m.status.countsAsAdministered) return false;
+        if (m.doseOccurrenceId != null && slotOccurrenceIds.contains(m.doseOccurrenceId)) return true;
+        final slot = scheduledTime ?? matchedOcc?.scheduledDateTime;
+        return slot != null &&
+            m.scheduledTime != null &&
+            m.scheduledTime!.difference(slot).abs() < const Duration(minutes: 30);
+      });
+      if (already != null) throw DuplicateAdministrationException(already);
+      if (matchedOcc != null && matchedOcc.status == DoseOccurrenceStatus.administered) {
+        final byOccurrence = administrations.firstWhereOrNull(
+          (m) => m.status.countsAsAdministered && m.doseOccurrenceId == matchedOcc!.id,
+        );
+        if (byOccurrence != null) throw DuplicateAdministrationException(byOccurrence);
+      }
     }
 
     final isDoseOccUuid = doseOccurrenceId != null &&

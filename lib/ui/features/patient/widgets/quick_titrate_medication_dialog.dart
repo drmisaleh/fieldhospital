@@ -24,13 +24,27 @@ class _QuickTitrateMedicationDialogState extends State<QuickTitrateMedicationDia
 
   bool get _isContinuous => widget.order.schedule.kind == ScheduleKind.continuous;
 
+  String get _dosingUnit => widget.order.dosingUnit ?? widget.order.schedule.dosingUnit ?? 'mL/hr';
+
+  /// The number in a guardrail stored as "2000 units/hr". double.tryParse on
+  /// the whole string gave null, so the limits never fired here and the 2x
+  /// button could take heparin past its maximum without a word.
+  static double? _guardrailValue(String? combined) {
+    if (combined == null || combined.trim().isEmpty) return null;
+    final match = RegExp(r'^[\d.]+').firstMatch(combined.trim());
+    return match == null ? null : double.tryParse(match.group(0)!);
+  }
+
+  double? get _minRate => _guardrailValue(widget.order.minInfusionRate ?? widget.order.schedule.minInfusionRate);
+  double? get _maxRate => _guardrailValue(widget.order.maxInfusionRate ?? widget.order.schedule.maxInfusionRate);
+
   @override
   void initState() {
     super.initState();
     if (_isContinuous) {
-      final rateStr = widget.order.currentInfusionRate ?? widget.order.infusionRate ?? widget.order.schedule.infusionRate ?? '10';
+      final rateStr = widget.order.currentInfusionRate ?? widget.order.infusionRate ?? widget.order.schedule.infusionRate ?? '';
       final match = RegExp(r'^[\d.]+').firstMatch(rateStr);
-      _doseOrRateController = TextEditingController(text: match?.group(0) ?? '10');
+      _doseOrRateController = TextEditingController(text: match?.group(0) ?? '');
     } else {
       _doseOrRateController = TextEditingController(text: widget.order.dose);
     }
@@ -65,38 +79,60 @@ class _QuickTitrateMedicationDialogState extends State<QuickTitrateMedicationDia
     });
   }
 
-  void _stage() {
+  Future<void> _stage() async {
     final newVal = _doseOrRateController.text.trim();
     if (newVal.isEmpty) return;
 
-    final reason = _reasonController.text.trim().isNotEmpty
+    var reason = _reasonController.text.trim().isNotEmpty
         ? _reasonController.text.trim()
         : 'Titrated regimen';
 
     final MedicationOrder updatedOrder;
     if (_isContinuous) {
-      final unit = widget.order.schedule.dosingUnit ?? 'mL/hr';
+      final unit = _dosingUnit;
+      final entered = double.tryParse(newVal);
+      final belowMin = entered != null && _minRate != null && entered < _minRate!;
+      final aboveMax = entered != null && _maxRate != null && entered > _maxRate!;
+      if (belowMin || aboveMax) {
+        final limitText = belowMin
+            ? 'below the prescribed minimum of $_minRate $unit'
+            : 'above the prescribed maximum of $_maxRate $unit';
+        final override = await _promptGuardrailOverrideReason('Rate $newVal $unit is $limitText.');
+        if (!mounted) return;
+        if (override == null || override.trim().isEmpty) return;
+        reason = 'RATE GUARDRAIL OVERRIDDEN ($limitText): ${override.trim()} • $reason';
+      }
+
       final combinedRate = '$newVal $unit';
       final newSchedule = widget.order.schedule.copyWith(infusionRate: combinedRate);
       final isCurrentlyPaused = widget.order.status == MedicationOrderStatus.onHold ||
           widget.order.currentInfusionStatus == 'paused';
+      // The new version keeps the count and the bag; the volume rate is
+      // worked out for the new rate, and the server restarts the clock.
+      final previous = widget.order.infusionState ?? const MedicationInfusionState();
       updatedOrder = widget.order.copyWith(
         schedule: newSchedule,
         version: widget.order.version + 1,
         parentOrderId: widget.order.id,
         status: isCurrentlyPaused ? MedicationOrderStatus.onHold : MedicationOrderStatus.active,
         infusionState: isCurrentlyPaused
-            ? MedicationInfusionState(
+            ? previous.copyWith(
                 status: 'paused',
                 pausedAtRate: combinedRate,
                 currentRate: null,
-                totalVolumeInfusedMl: widget.order.infusionState?.totalVolumeInfusedMl,
+                rateMlPerHr: null,
               )
-            : MedicationInfusionState(
+            : previous.copyWith(
                 status: 'running',
                 currentRate: combinedRate,
                 pausedAtRate: null,
-                totalVolumeInfusedMl: widget.order.infusionState?.totalVolumeInfusedMl,
+                rateMlPerHr: MedicationInfusionState.mlPerHour(
+                  combinedRate,
+                  dose: widget.order.dose,
+                  unit: widget.order.unit,
+                  carrierFluid: widget.order.carrierFluid,
+                  concentration: widget.order.concentration,
+                ),
               ),
       );
     } else {
@@ -110,6 +146,62 @@ class _QuickTitrateMedicationDialogState extends State<QuickTitrateMedicationDia
 
     widget.onStage(updatedOrder, reason);
     Navigator.of(context).pop();
+  }
+
+  Future<String?> _promptGuardrailOverrideReason(String message) {
+    final controller = TextEditingController();
+    return showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        key: const Key('titrate-guardrail-dialog'),
+        title: const Row(
+          children: [
+            Icon(LucideIcons.shieldAlert, color: Color(0xFFDC2626)),
+            SizedBox(width: 8),
+            Expanded(child: Text('Rate Outside Prescribed Limits')),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(message),
+            const SizedBox(height: 12),
+            const Text(
+              'Going outside the prescribed range needs a reason. It is recorded on the order\'s audit trail.',
+              style: TextStyle(fontSize: 12, color: Colors.grey),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              key: const Key('titrate-guardrail-reason'),
+              controller: controller,
+              autofocus: true,
+              maxLines: 2,
+              decoration: const InputDecoration(
+                labelText: 'Override Reason *',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(null),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            key: const Key('titrate-guardrail-confirm'),
+            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFDC2626), foregroundColor: Colors.white),
+            onPressed: () {
+              if (controller.text.trim().isEmpty) return;
+              Navigator.of(ctx).pop(controller.text.trim());
+            },
+            child: const Text('Override & Stage'),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _buildReasonChip(String label, String fullReason) {
@@ -144,8 +236,8 @@ class _QuickTitrateMedicationDialogState extends State<QuickTitrateMedicationDia
 
   @override
   Widget build(BuildContext context) {
-    final minRate = double.tryParse(widget.order.schedule.minInfusionRate ?? '');
-    final maxRate = double.tryParse(widget.order.schedule.maxInfusionRate ?? '');
+    final minRate = _minRate;
+    final maxRate = _maxRate;
     final currentVal = double.tryParse(_doseOrRateController.text.trim()) ?? 0;
     final isBelowMin = minRate != null && currentVal < minRate;
     final isAboveMax = maxRate != null && currentVal > maxRate;
@@ -258,9 +350,13 @@ class _QuickTitrateMedicationDialogState extends State<QuickTitrateMedicationDia
                     children: [
                       const Icon(LucideIcons.triangleAlert, size: 14, color: Color(0xFFDC2626)),
                       const SizedBox(width: 6),
-                      Text(
-                        isBelowMin ? 'Warning: Rate is below catalog minimum ($minRate)' : 'Warning: Rate exceeds safety limit ($maxRate)',
-                        style: const TextStyle(fontSize: 11, color: Color(0xFFDC2626), fontWeight: FontWeight.bold),
+                      Expanded(
+                        child: Text(
+                          isBelowMin
+                              ? 'Warning: Rate is below the prescribed minimum ($minRate $_dosingUnit)'
+                              : 'Warning: Rate exceeds the prescribed maximum ($maxRate $_dosingUnit)',
+                          style: const TextStyle(fontSize: 11, color: Color(0xFFDC2626), fontWeight: FontWeight.bold),
+                        ),
                       ),
                     ],
                   ),

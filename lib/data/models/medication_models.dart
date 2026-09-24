@@ -1395,7 +1395,7 @@ class MedicationOrder {
     }
     if (scheduleType == MedicationScheduleType.continuous || schedule.kind == ScheduleKind.continuous) {
       final carrier = (carrierFluid != null && carrierFluid!.isNotEmpty) ? ' in $carrierFluid' : '';
-      final rateStr = currentInfusionRate ?? infusionRate ?? '10 mL/hr';
+      final rateStr = currentInfusionRate ?? infusionRate ?? 'rate not set';
       final targetStr = (titrationTarget != null && titrationTarget!.isNotEmpty) ? ' (Target: $titrationTarget)' : '';
       return '$medicationName $dose $unit$carrier $route Continuous Infusion @ $rateStr$targetStr';
     }
