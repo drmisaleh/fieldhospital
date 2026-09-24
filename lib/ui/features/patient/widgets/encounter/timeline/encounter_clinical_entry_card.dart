@@ -10,6 +10,7 @@ import '../../../../../../data/models/clinical_entry.dart';
 import '../../clinical_entry_form_dialog.dart';
 import '../../clinical_entry_history_dialog.dart';
 import '../../../../../widgets/attachment_section.dart';
+import '../../smart_tools/clinical_markdown_view.dart';
 import '../../../../workspace/widgets/patient_scope.dart';
 import '../encounter_detail_shared.dart';
 
@@ -190,9 +191,7 @@ Widget buildEncounterClinicalEntryNode(
                           Icon(
                             LucideIcons.clock,
                             size: 13,
-                            color: isDark
-                                ? Colors.grey[400]
-                                : Colors.grey[600],
+                            color: isDark ? Colors.grey[400] : Colors.grey[600],
                           ),
                           const SizedBox(width: 4),
                           Text(
@@ -228,12 +227,18 @@ Widget buildEncounterClinicalEntryNode(
                       Container(
                         margin: const EdgeInsets.symmetric(horizontal: 2),
                         decoration: BoxDecoration(
-                          color: const Color(0xFF0D9488).withValues(alpha: 0.15),
+                          color: const Color(
+                            0xFF0D9488,
+                          ).withValues(alpha: 0.15),
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: IconButton(
                           key: const Key('entry-open-composer'),
-                          icon: const Icon(LucideIcons.penLine, size: 16, color: Color(0xFF0D9488)),
+                          icon: const Icon(
+                            LucideIcons.penLine,
+                            size: 16,
+                            color: Color(0xFF0D9488),
+                          ),
                           tooltip: entry.status.isEditable
                               ? 'Review & sign (SmartTools)'
                               : 'Review, add an addendum (SmartTools)',
@@ -279,9 +284,7 @@ Widget buildEncounterClinicalEntryNode(
                           Icon(
                             LucideIcons.userCheck,
                             size: 14,
-                            color: isDark
-                                ? Colors.grey[400]
-                                : Colors.grey[600],
+                            color: isDark ? Colors.grey[400] : Colors.grey[600],
                           ),
                           const SizedBox(width: 6),
                           Expanded(
@@ -622,10 +625,7 @@ void showEncounterClinicalEntryDetailSheet(
 
             // Header Section
             Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 20,
-                vertical: 12,
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
               decoration: BoxDecoration(
                 border: Border(
                   bottom: BorderSide(
@@ -698,9 +698,7 @@ void showEncounterClinicalEntryDetailSheet(
                           '${entry.authorName} (${entry.authorRole}) • ${DateFormat("MMM dd, yyyy • HH:mm").format(entry.createdAt)}',
                           style: TextStyle(
                             fontSize: 12,
-                            color: isDark
-                                ? Colors.grey[400]
-                                : Colors.grey[600],
+                            color: isDark ? Colors.grey[400] : Colors.grey[600],
                           ),
                         ),
                       ],
@@ -774,6 +772,31 @@ void showEncounterClinicalEntryDetailSheet(
   );
 }
 
+/// A narrative the clinician wrote, drawn the way they wrote it.
+///
+/// This is the pane notes are actually read in, so it has to agree with the
+/// editor and with print: a table typed as pipes must read as a grid here too,
+/// or the note means one thing while it is being written and another when
+/// somebody acts on it.
+Widget _narrative(
+  String text, {
+  double fontSize = 13,
+  FontWeight? fontWeight,
+  double? height,
+  Color? color,
+}) {
+  if (text.trim().isEmpty) return const SizedBox.shrink();
+  return ClinicalMarkdownView(
+    source: text,
+    baseStyle: TextStyle(
+      fontSize: fontSize,
+      fontWeight: fontWeight,
+      height: height,
+      color: color,
+    ),
+  );
+}
+
 Widget buildClinicalEntryCardBodyContent(
   BuildContext context,
   Patient patient,
@@ -808,7 +831,7 @@ Widget buildClinicalEntryCardBodyContent(
               color: isDark ? Colors.grey[400] : Colors.grey[700],
             ),
           ),
-          Text(data.hpi, style: const TextStyle(fontSize: 13)),
+          _narrative(data.hpi, fontSize: 13),
           if (data.pastMedicalHistory.isNotEmpty) ...[
             const SizedBox(height: 8),
             Text(
@@ -898,7 +921,7 @@ Widget buildClinicalEntryCardBodyContent(
               color: isDark ? Colors.grey[400] : Colors.grey[700],
             ),
           ),
-          Text(data.hpi, style: const TextStyle(fontSize: 13)),
+          _narrative(data.hpi, fontSize: 13),
           if (data.pastMedicalHistory.isNotEmpty) ...[
             const SizedBox(height: 8),
             Text(
@@ -1015,7 +1038,8 @@ Widget buildClinicalEntryCardBodyContent(
             ),
             const SizedBox(height: 6),
             ...data.linkedDiagnosisIds.map((diagId) {
-              final dxEntry = PatientScope.sessionOrFocused(context).selectedEncounterClinicalEntries
+              final dxEntry = PatientScope.sessionOrFocused(context)
+                  .selectedEncounterClinicalEntries
                   .firstWhereOrNull((e) => e.id == diagId);
               final dx = dxEntry?.diagnosis;
               if (dx == null) return const SizedBox.shrink();
@@ -1119,10 +1143,7 @@ Widget buildClinicalEntryCardBodyContent(
           ),
           if (data.notes != null && data.notes!.isNotEmpty) ...[
             const SizedBox(height: 6),
-            Text(
-              'Notes: ${data.notes}',
-              style: const TextStyle(fontSize: 13),
-            ),
+            Text('Notes: ${data.notes}', style: const TextStyle(fontSize: 13)),
           ],
         ],
       );
@@ -1338,7 +1359,7 @@ Widget buildClinicalEntryCardBodyContent(
               color: isDark ? Colors.grey[400] : Colors.grey[700],
             ),
           ),
-          Text(data.subjective, style: const TextStyle(fontSize: 13)),
+          _narrative(data.subjective, fontSize: 13),
           const SizedBox(height: 6),
           Text(
             'Objective (O):',
@@ -1348,7 +1369,7 @@ Widget buildClinicalEntryCardBodyContent(
               color: isDark ? Colors.grey[400] : Colors.grey[700],
             ),
           ),
-          Text(data.objective, style: const TextStyle(fontSize: 13)),
+          _narrative(data.objective, fontSize: 13),
           const SizedBox(height: 6),
           Text(
             'Assessment (A):',
@@ -1358,13 +1379,10 @@ Widget buildClinicalEntryCardBodyContent(
               color: isDark ? Colors.grey[400] : Colors.grey[700],
             ),
           ),
-          Text(
+          _narrative(
             data.assessment,
-            style: const TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: Color(0xFF3B82F6),
-            ),
+            fontWeight: FontWeight.w600,
+            color: const Color(0xFF3B82F6),
           ),
           const SizedBox(height: 6),
           Text(
@@ -1375,7 +1393,7 @@ Widget buildClinicalEntryCardBodyContent(
               color: isDark ? Colors.grey[400] : Colors.grey[700],
             ),
           ),
-          Text(data.plan, style: const TextStyle(fontSize: 13)),
+          _narrative(data.plan, fontSize: 13),
         ],
       );
 
@@ -1429,7 +1447,7 @@ Widget buildClinicalEntryCardBodyContent(
               color: isDark ? Colors.grey[400] : Colors.grey[700],
             ),
           ),
-          Text(data.nursingAssessment, style: const TextStyle(fontSize: 13)),
+          _narrative(data.nursingAssessment, fontSize: 13),
           const SizedBox(height: 6),
           Text(
             'Care & Interventions:',
@@ -1439,7 +1457,7 @@ Widget buildClinicalEntryCardBodyContent(
               color: isDark ? Colors.grey[400] : Colors.grey[700],
             ),
           ),
-          Text(data.interventions, style: const TextStyle(fontSize: 13)),
+          _narrative(data.interventions, fontSize: 13),
           if (data.vitalSignsSummary != null &&
               data.vitalSignsSummary!.isNotEmpty) ...[
             const SizedBox(height: 6),
@@ -1451,10 +1469,7 @@ Widget buildClinicalEntryCardBodyContent(
                 color: isDark ? Colors.grey[400] : Colors.grey[700],
               ),
             ),
-            Text(
-              data.vitalSignsSummary!,
-              style: const TextStyle(fontSize: 13),
-            ),
+            _narrative(data.vitalSignsSummary!, fontSize: 13),
           ],
           const SizedBox(height: 6),
           Text(
@@ -1465,13 +1480,10 @@ Widget buildClinicalEntryCardBodyContent(
               color: isDark ? Colors.grey[400] : Colors.grey[700],
             ),
           ),
-          Text(
+          _narrative(
             data.nursingPlanHandover,
-            style: const TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: Color(0xFFEC4899),
-            ),
+            fontWeight: FontWeight.w600,
+            color: const Color(0xFFEC4899),
           ),
         ],
       );
@@ -1484,10 +1496,7 @@ Widget buildClinicalEntryCardBodyContent(
         children: [
           if (data.category != null && data.category!.isNotEmpty) ...[
             Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 10,
-                vertical: 3,
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
               decoration: BoxDecoration(
                 color: const Color(0xFFF59E0B).withValues(alpha: 0.15),
                 borderRadius: BorderRadius.circular(12),
@@ -1504,10 +1513,7 @@ Widget buildClinicalEntryCardBodyContent(
             ),
             const SizedBox(height: 8),
           ],
-          Text(
-            data.content,
-            style: const TextStyle(fontSize: 13, height: 1.4),
-          ),
+          _narrative(data.content, height: 1.4),
           if (data.attachments.isNotEmpty) ...[
             const SizedBox(height: 12),
             const Divider(height: 1),
