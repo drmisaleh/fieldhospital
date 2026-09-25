@@ -373,6 +373,9 @@ class ClinicalNoteComposerController extends GetxController {
   /// note holds. Without the copy an addendum draft would lose its parent on
   /// the first checkpoint.
   ClinicalEntry _withPayload(ClinicalEntry base, Map<String, dynamic> payload) {
+    // The document rides in the payload; a rebuild from the fields alone
+    // would drop the note's text as written.
+    if (base.document != null) payload['document'] = base.document;
     return ClinicalEntry.fromTypedPayload(
       type: base.type,
       typeCode: base.typeCode,
@@ -413,6 +416,16 @@ class ClinicalNoteComposerController extends GetxController {
 
   /// The current value of a payload field, narrative or not. Null when absent.
   Object? structuredValue(String key) => note.payload[key];
+
+  /// The note's text as written, headings and all. The composer writes it
+  /// on every edit; the fields are derived from it, not the other way
+  /// round, so a heading the clinician invented is kept exactly.
+  void setDocument(String document) {
+    if (!isEditable) return;
+    if (note.document == document) return;
+    _note.value = note.copyWith(document: document);
+    _markDirty();
+  }
 
   /// Close the note and attest to it.
   ///

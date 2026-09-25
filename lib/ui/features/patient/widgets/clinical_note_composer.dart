@@ -860,16 +860,52 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
       NoteSectionSpec(s.key, s.title, hint: s.hint),
   ];
 
-  String _compose() =>
-      NoteDocument.compose(_specs, (k) => _c.sections[k]?.narrative ?? '');
+  /// The document as stored, or — for a note written before documents
+  /// were kept — its fields composed into one under the template's
+  /// headings.
+  String _initialDocument() {
+    final stored = _c.note.document;
+    if (stored == null) {
+      return NoteDocument.compose(
+        _specs,
+        (k) => _c.sections[k]?.narrative ?? '',
+      );
+    }
+    // A field with text but no heading in the stored document — written
+    // under a template this note no longer follows — is appended under
+    // one, so nothing the note holds is invisible on the page.
+    var doc = stored;
+    final present = NoteDocument.regionsByHeading(doc, _specs).keys.toSet();
+    for (final spec in _specs) {
+      final text = (_c.sections[spec.key]?.narrative ?? '').trim();
+      if (present.contains(spec.key) || text.isEmpty) continue;
+      final sep = doc.isEmpty || doc.endsWith('\n\n')
+          ? ''
+          : doc.endsWith('\n')
+          ? '\n'
+          : '\n\n';
+      doc = '$doc$sep${NoteDocument.heading(spec.title)}\n$text';
+    }
+    return doc;
+  }
+
+  Map<String, String> _sectionsOf(String doc) =>
+      NoteDocument.sectionsByHeading(doc, _specs);
 
   @override
   void initState() {
     super.initState();
-    for (final spec in _specs) {
-      _lastSynced[spec.key] = (_c.sections[spec.key]?.narrative ?? '').trim();
+    final initial = _initialDocument();
+    // Every key the page can speak for: the template's and the document's.
+    // A field neither names — a consultation's status code — is not prose
+    // and is never written into the page.
+    for (final key in {
+      for (final spec in _specs) spec.key,
+      ..._sectionsOf(initial).keys,
+    }) {
+      _lastSynced[key] = (_c.sections[key]?.narrative ?? '').trim();
     }
-    _text = SmartTextEditingController(text: _compose());
+    _text = SmartTextEditingController(text: initial);
     // The headings are the layout. An edit that leaves them anything but
     // intact, once each, in order, is refused before it lands.
     _keepHeadings = TextInputFormatter.withFunction((oldValue, newValue) {
@@ -963,9 +999,10 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
   /// overwritten by a document that has not caught up with it yet.
   void _syncSections() {
     if (!_c.isEditable) return;
-    final parsed = NoteDocument.parse(_specs, _text.text);
-    if (parsed == null) return;
-    for (final entry in parsed.entries) {
+    final doc = _text.text;
+    // The document is the truth; the fields follow from its headings.
+    _c.setDocument(doc);
+    for (final entry in _sectionsOf(doc).entries) {
       if (_lastSynced[entry.key] == entry.value) continue;
       _lastSynced[entry.key] = entry.value;
       _c.onNarrativeTyped(entry.key, entry.value);
@@ -980,51 +1017,62 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
     if (!mounted) return;
     final specs = _specs;
     final doc = _text.text;
-    final ranges = NoteDocument.regions(specs, doc);
+    final ranges = NoteDocument.regionsByHeading(doc, specs);
     final changed = <String>{};
-    for (final spec in specs) {
-      final stored = (_c.sections[spec.key]?.narrative ?? '').trim();
-      if (stored != _lastSynced[spec.key]) changed.add(spec.key);
+    for (final key in {..._lastSynced.keys, ...ranges.keys}) {
+      final stored = (_c.sections[key]?.narrative ?? '').trim();
+      if (stored != (_lastSynced[key] ?? '')) changed.add(key);
     }
     if (changed.isEmpty) return;
 
-    String regionText(String key) {
-      final r = ranges?[key];
-      return r == null ? '' : doc.substring(r.start, r.end);
-    }
-
+    // Replace each changed region's text in place, from the last backwards
+    // so earlier offsets stay valid; a section the document has no heading
+    // for yet is appended under one.
     final sel = _text.selection;
-    final cursorKey = sel.isValid && ranges != null
-        ? NoteDocument.sectionAt(specs, doc, sel.baseOffset)
-        : null;
-    final cursorInRegion = cursorKey == null
-        ? 0
-        : sel.baseOffset - ranges![cursorKey]!.start;
-
-    final texts = <String, String>{
-      for (final spec in specs)
-        spec.key: changed.contains(spec.key)
-            ? (_c.sections[spec.key]?.narrative ?? '')
-            : regionText(spec.key),
-    };
-    for (final key in changed) {
-      _lastSynced[key] = texts[key]!.trim();
-    }
-    final rebuilt = NoteDocument.compose(specs, (k) => texts[k] ?? '');
-
-    var offset = -1;
-    if (cursorKey != null) {
-      final r = NoteDocument.regions(specs, rebuilt)?[cursorKey];
-      if (r != null) {
-        offset = changed.contains(cursorKey)
-            ? r.end
-            : math.min(r.start + cursorInRegion, r.end);
+    var cursor = sel.isValid ? sel.baseOffset : -1;
+    var rebuilt = doc;
+    final ordered = ranges.entries.toList()
+      ..sort((a, b) => b.value.start.compareTo(a.value.start));
+    for (final e in ordered) {
+      if (!changed.contains(e.key)) continue;
+      final r = e.value;
+      // A region runs up to the next heading line, so it owns the blank
+      // line before that heading; the replacement must end with one too,
+      // or the heading is glued onto the new text and stops being one.
+      final isLast = r.end >= rebuilt.length;
+      final body = (_c.sections[e.key]?.narrative ?? '').trimRight();
+      final text = isLast ? body : '$body\n\n';
+      rebuilt = rebuilt.replaceRange(r.start, r.end, text);
+      if (cursor >= r.start && cursor <= r.end) {
+        cursor = r.start + body.length;
+      } else if (cursor > r.end) {
+        cursor += text.length - (r.end - r.start);
       }
+    }
+    for (final key in changed) {
+      if (ranges.containsKey(key)) continue;
+      final text = _c.sections[key]?.narrative ?? '';
+      if (text.trim().isEmpty) continue;
+      final title = NoteDocument.titleForKey(key, specs);
+      final sep = rebuilt.isEmpty
+          ? ''
+          : rebuilt.endsWith('\n\n')
+          ? ''
+          : rebuilt.endsWith('\n')
+          ? '\n'
+          : '\n\n';
+      rebuilt = '$rebuilt$sep${NoteDocument.heading(title)}\n$text';
+    }
+    for (final key in changed) {
+      _lastSynced[key] = (_c.sections[key]?.narrative ?? '').trim();
     }
     _text.value = TextEditingValue(
       text: rebuilt,
-      selection: TextSelection.collapsed(offset: offset),
+      selection: TextSelection.collapsed(
+        offset: cursor < 0 ? -1 : math.min(cursor, rebuilt.length),
+      ),
     );
+    _c.setDocument(rebuilt);
   }
 
   void _onFocusChange() {

@@ -912,6 +912,16 @@ class ClinicalEntry {
   /// lists them. Empty on every built-in type.
   final Map<String, dynamic> freePayload;
 
+  /// The note as the clinician wrote it: one markdown document whose
+  /// headings are its sections. When present it is the stored truth — the
+  /// named fields are derived from it on save and the composer opens it
+  /// verbatim. Null on a note written before documents were kept, whose
+  /// fields are then composed into one.
+  ///
+  /// Kept inside the payload JSON under `document`, so the version trail
+  /// and the row adapter carry it with no change of their own.
+  final String? document;
+
   /// The generic-shaped payload. For a catalogue-only type it is derived
   /// from [freePayload] — a title if the template has one, and the sections
   /// as headed markdown — so every reader of a generic note goes on
@@ -991,6 +1001,7 @@ class ClinicalEntry {
     this.nurseProgress,
     GenericNoteData? genericNote,
     Map<String, dynamic>? freePayload,
+    this.document,
   }) : typeCode = typeCode ?? type.name,
        // Callers name it genericNote; the field is private so the derived
        // getter can stand in front of it.
@@ -1038,6 +1049,7 @@ class ClinicalEntry {
     NurseProgressNoteData? nurseProgress,
     GenericNoteData? genericNote,
     Map<String, dynamic>? freePayload,
+    String? document,
   }) {
     return ClinicalEntry(
       id: id ?? this.id,
@@ -1079,6 +1091,7 @@ class ClinicalEntry {
       nurseProgress: nurseProgress ?? this.nurseProgress,
       genericNote: genericNote ?? _genericNote,
       freePayload: freePayload ?? this.freePayload,
+      document: document ?? this.document,
     );
   }
 
@@ -1124,6 +1137,14 @@ class ClinicalEntry {
         'genericNote': _genericNote?.toMap(),
     };
     map.removeWhere((key, value) => value == null);
+    // The document rides inside the payload object, beside the fields
+    // derived from it.
+    if (document != null && map[typeCode] is Map) {
+      map[typeCode] = {
+        ...Map<String, dynamic>.from(map[typeCode] as Map),
+        'document': document,
+      };
+    }
     return map;
   }
 
@@ -1142,13 +1163,20 @@ class ClinicalEntry {
     final free = catalogueOnly
         ? (map[rawType] ?? map['genericNote'])
         : null;
+    final payloadObject = rawType == null ? null : map[rawType];
+    final document = payloadObject is Map && payloadObject['document'] is String
+        ? payloadObject['document'] as String
+        : null;
     return ClinicalEntry(
       id: docId ?? map['id'] ?? '',
       encounterId: map['encounterId'] ?? '',
       patientId: map['patientId'] ?? '',
       type: type,
       typeCode: catalogueOnly ? rawType : type.name,
-      freePayload: free is Map ? Map<String, dynamic>.from(free) : null,
+      document: document,
+      freePayload: free is Map
+          ? (Map<String, dynamic>.from(free)..remove('document'))
+          : null,
       authorId: map['authorId'] ?? '',
       authorName: map['authorName'] ?? 'Unknown Provider',
       authorRole: map['authorRole'] ?? 'Doctor',
@@ -1210,7 +1238,10 @@ class ClinicalEntry {
     if (hasCatalogueOnlyType) return Map<String, dynamic>.from(freePayload);
     final full = toMap();
     final value = full[type.name];
-    return value is Map ? Map<String, dynamic>.from(value) : <String, dynamic>{};
+    // The fields only: the document is the note's text, not one of them.
+    return value is Map
+        ? (Map<String, dynamic>.from(value)..remove('document'))
+        : <String, dynamic>{};
   }
 
   /// Rebuilds a note from a stored payload and its type.

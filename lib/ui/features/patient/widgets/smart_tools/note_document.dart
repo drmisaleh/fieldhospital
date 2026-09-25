@@ -166,6 +166,68 @@ abstract final class NoteDocument {
     return null;
   }
 
+  /// The text a note holds before its first heading, keyed as a section.
+  static const String preambleKey = 'preamble';
+
+  /// The section each heading in [doc] names, in order: the template's key
+  /// when the title is one of the template's, else a slug of the title; a
+  /// repeated title gets a numbered key. Text before the first heading,
+  /// when there is any, is [preambleKey].
+  ///
+  /// This is how the document becomes fields. A heading the template put
+  /// there fills the field the template names; a heading the clinician
+  /// invented gets a key of its own.
+  static Map<String, ({int start, int end})> regionsByHeading(
+    String doc,
+    List<NoteSectionSpec> template,
+  ) {
+    final byTitle = {for (final s in template) s.title: s.key};
+    final hs = headings(doc);
+    final result = <String, ({int start, int end})>{};
+    if (hs.isEmpty) {
+      if (doc.trim().isNotEmpty) {
+        result[preambleKey] = (start: 0, end: doc.length);
+      }
+      return result;
+    }
+    if (doc.substring(0, hs.first.start).trim().isNotEmpty) {
+      result[preambleKey] = (start: 0, end: hs.first.start);
+    }
+    for (var i = 0; i < hs.length; i++) {
+      final h = hs[i];
+      var key = byTitle[h.title] ?? h.key;
+      if (result.containsKey(key)) {
+        var n = 2;
+        while (result.containsKey('$key-$n')) {
+          n++;
+        }
+        key = '$key-$n';
+      }
+      final end = i + 1 < hs.length ? hs[i + 1].start : doc.length;
+      result[key] = (start: h.bodyStart, end: math.max(h.bodyStart, end));
+    }
+    return result;
+  }
+
+  /// [regionsByHeading] as text, trimmed.
+  static Map<String, String> sectionsByHeading(
+    String doc,
+    List<NoteSectionSpec> template,
+  ) => {
+    for (final e in regionsByHeading(doc, template).entries)
+      e.key: doc.substring(e.value.start, e.value.end).trim(),
+  };
+
+  /// A heading line for [key]: the template's title when it has one, else
+  /// the slug read back as words.
+  static String titleForKey(String key, List<NoteSectionSpec> template) {
+    for (final s in template) {
+      if (s.key == key) return s.title;
+    }
+    final words = key.split('-').where((w) => w.isNotEmpty);
+    return words.map((w) => w[0].toUpperCase() + w.substring(1)).join(' ');
+  }
+
   /// Index of [h] as a whole line — at the top or after a newline, and
   /// followed by a newline or the end — at or after [from]; -1 if none.
   static int _headingLineAt(String doc, String h, int from) {
