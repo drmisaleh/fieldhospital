@@ -133,6 +133,30 @@ void main() {
       expect(NoteDocument.headings('no headings here'), isEmpty);
     });
 
+    test('headings keyed against a template, numbered when repeated', () {
+      final keys = NoteDocument.keyedHeadings(
+        '## Subjective\nA\n## Wound care\nB\n## Plan\nC\n## Plan\nD',
+        specs,
+      ).map((h) => h.key);
+      expect(keys, ['subjective', 'wound-care', 'plan', 'plan-2']);
+    });
+
+    test('signing can name the template headings a note lacks', () {
+      expect(
+        NoteDocument.missingTemplateHeadings(
+          '## Subjective\nA\n### Plan\nB',
+          specs,
+        ),
+        ['Objective'],
+        reason: 'any level counts, and the title is what matters',
+      );
+      expect(NoteDocument.missingTemplateHeadings('', specs), [
+        'Subjective',
+        'Objective',
+        'Plan',
+      ]);
+    });
+
     test('a heading names its section by a slug of its title', () {
       expect(NoteDocument.slug('Reason for transfer'), 'reason-for-transfer');
       expect(NoteDocument.slug('  Wound care (L) leg! '), 'wound-care-l-leg');
@@ -211,49 +235,48 @@ void main() {
       expect(find.text('Unsaved changes'), findsOneWidget);
     });
 
-    testWidgets('an edit that would damage a heading is refused', (
+    testWidgets('the headings are the clinician\'s: renamed, added, removed', (
       tester,
     ) async {
       final c = await pump(tester);
       final before = field(tester).controller!.text;
 
+      // Rename Objective to Exam, with text under it: the text moves to a
+      // key of its own and the template field is emptied, not left stale.
+      var edited = before.replaceFirst(
+        '## Objective\n',
+        '## Exam\nAfebrile.\n',
+      );
       await tester.enterText(
         find.byKey(const Key('composer-field-note')),
-        before.replaceFirst('## Objective', '## Objectives'),
+        edited,
+      );
+      await tester.pump();
+      expect(field(tester).controller!.text, edited, reason: 'nothing refused');
+      expect(c.sections['exam']?.narrative, 'Afebrile.');
+      expect(c.sections['objective']?.narrative ?? '', '');
+      expect(c.note.document, edited);
+
+      // Remove the Assessment heading: its region merges into the one above.
+      edited = edited.replaceFirst('## Assessment\n', '');
+      await tester.enterText(
+        find.byKey(const Key('composer-field-note')),
+        edited,
+      );
+      await tester.pump();
+      expect(c.sections['assessment']?.narrative ?? '', '');
+      expect(field(tester).controller!.text, edited);
+
+      // Prose above the first heading is the preamble.
+      edited = 'Seen on the ward round.\n$edited';
+      await tester.enterText(
+        find.byKey(const Key('composer-field-note')),
+        edited,
       );
       await tester.pump();
       expect(
-        field(tester).controller!.text,
-        before,
-        reason: 'a retyped heading',
-      );
-
-      await tester.enterText(
-        find.byKey(const Key('composer-field-note')),
-        before.replaceFirst('## Plan\n', ''),
-      );
-      await tester.pump();
-      expect(
-        field(tester).controller!.text,
-        before,
-        reason: 'a deleted heading',
-      );
-
-      await tester.enterText(
-        find.byKey(const Key('composer-field-note')),
-        'Just prose',
-      );
-      await tester.pump();
-      expect(
-        field(tester).controller!.text,
-        before,
-        reason: 'everything replaced',
-      );
-
-      expect(
-        c.sections['objective']?.narrative,
-        '',
-        reason: 'nothing leaked into a section',
+        c.sections[NoteDocument.preambleKey]?.narrative,
+        'Seen on the ward round.',
       );
     });
 
@@ -283,17 +306,13 @@ void main() {
 
       final f = field(tester);
       expect(f.focusNode!.hasFocus, isTrue);
-      final at = f.controller!.selection.baseOffset;
-      expect(
-        NoteDocument.sectionAt(
-          composerSectionsFor(
-            progress(),
-          ).map((s) => NoteSectionSpec(s.key, s.title)).toList(),
-          f.controller!.text,
-          at,
-        ),
-        'plan',
-      );
+      final plan = NoteDocument.regionsByHeading(
+        f.controller!.text,
+        composerSectionsFor(
+          progress(),
+        ).map((s) => NoteSectionSpec(s.key, s.title)).toList(),
+      )['plan']!;
+      expect(f.controller!.selection.baseOffset, plan.start);
     });
 
     testWidgets('the outline is the document\'s headings, and follows the text', (
@@ -325,6 +344,37 @@ void main() {
         'Daily dressing',
       );
     });
+
+    testWidgets(
+      'signing points out a missing template heading, and only points',
+      (tester) async {
+        final c = await pump(tester);
+        final before = field(tester).controller!.text;
+        final edited = before.replaceFirst('## Plan\n', '');
+        await tester.enterText(
+          find.byKey(const Key('composer-field-note')),
+          edited,
+        );
+        await tester.pump();
+        expect(c.note.document, edited);
+
+        await tester.tap(find.byKey(const Key('composer-sign')));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const Key('composer-sign-missing-headings')),
+          findsOneWidget,
+        );
+        expect(find.textContaining('no Plan heading'), findsOneWidget);
+        expect(
+          find.byKey(const Key('composer-confirm-sign')),
+          findsOneWidget,
+          reason: 'a warning, not a refusal',
+        );
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+      },
+    );
 
     testWidgets('a signed note is rendered, headings and all', (tester) async {
       tester.view.physicalSize = const Size(700, 1400);

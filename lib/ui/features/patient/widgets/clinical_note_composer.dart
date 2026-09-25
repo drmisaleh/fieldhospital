@@ -465,11 +465,12 @@ class _ClinicalNoteComposerState extends State<ClinicalNoteComposer> {
     final specs = [
       for (final s in widget.sections) NoteSectionSpec(s.key, s.title),
     ];
-    _outline.value = NoteDocument.headings(
+    _outline.value = NoteDocument.keyedHeadings(
       NoteDocument.compose(
         specs,
         (k) => widget.controller.sections[k]?.narrative ?? '',
       ),
+      specs,
     );
   }
 
@@ -731,15 +732,6 @@ class _SectionNav extends StatelessWidget {
     this.onJumpTo,
   });
 
-  /// The section a heading stands for: the template's, when the title is
-  /// one of its own, else the slug of what the clinician wrote.
-  String _keyFor(NoteHeading h) {
-    for (final s in sections) {
-      if (s.title == h.title) return s.key;
-    }
-    return h.key;
-  }
-
   @override
   Widget build(BuildContext context) {
     return ValueListenableBuilder<List<NoteHeading>>(
@@ -759,7 +751,7 @@ class _SectionNav extends StatelessWidget {
           itemCount: headings.length,
           itemBuilder: (context, i) {
             final h = headings[i];
-            final key = _keyFor(h);
+            final key = h.key;
             return Obx(() {
               final state = controller.sections[key];
               final needsAttention =
@@ -792,19 +784,19 @@ class _SectionNav extends StatelessWidget {
 
 /// The note as one field.
 ///
-/// One markdown document holds every section: a fixed heading line, the
-/// section's text, the next heading — see [NoteDocument]. The clinician
-/// writes in one place and moves through the note as through a page. The
-/// headings are not theirs to edit: a keystroke or a tool that would alter,
-/// delete, repeat or reorder one is refused, so the text under a heading is
-/// always the section that heading names.
+/// One markdown document holds the note — see [NoteDocument]. The
+/// clinician writes in one place and moves through it as through a page,
+/// and the headings are theirs: the template is what a new note opens
+/// with, and a heading renamed, added or removed is a section renamed,
+/// added or removed. Signing points out template headings the note lacks;
+/// it does not refuse.
 ///
-/// Underneath, nothing changed. Every edit re-reads the regions between the
-/// headings and writes the ones that moved into the controller's keyed
-/// sections, with their provenance, regeneration rule and storage as
-/// before. A regeneration or dictation landing while the field is not
-/// focused is adopted by rebuilding the document from the sections; while
-/// it is focused, the clinician's typing is never interrupted.
+/// Underneath, the keyed sections remain. Every edit re-reads the regions
+/// between the headings and writes the ones that moved into the
+/// controller's sections — a template title to its field, anything else to
+/// a key of its own — with their provenance, regeneration rule and storage
+/// as before. A regeneration or dictation landing is folded back into the
+/// document around the cursor.
 class _NoteDocumentEditor extends StatefulWidget {
   final ClinicalNoteComposerController controller;
   final List<ComposerSection> sections;
@@ -834,7 +826,6 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
 
   late final SmartTextEditingController _text;
   late final FocusNode _focus;
-  late final TextInputFormatter _keepHeadings;
   final LayerLink _layerLink = LayerLink();
   final OverlayPortalController _overlayController = OverlayPortalController();
   DotTriggerMatch? _currentDotTrigger;
@@ -906,14 +897,6 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
       _lastSynced[key] = (_c.sections[key]?.narrative ?? '').trim();
     }
     _text = SmartTextEditingController(text: initial);
-    // The headings are the layout. An edit that leaves them anything but
-    // intact, once each, in order, is refused before it lands.
-    _keepHeadings = TextInputFormatter.withFunction((oldValue, newValue) {
-      if (newValue.text == oldValue.text) return newValue;
-      return NoteDocument.parse(_specs, newValue.text) == null
-          ? oldValue
-          : newValue;
-    });
     _focus = FocusNode(
       onKeyEvent: (node, event) {
         if (event is KeyDownEvent &&
@@ -944,7 +927,7 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
 
   /// Puts the cursor at the start of [key]'s text and focuses the field.
   void jumpTo(String key) {
-    final range = NoteDocument.regions(_specs, _text.text)?[key];
+    final range = NoteDocument.regionsByHeading(_text.text, _specs)[key];
     if (range == null) return;
     jumpToOffset(range.start);
   }
@@ -963,7 +946,7 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
     final outline = widget.outline;
     if (outline == null || _outlinedText == _text.text) return;
     _outlinedText = _text.text;
-    final next = NoteDocument.headings(_text.text);
+    final next = NoteDocument.keyedHeadings(_text.text, _specs);
     final prev = outline.value;
     final same =
         prev.length == next.length &&
@@ -971,7 +954,8 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
           for (var i = 0; i < next.length; i++)
             prev[i].level == next[i].level &&
                 prev[i].title == next[i].title &&
-                prev[i].start == next[i].start,
+                prev[i].start == next[i].start &&
+                prev[i].key == next[i].key,
         ].every((b) => b);
     if (!same) outline.value = next;
   }
@@ -1002,10 +986,21 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
     final doc = _text.text;
     // The document is the truth; the fields follow from its headings.
     _c.setDocument(doc);
-    for (final entry in _sectionsOf(doc).entries) {
+    final parsed = _sectionsOf(doc);
+    for (final entry in parsed.entries) {
       if (_lastSynced[entry.key] == entry.value) continue;
       _lastSynced[entry.key] = entry.value;
       _c.onNarrativeTyped(entry.key, entry.value);
+    }
+    // A heading renamed or removed takes its text with it: the key it had
+    // is emptied, so a stale field is not saved under a heading the note
+    // no longer has. The text is still in the document, under its new key.
+    for (final key in _lastSynced.keys.toList()) {
+      if (parsed.containsKey(key) || (_lastSynced[key] ?? '').isEmpty) {
+        continue;
+      }
+      _lastSynced[key] = '';
+      _c.onNarrativeTyped(key, '');
     }
   }
 
@@ -1084,17 +1079,10 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
     }
   }
 
-  /// A change made by a tool rather than a keystroke bypasses the input
-  /// formatter, so it is checked the same way afterwards and undone if it
-  /// touched a heading. Returns whether it stood.
+  /// A change made by a tool rather than a keystroke: applied, then the
+  /// sections brought up to date with it.
   bool _mutate(void Function() change) {
-    final before = _text.value;
     change();
-    if (NoteDocument.parse(_specs, _text.text) == null) {
-      _text.value = before;
-      AppToast.warning('Not applied', 'That would change a section heading.');
-      return false;
-    }
     _syncSections();
     return true;
   }
@@ -1252,7 +1240,6 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
       minLines: 8,
       maxLines: null,
       scrollPadding: const EdgeInsets.only(bottom: 120),
-      inputFormatters: [_keepHeadings],
       style: theme.textTheme.bodyMedium?.copyWith(fontSize: 14.5, height: 1.6),
       decoration: const InputDecoration.collapsed(hintText: null),
     );
@@ -1303,7 +1290,21 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
                   Expanded(
                     child: _ProvenanceStrip(
                       controller: _c,
-                      sections: widget.sections,
+                      // The document's sections right now, template or
+                      // invented, so a heading the clinician added has a
+                      // pill like any other.
+                      sections: [
+                        for (final key in NoteDocument.regionsByHeading(
+                          _text.text,
+                          _specs,
+                        ).keys)
+                          ComposerSection(
+                            key: key,
+                            title: key == NoteDocument.preambleKey
+                                ? 'Preamble'
+                                : NoteDocument.titleForKey(key, _specs),
+                          ),
+                      ],
                       onJumpTo: jumpTo,
                     ),
                   ),
@@ -1328,7 +1329,7 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
         }),
         // What is waiting on a decision sits above the document, where a
         // long note cannot push it out of sight.
-        _SectionPrompts(controller: _c, sections: widget.sections),
+        _SectionPrompts(controller: _c, template: _specs),
         const SizedBox(height: 4),
         CompositedTransformTarget(
           link: _layerLink,
@@ -1492,26 +1493,29 @@ class _ProvenanceStrip extends StatelessWidget {
 /// an AI draft to review, a regenerated sentence to take or leave.
 class _SectionPrompts extends StatelessWidget {
   final ClinicalNoteComposerController controller;
-  final List<ComposerSection> sections;
+  final List<NoteSectionSpec> template;
 
-  const _SectionPrompts({required this.controller, required this.sections});
+  const _SectionPrompts({required this.controller, required this.template});
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Obx(() {
       final children = <Widget>[];
-      for (final s in sections) {
-        final state = controller.sections[s.key];
-        final pending = controller.pendingNarrative[s.key];
-        if (!(state?.isUnreviewedAiDraft ?? false) && pending == null) {
-          continue;
-        }
+      // Whatever section has something waiting, template or invented.
+      final keys = {
+        ...controller.pendingNarrative.keys,
+        for (final e in controller.sections.entries)
+          if (e.value.isUnreviewedAiDraft) e.key,
+      };
+      for (final key in keys) {
+        final state = controller.sections[key];
+        final pending = controller.pendingNarrative[key];
         children.add(
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: Text(
-              s.title,
+              NoteDocument.titleForKey(key, template),
               style: theme.textTheme.labelMedium?.copyWith(
                 fontWeight: FontWeight.w700,
               ),
@@ -1521,7 +1525,7 @@ class _SectionPrompts extends StatelessWidget {
         if (state?.isUnreviewedAiDraft ?? false) {
           children.add(
             _AiReviewPrompt(
-              onAccept: () => controller.markSectionReviewed(s.key),
+              onAccept: () => controller.markSectionReviewed(key),
             ),
           );
         }
@@ -1529,8 +1533,8 @@ class _SectionPrompts extends StatelessWidget {
           children.add(
             _RegenerationPrompt(
               proposed: pending,
-              onAccept: () => controller.acceptPendingNarrative(s.key),
-              onDismiss: () => controller.dismissPendingNarrative(s.key),
+              onAccept: () => controller.acceptPendingNarrative(key),
+              onDismiss: () => controller.dismissPendingNarrative(key),
             ),
           );
         }
@@ -1797,14 +1801,43 @@ class _ComposerActions extends StatelessWidget {
   }
 
   Future<void> _confirmAndSign(BuildContext context) async {
+    // The template's headings this note lacks. Pointed out, not enforced:
+    // the headings are the clinician's, and a note without a Plan may be
+    // exactly the note they meant. A note never opened in the composer has
+    // no document, and so nothing to point out.
+    final document = controller.note.document;
+    final missing = document == null
+        ? const <String>[]
+        : NoteDocument.missingTemplateHeadings(document, [
+            for (final s in sections) NoteSectionSpec(s.key, s.title),
+          ]);
+
     // §30: concise, and honest about what signing costs.
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Sign clinical note?'),
-        content: const Text(
-          'After signing, this note cannot be edited. A correction is recorded '
-          'as an addendum, which names you and says why.',
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'After signing, this note cannot be edited. A correction is '
+              'recorded as an addendum, which names you and says why.',
+            ),
+            if (missing.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text(
+                key: const Key('composer-sign-missing-headings'),
+                missing.length == 1
+                    ? 'This note has no ${missing.single} heading.'
+                    : 'This note has no heading for: ${missing.join(', ')}.',
+                style: Theme.of(
+                  ctx,
+                ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+              ),
+            ],
+          ],
         ),
         actions: [
           TextButton(

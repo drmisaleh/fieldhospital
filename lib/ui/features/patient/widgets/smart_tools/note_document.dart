@@ -2,23 +2,6 @@ import 'dart:math' as math;
 
 import '../../../../../data/models/clinical_note_type.dart';
 
-/// A note as one markdown document: each section is a fixed heading line
-/// followed by its text, in template order.
-///
-/// ```
-/// ## Subjective
-/// Slept well.
-///
-/// ## Objective
-/// ...
-/// ```
-///
-/// The headings are the layout. A clinician writes in one field; the text
-/// between two headings is the section the first heading names, and is
-/// stored, versioned and provenance-tracked under that section's key. The
-/// headings themselves are not the clinician's to edit: [parse] returns
-/// null for a document where a heading is missing, altered, repeated, out
-/// of order, or preceded by text, and the editor refuses such an edit.
 /// A heading line in a note: its level, its title, where the line starts
 /// and where the text beneath it begins.
 class NoteHeading {
@@ -32,17 +15,48 @@ class NoteHeading {
   /// end of the document when the heading is its last line.
   final int bodyStart;
 
+  /// The section key assigned against a template — the template's key when
+  /// the title is one of its own, else a slug, numbered when repeated. Null
+  /// on a heading read without a template.
+  final String? sectionKey;
+
   const NoteHeading({
     required this.level,
     required this.title,
     required this.start,
     required this.bodyStart,
+    this.sectionKey,
   });
 
-  /// The key this heading names a section by: its title as a slug.
-  String get key => NoteDocument.slug(title);
+  /// The key this heading names a section by.
+  String get key => sectionKey ?? NoteDocument.slug(title);
+
+  NoteHeading withKey(String key) => NoteHeading(
+    level: level,
+    title: title,
+    start: start,
+    bodyStart: bodyStart,
+    sectionKey: key,
+  );
 }
 
+/// A note as one markdown document: headings, and the text beneath them.
+///
+/// ```
+/// ## Subjective
+/// Slept well.
+///
+/// ## Objective
+/// ...
+/// ```
+///
+/// The headings are the layout, and they are the clinician's. The text
+/// between two headings is the section the first heading names, keyed by
+/// [keyedHeadings]: a template title fills the template's field, any other
+/// heading gets a key of its own. The template is what a new note opens
+/// with, and [missingTemplateHeadings] is what signing warns about; nothing
+/// refuses a heading the clinician renames, adds or removes. ([parse] is
+/// the older, template-strict reading of a document and is not enforced.)
 abstract final class NoteDocument {
   static String heading(String title) => '## $title';
 
@@ -177,12 +191,34 @@ abstract final class NoteDocument {
   /// This is how the document becomes fields. A heading the template put
   /// there fills the field the template names; a heading the clinician
   /// invented gets a key of its own.
-  static Map<String, ({int start, int end})> regionsByHeading(
+  /// [headings] with each one's section key assigned against [template].
+  static List<NoteHeading> keyedHeadings(
     String doc,
     List<NoteSectionSpec> template,
   ) {
     final byTitle = {for (final s in template) s.title: s.key};
-    final hs = headings(doc);
+    final taken = <String>{};
+    final result = <NoteHeading>[];
+    for (final h in headings(doc)) {
+      var key = byTitle[h.title] ?? h.key;
+      if (taken.contains(key)) {
+        var n = 2;
+        while (taken.contains('$key-$n')) {
+          n++;
+        }
+        key = '$key-$n';
+      }
+      taken.add(key);
+      result.add(h.withKey(key));
+    }
+    return result;
+  }
+
+  static Map<String, ({int start, int end})> regionsByHeading(
+    String doc,
+    List<NoteSectionSpec> template,
+  ) {
+    final hs = keyedHeadings(doc, template);
     final result = <String, ({int start, int end})>{};
     if (hs.isEmpty) {
       if (doc.trim().isNotEmpty) {
@@ -195,18 +231,24 @@ abstract final class NoteDocument {
     }
     for (var i = 0; i < hs.length; i++) {
       final h = hs[i];
-      var key = byTitle[h.title] ?? h.key;
-      if (result.containsKey(key)) {
-        var n = 2;
-        while (result.containsKey('$key-$n')) {
-          n++;
-        }
-        key = '$key-$n';
-      }
       final end = i + 1 < hs.length ? hs[i + 1].start : doc.length;
-      result[key] = (start: h.bodyStart, end: math.max(h.bodyStart, end));
+      result[h.key] = (start: h.bodyStart, end: math.max(h.bodyStart, end));
     }
     return result;
+  }
+
+  /// The template's titles that [doc] has no heading for. What signing
+  /// points out — and only points out: a note without a Plan heading may
+  /// be exactly the note the clinician meant to write.
+  static List<String> missingTemplateHeadings(
+    String doc,
+    List<NoteSectionSpec> template,
+  ) {
+    final present = {for (final h in headings(doc)) h.title};
+    return [
+      for (final s in template)
+        if (!present.contains(s.title)) s.title,
+    ];
   }
 
   /// [regionsByHeading] as text, trimmed.
