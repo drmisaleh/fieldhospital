@@ -113,6 +113,37 @@ void main() {
     });
   });
 
+  group("1b. the document's own headings", () {
+    test('every heading is found, with its level and where its text starts', () {
+      const doc =
+          '## Subjective\nSlept.\n\n### Overnight\nQuiet.\n# Big\nnot a heading: ##x\n## Plan';
+      final hs = NoteDocument.headings(doc);
+      expect(hs.map((h) => '${h.level}:${h.title}'), [
+        '2:Subjective',
+        '3:Overnight',
+        '1:Big',
+        '2:Plan',
+      ]);
+      expect(doc.substring(hs[0].bodyStart, hs[0].bodyStart + 6), 'Slept.');
+      expect(
+        hs.last.bodyStart,
+        doc.length,
+        reason: 'a heading on the last line has no text yet',
+      );
+      expect(NoteDocument.headings('no headings here'), isEmpty);
+    });
+
+    test('a heading names its section by a slug of its title', () {
+      expect(NoteDocument.slug('Reason for transfer'), 'reason-for-transfer');
+      expect(NoteDocument.slug('  Wound care (L) leg! '), 'wound-care-l-leg');
+      expect(NoteDocument.slug('***'), 'section');
+      expect(
+        const NoteHeading(level: 2, title: 'Plan', start: 0, bodyStart: 8).key,
+        'plan',
+      );
+    });
+  });
+
   group('2. the composer is one field', () {
     late MockDatabaseService db;
     setUp(() {
@@ -262,6 +293,36 @@ void main() {
           at,
         ),
         'plan',
+      );
+    });
+
+    testWidgets('the outline is the document\'s headings, and follows the text', (
+      tester,
+    ) async {
+      await pump(tester, size: const Size(1100, 1400));
+      for (final title in ['Subjective', 'Objective', 'Plan']) {
+        expect(find.widgetWithText(ListTile, title), findsOneWidget);
+      }
+      expect(find.widgetWithText(ListTile, 'Wound care'), findsNothing);
+
+      // A heading the clinician types inside a section is a section too.
+      final before = field(tester).controller!.text;
+      final at = before.indexOf('## Plan\n') + '## Plan\n'.length;
+      await tester.enterText(
+        find.byKey(const Key('composer-field-note')),
+        '${before.substring(0, at)}Mobilise.\n\n### Wound care\nDaily dressing.${before.substring(at)}',
+      );
+      await tester.pump();
+
+      expect(find.widgetWithText(ListTile, 'Wound care'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(ListTile, 'Wound care'));
+      await tester.pump();
+      final f = field(tester);
+      final cursor = f.controller!.selection.baseOffset;
+      expect(
+        f.controller!.text.substring(cursor, cursor + 14),
+        'Daily dressing',
       );
     });
 

@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
@@ -420,6 +421,10 @@ class ClinicalNoteComposer extends StatefulWidget {
   /// Live clinical patient context for resolving @SMARTLINKS@ tokens.
   final SmartLinkContext? smartLinkContext;
 
+  /// If false, the 220px outline sidebar is not shown even on wide screens.
+  /// Defaults to true (which follows wide breakpoint >= 900px).
+  final bool? showSidebar;
+
   const ClinicalNoteComposer({
     super.key,
     required this.controller,
@@ -430,6 +435,7 @@ class ClinicalNoteComposer extends StatefulWidget {
     this.onRetract,
     this.structuredBody,
     this.smartLinkContext,
+    this.showSidebar,
   });
 
   /// The width at which a side list earns its place. Below this it would eat
@@ -444,6 +450,35 @@ class _ClinicalNoteComposerState extends State<ClinicalNoteComposer> {
   /// The one editor, so the navigator can put the cursor at a section.
   final _editorKey = GlobalKey<_NoteDocumentEditorState>();
 
+  /// The headings the document holds right now. Written by the editor as
+  /// the text changes, read by the navigator: the outline is the note's
+  /// own table of contents, not the template's.
+  final _outline = ValueNotifier<List<NoteHeading>>(const []);
+
+  @override
+  void initState() {
+    super.initState();
+    // Seeded from the document the editor is about to compose, so the
+    // navigator has its headings on the first frame and the editor's own
+    // publish, in the same frame, finds nothing to change. Publishing
+    // during that build would mark the navigator dirty mid-build.
+    final specs = [
+      for (final s in widget.sections) NoteSectionSpec(s.key, s.title),
+    ];
+    _outline.value = NoteDocument.headings(
+      NoteDocument.compose(
+        specs,
+        (k) => widget.controller.sections[k]?.narrative ?? '',
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    _outline.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final w = widget;
@@ -453,10 +488,12 @@ class _ClinicalNoteComposerState extends State<ClinicalNoteComposer> {
       sections: w.sections,
       structuredBody: w.structuredBody,
       smartLinkContext: w.smartLinkContext,
+      outline: _outline,
     );
     return LayoutBuilder(
       builder: (context, constraints) {
         final wide =
+            (w.showSidebar ?? true) &&
             constraints.maxWidth >= ClinicalNoteComposer._wideBreakpoint;
         return Column(
           children: [
@@ -471,8 +508,9 @@ class _ClinicalNoteComposerState extends State<ClinicalNoteComposer> {
                           child: _SectionNav(
                             controller: w.controller,
                             sections: w.sections,
-                            onJumpTo: (key) =>
-                                _editorKey.currentState?.jumpTo(key),
+                            outline: _outline,
+                            onJumpTo: (offset) =>
+                                _editorKey.currentState?.jumpToOffset(offset),
                           ),
                         ),
                         const VerticalDivider(width: 1),
@@ -508,8 +546,14 @@ class _ComposerHeader extends StatelessWidget {
     final theme = Theme.of(context);
     return Obx(() {
       final note = controller.note;
+      final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
       return Container(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+        padding: EdgeInsets.fromLTRB(
+          16,
+          keyboardOpen ? 6 : 12,
+          16,
+          keyboardOpen ? 6 : 12,
+        ),
         decoration: BoxDecoration(
           border: Border(bottom: BorderSide(color: theme.dividerColor)),
         ),
@@ -529,8 +573,10 @@ class _ComposerHeader extends StatelessWidget {
                 _StatusChip(controller: controller),
               ],
             ),
-            const SizedBox(height: 4),
-            _AttributionLine(note: note),
+            if (!keyboardOpen) ...[
+              const SizedBox(height: 4),
+              _AttributionLine(note: note),
+            ],
             if (note.isAddendum) ...[
               const SizedBox(height: 8),
               _Banner(
@@ -583,76 +629,162 @@ class _StatusChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+
     return Obx(() {
       final label = controller.statusLabel;
       if (label.isEmpty) return const SizedBox.shrink();
 
-      final failed = controller.status.value == ComposerStatus.error;
-      final theme = Theme.of(context);
-      return Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (controller.status.value == ComposerStatus.saving ||
-              controller.status.value == ComposerStatus.signing)
-            const Padding(
-              padding: EdgeInsets.only(right: 6),
-              child: SizedBox(
-                width: 12,
-                height: 12,
-                child: CircularProgressIndicator(strokeWidth: 2),
+      final status = controller.status.value;
+      final failed = status == ComposerStatus.error;
+      final isSaving =
+          status == ComposerStatus.saving || status == ComposerStatus.signing;
+      final isSaved = status == ComposerStatus.saved;
+
+      final Color bgColor = failed
+          ? (isDark ? const Color(0xFF450A0A) : const Color(0xFFFEF2F2))
+          : isSaved
+          ? (isDark
+                ? const Color(0xFF064E3B).withValues(alpha: 0.5)
+                : const Color(0xFFECFDF5))
+          : (isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9));
+
+      final Color borderColor = failed
+          ? const Color(0xFFEF4444)
+          : isSaved
+          ? const Color(0xFF10B981)
+          : (isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1));
+
+      final Color textColor = failed
+          ? const Color(0xFFEF4444)
+          : isSaved
+          ? const Color(0xFF10B981)
+          : (isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B));
+
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(
+          color: bgColor,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: borderColor, width: 1),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (isSaving)
+              Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: SizedBox(
+                  width: 10,
+                  height: 10,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 1.5,
+                    valueColor: AlwaysStoppedAnimation<Color>(textColor),
+                  ),
+                ),
+              )
+            else if (isSaved)
+              Padding(
+                padding: const EdgeInsets.only(right: 4),
+                child: Icon(LucideIcons.check, size: 12, color: textColor),
+              )
+            else if (failed)
+              Padding(
+                padding: const EdgeInsets.only(right: 4),
+                child: Icon(
+                  LucideIcons.circleAlert,
+                  size: 12,
+                  color: textColor,
+                ),
+              ),
+            Text(
+              label,
+              key: const Key('composer-status'),
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: textColor,
               ),
             ),
-          Text(
-            label,
-            key: const Key('composer-status'),
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: failed ? theme.colorScheme.error : null,
-              fontWeight: failed ? FontWeight.bold : null,
-            ),
-          ),
-        ],
+          ],
+        ),
       );
     });
   }
 }
 
+/// The note's outline: every heading the document holds, in order, with
+/// what is waiting under it. A tap puts the cursor at that heading's text.
 class _SectionNav extends StatelessWidget {
   final ClinicalNoteComposerController controller;
   final List<ComposerSection> sections;
+  final ValueListenable<List<NoteHeading>> outline;
 
-  /// Puts the cursor at the section: the outline is a way in, not a list.
-  final void Function(String key)? onJumpTo;
+  /// Puts the cursor at an offset: the outline is a way in, not a list.
+  final void Function(int offset)? onJumpTo;
 
   const _SectionNav({
     required this.controller,
     required this.sections,
+    required this.outline,
     this.onJumpTo,
   });
 
+  /// The section a heading stands for: the template's, when the title is
+  /// one of its own, else the slug of what the clinician wrote.
+  String _keyFor(NoteHeading h) {
+    for (final s in sections) {
+      if (s.title == h.title) return s.key;
+    }
+    return h.key;
+  }
+
   @override
   Widget build(BuildContext context) {
-    return ListView.builder(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      itemCount: sections.length,
-      itemBuilder: (context, i) {
-        final section = sections[i];
-        return Obx(() {
-          final state = controller.sections[section.key];
-          final needsAttention =
-              controller.pendingNarrative.containsKey(section.key) ||
-              (state?.isUnreviewedAiDraft ?? false);
-          return ListTile(
-            dense: true,
-            onTap: onJumpTo == null ? null : () => onJumpTo!(section.key),
-            title: Text(section.title),
-            // Not colour alone (§50): an icon carries the same meaning.
-            trailing: needsAttention
-                ? const Icon(LucideIcons.circleAlert, size: 16)
-                : (state?.narrative.trim().isNotEmpty ?? false)
-                ? const Icon(LucideIcons.check, size: 16)
-                : null,
+    return ValueListenableBuilder<List<NoteHeading>>(
+      valueListenable: outline,
+      builder: (context, headings, _) {
+        if (headings.isEmpty) {
+          return Padding(
+            padding: const EdgeInsets.all(16),
+            child: Text(
+              'Headings you write appear here.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
           );
-        });
+        }
+        return ListView.builder(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          itemCount: headings.length,
+          itemBuilder: (context, i) {
+            final h = headings[i];
+            final key = _keyFor(h);
+            return Obx(() {
+              final state = controller.sections[key];
+              final needsAttention =
+                  controller.pendingNarrative.containsKey(key) ||
+                  (state?.isUnreviewedAiDraft ?? false);
+              return ListTile(
+                key: ValueKey('outline-${h.start}'),
+                dense: true,
+                contentPadding: EdgeInsets.only(
+                  // A deeper heading sits under its parent.
+                  left: 16.0 + 12.0 * (h.level - 2).clamp(0, 4),
+                  right: 8,
+                ),
+                onTap: onJumpTo == null ? null : () => onJumpTo!(h.bodyStart),
+                title: Text(h.title),
+                // Not colour alone (§50): an icon carries the same meaning.
+                trailing: needsAttention
+                    ? const Icon(LucideIcons.circleAlert, size: 16)
+                    : (state?.narrative.trim().isNotEmpty ?? false)
+                    ? const Icon(LucideIcons.check, size: 16)
+                    : null,
+              );
+            });
+          },
+        );
       },
     );
   }
@@ -679,12 +811,16 @@ class _NoteDocumentEditor extends StatefulWidget {
   final Widget? structuredBody;
   final SmartLinkContext? smartLinkContext;
 
+  /// Where the editor publishes the document's headings for the outline.
+  final ValueNotifier<List<NoteHeading>>? outline;
+
   const _NoteDocumentEditor({
     super.key,
     required this.controller,
     required this.sections,
     this.structuredBody,
     this.smartLinkContext,
+    this.outline,
   });
 
   @override
@@ -706,6 +842,10 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
 
   /// Whether the rendering is shown instead of the editor.
   bool _previewing = false;
+
+  /// The text the outline was last built from, so a cursor move alone does
+  /// not rebuild it.
+  String? _outlinedText;
 
   /// Each section's text as the document last wrote it or adopted it,
   /// trimmed. The document writes a section only when its own region moved
@@ -749,6 +889,7 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
       },
     )..addListener(_onFocusChange);
     _text.addListener(_onTextChanged);
+    _publishOutline();
     // Adopting external changes happens here rather than in build():
     // assigning to a TextEditingController notifies its listeners, and
     // doing that during a build schedules another build that assigns again.
@@ -769,13 +910,40 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
   void jumpTo(String key) {
     final range = NoteDocument.regions(_specs, _text.text)?[key];
     if (range == null) return;
+    jumpToOffset(range.start);
+  }
+
+  /// Puts the cursor at [offset] and focuses the field — what a tap on
+  /// the outline does.
+  void jumpToOffset(int offset) {
     if (_previewing) setState(() => _previewing = false);
     _focus.requestFocus();
-    _text.selection = TextSelection.collapsed(offset: range.start);
+    _text.selection = TextSelection.collapsed(
+      offset: offset.clamp(0, _text.text.length),
+    );
+  }
+
+  void _publishOutline() {
+    final outline = widget.outline;
+    if (outline == null || _outlinedText == _text.text) return;
+    _outlinedText = _text.text;
+    final next = NoteDocument.headings(_text.text);
+    final prev = outline.value;
+    final same =
+        prev.length == next.length &&
+        [
+          for (var i = 0; i < next.length; i++)
+            prev[i].level == next[i].level &&
+                prev[i].title == next[i].title &&
+                prev[i].start == next[i].start,
+        ].every((b) => b);
+    if (!same) outline.value = next;
   }
 
   void _onTextChanged() {
-    if (!mounted || !_c.isEditable) return;
+    if (!mounted) return;
+    _publishOutline();
+    if (!_c.isEditable) return;
     final trigger = _text.getActiveDotTrigger();
     if (trigger != null) {
       setState(() => _currentDotTrigger = trigger);
@@ -1035,6 +1203,7 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
       focusNode: _focus,
       minLines: 8,
       maxLines: null,
+      scrollPadding: const EdgeInsets.only(bottom: 120),
       inputFormatters: [_keepHeadings],
       style: theme.textTheme.bodyMedium?.copyWith(fontSize: 14.5, height: 1.6),
       decoration: const InputDecoration.collapsed(hintText: null),
@@ -1059,7 +1228,8 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
         : SmartPhraseCatalog.defaults;
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 100),
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       children: [
         Obx(() {
           // Reads the sections so the bar's placeholder count and the
@@ -1086,6 +1256,7 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
                     child: _ProvenanceStrip(
                       controller: _c,
                       sections: widget.sections,
+                      onJumpTo: jumpTo,
                     ),
                   ),
                   if (editable)
@@ -1152,45 +1323,118 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
 }
 
 /// Where each section's text came from, named in words beside its title.
-/// One line above the document rather than a badge per box: the note is
-/// one page now.
+/// Interactive pills allow quick jumping to any section with live completion status.
 class _ProvenanceStrip extends StatelessWidget {
   final ClinicalNoteComposerController controller;
   final List<ComposerSection> sections;
+  final void Function(String key)? onJumpTo;
 
-  const _ProvenanceStrip({required this.controller, required this.sections});
+  const _ProvenanceStrip({
+    required this.controller,
+    required this.sections,
+    this.onJumpTo,
+  });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+
     return Obx(
       () => Wrap(
-        spacing: 12,
+        spacing: 8,
         runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          for (final s in sections)
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Flexible(
-                  child: Text(
-                    s.title,
-                    overflow: TextOverflow.ellipsis,
-                    softWrap: false,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
+          for (final s in sections) _buildPill(context, theme, isDark, s),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPill(
+    BuildContext context,
+    ThemeData theme,
+    bool isDark,
+    ComposerSection s,
+  ) {
+    final state = controller.sections[s.key];
+    final hasContent = state?.narrative.trim().isNotEmpty ?? false;
+    final needsAttention =
+        controller.pendingNarrative.containsKey(s.key) ||
+        (state?.isUnreviewedAiDraft ?? false);
+
+    final origin = state?.origin ?? NarrativeOrigin.human;
+
+    final Color chipBg = needsAttention
+        ? (isDark ? const Color(0xFF451A03) : const Color(0xFFFEF3C7))
+        : hasContent
+        ? (isDark
+              ? const Color(0xFF064E3B).withValues(alpha: 0.3)
+              : const Color(0xFFECFDF5))
+        : (isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9));
+
+    final Color chipBorder = needsAttention
+        ? const Color(0xFFF59E0B)
+        : hasContent
+        ? const Color(0xFF10B981)
+        : (isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0));
+
+    final Color textColor = needsAttention
+        ? (isDark ? const Color(0xFFFCD34D) : const Color(0xFFB45309))
+        : hasContent
+        ? (isDark ? const Color(0xFF6EE7B7) : const Color(0xFF047857))
+        : (isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B));
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onJumpTo == null ? null : () => onJumpTo!(s.key),
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+          decoration: BoxDecoration(
+            color: chipBg,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: chipBorder, width: 1),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (needsAttention)
+                const Padding(
+                  padding: EdgeInsets.only(right: 4),
+                  child: Icon(
+                    LucideIcons.circleAlert,
+                    size: 11,
+                    color: Color(0xFFF59E0B),
+                  ),
+                )
+              else if (hasContent)
+                const Padding(
+                  padding: EdgeInsets.only(right: 4),
+                  child: Icon(
+                    LucideIcons.check,
+                    size: 11,
+                    color: Color(0xFF10B981),
                   ),
                 ),
-                const SizedBox(width: 4),
-                _OriginBadge(
-                  origin:
-                      controller.sections[s.key]?.origin ??
-                      NarrativeOrigin.human,
+              Flexible(
+                child: Text(
+                  s.title,
+                  overflow: TextOverflow.ellipsis,
+                  softWrap: false,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    fontWeight: hasContent ? FontWeight.w600 : FontWeight.w500,
+                    color: textColor,
+                  ),
                 ),
-              ],
-            ),
-        ],
+              ),
+              const SizedBox(width: 4),
+              _OriginBadge(origin: origin),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -1593,8 +1837,13 @@ class _ComposerActions extends StatelessWidget {
           controller.status.value == ComposerStatus.saving ||
           controller.status.value == ComposerStatus.signing;
 
+      final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+
       return Container(
-        padding: const EdgeInsets.all(12),
+        padding: EdgeInsets.symmetric(
+          horizontal: 12,
+          vertical: keyboardOpen ? 6 : 12,
+        ),
         decoration: BoxDecoration(
           border: Border(top: BorderSide(color: theme.dividerColor)),
         ),

@@ -19,8 +19,72 @@ import '../../../../../data/models/clinical_note_type.dart';
 /// headings themselves are not the clinician's to edit: [parse] returns
 /// null for a document where a heading is missing, altered, repeated, out
 /// of order, or preceded by text, and the editor refuses such an edit.
+/// A heading line in a note: its level, its title, where the line starts
+/// and where the text beneath it begins.
+class NoteHeading {
+  final int level;
+  final String title;
+
+  /// Index of the first `#`.
+  final int start;
+
+  /// Index of the first character after the heading line's newline, or the
+  /// end of the document when the heading is its last line.
+  final int bodyStart;
+
+  const NoteHeading({
+    required this.level,
+    required this.title,
+    required this.start,
+    required this.bodyStart,
+  });
+
+  /// The key this heading names a section by: its title as a slug.
+  String get key => NoteDocument.slug(title);
+}
+
 abstract final class NoteDocument {
   static String heading(String title) => '## $title';
+
+  /// `Reason for transfer` as `reason-for-transfer`: the key a heading a
+  /// clinician wrote names its section by. Lower case, words joined by a
+  /// hyphen, nothing else.
+  static String slug(String title) {
+    final s = title
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+        .replaceAll(RegExp(r'^-+|-+$'), '');
+    return s.isEmpty ? 'section' : s;
+  }
+
+  static final RegExp _headingLine = RegExp(r'^(#{1,6})[ \t]+(.+?)[ \t]*$');
+
+  /// Every markdown heading in [doc], in order — the ones the template put
+  /// there and the ones the clinician typed alike. This is what the
+  /// outline shows.
+  static List<NoteHeading> headings(String doc) {
+    final result = <NoteHeading>[];
+    var lineStart = 0;
+    while (lineStart <= doc.length) {
+      final nl = doc.indexOf('\n', lineStart);
+      final lineEnd = nl == -1 ? doc.length : nl;
+      final line = doc.substring(lineStart, lineEnd);
+      final m = _headingLine.firstMatch(line);
+      if (m != null) {
+        result.add(
+          NoteHeading(
+            level: m.group(1)!.length,
+            title: m.group(2)!,
+            start: lineStart,
+            bodyStart: nl == -1 ? doc.length : nl + 1,
+          ),
+        );
+      }
+      if (nl == -1) break;
+      lineStart = nl + 1;
+    }
+    return result;
+  }
 
   /// The document for [sections], with [textOf] each key.
   static String compose(
