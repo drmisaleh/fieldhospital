@@ -29,6 +29,15 @@ import 'ros_normal_by_default_widget.dart';
 /// [ClinicalNoteComposerController.setStructured], and the sentence they
 /// generate by [ClinicalNoteComposerController.applyStructuredChange], so a
 /// clinician's own wording is offered the new text rather than overwritten.
+///
+/// Where the sentence lands on the page: under the heading that carries its
+/// template title — "Review of Systems", "Physical Examination", "History
+/// of Present Illness". The headings are the clinician's, so if they have
+/// renamed or removed that heading the sentence is not guessed into another
+/// section; the composer appends the template heading with the sentence
+/// beneath it, and the clinician can move it. That is the composer's rule
+/// for any section the document has no heading for, and these editors rely
+/// on it rather than repeating it.
 Widget? structuredNoteBodyFor(ClinicalNoteComposerController controller) {
   switch (controller.note.type) {
     case ClinicalEntryType.initialAssessment:

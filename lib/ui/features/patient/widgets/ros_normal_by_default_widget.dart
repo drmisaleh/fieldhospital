@@ -335,7 +335,14 @@ class _RosNormalByDefaultWidgetState extends State<RosNormalByDefaultWidget> {
           ],
 
           // QUICK ACTION CONTROLS & FILTERS
-          Row(
+          // A wrap, not a row: inside the composer the widget has less width
+          // than a page of its own, and the buttons flow to a second line
+          // rather than overflowing.
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 8,
             children: [
               // Filters
               Wrap(
@@ -365,7 +372,6 @@ class _RosNormalByDefaultWidgetState extends State<RosNormalByDefaultWidget> {
                   ),
                 ],
               ),
-              const Spacer(),
               // Quick action buttons
               OutlinedButton.icon(
                 onPressed: _markAllSystemsNormal,
