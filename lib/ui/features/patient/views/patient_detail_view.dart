@@ -1361,204 +1361,210 @@ class PatientDetailView extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'Created By: ${authCtrl.getUserName(enc.createdBy)}',
-                                    style: theme.textTheme.bodyMedium?.copyWith(
-                                      fontWeight: FontWeight.bold,
-                                      color: isDark
-                                          ? Colors.white70
-                                          : Colors.black87,
-                                    ),
-                                  ),
-                                  if (enc.icrcId != null &&
-                                      enc.icrcId!.isNotEmpty) ...[
-                                    const SizedBox(height: 4),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 8,
-                                        vertical: 2,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: Colors.grey.withValues(
-                                          alpha: 0.1,
-                                        ),
-                                        borderRadius: BorderRadius.circular(6),
-                                        border: Border.all(
-                                          color: Colors.grey.withValues(
-                                            alpha: 0.2,
-                                          ),
-                                        ),
-                                      ),
-                                      child: Text(
-                                        'ICRC ID: ${enc.icrcId}',
-                                        style: const TextStyle(
-                                          fontSize: 10,
-                                          fontWeight: FontWeight.bold,
-                                          color: Colors.grey,
-                                        ),
+                          SizedBox(
+                            width: double.infinity,
+                            child: Wrap(
+                              alignment: WrapAlignment.spaceBetween,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 12,
+                              runSpacing: 10,
+                              children: [
+                                Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Created By: ${authCtrl.getUserName(enc.createdBy)}',
+                                      style: theme.textTheme.bodyMedium?.copyWith(
+                                        fontWeight: FontWeight.bold,
+                                        color: isDark
+                                            ? Colors.white70
+                                            : Colors.black87,
                                       ),
                                     ),
-                                  ],
-                                ],
-                              ),
-
-                              if (!ev.isDischargeEvent &&
-                                  (enc.type == ServiceType.admission ||
-                                      enc.type == ServiceType.er ||
-                                      enc.type == ServiceType.opd) &&
-                                  authCtrl.can(AppPermissions.editEncounter)) ...[
-                                if (enc.isAdmissionScheduled == true &&
-                                    enc.isNoShow != true) ...[
-                                  ElevatedButton.icon(
-                                    icon: const Icon(
-                                      LucideIcons.userCheck,
-                                      size: 14,
-                                    ),
-                                    label: const Text(
-                                      'Checked in',
-                                      style: TextStyle(fontSize: 12),
-                                    ),
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor: const Color(0xFF10B981),
-                                      foregroundColor: Colors.white,
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 12,
-                                        vertical: 8,
-                                      ),
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(8),
-                                      ),
-                                    ),
-                                    onPressed: () => context.push(
-                                      AppLinks.newEncounter(patient.id),
-                                      extra: {
-                                        'patientId': patient.id,
-                                        'type': enc.type,
-                                        'existingEncounter': enc,
-                                      },
-                                    ),
-                                  ),
-                                ] else if (enc.dischargeDateTime == null) ...[
-                                  if (enc.type != ServiceType.er &&
-                                      enc.type != ServiceType.opd) ...[
-                                    if (activeSurgery != null) ...[
-                                      ElevatedButton.icon(
-                                        icon: const Icon(
-                                          LucideIcons.checkSquare,
-                                          size: 14,
-                                        ),
-                                        label: const Text(
-                                          'Complete Surgery',
-                                          style: TextStyle(fontSize: 12),
-                                        ),
-                                        style: ElevatedButton.styleFrom(
-                                          backgroundColor: const Color(
-                                            0xFF10B981,
-                                          ),
-                                          foregroundColor: Colors.white,
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 12,
-                                            vertical: 8,
-                                          ),
-                                          shape: RoundedRectangleBorder(
-                                            borderRadius: BorderRadius.circular(
-                                              8,
-                                            ),
-                                          ),
-                                        ),
-                                        onPressed: () =>
-                                            _showCompleteSurgeryDialog(
-                                              context,
-                                              activeSurgery,
-                                            ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                    ],
-                                    if (activeSurgery == null && authCtrl.can(AppPermissions.createClinicalPlan)) ...[
-                                      ElevatedButton.icon(
-                                        icon: const Icon(
-                                          LucideIcons.scissors,
-                                          size: 14,
-                                        ),
-                                        label: const Text(
-                                          'Schedule Surgery',
-                                          style: TextStyle(fontSize: 12),
-                                        ),
-                                        style: ElevatedButton.styleFrom(
-                                          backgroundColor: const Color(
-                                            0xFF8B5CF6,
-                                          ),
-                                          foregroundColor: Colors.white,
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 12,
-                                            vertical: 8,
-                                          ),
-                                          shape: RoundedRectangleBorder(
-                                            borderRadius: BorderRadius.circular(
-                                              8,
-                                            ),
-                                          ),
-                                        ),
-                                        onPressed: () {
-                                          ClinicalPlanFormView.open(
-                                            context,
-                                            encounterId: enc.id,
-                                            patient: patient,
-                                            encounter: enc,
-                                            section: ActionCategory.surgery,
-                                          );
-                                        },
-                                      ),
-                                      const SizedBox(width: 8),
-                                    ],
-                                  ],
-                                  if (enc.type != ServiceType.er &&
-                                      (authCtrl.can(AppPermissions.createClinicalPlan) ||
-                                          authCtrl.can(AppPermissions.nursingCarePlans) ||
-                                          authCtrl.can(AppPermissions.closeEncounter))) ...[
-                                    ElevatedButton.icon(
-                                      icon: const Icon(
-                                        LucideIcons.doorOpen,
-                                        size: 14,
-                                      ),
-                                      label: Text(
-                                        enc.type == ServiceType.opd
-                                            ? 'Complete Visit'
-                                            : 'Discharge Patient',
-                                        style: const TextStyle(fontSize: 12),
-                                      ),
-                                      style: ElevatedButton.styleFrom(
-                                        backgroundColor: const Color(
-                                          0xFF3B82F6,
-                                        ),
-                                        foregroundColor: Colors.white,
+                                    if (enc.icrcId != null &&
+                                        enc.icrcId!.isNotEmpty) ...[
+                                      const SizedBox(height: 4),
+                                      Container(
                                         padding: const EdgeInsets.symmetric(
-                                          horizontal: 12,
-                                          vertical: 8,
+                                          horizontal: 8,
+                                          vertical: 2,
                                         ),
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(
-                                            8,
+                                        decoration: BoxDecoration(
+                                          color: Colors.grey.withValues(
+                                            alpha: 0.1,
+                                          ),
+                                          borderRadius: BorderRadius.circular(6),
+                                          border: Border.all(
+                                            color: Colors.grey.withValues(
+                                              alpha: 0.2,
+                                            ),
+                                          ),
+                                        ),
+                                        child: Text(
+                                          'ICRC ID: ${enc.icrcId}',
+                                          style: const TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.bold,
+                                            color: Colors.grey,
                                           ),
                                         ),
                                       ),
-                                      onPressed: () => _showDischargeDialog(
-                                        context,
-                                        patientCtrl,
-                                        enc,
-                                        patient.id,
-                                      ),
-                                    ),
+                                    ],
                                   ],
-                                ],
+                                ),
+
+                                if (!ev.isDischargeEvent &&
+                                    (enc.type == ServiceType.admission ||
+                                        enc.type == ServiceType.er ||
+                                        enc.type == ServiceType.opd) &&
+                                    authCtrl.can(AppPermissions.editEncounter))
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 6,
+                                    children: [
+                                      if (enc.isAdmissionScheduled == true &&
+                                          enc.isNoShow != true)
+                                        ElevatedButton.icon(
+                                          icon: const Icon(
+                                            LucideIcons.userCheck,
+                                            size: 14,
+                                          ),
+                                          label: const Text(
+                                            'Checked in',
+                                            style: TextStyle(fontSize: 12),
+                                          ),
+                                          style: ElevatedButton.styleFrom(
+                                            backgroundColor: const Color(0xFF10B981),
+                                            foregroundColor: Colors.white,
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 12,
+                                              vertical: 8,
+                                            ),
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius: BorderRadius.circular(8),
+                                            ),
+                                          ),
+                                          onPressed: () => context.push(
+                                            AppLinks.newEncounter(patient.id),
+                                            extra: {
+                                              'patientId': patient.id,
+                                              'type': enc.type,
+                                              'existingEncounter': enc,
+                                            },
+                                          ),
+                                        )
+                                      else if (enc.dischargeDateTime == null) ...[
+                                        if (enc.type != ServiceType.er &&
+                                            enc.type != ServiceType.opd) ...[
+                                          if (activeSurgery != null)
+                                            ElevatedButton.icon(
+                                              icon: const Icon(
+                                                LucideIcons.checkSquare,
+                                                size: 14,
+                                              ),
+                                              label: const Text(
+                                                'Complete Surgery',
+                                                style: TextStyle(fontSize: 12),
+                                              ),
+                                              style: ElevatedButton.styleFrom(
+                                                backgroundColor: const Color(
+                                                  0xFF10B981,
+                                                ),
+                                                foregroundColor: Colors.white,
+                                                padding: const EdgeInsets.symmetric(
+                                                  horizontal: 12,
+                                                  vertical: 8,
+                                                ),
+                                                shape: RoundedRectangleBorder(
+                                                  borderRadius: BorderRadius.circular(
+                                                    8,
+                                                  ),
+                                                ),
+                                              ),
+                                              onPressed: () =>
+                                                  _showCompleteSurgeryDialog(
+                                                    context,
+                                                    activeSurgery,
+                                                  ),
+                                            ),
+                                          if (activeSurgery == null && authCtrl.can(AppPermissions.createClinicalPlan))
+                                            ElevatedButton.icon(
+                                              icon: const Icon(
+                                                LucideIcons.scissors,
+                                                size: 14,
+                                              ),
+                                              label: const Text(
+                                                'Schedule Surgery',
+                                                style: TextStyle(fontSize: 12),
+                                              ),
+                                              style: ElevatedButton.styleFrom(
+                                                backgroundColor: const Color(
+                                                  0xFF8B5CF6,
+                                                ),
+                                                foregroundColor: Colors.white,
+                                                padding: const EdgeInsets.symmetric(
+                                                  horizontal: 12,
+                                                  vertical: 8,
+                                                ),
+                                                shape: RoundedRectangleBorder(
+                                                  borderRadius: BorderRadius.circular(
+                                                    8,
+                                                  ),
+                                                ),
+                                              ),
+                                              onPressed: () {
+                                                ClinicalPlanFormView.open(
+                                                  context,
+                                                  encounterId: enc.id,
+                                                  patient: patient,
+                                                  encounter: enc,
+                                                  section: ActionCategory.surgery,
+                                                );
+                                              },
+                                            ),
+                                        ],
+                                        if (enc.type != ServiceType.er &&
+                                            (authCtrl.can(AppPermissions.createClinicalPlan) ||
+                                                authCtrl.can(AppPermissions.nursingCarePlans) ||
+                                                authCtrl.can(AppPermissions.closeEncounter)))
+                                          ElevatedButton.icon(
+                                            icon: const Icon(
+                                              LucideIcons.doorOpen,
+                                              size: 14,
+                                            ),
+                                            label: Text(
+                                              enc.type == ServiceType.opd
+                                                  ? 'Complete Visit'
+                                                  : 'Discharge Patient',
+                                              style: const TextStyle(fontSize: 12),
+                                            ),
+                                            style: ElevatedButton.styleFrom(
+                                              backgroundColor: const Color(
+                                                0xFF3B82F6,
+                                              ),
+                                              foregroundColor: Colors.white,
+                                              padding: const EdgeInsets.symmetric(
+                                                horizontal: 12,
+                                                vertical: 8,
+                                              ),
+                                              shape: RoundedRectangleBorder(
+                                                borderRadius: BorderRadius.circular(
+                                                  8,
+                                                ),
+                                              ),
+                                            ),
+                                            onPressed: () => _showDischargeDialog(
+                                              context,
+                                              patientCtrl,
+                                              enc,
+                                              patient.id,
+                                            ),
+                                          ),
+                                      ],
+                                    ],
+                                  ),
                               ],
-                            ],
+                            ),
                           ),
                           const SizedBox(height: 12),
 

@@ -57,8 +57,11 @@ class PatientSessionRegistry extends GetxService {
   /// there would call `Get.put`, whose `onInit` opens this patient's Supabase
   /// subscriptions — starting streams from inside a widget build, whose
   /// emissions then rebuild the routed page mid-layout.
-  bool hasUnsavedDrafts(String patientId) =>
-      has(patientId) && session(patientId).drafts.hasUnsavedDrafts.value;
+  bool hasUnsavedDrafts(String patientId) {
+    if (!has(patientId)) return false;
+    final s = session(patientId);
+    return s.drafts.hasUnsavedDrafts.value || s.hasUnsavedNoteWork;
+  }
 
   /// Point the legacy shims at [patientId]. Null means no chart is focused.
   ///

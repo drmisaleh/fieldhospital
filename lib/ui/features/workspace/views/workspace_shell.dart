@@ -119,6 +119,7 @@ class WorkspaceShell extends StatelessWidget {
     );
 
     return Scaffold(
+      resizeToAvoidBottomInset: false,
       drawer: isTablet
           ? null
           : Drawer(child: _buildSidebar(context, authCtrl, false, isDrawer: true)),

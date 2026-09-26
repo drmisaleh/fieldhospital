@@ -1,0 +1,341 @@
+import 'dart:async';
+import 'dart:ui' show Offset, Rect, Size;
+
+import 'package:get/get.dart';
+
+import '../../../../data/models/clinical_entry.dart';
+import '../../../../data/services/database_service.dart';
+import '../widgets/composer_smart_link_source.dart';
+import 'clinical_note_composer_controller.dart';
+import 'patient_controller.dart';
+
+/// Where the draft composer is showing.
+enum DraftDock {
+  /// In the Notes tab's right pane, where a note has always been written.
+  docked,
+
+  /// Over the encounter view, above whichever tab is open.
+  floating,
+
+  /// Nowhere on screen. The draft is still open; a chip in the tab strip
+  /// brings it back.
+  hidden,
+}
+
+/// How much of the body a floating panel takes.
+enum DraftPanelSize {
+  /// The panel's own frame — the default anchor, or wherever it was dragged.
+  normal,
+
+  /// Edge to edge under the tab strip.
+  maximized,
+
+  /// A pill in the corner: title and save state, nothing else.
+  minimized,
+}
+
+/// Which edge or corner a resize gesture is pulling.
+enum DraftPanelEdge {
+  left,
+  top,
+  right,
+  bottom,
+  topLeft,
+  topRight,
+  bottomLeft,
+  bottomRight,
+}
+
+/// The draft being written on one encounter, and where its composer sits.
+///
+/// Owned by the patient's `PatientSessionController`, keyed by encounter id,
+/// rather than by any widget. The encounter view's State is recreated on an
+/// ordinary tab switch (the chart dispatcher builds it through an `Obx` for
+/// Overview and directly for every other tab, so the parent type flips), and
+/// the notes tab's State dies with the tab. A draft owned by either would
+/// vanish on exactly the "read the chart while writing" gesture this exists
+/// for. The session lives until the patient's tab closes.
+///
+/// The composer controller is the single source of truth for *what* is being
+/// written; this holds *where* it is shown. Every dock and size change
+/// checkpoints first, so the server is never more than one gesture behind.
+class EncounterDraftWorkspace extends GetxController {
+  EncounterDraftWorkspace({
+    required this.encounterId,
+    required this.db,
+    this.checkpointDelay = const Duration(seconds: 20),
+  });
+
+  final String encounterId;
+  final DatabaseService db;
+
+  /// Passed through to each composer controller. Tests use [Duration.zero].
+  final Duration checkpointDelay;
+
+  /// The open draft's composer, or null when nothing is being written.
+  final Rxn<ClinicalNoteComposerController> composer =
+      Rxn<ClinicalNoteComposerController>();
+
+  ComposerSmartLinkSource? _links;
+
+  /// Bumped whenever the smart-link context has new data, so the widget that
+  /// calls [smartLinks] rebuilds. `update()` only reaches `GetBuilder`.
+  final RxInt linksTick = 0.obs;
+
+  final Rx<DraftDock> dock = DraftDock.docked.obs;
+  final Rx<DraftPanelSize> size = DraftPanelSize.normal.obs;
+
+  /// Where a `normal` floating panel sits, in body coordinates. Null means
+  /// the default anchor for the current breakpoint; set once it is dragged
+  /// or resized. Kept across maximize, minimize, hide and dock so `restore`
+  /// puts the panel back where it was.
+  final Rxn<Rect> frame = Rxn<Rect>();
+
+  /// Whether the floating panel holds keyboard focus. Written by the panel.
+  final RxBool focused = false.obs;
+
+  /// The smallest panel the composer fits in whole: its action row needs
+  /// about 380 px, its header, one line of text and the actions about 300.
+  /// Below that a resize would squeeze it into overflow rather than shrink it.
+  static const double minPanelWidth = 400;
+  static const double minPanelHeight = 360;
+  static const double _margin = 12;
+
+  ClinicalEntry? get note => composer.value?.note;
+  bool get hasDraft => composer.value != null;
+  bool get hasUnsavedWork => composer.value?.hasUnsavedWork ?? false;
+  bool get isFloating => hasDraft && dock.value == DraftDock.floating;
+
+  /// The live patient context for `@VITALS@` and friends. Read [linksTick]
+  /// in the same `Obx` so the result is rebuilt when results arrive.
+  ComposerSmartLinkSource? get smartLinks => _links;
+
+  // --- lifecycle --------------------------------------------------------
+
+  /// Start writing [draft], or bring it back if it is already open.
+  ///
+  /// The same draft is recognised by id, and two never-checkpointed blanks
+  /// both have an empty id — deliberately the same match the notes tab made,
+  /// so starting a second blank shows the first rather than losing it. A
+  /// different draft replaces the current one, but only after its checkpoint
+  /// has landed: fired un-awaited, a blank draft's first insert raced its
+  /// replacement and could be lost.
+  Future<void> open(
+    ClinicalEntry draft, {
+    DraftDock at = DraftDock.docked,
+  }) async {
+    final current = composer.value;
+    if (current != null && current.note.id == draft.id) {
+      if (dock.value != at) {
+        await _checkpoint();
+        dock.value = at;
+      }
+      return;
+    }
+
+    if (current != null) {
+      await current.checkpointNow();
+      _teardown();
+    }
+
+    final ctrl = ClinicalNoteComposerController(
+      database: db,
+      note: draft,
+      checkpointDelay: checkpointDelay,
+    );
+    ctrl.onInit();
+    _links = ComposerSmartLinkSource(
+      db: db,
+      patientId: draft.patientId,
+      onChanged: () => linksTick.value++,
+    );
+    dock.value = at;
+    if (size.value == DraftPanelSize.minimized) {
+      size.value = DraftPanelSize.normal;
+    }
+    composer.value = ctrl;
+  }
+
+  /// Stop writing. Checkpoints first unless [discard], which also deletes a
+  /// draft that has already reached the server.
+  Future<void> close({bool discard = false}) async {
+    final current = composer.value;
+    if (current == null) return;
+    final id = current.note.id;
+    if (!discard) {
+      await current.checkpointNow();
+    }
+    _teardown();
+    if (discard && id.isNotEmpty) {
+      try {
+        await db.deleteClinicalEntry(id);
+      } catch (_) {
+        // The draft is already off screen; a failed delete leaves a stale
+        // draft row, which the notes list shows and the clinician can remove.
+      }
+    }
+  }
+
+  /// The note was signed from the composer: nothing left to write.
+  void onSigned() => _teardown();
+
+  void _teardown() {
+    _links?.dispose();
+    _links = null;
+    composer.value?.onClose();
+    composer.value = null;
+    focused.value = false;
+  }
+
+  @override
+  void onClose() {
+    // The patient's tab is closing. The tab used to call onClose() alone,
+    // which cancels the checkpoint timer and drops up to twenty seconds of
+    // typing; the server row is the only copy, so tell it first.
+    final current = composer.value;
+    if (current != null) {
+      unawaited(current.checkpointNow().whenComplete(current.onClose));
+      composer.value = null;
+    }
+    _links?.dispose();
+    _links = null;
+    super.onClose();
+  }
+
+  // --- where it shows ---------------------------------------------------
+
+  void undock() => _moveTo(DraftDock.floating, DraftPanelSize.normal);
+
+  void dockBack() => _moveTo(DraftDock.docked);
+
+  void hide() => _moveTo(DraftDock.hidden);
+
+  /// Back on screen at the size it had. A hidden pill comes back as a panel:
+  /// hiding was already the smaller gesture.
+  void show() => _moveTo(
+    DraftDock.floating,
+    size.value == DraftPanelSize.minimized ? DraftPanelSize.normal : null,
+  );
+
+  void minimize() => _moveTo(DraftDock.floating, DraftPanelSize.minimized);
+
+  void maximize() => _moveTo(DraftDock.floating, DraftPanelSize.maximized);
+
+  void restore() => _moveTo(DraftDock.floating, DraftPanelSize.normal);
+
+  void toggleMaximized() =>
+      size.value == DraftPanelSize.maximized ? restore() : maximize();
+
+  void _moveTo(DraftDock to, [DraftPanelSize? at]) {
+    if (!hasDraft) return;
+    final changed = dock.value != to || (at != null && size.value != at);
+    if (!changed) return;
+    unawaited(_checkpoint());
+    dock.value = to;
+    if (at != null) size.value = at;
+  }
+
+  Future<void> _checkpoint() async {
+    final current = composer.value;
+    if (current == null) return;
+    await current.checkpointNow();
+  }
+
+  // --- geometry ---------------------------------------------------------
+
+  /// The frame the panel takes in a body of [bounds] when none has been set.
+  ///
+  /// Wide: a column down the right, so the chart stays readable beside it.
+  /// Narrow: the bottom of the body, full width, as a sheet would.
+  static Rect defaultFrame(Size bounds, {double wideBreakpoint = 768}) {
+    if (bounds.width >= wideBreakpoint) {
+      final width = (bounds.width * 0.38)
+          .clamp(420.0, 520.0)
+          .clamp(0.0, bounds.width - 2 * _margin);
+      return Rect.fromLTWH(
+        bounds.width - width - _margin,
+        _margin,
+        width,
+        bounds.height - 2 * _margin,
+      );
+    }
+    final height = bounds.height * 0.7;
+    return Rect.fromLTWH(0, bounds.height - height, bounds.width, height);
+  }
+
+  /// [frame] fitted into [bounds], or the default when none is set.
+  ///
+  /// Pure: called from build, which must not write an Rx while laying out.
+  /// The next gesture writes the fitted value back.
+  Rect frameIn(Size bounds, {double wideBreakpoint = 768}) {
+    final f = frame.value;
+    if (f == null) return defaultFrame(bounds, wideBreakpoint: wideBreakpoint);
+    return _fit(f, bounds);
+  }
+
+  /// Drag the panel by [delta], staying inside [bounds].
+  void moveBy(Offset delta, Size bounds) {
+    if (!hasDraft) return;
+    final current = frameIn(bounds);
+    frame.value = _fit(current.shift(delta), bounds);
+  }
+
+  /// Pull [edge] by [delta], staying inside [bounds] and above the minimum.
+  void resize(DraftPanelEdge edge, Offset delta, Size bounds) {
+    if (!hasDraft) return;
+    final c = frameIn(bounds);
+    var left = c.left, top = c.top, right = c.right, bottom = c.bottom;
+
+    final pullsLeft =
+        edge == DraftPanelEdge.left ||
+        edge == DraftPanelEdge.topLeft ||
+        edge == DraftPanelEdge.bottomLeft;
+    final pullsRight =
+        edge == DraftPanelEdge.right ||
+        edge == DraftPanelEdge.topRight ||
+        edge == DraftPanelEdge.bottomRight;
+    final pullsTop =
+        edge == DraftPanelEdge.top ||
+        edge == DraftPanelEdge.topLeft ||
+        edge == DraftPanelEdge.topRight;
+    final pullsBottom =
+        edge == DraftPanelEdge.bottom ||
+        edge == DraftPanelEdge.bottomLeft ||
+        edge == DraftPanelEdge.bottomRight;
+
+    final minW = minPanelWidth.clamp(0.0, bounds.width);
+    final minH = minPanelHeight.clamp(0.0, bounds.height);
+
+    if (pullsLeft) left = (left + delta.dx).clamp(0.0, right - minW);
+    if (pullsRight) right = (right + delta.dx).clamp(left + minW, bounds.width);
+    if (pullsTop) top = (top + delta.dy).clamp(0.0, bottom - minH);
+    if (pullsBottom) {
+      bottom = (bottom + delta.dy).clamp(top + minH, bounds.height);
+    }
+
+    frame.value = _fit(Rect.fromLTRB(left, top, right, bottom), bounds);
+  }
+
+  /// Forget where it was dragged; the next show uses the default anchor.
+  void resetFrame() => frame.value = null;
+
+  static Rect _fit(Rect r, Size bounds) {
+    final width = r.width.clamp(0.0, bounds.width);
+    final height = r.height.clamp(0.0, bounds.height);
+    final left = r.left.clamp(0.0, bounds.width - width);
+    final top = r.top.clamp(0.0, bounds.height - height);
+    return Rect.fromLTWH(left, top, width, height);
+  }
+}
+
+/// What to call a draft in a tab or a pill: the custom note type's name when
+/// it has one, else the built-in type's.
+String draftNoteTitle(ClinicalEntry note) {
+  if (note.typeCode.isNotEmpty && Get.isRegistered<PatientController>()) {
+    final custom = Get.find<PatientController>().noteTypes.firstWhereOrNull(
+      (t) => t.code == note.typeCode,
+    );
+    if (custom != null) return custom.name;
+  }
+  return note.type.displayName;
+}

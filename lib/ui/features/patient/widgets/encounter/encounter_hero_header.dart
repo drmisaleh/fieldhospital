@@ -53,24 +53,23 @@ class EncounterHeroHeader extends StatelessWidget {
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF1E293B) : Colors.white,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(
           color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
         ),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.04),
-            blurRadius: 10,
+            blurRadius: 8,
             offset: const Offset(0, 2),
           ),
         ],
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final isNarrow = constraints.maxWidth < 650;
           return Row(
             children: [
               // Patient Initials Avatar
@@ -78,19 +77,19 @@ class EncounterHeroHeader extends StatelessWidget {
                 onTap: () =>
                     onOpenPatientProfile(),
                 child: CircleAvatar(
-                  radius: 20,
+                  radius: 16,
                   backgroundColor: accentColor,
                   child: Text(
                     initials,
                     style: const TextStyle(
                       color: Colors.white,
-                      fontSize: 14,
+                      fontSize: 12,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
               // Patient Primary Details
               Expanded(
                 child: Column(
@@ -296,23 +295,6 @@ class EncounterHeroHeader extends StatelessWidget {
                   ],
                 ),
               ),
-              if (!isNarrow) ...[
-                const SizedBox(width: 12),
-                TextButton.icon(
-                  onPressed: () =>
-                      onOpenPatientProfile(),
-                  icon: const Icon(LucideIcons.userCheck, size: 14),
-                  label: const Text('Profile', style: TextStyle(fontSize: 12)),
-                  style: TextButton.styleFrom(
-                    foregroundColor: accentColor,
-                    backgroundColor: accentColor.withValues(alpha: 0.08),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 6,
-                    ),
-                  ),
-                ),
-              ],
             ],
           );
         },
@@ -335,6 +317,7 @@ Widget _buildModuleBar(
   ClinicalService encounter, {
   required bool canEdit,
   required bool isDark,
+  EdgeInsets padding = const EdgeInsets.only(top: 3),
 }) {
   final ctrl = Get.find<PatientController>();
   final modules = ctrl.modulesFor(encounter, patient);
@@ -353,7 +336,7 @@ Widget _buildModuleBar(
   }
 
   return Padding(
-    padding: const EdgeInsets.only(top: 6),
+    padding: padding,
     child: Wrap(
       spacing: 6,
       runSpacing: 4,
@@ -583,3 +566,320 @@ Widget _addModuleButton(
     ),
   );
 }
+
+/// Compact unified clinical header designed for the AppBar title.
+/// Merges demographics, triage status, allergies, bed, and modules into a
+/// dense two-line presentation to save vertical screen space.
+class EncounterAppBarTitle extends StatelessWidget {
+  final Patient patient;
+  final ClinicalService encounter;
+  final Color accentColor;
+  final bool canEdit;
+  final VoidCallback onOpenPatientProfile;
+
+  const EncounterAppBarTitle({
+    super.key,
+    required this.patient,
+    required this.encounter,
+    required this.accentColor,
+    required this.canEdit,
+    required this.onOpenPatientProfile,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final isDischarged = encounter.dischargeDateTime != null;
+
+    final initials = patient.name.trim().isNotEmpty
+        ? patient.name
+              .trim()
+              .split(' ')
+              .map((e) => e[0])
+              .take(2)
+              .join()
+              .toUpperCase()
+        : 'P';
+
+    return Row(
+      children: [
+        // Patient Initials Avatar
+        GestureDetector(
+          onTap: onOpenPatientProfile,
+          child: Tooltip(
+            message: 'View Patient Profile & Timeline',
+            child: CircleAvatar(
+              radius: 15,
+              backgroundColor: accentColor,
+              child: Text(
+                initials,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        // Patient Primary Details (2 compact rows)
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Row 1: Name, Age • Sex, Status, Bed
+              Row(
+                children: [
+                  Flexible(
+                    child: GestureDetector(
+                      onTap: onOpenPatientProfile,
+                      child: Text(
+                        patient.name,
+                        style: const TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.bold,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    '${patient.gender.name.capitalizeFirst} • ${patient.ageString}',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: isDark ? Colors.grey[400] : Colors.grey[600],
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5,
+                      vertical: 1.5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: isDischarged
+                          ? const Color(0xFF64748B).withValues(alpha: 0.12)
+                          : const Color(0xFF10B981).withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: isDischarged
+                            ? const Color(0xFF64748B).withValues(alpha: 0.3)
+                            : const Color(0xFF10B981).withValues(alpha: 0.4),
+                      ),
+                    ),
+                    child: Text(
+                      isDischarged ? 'DISCHARGED' : 'ACTIVE',
+                      style: TextStyle(
+                        fontSize: 8.5,
+                        fontWeight: FontWeight.w800,
+                        color: isDischarged
+                            ? const Color(0xFF64748B)
+                            : const Color(0xFF10B981),
+                        letterSpacing: 0.4,
+                      ),
+                    ),
+                  ),
+                  if (encounter.bedNumber != null &&
+                      encounter.bedNumber!.trim().isNotEmpty) ...[
+                    const SizedBox(width: 4),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 5,
+                        vertical: 1.5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? const Color(0xFF334155)
+                            : const Color(0xFFF1F5F9),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: isDark
+                              ? const Color(0xFF475569)
+                              : const Color(0xFFCBD5E1),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            LucideIcons.bed,
+                            size: 9,
+                            color: isDark
+                                ? Colors.grey[300]
+                                : const Color(0xFF475569),
+                          ),
+                          const SizedBox(width: 3),
+                          Text(
+                            encounter.bedNumber!,
+                            style: TextStyle(
+                              fontSize: 8.5,
+                              fontWeight: FontWeight.w700,
+                              color: isDark
+                                  ? Colors.grey[300]
+                                  : const Color(0xFF475569),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 2),
+              // Row 2: MRN, ICRC ID, Triage, Allergies, Modules
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Text(
+                      'MRN: ${patient.id.length > 8 ? patient.id.substring(0, 8).toUpperCase() : patient.id}',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w600,
+                        color: isDark ? Colors.grey[400] : Colors.grey[600],
+                      ),
+                    ),
+                    if (encounter.icrcId != null &&
+                        encounter.icrcId!.isNotEmpty) ...[
+                      const SizedBox(width: 6),
+                      Text(
+                        '• ICRC: ${encounter.icrcId}',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                          color: accentColor,
+                        ),
+                      ),
+                    ],
+                    if (encounter.triageLevel != null) ...[
+                      const SizedBox(width: 6),
+                      GestureDetector(
+                        onTap: () => showEditTriageDialog(context, encounter),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 5,
+                            vertical: 1.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: encounter.triageLevel!.color.withValues(
+                              alpha: 0.15,
+                            ),
+                            borderRadius: BorderRadius.circular(4),
+                            border: Border.all(
+                              color: encounter.triageLevel!.color.withValues(
+                                alpha: 0.3,
+                              ),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                encounter.triageLevel!.icon,
+                                size: 9,
+                                color: encounter.triageLevel!.color,
+                              ),
+                              const SizedBox(width: 3),
+                              Text(
+                                encounter.triageLevel!.shortName,
+                                style: TextStyle(
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w900,
+                                  color: encounter.triageLevel!.color,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      Tooltip(
+                        message: 'View Triage Audit Trail',
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(4),
+                          onTap: () => showTriageAuditHistorySheet(
+                            context,
+                            encounterId: encounter.id,
+                            encounter: encounter,
+                            casualtyTag: encounter.casualtyTag,
+                            patientName: patient.name,
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 2),
+                            child: Icon(
+                              LucideIcons.history,
+                              size: 11,
+                              color: isDark
+                                  ? Colors.grey.shade400
+                                  : Colors.grey.shade600,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(width: 6),
+                    GestureDetector(
+                      onTap: () => showEditAllergiesDialog(
+                        context,
+                        patient,
+                        encounter: encounter,
+                      ),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 5,
+                          vertical: 1.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: patient.hasKnownAllergies
+                              ? const Color(0xFFEF4444).withValues(alpha: 0.15)
+                              : (isDark
+                                  ? const Color(0xFF334155)
+                                  : const Color(0xFFF1F5F9)),
+                          borderRadius: BorderRadius.circular(4),
+                          border: Border.all(
+                            color: patient.hasKnownAllergies
+                                ? const Color(0xFFEF4444).withValues(alpha: 0.3)
+                                : (isDark
+                                    ? const Color(0xFF475569)
+                                    : const Color(0xFFCBD5E1)),
+                          ),
+                        ),
+                        child: Text(
+                          'Allergies: ${patient.allergiesDisplay}',
+                          style: TextStyle(
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.bold,
+                            color: patient.hasKnownAllergies
+                                ? const Color(0xFFEF4444)
+                                : (isDark
+                                    ? Colors.grey[300]
+                                    : const Color(0xFF475569)),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    _buildModuleBar(
+                      context,
+                      patient,
+                      encounter,
+                      canEdit: canEdit,
+                      isDark: isDark,
+                      padding: EdgeInsets.zero,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+

@@ -10,6 +10,8 @@ import '../../../../data/models/fluid_record.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/repositories/patient_repository.dart';
 import '../../../../data/services/database_service.dart';
+import '../../../../data/services/service_provider.dart';
+import 'encounter_draft_workspace.dart';
 import 'form_draft.dart';
 import 'medication_controller.dart';
 import 'patient_controller.dart';
@@ -59,10 +61,43 @@ class PatientSessionController extends GetxController {
   /// for one, and a test that never asks should not need a DatabaseService.
   MedicationController? _medications;
 
-  MedicationController get medications =>
-      _medications ??= MedicationController(
-        patientAllergies: () => selectedPatient.value?.allergies,
-      );
+  MedicationController get medications => _medications ??= MedicationController(
+    patientAllergies: () => selectedPatient.value?.allergies,
+  );
+
+  /// The note being written on each of this patient's encounters, and where
+  /// its composer is showing. Keyed by encounter id.
+  ///
+  /// Owned here, not by the encounter view or the notes tab, because both of
+  /// those are rebuilt on an ordinary tab switch and a draft owned by either
+  /// died with them. The session lives until the patient's tab closes, so a
+  /// half-written note survives reading the chart, and even leaving for
+  /// another patient and coming back. See [EncounterDraftWorkspace].
+  final RxMap<String, EncounterDraftWorkspace> draftWorkspaces =
+      <String, EncounterDraftWorkspace>{}.obs;
+
+  /// The workspace for [encounterId], creating it on first use.
+  ///
+  /// Creating is cheap and opens nothing, so the encounter view may call this
+  /// while building its Notes tab; the composer itself starts only on
+  /// [EncounterDraftWorkspace.open], which is a tap.
+  EncounterDraftWorkspace draftWorkspace(String encounterId) {
+    final existing = draftWorkspaces[encounterId];
+    if (existing != null) return existing;
+    final ws = EncounterDraftWorkspace(
+      encounterId: encounterId,
+      db: Get.isRegistered<ServiceProvider>()
+          ? Get.find<ServiceProvider>().db
+          : Get.find<DatabaseService>(),
+    );
+    ws.onInit();
+    draftWorkspaces[encounterId] = ws;
+    return ws;
+  }
+
+  /// Whether any encounter on this chart has typing the server has not seen.
+  bool get hasUnsavedNoteWork =>
+      draftWorkspaces.values.any((ws) => ws.hasUnsavedWork);
 
   // --- per-encounter, within this patient ------------------------------
   final RxList<AnthropometricMeasurement> selectedEncounterAnthropometrics =
@@ -119,6 +154,12 @@ class PatientSessionController extends GetxController {
     // closing is what used to leave them running.
     _medications?.onClose();
     _medications = null;
+    // Each open draft checkpoints before it goes; see
+    // EncounterDraftWorkspace.onClose.
+    for (final ws in draftWorkspaces.values) {
+      ws.onClose();
+    }
+    draftWorkspaces.clear();
     _patientsWorker?.dispose();
     for (final sub in _patientSubs) {
       sub.cancel();
@@ -138,7 +179,8 @@ class PatientSessionController extends GetxController {
   String? get boundVitalsEncounterId => _boundEncounterIds['vitals'];
   String? get boundAnthropometricsEncounterId =>
       _boundEncounterIds['anthropometrics'];
-  String? get boundFluidRecordsEncounterId => _boundEncounterIds['fluidRecords'];
+  String? get boundFluidRecordsEncounterId =>
+      _boundEncounterIds['fluidRecords'];
 
   // --- encounter binding -----------------------------------------------
 

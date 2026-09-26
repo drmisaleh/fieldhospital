@@ -37,6 +37,7 @@ import '../widgets/encounter/encounter_medications_tab.dart';
 import '../widgets/encounter/encounter_hero_header.dart';
 import '../widgets/encounter/encounter_timeline_events.dart';
 import '../widgets/encounter/timeline/encounter_timeline_tab.dart';
+import '../widgets/encounter/notes/encounter_draft_panel.dart';
 import '../widgets/encounter/notes/encounter_notes_tab.dart';
 import '../widgets/encounter/overview/encounter_overview_tab.dart';
 import '../widgets/encounter/disposition/encounter_disposition_tab.dart';
@@ -360,6 +361,9 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
       session.bindEncounterClinicalEntries(targetId);
       session.bindEncounterVitals(targetId);
       session.bindEncounterFluidRecords(targetId);
+      // The draft workspace is created here, outside any Obx, so the build
+      // below only looks it up. It opens nothing until a note is started.
+      session.draftWorkspace(targetId);
 
       final dashCtrl = Get.isRegistered<DashboardController>()
           ? Get.find<DashboardController>()
@@ -411,6 +415,16 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
     // The chart being left is the one the patient's encounter list should
     // highlight when the clinician lands there.
     context.go(AppLinks.patient(patient.id, parentEncounterId: encId));
+  }
+
+  Widget _buildCompactTab(IconData icon, String text) {
+    return Tab(
+      height: 38,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [Icon(icon, size: 15), const SizedBox(width: 6), Text(text)],
+      ),
+    );
   }
 
   @override
@@ -467,14 +481,17 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
       final activePatient = patient;
       final surgeryCtrl = Get.find<SurgeryController>();
 
-      final title =
-          encounter.type == ServiceType.admission && encounter.isDaycare == true
-          ? 'Daycare Admission'
-          : '${encounter.type.displayName} Record';
-
       final accentColor = encounterAccentColor(encounter);
 
       _bindChartStreams(patientCtrl, encounter.id);
+
+      // The note being written on this encounter, if any, and where its
+      // composer shows. Owned by the patient's session so it survives this
+      // State being rebuilt on a tab switch. An idempotent lookup: the
+      // workspace was created when the streams were bound.
+      final draftWorkspace = PatientScope.sessionOrFocused(
+        context,
+      ).draftWorkspace(encounter.id);
 
       return StreamBuilder<List<ClinicalPlan>>(
         stream: _plansStream,
@@ -551,20 +568,16 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                     ]);
                   }
 
+                  final screenWidth = MediaQuery.sizeOf(context).width;
+
                   return Scaffold(
+                    resizeToAvoidBottomInset: true,
                     backgroundColor: isDark
                         ? const Color(0xFF0F172A)
                         : const Color(0xFFF8FAFC),
                     appBar: AppBar(
-                      title: Text(
-                        title,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 18,
-                        ),
-                      ),
-                      centerTitle: false,
-                      elevation: 0,
+                      toolbarHeight: 62,
+                      titleSpacing: 0,
                       leading: IconButton(
                         icon: const Icon(LucideIcons.arrowLeft),
                         onPressed: () {
@@ -582,10 +595,23 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                           }
                         },
                       ),
+                      title: EncounterAppBarTitle(
+                        patient: activePatient,
+                        encounter: encounter,
+                        accentColor: accentColor,
+                        canEdit: canEdit,
+                        onOpenPatientProfile: () => _navigateToPatientProfile(
+                          context,
+                          activePatient,
+                          encounter,
+                        ),
+                      ),
+                      centerTitle: false,
+                      elevation: 0,
                       actions: [
                         if (isMciEncounter)
                           Container(
-                            margin: const EdgeInsets.only(right: 8),
+                            margin: const EdgeInsets.only(right: 6),
                             child: Tooltip(
                               message: showMciMode
                                   ? 'Switch to comprehensive inpatient chart with all tabs'
@@ -594,9 +620,13 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                                   ? OutlinedButton.icon(
                                       icon: const Icon(
                                         LucideIcons.fileSpreadsheet,
-                                        size: 14,
+                                        size: 13,
                                       ),
-                                      label: const Text('Full Chart'),
+                                      label: Text(
+                                        screenWidth > 720
+                                            ? 'Full Chart'
+                                            : 'Chart',
+                                      ),
                                       style: OutlinedButton.styleFrom(
                                         foregroundColor: isDark
                                             ? Colors.white
@@ -607,7 +637,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                                               : Colors.black26,
                                         ),
                                         padding: const EdgeInsets.symmetric(
-                                          horizontal: 10,
+                                          horizontal: 8,
                                           vertical: 6,
                                         ),
                                       ),
@@ -618,10 +648,12 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                                   : ElevatedButton.icon(
                                       icon: const Icon(
                                         LucideIcons.zap,
-                                        size: 14,
+                                        size: 13,
                                       ),
-                                      label: const Text(
-                                        'MCI Rapid Mode (2 Tabs)',
+                                      label: Text(
+                                        screenWidth > 720
+                                            ? 'MCI Rapid Mode (2 Tabs)'
+                                            : 'MCI Rapid',
                                       ),
                                       style: ElevatedButton.styleFrom(
                                         backgroundColor: const Color(
@@ -629,7 +661,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                                         ),
                                         foregroundColor: Colors.white,
                                         padding: const EdgeInsets.symmetric(
-                                          horizontal: 10,
+                                          horizontal: 8,
                                           vertical: 6,
                                         ),
                                       ),
@@ -641,16 +673,20 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                           ),
                         if (encounter.type == ServiceType.er)
                           Container(
-                            margin: const EdgeInsets.only(right: 8),
+                            margin: const EdgeInsets.only(right: 6),
                             child: ElevatedButton.icon(
                               key: const ValueKey('return-to-er-canvas-btn'),
-                              icon: const Icon(LucideIcons.activity, size: 14),
-                              label: const Text('ER Action Canvas'),
+                              icon: const Icon(LucideIcons.activity, size: 13),
+                              label: Text(
+                                screenWidth > 720
+                                    ? 'ER Action Canvas'
+                                    : 'ER Canvas',
+                              ),
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: const Color(0xFFDC2626),
                                 foregroundColor: Colors.white,
                                 padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
+                                  horizontal: 8,
                                   vertical: 6,
                                 ),
                               ),
@@ -660,19 +696,23 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                           ),
                         if (encounter.type == ServiceType.opd)
                           Container(
-                            margin: const EdgeInsets.only(right: 8),
+                            margin: const EdgeInsets.only(right: 6),
                             child: ElevatedButton.icon(
                               key: const ValueKey('return-to-opd-canvas-btn'),
                               icon: const Icon(
                                 LucideIcons.stethoscope,
-                                size: 14,
+                                size: 13,
                               ),
-                              label: const Text('OPD SOAP Canvas'),
+                              label: Text(
+                                screenWidth > 720
+                                    ? 'OPD SOAP Canvas'
+                                    : 'OPD Canvas',
+                              ),
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: const Color(0xFF0D9488),
                                 foregroundColor: Colors.white,
                                 padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
+                                  horizontal: 8,
                                   vertical: 6,
                                 ),
                               ),
@@ -682,41 +722,64 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                           ),
                         if (!isFromPatientProfile)
                           Container(
-                            margin: const EdgeInsets.only(right: 8),
+                            margin: const EdgeInsets.only(right: 6),
                             child: Tooltip(
                               message: 'View Patient Profile & Timeline',
-                              child: TextButton.icon(
-                                onPressed: () => _navigateToPatientProfile(
-                                  context,
-                                  activePatient,
-                                  encounter,
-                                ),
-                                icon: const Icon(
-                                  LucideIcons.userCheck,
-                                  size: 16,
-                                ),
-                                label: const Text('Patient Profile'),
-                                style: TextButton.styleFrom(
-                                  foregroundColor: accentColor,
-                                  backgroundColor: accentColor.withValues(
-                                    alpha: 0.1,
-                                  ),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 8,
-                                  ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(20),
-                                  ),
-                                ),
-                              ),
+                              child: screenWidth > 850
+                                  ? TextButton.icon(
+                                      onPressed: () =>
+                                          _navigateToPatientProfile(
+                                            context,
+                                            activePatient,
+                                            encounter,
+                                          ),
+                                      icon: const Icon(
+                                        LucideIcons.userCheck,
+                                        size: 15,
+                                      ),
+                                      label: const Text('Patient Profile'),
+                                      style: TextButton.styleFrom(
+                                        foregroundColor: accentColor,
+                                        backgroundColor: accentColor.withValues(
+                                          alpha: 0.1,
+                                        ),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 6,
+                                        ),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(
+                                            20,
+                                          ),
+                                        ),
+                                      ),
+                                    )
+                                  : IconButton(
+                                      icon: const Icon(
+                                        LucideIcons.userCheck,
+                                        size: 17,
+                                      ),
+                                      tooltip: 'Patient Profile',
+                                      style: IconButton.styleFrom(
+                                        foregroundColor: accentColor,
+                                        backgroundColor: accentColor.withValues(
+                                          alpha: 0.1,
+                                        ),
+                                      ),
+                                      onPressed: () =>
+                                          _navigateToPatientProfile(
+                                            context,
+                                            activePatient,
+                                            encounter,
+                                          ),
+                                    ),
                             ),
                           ),
                         if (canEdit)
                           Container(
-                            margin: const EdgeInsets.only(right: 16),
+                            margin: const EdgeInsets.only(right: 12),
                             child: IconButton(
-                              icon: const Icon(LucideIcons.pencil, size: 18),
+                              icon: const Icon(LucideIcons.pencil, size: 17),
                               tooltip: 'Edit Encounter Details',
                               style: IconButton.styleFrom(
                                 backgroundColor: isDark
@@ -734,28 +797,9 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                             ),
                           ),
                       ],
-                    ),
-                    body: Column(
-                      children: [
-                        // 1. PINNED HERO PATIENT BANNER
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
-                          child: EncounterHeroHeader(
-                            patient: activePatient,
-                            encounter: encounter,
-                            accentColor: accentColor,
-                            canEdit: canEdit,
-                            onOpenPatientProfile: () =>
-                                _navigateToPatientProfile(
-                                  context,
-                                  activePatient,
-                                  encounter,
-                                ),
-                          ),
-                        ),
-
-                        // 2. PRIMARY TAB BAR
-                        Container(
+                      bottom: PreferredSize(
+                        preferredSize: const Size.fromHeight(38),
+                        child: Container(
                           decoration: BoxDecoration(
                             color: isDark
                                 ? const Color(0xFF1E293B)
@@ -768,300 +812,302 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                               ),
                             ),
                           ),
-                          child: TabBar(
-                            controller: _tabController,
-                            isScrollable: !showMciMode,
-                            tabAlignment: showMciMode
-                                ? TabAlignment.center
-                                : TabAlignment.start,
-                            labelColor: showMciMode
-                                ? const Color(0xFFDC2626)
-                                : accentColor,
-                            unselectedLabelColor: isDark
-                                ? Colors.grey[400]
-                                : const Color(0xFF64748B),
-                            indicatorColor: showMciMode
-                                ? const Color(0xFFDC2626)
-                                : accentColor,
-                            indicatorWeight: 3,
-                            labelStyle: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 14,
-                            ),
-                            tabs: showMciMode
-                                ? const [
-                                    Tab(
-                                      icon: Icon(
-                                        LucideIcons.activity,
-                                        size: 18,
-                                      ),
-                                      text: 'Assessment & Resuscitation',
-                                    ),
-                                    Tab(
-                                      icon: Icon(
-                                        LucideIcons.clipboardList,
-                                        size: 18,
-                                      ),
-                                      text: 'Orders & Fast Disposition',
-                                    ),
-                                  ]
-                                : [
-                                    const Tab(
-                                      icon: Icon(
-                                        LucideIcons.layoutDashboard,
-                                        size: 18,
-                                      ),
-                                      text: 'Overview',
-                                    ),
-                                    const Tab(
-                                      icon: Icon(LucideIcons.history, size: 18),
-                                      text: 'Timeline',
-                                    ),
-                                    const Tab(
-                                      icon: Icon(
-                                        LucideIcons.fileText,
-                                        size: 18,
-                                      ),
-                                      text: 'Notes',
-                                    ),
-                                    const Tab(
-                                      icon: Icon(
-                                        LucideIcons.chartLine,
-                                        size: 18,
-                                      ),
-                                      text: 'Charts',
-                                    ),
-                                    const Tab(
-                                      icon: Icon(LucideIcons.pill, size: 18),
-                                      text: 'Medications',
-                                    ),
-                                    const Tab(
-                                      icon: Icon(
-                                        LucideIcons.stethoscope,
-                                        size: 18,
-                                      ),
-                                      text: 'Diagnoses',
-                                    ),
-                                    const Tab(
-                                      icon: Icon(
-                                        LucideIcons.clipboardList,
-                                        size: 18,
-                                      ),
-                                      text: 'Orders & Plan',
-                                    ),
-                                    if (hasDispositionAction)
-                                      const Tab(
-                                        icon: Icon(
-                                          LucideIcons.share2,
-                                          size: 18,
-                                        ),
-                                        text: 'Disposition / Referral',
-                                      ),
-                                    for (final m in modules)
-                                      if (m.definition.tab != null)
-                                        Tab(
-                                          icon: Icon(
-                                            m.definition.icon,
-                                            size: 18,
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: TabBar(
+                                  controller: _tabController,
+                                  isScrollable: !showMciMode,
+                                  tabAlignment: showMciMode
+                                      ? TabAlignment.center
+                                      : TabAlignment.start,
+                                  labelColor: showMciMode
+                                      ? const Color(0xFFDC2626)
+                                      : accentColor,
+                                  unselectedLabelColor: isDark
+                                      ? Colors.grey[400]
+                                      : const Color(0xFF64748B),
+                                  indicatorColor: showMciMode
+                                      ? const Color(0xFFDC2626)
+                                      : accentColor,
+                                  indicatorWeight: 2.5,
+                                  labelStyle: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 13,
+                                  ),
+                                  tabs: showMciMode
+                                      ? [
+                                          _buildCompactTab(
+                                            LucideIcons.activity,
+                                            'Assessment & Resuscitation',
                                           ),
-                                          text: m.definition.displayName,
-                                        ),
-                                  ],
+                                          _buildCompactTab(
+                                            LucideIcons.clipboardList,
+                                            'Orders & Fast Disposition',
+                                          ),
+                                        ]
+                                      : [
+                                          _buildCompactTab(
+                                            LucideIcons.layoutDashboard,
+                                            'Overview',
+                                          ),
+                                          _buildCompactTab(
+                                            LucideIcons.history,
+                                            'Timeline',
+                                          ),
+                                          _buildCompactTab(
+                                            LucideIcons.fileText,
+                                            'Notes',
+                                          ),
+                                          _buildCompactTab(
+                                            LucideIcons.chartLine,
+                                            'Charts',
+                                          ),
+                                          _buildCompactTab(
+                                            LucideIcons.pill,
+                                            'Medications',
+                                          ),
+                                          _buildCompactTab(
+                                            LucideIcons.stethoscope,
+                                            'Diagnoses',
+                                          ),
+                                          _buildCompactTab(
+                                            LucideIcons.clipboardList,
+                                            'Orders & Plan',
+                                          ),
+                                          if (hasDispositionAction)
+                                            _buildCompactTab(
+                                              LucideIcons.share2,
+                                              'Disposition / Referral',
+                                            ),
+                                          for (final m in modules)
+                                            if (m.definition.tab != null)
+                                              _buildCompactTab(
+                                                m.definition.icon,
+                                                m.definition.displayName,
+                                              ),
+                                        ],
+                                ),
+                              ),
+                              // A hidden draft's way back on screen.
+                              DraftRestoreChip(workspace: draftWorkspace),
+                              const SizedBox(width: 8),
+                            ],
                           ),
                         ),
+                      ),
+                    ),
+                    // The draft composer floats over every tab, MCI rapid
+                    // mode included, so a note started in the full chart is
+                    // still there after switching.
+                    body: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        TabBarView(
+                          physics: const NeverScrollableScrollPhysics(),
+                          controller: _tabController,
+                          children: showMciMode
+                              ? [
+                                  MciEncounterResuscitationTab(
+                                    encounter: encounter,
+                                    patient: activePatient,
+                                    canEdit: canEdit,
+                                  ),
+                                  MciEncounterOrdersDispositionTab(
+                                    encounter: encounter,
+                                    patient: activePatient,
+                                    actions: actions,
+                                    plans: plans,
+                                    canEdit: canEdit,
+                                  ),
+                                ]
+                              : [
+                                  // TAB 0: OVERVIEW TAB (TRUE CLINICAL DASHBOARD)
+                                  //
+                                  // Scrolls itself, like the timeline below and
+                                  // for a related reason: while it is being
+                                  // rearranged it floats a Done control over
+                                  // the viewport, and a control positioned
+                                  // inside a page-level scroll view anchors to
+                                  // the end of the content instead — reachable
+                                  // only by scrolling to the bottom, which is
+                                  // the opposite of the point.
+                                  EncounterOverviewTab(
+                                    patient: activePatient,
+                                    encounter: encounter,
+                                    canEdit: canEdit,
+                                    patientCtrl: patientCtrl,
+                                    authCtrl: authCtrl,
+                                    timelineEvents: timelineEvents,
+                                    onGoToTab: _goToTab,
+                                    actions: actions,
+                                    plans: plans,
+                                  ),
 
-                        // 3. TAB BAR VIEW (TAKES 100% SCREEN WIDTH)
-                        Expanded(
-                          child: TabBarView(
-                            physics: const NeverScrollableScrollPhysics(),
-                            controller: _tabController,
-                            children: showMciMode
-                                ? [
-                                    MciEncounterResuscitationTab(
-                                      encounter: encounter,
-                                      patient: activePatient,
-                                      canEdit: canEdit,
+                                  // TAB 1: TIMELINE TAB
+                                  //
+                                  // The only tab that scrolls itself. Its feed is
+                                  // built on demand, which a page-level scroll
+                                  // view would defeat by asking for every event's
+                                  // height at once.
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 16,
+                                      vertical: 8,
                                     ),
-                                    MciEncounterOrdersDispositionTab(
-                                      encounter: encounter,
-                                      patient: activePatient,
-                                      actions: actions,
-                                      plans: plans,
-                                      canEdit: canEdit,
-                                    ),
-                                  ]
-                                : [
-                                    // TAB 0: OVERVIEW TAB (TRUE CLINICAL DASHBOARD)
-                                    //
-                                    // Scrolls itself, like the timeline below and
-                                    // for a related reason: while it is being
-                                    // rearranged it floats a Done control over
-                                    // the viewport, and a control positioned
-                                    // inside a page-level scroll view anchors to
-                                    // the end of the content instead — reachable
-                                    // only by scrolling to the bottom, which is
-                                    // the opposite of the point.
-                                    EncounterOverviewTab(
-                                      patient: activePatient,
-                                      encounter: encounter,
-                                      canEdit: canEdit,
-                                      patientCtrl: patientCtrl,
-                                      authCtrl: authCtrl,
-                                      timelineEvents: timelineEvents,
-                                      onGoToTab: _goToTab,
-                                      actions: actions,
-                                      plans: plans,
-                                    ),
-
-                                    // TAB 1: TIMELINE TAB
-                                    //
-                                    // The only tab that scrolls itself. Its feed is
-                                    // built on demand, which a page-level scroll
-                                    // view would defeat by asking for every event's
-                                    // height at once.
-                                    Padding(
-                                      padding: const EdgeInsets.all(16),
-                                      child: Center(
-                                        child: ConstrainedBox(
-                                          constraints: const BoxConstraints(
-                                            maxWidth: 1400,
-                                          ),
-                                          child: EncounterTimelineTab(
-                                            patient: activePatient,
-                                            encounter: encounter,
-                                            events: timelineEvents,
-                                            canEdit: canEdit,
-                                            patientCtrl: patientCtrl,
-                                            authCtrl: authCtrl,
-                                            onGoToTab: _goToTab,
-                                          ),
+                                    child: Center(
+                                      child: ConstrainedBox(
+                                        constraints: const BoxConstraints(
+                                          maxWidth: 1400,
+                                        ),
+                                        child: EncounterTimelineTab(
+                                          patient: activePatient,
+                                          encounter: encounter,
+                                          events: timelineEvents,
+                                          canEdit: canEdit,
+                                          patientCtrl: patientCtrl,
+                                          authCtrl: authCtrl,
+                                          onGoToTab: _goToTab,
                                         ),
                                       ),
                                     ),
+                                  ),
 
-                                    // TAB 2: NOTES TAB (DEDICATED DOCUMENTATION WORKSPACE)
-                                    Padding(
-                                      padding: const EdgeInsets.all(16),
-                                      child: Center(
-                                        child: ConstrainedBox(
-                                          constraints: const BoxConstraints(
-                                            maxWidth: 1400,
-                                          ),
-                                          child: EncounterNotesTab(
-                                            patient: activePatient,
-                                            encounter: encounter,
-                                            canEdit: canEdit,
-                                            patientCtrl: patientCtrl,
-                                            authCtrl: authCtrl,
-                                          ),
+                                  // TAB 2: NOTES TAB (DEDICATED DOCUMENTATION WORKSPACE)
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 16,
+                                      vertical: 8,
+                                    ),
+                                    child: Center(
+                                      child: ConstrainedBox(
+                                        constraints: const BoxConstraints(
+                                          maxWidth: 1400,
+                                        ),
+                                        child: EncounterNotesTab(
+                                          patient: activePatient,
+                                          encounter: encounter,
+                                          canEdit: canEdit,
+                                          patientCtrl: patientCtrl,
+                                          authCtrl: authCtrl,
+                                          workspace: draftWorkspace,
                                         ),
                                       ),
                                     ),
+                                  ),
 
-                                    // TAB 2: CHARTS TAB
-                                    ChartsTabWidget(
-                                      patient: activePatient,
-                                      encounter: encounter,
-                                      canEdit: canEdit,
-                                      patientCtrl: patientCtrl,
-                                      modules: modules,
+                                  // TAB 2: CHARTS TAB
+                                  ChartsTabWidget(
+                                    patient: activePatient,
+                                    encounter: encounter,
+                                    canEdit: canEdit,
+                                    patientCtrl: patientCtrl,
+                                    modules: modules,
+                                  ),
+
+                                  // TAB 3: MEDICATIONS TAB
+                                  //
+                                  // No page scroll: the chart inside fills its box
+                                  // and scrolls itself, and a scroll view around
+                                  // that one would swallow every drag over it.
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 16,
+                                      vertical: 8,
                                     ),
-
-                                    // TAB 3: MEDICATIONS TAB
-                                    //
-                                    // No page scroll: the chart inside fills its box
-                                    // and scrolls itself, and a scroll view around
-                                    // that one would swallow every drag over it.
-                                    Padding(
-                                      padding: const EdgeInsets.all(16),
-                                      child: Center(
-                                        child: ConstrainedBox(
-                                          constraints: const BoxConstraints(
-                                            maxWidth: 1400,
-                                          ),
-                                          child: EncounterMedicationsTab(
-                                            patient: activePatient,
-                                            encounter: encounter,
-                                            canEdit: canEdit,
-                                          ),
+                                    child: Center(
+                                      child: ConstrainedBox(
+                                        constraints: const BoxConstraints(
+                                          maxWidth: 1400,
+                                        ),
+                                        child: EncounterMedicationsTab(
+                                          patient: activePatient,
+                                          encounter: encounter,
+                                          canEdit: canEdit,
                                         ),
                                       ),
                                     ),
+                                  ),
 
-                                    // TAB 4: DIAGNOSES TAB
-                                    SingleChildScrollView(
-                                      padding: const EdgeInsets.all(16),
-                                      child: Center(
-                                        child: ConstrainedBox(
-                                          constraints: const BoxConstraints(
-                                            maxWidth: 1400,
-                                          ),
-                                          child:
-                                              _buildEncounterDiagnosesSection(
-                                                context,
-                                                activePatient,
-                                                encounter,
-                                                canEdit,
-                                                patientCtrl,
-                                                authCtrl,
-                                              ),
+                                  // TAB 4: DIAGNOSES TAB
+                                  SingleChildScrollView(
+                                    padding: const EdgeInsets.all(16),
+                                    child: Center(
+                                      child: ConstrainedBox(
+                                        constraints: const BoxConstraints(
+                                          maxWidth: 1400,
                                         ),
-                                      ),
-                                    ),
-
-                                    // TAB 5: ORDERS & PLAN TAB
-                                    SingleChildScrollView(
-                                      padding: const EdgeInsets.all(16),
-                                      child: Center(
-                                        child: ConstrainedBox(
-                                          constraints: const BoxConstraints(
-                                            maxWidth: 1400,
-                                          ),
-                                          child:
-                                              _buildClinicalPlanActionCenterSection(
-                                                context,
-                                                activePatient,
-                                                encounter,
-                                                canEdit,
-                                                patientCtrl,
-                                              ),
-                                        ),
-                                      ),
-                                    ),
-
-                                    // TAB 6: DISPOSITION / REFERRAL TAB
-                                    if (hasDispositionAction)
-                                      SingleChildScrollView(
-                                        padding: const EdgeInsets.all(16),
-                                        child: Center(
-                                          child: ConstrainedBox(
-                                            constraints: const BoxConstraints(
-                                              maxWidth: 1400,
-                                            ),
-                                            child: EncounterDispositionTab(
-                                              activePatient: activePatient,
-                                              encounter: encounter,
-                                              canEdit: canEdit,
-                                              patientCtrl: patientCtrl,
-                                              authCtrl: authCtrl,
-                                              actions: actions,
-                                              plans: plans,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-
-                                    // MODULE TABS: one per attached module that
-                                    // brings a page of its own.
-                                    for (final m in modules)
-                                      if (m.definition.tab != null)
-                                        _buildModuleTab(
-                                          m,
+                                        child: _buildEncounterDiagnosesSection(
+                                          context,
                                           activePatient,
                                           encounter,
+                                          canEdit,
+                                          patientCtrl,
+                                          authCtrl,
                                         ),
-                                  ],
-                          ),
+                                      ),
+                                    ),
+                                  ),
+
+                                  // TAB 5: ORDERS & PLAN TAB
+                                  SingleChildScrollView(
+                                    padding: const EdgeInsets.all(16),
+                                    child: Center(
+                                      child: ConstrainedBox(
+                                        constraints: const BoxConstraints(
+                                          maxWidth: 1400,
+                                        ),
+                                        child:
+                                            _buildClinicalPlanActionCenterSection(
+                                              context,
+                                              activePatient,
+                                              encounter,
+                                              canEdit,
+                                              patientCtrl,
+                                            ),
+                                      ),
+                                    ),
+                                  ),
+
+                                  // TAB 6: DISPOSITION / REFERRAL TAB
+                                  if (hasDispositionAction)
+                                    SingleChildScrollView(
+                                      padding: const EdgeInsets.all(16),
+                                      child: Center(
+                                        child: ConstrainedBox(
+                                          constraints: const BoxConstraints(
+                                            maxWidth: 1400,
+                                          ),
+                                          child: EncounterDispositionTab(
+                                            activePatient: activePatient,
+                                            encounter: encounter,
+                                            canEdit: canEdit,
+                                            patientCtrl: patientCtrl,
+                                            authCtrl: authCtrl,
+                                            actions: actions,
+                                            plans: plans,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+
+                                  // MODULE TABS: one per attached module that
+                                  // brings a page of its own.
+                                  for (final m in modules)
+                                    if (m.definition.tab != null)
+                                      _buildModuleTab(
+                                        m,
+                                        activePatient,
+                                        encounter,
+                                      ),
+                                ],
+                        ),
+                        EncounterDraftPanel(
+                          workspace: draftWorkspace,
+                          // In MCI rapid mode there is no Notes tab to dock
+                          // into; a docked draft would be unreachable.
+                          canDock: _visibleTabs.contains(EncounterTab.notes),
+                          onDock: () => _goToTab(EncounterTab.notes),
                         ),
                       ],
                     ),
