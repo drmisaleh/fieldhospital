@@ -6,6 +6,8 @@ import 'package:icrc_fieldhospital/data/models/clinical_entry.dart';
 import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/data/services/device_settings.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/controllers/draft_persistence.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/controllers/encounter_draft_memory.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/encounter_draft_workspace.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/clinical_note_composer_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_session_controller.dart';
@@ -65,6 +67,7 @@ void main() {
 
   setUp(() {
     Get.reset();
+    DraftPersistence.instance = InMemoryDraftPersistence();
     db = _CountingDb();
     ws = EncounterDraftWorkspace(
       encounterId: 'e1',
@@ -530,6 +533,98 @@ void main() {
       final fresh = EncounterDraftWorkspace(encounterId: 'e2', db: db);
       addTearDown(fresh.onClose);
       expect(fresh.size.value, DraftPanelSize.normal);
+    });
+  });
+
+  group('10. the open note comes back', () {
+    late InMemoryDraftPersistence store;
+
+    setUp(() {
+      store = InMemoryDraftPersistence();
+      DraftPersistence.instance = store;
+    });
+
+    test(
+      'a saved note is remembered; a blank is not until it is saved',
+      () async {
+        await ws.open(draft());
+        expect(EncounterDraftMemory.load('e1'), isNull, reason: 'no id yet');
+        type('first words');
+        await ws.composer.value!.checkpointNow();
+        expect(EncounterDraftMemory.load('e1'), ws.note!.id);
+      },
+    );
+
+    test('closing, signing or discarding forgets it', () async {
+      await ws.open(draft(id: 'n1'));
+      expect(EncounterDraftMemory.load('e1'), 'n1');
+      await ws.close();
+      expect(EncounterDraftMemory.load('e1'), isNull);
+
+      await ws.open(draft(id: 'n2'));
+      ws.onSigned();
+      expect(EncounterDraftMemory.load('e1'), isNull);
+    });
+
+    test('the chart closing keeps it', () async {
+      await ws.open(draft(id: 'n1'));
+      ws.onClose();
+      expect(EncounterDraftMemory.load('e1'), 'n1');
+    });
+
+    test('a new workspace reopens it once the entries bring it', () async {
+      EncounterDraftMemory.save('e1', 'n1');
+      final fresh = EncounterDraftWorkspace(
+        encounterId: 'e1',
+        db: db,
+        checkpointDelay: Duration.zero,
+      )..onInit();
+      addTearDown(fresh.onClose);
+
+      await fresh.restoreFrom([draft(id: 'n7')]);
+      expect(fresh.hasDraft, isFalse, reason: 'not there yet; keep waiting');
+
+      await fresh.restoreFrom([
+        draft(id: 'n7'),
+        draft(id: 'n1'),
+      ], screenWidth: 1200);
+      expect(fresh.hasDraft, isTrue);
+      expect(fresh.note!.id, 'n1');
+      expect(fresh.dock.value, DraftDock.side, reason: 'the usual default');
+    });
+
+    test('a note signed meanwhile is forgotten, not reopened', () async {
+      EncounterDraftMemory.save('e1', 'n1');
+      final fresh = EncounterDraftWorkspace(encounterId: 'e1', db: db)
+        ..onInit();
+      addTearDown(fresh.onClose);
+      final signed = ClinicalEntry(
+        id: 'n1',
+        encounterId: 'e1',
+        patientId: 'p1',
+        type: ClinicalEntryType.genericNote,
+        authorId: 'u1',
+        authorName: 'Dr A',
+        authorRole: 'Resident',
+        status: ClinicalNoteStatus.signed,
+        signedBy: 'Dr A',
+        signedAt: DateTime(2026, 9, 26),
+        createdAt: DateTime(2026, 9, 25, 9),
+        genericNote: GenericNoteData(title: 'Note', content: 'x'),
+      );
+      await fresh.restoreFrom([signed]);
+      expect(fresh.hasDraft, isFalse);
+      expect(EncounterDraftMemory.load('e1'), isNull);
+    });
+
+    test('an open draft is never replaced by the memory', () async {
+      EncounterDraftMemory.save('e1', 'n1');
+      final fresh = EncounterDraftWorkspace(encounterId: 'e1', db: db)
+        ..onInit();
+      addTearDown(fresh.onClose);
+      await fresh.open(draft(id: 'n2'));
+      await fresh.restoreFrom([draft(id: 'n1')]);
+      expect(fresh.note!.id, 'n2');
     });
   });
 

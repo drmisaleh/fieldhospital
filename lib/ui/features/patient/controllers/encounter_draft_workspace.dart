@@ -8,6 +8,7 @@ import '../../../../data/services/database_service.dart';
 import '../../../../data/services/device_settings.dart';
 import '../widgets/composer_smart_link_source.dart';
 import 'clinical_note_composer_controller.dart';
+import 'encounter_draft_memory.dart';
 import 'patient_controller.dart';
 
 /// Where the draft composer is showing.
@@ -82,6 +83,15 @@ class EncounterDraftWorkspace extends GetxController {
       Rxn<ClinicalNoteComposerController>();
 
   ComposerSmartLinkSource? _links;
+
+  /// Follows the open note's id, which a blank draft gains on its first
+  /// checkpoint, so the memory is written as soon as there is something to
+  /// come back to.
+  Worker? _noteIdWorker;
+
+  /// The note this encounter was writing when the chart was last open,
+  /// waiting for the entries stream to deliver it. See [restoreFrom].
+  late String? _pendingRestoreNoteId = EncounterDraftMemory.load(encounterId);
 
   /// Bumped whenever the smart-link context has new data, so the widget that
   /// calls [smartLinks] rebuilds. `update()` only reaches `GetBuilder`.
@@ -251,6 +261,9 @@ class EncounterDraftWorkspace extends GetxController {
       size.value = DraftPanelSize.normal;
     }
     composer.value = ctrl;
+    _pendingRestoreNoteId = null;
+    _noteIdWorker = ever(ctrl.noteRx, (ClinicalEntry n) => _rememberDraft());
+    _rememberDraft();
     _commitDock();
     _commitSize();
   }
@@ -278,7 +291,46 @@ class EncounterDraftWorkspace extends GetxController {
   /// The note was signed from the composer: nothing left to write.
   void onSigned() => _teardown();
 
+  /// Reopen the note this encounter was writing, once [entries] holds it.
+  ///
+  /// Called with the encounter's entries as they arrive; a call that finds
+  /// nothing leaves the memory pending for the next, since the first
+  /// emission may be partial. A note that is no longer editable — signed in
+  /// the meantime, on another device — is forgotten rather than reopened.
+  /// Does nothing while a draft is already open.
+  Future<void> restoreFrom(
+    Iterable<ClinicalEntry> entries, {
+    double? screenWidth,
+  }) async {
+    final id = _pendingRestoreNoteId;
+    if (id == null || hasDraft) return;
+    ClinicalEntry? note;
+    for (final e in entries) {
+      if (e.id == id) {
+        note = e;
+        break;
+      }
+    }
+    if (note == null) return;
+    _pendingRestoreNoteId = null;
+    if (!note.status.isEditable) {
+      EncounterDraftMemory.clear(encounterId);
+      return;
+    }
+    await open(note, screenWidth: screenWidth);
+  }
+
+  void _rememberDraft() {
+    final id = composer.value?.note.id;
+    if (id == null || id.isEmpty) return;
+    EncounterDraftMemory.save(encounterId, id);
+  }
+
   void _teardown() {
+    _noteIdWorker?.dispose();
+    _noteIdWorker = null;
+    // Closed, signed or discarded on purpose: nothing to come back to.
+    EncounterDraftMemory.clear(encounterId);
     _links?.dispose();
     _links = null;
     composer.value?.onClose();
@@ -288,6 +340,10 @@ class EncounterDraftWorkspace extends GetxController {
 
   @override
   void onClose() {
+    // The chart is closing, not the note: the memory stays, so the next
+    // time this encounter is opened the note comes back.
+    _noteIdWorker?.dispose();
+    _noteIdWorker = null;
     // The patient's tab is closing. The tab used to call onClose() alone,
     // which cancels the checkpoint timer and drops up to twenty seconds of
     // typing; the server row is the only copy, so tell it first.

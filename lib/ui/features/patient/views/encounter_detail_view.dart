@@ -127,6 +127,10 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
   Worker? _encounterWorker;
   Worker? _patientWorker;
 
+  /// Feeds the encounter's entries to the draft workspace until the note it
+  /// was writing comes back. See EncounterDraftWorkspace.restoreFrom.
+  Worker? _draftRestoreWorker;
+
   /// The route's answer to which chart this is, resolved when dependencies
   /// change and reused by the workers, which have no context to re-read it.
   String? _targetEncounterId;
@@ -395,8 +399,24 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
       session.bindEncounterVitals(targetId);
       session.bindEncounterFluidRecords(targetId);
       // The draft workspace is created here, outside any Obx, so the build
-      // below only looks it up. It opens nothing until a note is started.
-      session.draftWorkspace(targetId);
+      // below only looks it up. It opens nothing until a note is started —
+      // or until the entries stream delivers the note this encounter was
+      // writing when the chart was last open, which it then reopens.
+      final workspace = session.draftWorkspace(targetId);
+      _draftRestoreWorker?.dispose();
+      final screenWidth = MediaQuery.sizeOf(context).width;
+      _draftRestoreWorker = ever(
+        session.selectedEncounterClinicalEntries,
+        (List<ClinicalEntry> entries) =>
+            workspace.restoreFrom(entries, screenWidth: screenWidth),
+      );
+      // The list may already hold it. After this frame: opening a draft
+      // rebuilds widgets outside this subtree, which a dependency change
+      // must not do directly.
+      final current = session.selectedEncounterClinicalEntries.toList();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) workspace.restoreFrom(current, screenWidth: screenWidth);
+      });
 
       final dashCtrl = Get.isRegistered<DashboardController>()
           ? Get.find<DashboardController>()
@@ -427,6 +447,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
   void dispose() {
     _encounterWorker?.dispose();
     _patientWorker?.dispose();
+    _draftRestoreWorker?.dispose();
     _tabController.dispose();
     super.dispose();
   }
