@@ -21,6 +21,7 @@ class DeviceSettings extends GetxService {
   static const _kDraftFrame = 'draft_panel.frame';
   static const _kDraftDock = 'draft_panel.dock';
   static const _kDraftLastShown = 'draft_panel.last_shown';
+  static const _kDraftSize = 'draft_panel.size';
 
   /// Width of the note composer's side column when none has been saved.
   static const double defaultDraftSideWidth = 460;
@@ -63,6 +64,10 @@ class DeviceSettings extends GetxService {
   final RxnString draftDock = RxnString();
   final RxnString draftLastShown = RxnString();
 
+  /// How much of the view the floating composer took — the `DraftPanelSize`
+  /// name: normal, maximized, or minimized to a pill.
+  final RxnString draftSize = RxnString();
+
   final RxBool loaded = false.obs;
 
   SharedPreferences? _prefs;
@@ -94,6 +99,7 @@ class DeviceSettings extends GetxService {
       draftFrame.value = decodeRect(prefs.getString(_kDraftFrame));
       draftDock.value = prefs.getString(_kDraftDock);
       draftLastShown.value = prefs.getString(_kDraftLastShown);
+      draftSize.value = prefs.getString(_kDraftSize);
     } catch (e) {
       // Storage unavailable (private browsing, a test without mock prefs):
       // run with defaults rather than fail to start.
@@ -147,6 +153,11 @@ class DeviceSettings extends GetxService {
     draftLastShown.value = lastShown;
     await _prefs?.setString(_kDraftDock, dock);
     await _prefs?.setString(_kDraftLastShown, lastShown);
+  }
+
+  Future<void> setDraftSize(String size) async {
+    draftSize.value = size;
+    await _prefs?.setString(_kDraftSize, size);
   }
 
   /// `left,top,width,height`. A value that does not parse as four finite

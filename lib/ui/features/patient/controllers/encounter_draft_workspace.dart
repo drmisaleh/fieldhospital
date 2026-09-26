@@ -88,7 +88,22 @@ class EncounterDraftWorkspace extends GetxController {
   final RxInt linksTick = 0.obs;
 
   final Rx<DraftDock> dock = DraftDock.docked.obs;
-  final Rx<DraftPanelSize> size = DraftPanelSize.normal.obs;
+
+  /// Seeded from how this device last left the panel. A remembered pill is
+  /// kept as the state, but [open] never starts a draft minimized.
+  late final Rx<DraftPanelSize> size = _rememberedSize().obs;
+
+  static DraftPanelSize _rememberedSize() {
+    if (!Get.isRegistered<DeviceSettings>()) return DraftPanelSize.normal;
+    final name = Get.find<DeviceSettings>().draftSize.value;
+    return DraftPanelSize.values.firstWhereOrNull((s) => s.name == name) ??
+        DraftPanelSize.normal;
+  }
+
+  void _commitSize() {
+    if (!Get.isRegistered<DeviceSettings>()) return;
+    unawaited(Get.find<DeviceSettings>().setDraftSize(size.value.name));
+  }
 
   /// Where a `normal` floating panel sits, in body coordinates. Null means
   /// the default anchor for the current breakpoint; set once it is dragged
@@ -215,6 +230,7 @@ class EncounterDraftWorkspace extends GetxController {
     }
     composer.value = ctrl;
     _commitDock();
+    _commitSize();
   }
 
   /// Stop writing. Checkpoints first unless [discard], which also deletes a
@@ -300,6 +316,7 @@ class EncounterDraftWorkspace extends GetxController {
     if (at != null) size.value = at;
     if (to == DraftDock.floating || to == DraftDock.side) _lastShown = to;
     _commitDock();
+    if (at != null) _commitSize();
   }
 
   /// Pull the side column's divider by [delta] (positive widens it), keeping

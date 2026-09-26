@@ -57,6 +57,15 @@ void main() {
     expect(second.draftLastShown.value, 'side');
   });
 
+  test('the panel size comes back after a restart', () async {
+    SharedPreferences.setMockInitialValues({});
+    final first = await DeviceSettings().load();
+    expect(first.draftSize.value, isNull);
+    await first.setDraftSize('maximized');
+    final second = await DeviceSettings().load();
+    expect(second.draftSize.value, 'maximized');
+  });
+
   test('a corrupt frame reads as none, not a crash', () async {
     SharedPreferences.setMockInitialValues({'draft_panel.frame': '1,2,x'});
     final settings = await DeviceSettings().load();

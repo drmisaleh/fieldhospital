@@ -459,6 +459,45 @@ void main() {
     });
   });
 
+  group('9. maximized or minimized is a device setting', () {
+    test('a maximized panel comes back maximized', () async {
+      await Get.put(DeviceSettings()).setDraftSize('maximized');
+      final fresh = EncounterDraftWorkspace(encounterId: 'e2', db: db);
+      addTearDown(fresh.onClose);
+      expect(fresh.size.value, DraftPanelSize.maximized);
+      await fresh.open(draft(id: 'n9'), at: DraftDock.floating);
+      expect(fresh.size.value, DraftPanelSize.maximized);
+    });
+
+    test('a remembered pill is not how a new draft opens', () async {
+      await Get.put(DeviceSettings()).setDraftSize('minimized');
+      final fresh = EncounterDraftWorkspace(encounterId: 'e2', db: db);
+      addTearDown(fresh.onClose);
+      expect(fresh.size.value, DraftPanelSize.minimized);
+      await fresh.open(draft(id: 'n9'), at: DraftDock.floating);
+      expect(fresh.size.value, DraftPanelSize.normal);
+    });
+
+    test('every size change is remembered', () async {
+      final settings = Get.put(DeviceSettings());
+      await ws.open(draft(id: 'n1'), at: DraftDock.floating);
+      expect(settings.draftSize.value, 'normal');
+      ws.maximize();
+      expect(settings.draftSize.value, 'maximized');
+      ws.minimize();
+      expect(settings.draftSize.value, 'minimized');
+      ws.restore();
+      expect(settings.draftSize.value, 'normal');
+    });
+
+    test('an unknown remembered size is normal', () async {
+      await Get.put(DeviceSettings()).setDraftSize('enormous');
+      final fresh = EncounterDraftWorkspace(encounterId: 'e2', db: db);
+      addTearDown(fresh.onClose);
+      expect(fresh.size.value, DraftPanelSize.normal);
+    });
+  });
+
   group('7. the floating frame is a device setting', () {
     test('a new workspace starts where the panel was last left', () {
       const remembered = Rect.fromLTWH(40, 30, 480, 500);
