@@ -351,26 +351,31 @@ class _DiagnosisFormDialogState extends State<DiagnosisFormDialog> {
                                     )
                                   ],
                                 ),
-                                child: ListView.separated(
-                                  shrinkWrap: true,
-                                  itemCount: _searchResults.length,
-                                  separatorBuilder: (_, __) => const Divider(height: 1),
-                                  itemBuilder: (context, index) {
-                                    final item = _searchResults[index];
-                                    return ListTile(
-                                      dense: true,
-                                      title: Text(
-                                        item.diagnosisName,
-                                        style: const TextStyle(fontWeight: FontWeight.bold),
-                                      ),
-                                      subtitle: Text(
-                                        'ICD-10: ${item.icd10Code} | SNOMED: ${item.snomedCode} | System: ${item.bodySystem}',
-                                        style: TextStyle(fontSize: 11, color: theme.colorScheme.onSurfaceVariant),
-                                      ),
-                                      trailing: const Icon(LucideIcons.chevronRight, size: 16),
-                                      onTap: () => _applyLibraryItem(item),
-                                    );
-                                  },
+                                // ListTile paints its ink on the nearest Material; without this
+                                // it would be hidden under the decorated container.
+                                child: Material(
+                                  type: MaterialType.transparency,
+                                  child: ListView.separated(
+                                    shrinkWrap: true,
+                                    itemCount: _searchResults.length,
+                                    separatorBuilder: (_, __) => const Divider(height: 1),
+                                    itemBuilder: (context, index) {
+                                      final item = _searchResults[index];
+                                      return ListTile(
+                                        dense: true,
+                                        title: Text(
+                                          item.diagnosisName,
+                                          style: const TextStyle(fontWeight: FontWeight.bold),
+                                        ),
+                                        subtitle: Text(
+                                          'ICD-10: ${item.icd10Code} | SNOMED: ${item.snomedCode} | System: ${item.bodySystem}',
+                                          style: TextStyle(fontSize: 11, color: theme.colorScheme.onSurfaceVariant),
+                                        ),
+                                        trailing: const Icon(LucideIcons.chevronRight, size: 16),
+                                        onTap: () => _applyLibraryItem(item),
+                                      );
+                                    },
+                                  ),
                                 ),
                               ),
                             ],

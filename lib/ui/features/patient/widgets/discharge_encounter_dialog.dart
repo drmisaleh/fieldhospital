@@ -456,100 +456,105 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: theme.dividerColor),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: AppTabBar<bool>(
-                  selectedValue: _isImmediate,
-                  items: const [
-                    AppTabItem<bool>(
-                      value: true,
-                      label: 'Admit Immediately',
-                      icon: LucideIcons.bedSingle,
-                    ),
-                    AppTabItem<bool>(
-                      value: false,
-                      label: 'Schedule for Later Date',
-                      icon: LucideIcons.calendarDays,
-                    ),
-                  ],
-                  onSelected: (val) => setState(() => _isImmediate = val),
+      // ListTile paints its ink on the nearest Material; without this
+      // it would be hidden under the decorated container.
+      child: Material(
+        type: MaterialType.transparency,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: AppTabBar<bool>(
+                    selectedValue: _isImmediate,
+                    items: const [
+                      AppTabItem<bool>(
+                        value: true,
+                        label: 'Admit Immediately',
+                        icon: LucideIcons.bedSingle,
+                      ),
+                      AppTabItem<bool>(
+                        value: false,
+                        label: 'Schedule for Later Date',
+                        icon: LucideIcons.calendarDays,
+                      ),
+                    ],
+                    onSelected: (val) => setState(() => _isImmediate = val),
+                  ),
                 ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            CheckboxListTile(
+              title: const Text('Daycare / Elective Ambulatory Admission', style: TextStyle(fontSize: 13)),
+              value: _isDaycare,
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+              onChanged: (val) => setState(() => _isDaycare = val ?? false),
+            ),
+            if (!_isImmediate) ...[
+              const SizedBox(height: 8),
+              ListTile(
+                dense: true,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 10),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  side: BorderSide(color: theme.dividerColor),
+                ),
+                leading: const Icon(LucideIcons.calendar, size: 18),
+                title: const Text('Scheduled Admission Date & Time', style: TextStyle(fontSize: 12)),
+                subtitle: Text(
+                  DateFormat('EEE, MMM d, yyyy - HH:mm').format(_scheduledAdmissionDate),
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                ),
+                trailing: const Icon(LucideIcons.chevronRight, size: 16),
+                onTap: () async {
+                  final picked = await showBoardDateTimePicker(
+                    context: context,
+                    pickerType: DateTimePickerType.datetime,
+                    initialDate: _scheduledAdmissionDate,
+                  );
+                  if (picked != null) setState(() => _scheduledAdmissionDate = picked);
+                },
               ),
             ],
-          ),
-          const SizedBox(height: 12),
-          CheckboxListTile(
-            title: const Text('Daycare / Elective Ambulatory Admission', style: TextStyle(fontSize: 13)),
-            value: _isDaycare,
-            dense: true,
-            contentPadding: EdgeInsets.zero,
-            controlAffinity: ListTileControlAffinity.leading,
-            onChanged: (val) => setState(() => _isDaycare = val ?? false),
-          ),
-          if (!_isImmediate) ...[
-            const SizedBox(height: 8),
-            ListTile(
-              dense: true,
-              contentPadding: const EdgeInsets.symmetric(horizontal: 10),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-                side: BorderSide(color: theme.dividerColor),
-              ),
-              leading: const Icon(LucideIcons.calendar, size: 18),
-              title: const Text('Scheduled Admission Date & Time', style: TextStyle(fontSize: 12)),
-              subtitle: Text(
-                DateFormat('EEE, MMM d, yyyy - HH:mm').format(_scheduledAdmissionDate),
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-              ),
-              trailing: const Icon(LucideIcons.chevronRight, size: 16),
-              onTap: () async {
-                final picked = await showBoardDateTimePicker(
-                  context: context,
-                  pickerType: DateTimePickerType.datetime,
-                  initialDate: _scheduledAdmissionDate,
-                );
-                if (picked != null) setState(() => _scheduledAdmissionDate = picked);
-              },
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  flex: 2,
+                  child: DropdownButtonFormField<String>(
+                    initialValue: _wardOptions(patCtrl).any((o) => o.ward.id == _selectedWardId)
+                        ? _selectedWardId
+                        : null,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Target Ward *',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    items: _wardItems(_wardOptions(patCtrl)),
+                    onChanged: (val) => setState(() => _selectedWardId = val),
+                    validator: (v) => v == null ? 'Please select a ward' : null,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: TextFormField(
+                    controller: _bedCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Bed Number',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ],
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                flex: 2,
-                child: DropdownButtonFormField<String>(
-                  initialValue: _wardOptions(patCtrl).any((o) => o.ward.id == _selectedWardId)
-                      ? _selectedWardId
-                      : null,
-                  isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Target Ward *',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                  items: _wardItems(_wardOptions(patCtrl)),
-                  onChanged: (val) => setState(() => _selectedWardId = val),
-                  validator: (v) => v == null ? 'Please select a ward' : null,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: TextFormField(
-                  controller: _bedCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Bed Number',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
+        ),
       ),
     );
   }

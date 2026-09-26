@@ -999,36 +999,41 @@ class _FullHxExStructuredBodyState extends State<FullHxExStructuredBody> {
                       : const Color(0xFFCBD5E1),
                 ),
               ),
-              child: ListView.separated(
-                shrinkWrap: true,
-                itemCount: _diagSearchResults.length,
-                separatorBuilder: (_, _) => const Divider(height: 1),
-                itemBuilder: (context, i) {
-                  final item = _diagSearchResults[i];
-                  return ListTile(
-                    dense: true,
-                    title: Text(
-                      item.diagnosisName,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w600,
-                        fontSize: 13,
+              // ListTile paints its ink on the nearest Material; without this
+              // it would be hidden under the decorated container.
+              child: Material(
+                type: MaterialType.transparency,
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: _diagSearchResults.length,
+                  separatorBuilder: (_, _) => const Divider(height: 1),
+                  itemBuilder: (context, i) {
+                    final item = _diagSearchResults[i];
+                    return ListTile(
+                      dense: true,
+                      title: Text(
+                        item.diagnosisName,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 13,
+                        ),
                       ),
-                    ),
-                    subtitle: Text(
-                      '${item.icd10Code} · ${item.bodySystem}',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: isDark ? Colors.grey[400] : Colors.grey[600],
+                      subtitle: Text(
+                        '${item.icd10Code} · ${item.bodySystem}',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: isDark ? Colors.grey[400] : Colors.grey[600],
+                        ),
                       ),
-                    ),
-                    trailing: const Icon(
-                      LucideIcons.plusCircle,
-                      size: 16,
-                      color: Color(0xFF8B5CF6),
-                    ),
-                    onTap: () => _addFromLibrary(item),
-                  );
-                },
+                      trailing: const Icon(
+                        LucideIcons.plusCircle,
+                        size: 16,
+                        color: Color(0xFF8B5CF6),
+                      ),
+                      onTap: () => _addFromLibrary(item),
+                    );
+                  },
+                ),
               ),
             ),
           ],

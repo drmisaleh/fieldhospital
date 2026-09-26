@@ -317,37 +317,42 @@ class _ClinicalCopyForwardDialogState extends State<ClinicalCopyForwardDialog> {
                                         : Colors.transparent,
                                   ),
                                 ),
-                                child: ListTile(
-                                  dense: true,
-                                  leading: Icon(
-                                    note.type.icon,
-                                    size: 18,
-                                    color: note.type.color,
-                                  ),
-                                  title: Text(
-                                    note.entryTitle,
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: isSelected
-                                          ? FontWeight.bold
-                                          : FontWeight.w600,
-                                      color: isDark
-                                          ? Colors.white
-                                          : const Color(0xFF0F172A),
+                                // ListTile paints its ink on the nearest Material; without this
+                                // it would be hidden under the decorated container.
+                                child: Material(
+                                  type: MaterialType.transparency,
+                                  child: ListTile(
+                                    dense: true,
+                                    leading: Icon(
+                                      note.type.icon,
+                                      size: 18,
+                                      color: note.type.color,
                                     ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  subtitle: Text(
-                                    '$dateStr\nBy: ${note.authorName}',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      color: isDark
-                                          ? Colors.grey[400]
-                                          : const Color(0xFF64748B),
+                                    title: Text(
+                                      note.entryTitle,
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: isSelected
+                                            ? FontWeight.bold
+                                            : FontWeight.w600,
+                                        color: isDark
+                                            ? Colors.white
+                                            : const Color(0xFF0F172A),
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
                                     ),
+                                    subtitle: Text(
+                                      '$dateStr\nBy: ${note.authorName}',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: isDark
+                                            ? Colors.grey[400]
+                                            : const Color(0xFF64748B),
+                                      ),
+                                    ),
+                                    onTap: () => _onSelectSource(note),
                                   ),
-                                  onTap: () => _onSelectSource(note),
                                 ),
                               );
                             },
