@@ -46,6 +46,17 @@ void main() {
     expect(third.draftFrame.value, isNull);
   });
 
+  test('where the composer was left comes back after a restart', () async {
+    SharedPreferences.setMockInitialValues({});
+    final first = await DeviceSettings().load();
+    expect(first.draftDock.value, isNull);
+    await first.setDraftDock(dock: 'hidden', lastShown: 'side');
+
+    final second = await DeviceSettings().load();
+    expect(second.draftDock.value, 'hidden');
+    expect(second.draftLastShown.value, 'side');
+  });
+
   test('a corrupt frame reads as none, not a crash', () async {
     SharedPreferences.setMockInitialValues({'draft_panel.frame': '1,2,x'});
     final settings = await DeviceSettings().load();

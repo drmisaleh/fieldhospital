@@ -408,6 +408,57 @@ void main() {
     });
   });
 
+  group('8. where it was left is a device setting', () {
+    test('a draft opens where the last one was put', () async {
+      final settings = Get.put(DeviceSettings());
+      await settings.setDraftDock(dock: 'side', lastShown: 'side');
+      final fresh = EncounterDraftWorkspace(encounterId: 'e2', db: db);
+      addTearDown(fresh.onClose);
+      expect(fresh.defaultDock, DraftDock.side);
+      await fresh.open(draft(id: 'n9'));
+      expect(fresh.dock.value, DraftDock.side);
+    });
+
+    test('nothing remembered means the Notes tab, as before', () async {
+      Get.put(DeviceSettings());
+      await ws.open(draft(id: 'n1'));
+      expect(ws.dock.value, DraftDock.docked);
+    });
+
+    test('a remembered hidden opens where it was last visible', () async {
+      await Get.put(
+        DeviceSettings(),
+      ).setDraftDock(dock: 'hidden', lastShown: 'floating');
+      final fresh = EncounterDraftWorkspace(encounterId: 'e2', db: db);
+      addTearDown(fresh.onClose);
+      await fresh.open(draft(id: 'n9'));
+      expect(fresh.dock.value, DraftDock.floating);
+    });
+
+    test('every move is remembered, with where it was last visible', () async {
+      final settings = Get.put(DeviceSettings());
+      await ws.open(draft(id: 'n1'));
+      expect(settings.draftDock.value, 'docked');
+      ws.pinSide();
+      expect(settings.draftDock.value, 'side');
+      ws.hide();
+      expect(settings.draftDock.value, 'hidden');
+      expect(settings.draftLastShown.value, 'side');
+      ws.undock();
+      expect(settings.draftDock.value, 'floating');
+      expect(settings.draftLastShown.value, 'floating');
+    });
+
+    test('an unknown remembered name falls back to the Notes tab', () async {
+      await Get.put(
+        DeviceSettings(),
+      ).setDraftDock(dock: 'sideways', lastShown: 'nowhere');
+      final fresh = EncounterDraftWorkspace(encounterId: 'e2', db: db);
+      addTearDown(fresh.onClose);
+      expect(fresh.defaultDock, DraftDock.docked);
+    });
+  });
+
   group('7. the floating frame is a device setting', () {
     test('a new workspace starts where the panel was last left', () {
       const remembered = Rect.fromLTWH(40, 30, 480, 500);

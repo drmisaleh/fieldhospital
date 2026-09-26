@@ -114,8 +114,43 @@ class EncounterDraftWorkspace extends GetxController {
       : DeviceSettings.defaultDraftSideWidth;
 
   /// Where the draft was last on screen — floating or beside the chart — so
-  /// hiding and showing it goes back to the same place.
-  DraftDock _lastShown = DraftDock.floating;
+  /// hiding and showing it goes back to the same place. Seeded from this
+  /// device's last choice, like the dock itself.
+  late DraftDock _lastShown = _rememberedLastShown();
+
+  static DraftDock? _rememberedDock() {
+    if (!Get.isRegistered<DeviceSettings>()) return null;
+    final name = Get.find<DeviceSettings>().draftDock.value;
+    return DraftDock.values.firstWhereOrNull((d) => d.name == name);
+  }
+
+  static DraftDock _rememberedLastShown() {
+    if (!Get.isRegistered<DeviceSettings>()) return DraftDock.floating;
+    final name = Get.find<DeviceSettings>().draftLastShown.value;
+    final found = DraftDock.values.firstWhereOrNull((d) => d.name == name);
+    return found == DraftDock.side ? DraftDock.side : DraftDock.floating;
+  }
+
+  /// Where a draft opens when the caller does not say: wherever the
+  /// clinician last put one on this device. A remembered "hidden" is not
+  /// used here — a note just started must be somewhere on screen — so it
+  /// opens where it was last visible instead.
+  DraftDock get defaultDock {
+    final remembered = _rememberedDock();
+    if (remembered == null) return DraftDock.docked;
+    if (remembered == DraftDock.hidden) return _lastShown;
+    return remembered;
+  }
+
+  void _commitDock() {
+    if (!Get.isRegistered<DeviceSettings>()) return;
+    unawaited(
+      Get.find<DeviceSettings>().setDraftDock(
+        dock: dock.value.name,
+        lastShown: _lastShown.name,
+      ),
+    );
+  }
 
   /// The smallest panel the composer fits in whole: its action row needs
   /// about 380 px, its header, one line of text and the actions about 300.
@@ -144,15 +179,15 @@ class EncounterDraftWorkspace extends GetxController {
   /// different draft replaces the current one, but only after its checkpoint
   /// has landed: fired un-awaited, a blank draft's first insert raced its
   /// replacement and could be lost.
-  Future<void> open(
-    ClinicalEntry draft, {
-    DraftDock at = DraftDock.docked,
-  }) async {
+  Future<void> open(ClinicalEntry draft, {DraftDock? at}) async {
+    at ??= defaultDock;
     final current = composer.value;
     if (current != null && current.note.id == draft.id) {
       if (dock.value != at) {
         await _checkpoint();
         dock.value = at;
+        if (at == DraftDock.floating || at == DraftDock.side) _lastShown = at;
+        _commitDock();
       }
       return;
     }
@@ -179,6 +214,7 @@ class EncounterDraftWorkspace extends GetxController {
       size.value = DraftPanelSize.normal;
     }
     composer.value = ctrl;
+    _commitDock();
   }
 
   /// Stop writing. Checkpoints first unless [discard], which also deletes a
@@ -263,6 +299,7 @@ class EncounterDraftWorkspace extends GetxController {
     dock.value = to;
     if (at != null) size.value = at;
     if (to == DraftDock.floating || to == DraftDock.side) _lastShown = to;
+    _commitDock();
   }
 
   /// Pull the side column's divider by [delta] (positive widens it), keeping

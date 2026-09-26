@@ -19,6 +19,8 @@ class DeviceSettings extends GetxService {
   static const _kFrontCamera = 'shared_device.front_camera';
   static const _kDraftSideWidth = 'draft_panel.side_width';
   static const _kDraftFrame = 'draft_panel.frame';
+  static const _kDraftDock = 'draft_panel.dock';
+  static const _kDraftLastShown = 'draft_panel.last_shown';
 
   /// Width of the note composer's side column when none has been saved.
   static const double defaultDraftSideWidth = 460;
@@ -54,6 +56,13 @@ class DeviceSettings extends GetxService {
   /// resized. Fitted to the screen on use, so a smaller window is fine.
   final Rxn<Rect> draftFrame = Rxn<Rect>();
 
+  /// Where the note composer was last put — the `DraftDock` name: docked in
+  /// the Notes tab, floating, beside the chart, or hidden — and where it was
+  /// last visible, floating or beside the chart. Null until a choice is
+  /// made. Kept as names so this service need not know the UI's enum.
+  final RxnString draftDock = RxnString();
+  final RxnString draftLastShown = RxnString();
+
   final RxBool loaded = false.obs;
 
   SharedPreferences? _prefs;
@@ -83,6 +92,8 @@ class DeviceSettings extends GetxService {
       draftSideWidth.value =
           prefs.getDouble(_kDraftSideWidth) ?? defaultDraftSideWidth;
       draftFrame.value = decodeRect(prefs.getString(_kDraftFrame));
+      draftDock.value = prefs.getString(_kDraftDock);
+      draftLastShown.value = prefs.getString(_kDraftLastShown);
     } catch (e) {
       // Storage unavailable (private browsing, a test without mock prefs):
       // run with defaults rather than fail to start.
@@ -126,6 +137,16 @@ class DeviceSettings extends GetxService {
     } else {
       await _prefs?.setString(_kDraftFrame, encodeRect(value));
     }
+  }
+
+  Future<void> setDraftDock({
+    required String dock,
+    required String lastShown,
+  }) async {
+    draftDock.value = dock;
+    draftLastShown.value = lastShown;
+    await _prefs?.setString(_kDraftDock, dock);
+    await _prefs?.setString(_kDraftLastShown, lastShown);
   }
 
   /// `left,top,width,height`. A value that does not parse as four finite
