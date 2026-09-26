@@ -17,6 +17,10 @@ enum DraftDock {
   /// Over the encounter view, above whichever tab is open.
   floating,
 
+  /// A column down the right of the screen, beside the encounter view,
+  /// which gives up that width. Resizable at the divider.
+  side,
+
   /// Nowhere on screen. The draft is still open; a chip in the tab strip
   /// brings it back.
   hidden,
@@ -94,6 +98,14 @@ class EncounterDraftWorkspace extends GetxController {
   /// Whether the floating panel holds keyboard focus. Written by the panel.
   final RxBool focused = false.obs;
 
+  /// Width of the side column when docked beside the chart. Kept here so it
+  /// survives the view being rebuilt, like [frame].
+  final RxDouble sideWidth = 460.0.obs;
+
+  /// Where the draft was last on screen — floating or beside the chart — so
+  /// hiding and showing it goes back to the same place.
+  DraftDock _lastShown = DraftDock.floating;
+
   /// The smallest panel the composer fits in whole: its action row needs
   /// about 380 px, its header, one line of text and the actions about 300.
   /// Below that a resize would squeeze it into overflow rather than shrink it.
@@ -105,6 +117,7 @@ class EncounterDraftWorkspace extends GetxController {
   bool get hasDraft => composer.value != null;
   bool get hasUnsavedWork => composer.value?.hasUnsavedWork ?? false;
   bool get isFloating => hasDraft && dock.value == DraftDock.floating;
+  bool get isSide => hasDraft && dock.value == DraftDock.side;
 
   /// The live patient context for `@VITALS@` and friends. Read [linksTick]
   /// in the same `Obx` so the result is rebuilt when results arrive.
@@ -150,6 +163,7 @@ class EncounterDraftWorkspace extends GetxController {
       onChanged: () => linksTick.value++,
     );
     dock.value = at;
+    if (at == DraftDock.floating || at == DraftDock.side) _lastShown = at;
     if (size.value == DraftPanelSize.minimized) {
       size.value = DraftPanelSize.normal;
     }
@@ -206,14 +220,18 @@ class EncounterDraftWorkspace extends GetxController {
 
   void undock() => _moveTo(DraftDock.floating, DraftPanelSize.normal);
 
+  /// Beside the chart, in a column of [sideWidth].
+  void pinSide() => _moveTo(DraftDock.side, DraftPanelSize.normal);
+
   void dockBack() => _moveTo(DraftDock.docked);
 
   void hide() => _moveTo(DraftDock.hidden);
 
-  /// Back on screen at the size it had. A hidden pill comes back as a panel:
-  /// hiding was already the smaller gesture.
+  /// Back on screen where it was — floating or beside the chart — at the
+  /// size it had. A hidden pill comes back as a panel: hiding was already
+  /// the smaller gesture.
   void show() => _moveTo(
-    DraftDock.floating,
+    _lastShown,
     size.value == DraftPanelSize.minimized ? DraftPanelSize.normal : null,
   );
 
@@ -233,6 +251,15 @@ class EncounterDraftWorkspace extends GetxController {
     unawaited(_checkpoint());
     dock.value = to;
     if (at != null) size.value = at;
+    if (to == DraftDock.floating || to == DraftDock.side) _lastShown = to;
+  }
+
+  /// Pull the side column's divider by [delta] (positive widens it), keeping
+  /// the column between the composer's minimum and [maxWidth].
+  void resizeSide(double delta, double maxWidth) {
+    if (!hasDraft) return;
+    final upper = maxWidth < minPanelWidth ? minPanelWidth : maxWidth;
+    sideWidth.value = (sideWidth.value + delta).clamp(minPanelWidth, upper);
   }
 
   Future<void> _checkpoint() async {

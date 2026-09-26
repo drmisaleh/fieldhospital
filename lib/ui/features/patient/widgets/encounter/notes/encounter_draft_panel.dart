@@ -89,6 +89,173 @@ Future<void> confirmCloseDraft(
   }
 }
 
+/// Wraps the encounter view and puts the draft composer where the workspace
+/// says: floating over the whole view, app bar and all, or in a column
+/// beside it that the view gives up width for.
+///
+/// The view is always at `Row > Expanded > Stack`, whatever the dock, so
+/// changing dock never remounts the chart.
+class EncounterDraftHost extends StatelessWidget {
+  final EncounterDraftWorkspace workspace;
+  final bool canDock;
+  final VoidCallback? onDock;
+  final Widget child;
+
+  const EncounterDraftHost({
+    super.key,
+    required this.workspace,
+    required this.child,
+    this.canDock = true,
+    this.onDock,
+  });
+
+  /// The chart keeps at least this much beside a side column; narrower than
+  /// that and the column shows as a floating panel instead.
+  static const double minChartWidth = 400;
+
+  static double _maxSideWidth(double total) =>
+      total - minChartWidth - _SideDivider.width;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final total = constraints.maxWidth;
+        final sideFits =
+            _maxSideWidth(total) >= EncounterDraftWorkspace.minPanelWidth;
+        return Obx(() {
+          final ws = workspace;
+          final showSide = ws.isSide && sideFits;
+          final maxSide = _maxSideWidth(total);
+          final sideWidth = showSide
+              ? ws.sideWidth.value.clamp(
+                  EncounterDraftWorkspace.minPanelWidth,
+                  maxSide,
+                )
+              : 0.0;
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    child,
+                    EncounterDraftPanel(
+                      workspace: ws,
+                      canDock: canDock,
+                      onDock: onDock,
+                      canPinSide: sideFits,
+                      // A side column that does not fit shows as a panel.
+                      showWhenSide: !sideFits,
+                    ),
+                  ],
+                ),
+              ),
+              if (showSide) ...[
+                _SideDivider(workspace: ws, maxWidth: maxSide),
+                SizedBox(
+                  width: sideWidth,
+                  child: _SidePanel(
+                    workspace: ws,
+                    canDock: canDock,
+                    onDock: onDock,
+                  ),
+                ),
+              ],
+            ],
+          );
+        });
+      },
+    );
+  }
+}
+
+/// The grab bar between the chart and the side column.
+class _SideDivider extends StatelessWidget {
+  final EncounterDraftWorkspace workspace;
+  final double maxWidth;
+
+  const _SideDivider({required this.workspace, required this.maxWidth});
+
+  static const double width = 8;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return MouseRegion(
+      cursor: SystemMouseCursors.resizeLeftRight,
+      child: GestureDetector(
+        key: const Key('draft-side-divider'),
+        behavior: HitTestBehavior.opaque,
+        dragStartBehavior: DragStartBehavior.down,
+        // The column is on the right: dragging left widens it.
+        onHorizontalDragUpdate: (d) =>
+            workspace.resizeSide(-d.delta.dx, maxWidth),
+        child: Container(
+          width: width,
+          color: isDark ? const Color(0xFF1E293B) : const Color(0xFFE2E8F0),
+          alignment: Alignment.center,
+          child: Icon(
+            LucideIcons.gripVertical,
+            size: 12,
+            color: isDark ? const Color(0xFF64748B) : const Color(0xFF94A3B8),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The composer as a column beside the chart.
+class _SidePanel extends StatelessWidget {
+  final EncounterDraftWorkspace workspace;
+  final bool canDock;
+  final VoidCallback? onDock;
+
+  const _SidePanel({
+    required this.workspace,
+    required this.canDock,
+    required this.onDock,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final composer = workspace.composer.value;
+    if (composer == null) return const SizedBox.shrink();
+    // Outside the chart's Scaffold, so the keyboard is this widget's to
+    // avoid.
+    final inset = MediaQuery.viewInsetsOf(context).bottom;
+    return Material(
+      key: const Key('draft-side-panel'),
+      color: isDark ? const Color(0xFF0F172A) : Colors.white,
+      child: Padding(
+        padding: EdgeInsets.only(bottom: inset),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _DraftPanelHeader(
+              workspace: workspace,
+              composer: composer,
+              bounds: Size.zero,
+              movable: false,
+              maximized: false,
+              showSizeControls: false,
+              onPinSide: null,
+              onFloat: workspace.undock,
+              canDock: canDock,
+              onDock: onDock,
+              isDark: isDark,
+            ),
+            Expanded(child: Obx(() => buildDraftComposer(workspace))),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// The draft composer floating over the encounter view.
 ///
 /// A child of the `Stack` around the chart's tab view. It draws nothing
@@ -114,11 +281,21 @@ class EncounterDraftPanel extends StatefulWidget {
   /// tab.
   final VoidCallback? onDock;
 
+  /// Whether a "pin beside the chart" button is offered: only when the
+  /// screen has room for a column and the chart.
+  final bool canPinSide;
+
+  /// Show the panel when the workspace is docked to the side as well as when
+  /// floating. The host sets this when the screen has no room for a column.
+  final bool showWhenSide;
+
   const EncounterDraftPanel({
     super.key,
     required this.workspace,
     this.canDock = true,
     this.onDock,
+    this.canPinSide = false,
+    this.showWhenSide = false,
   });
 
   static const double wideBreakpoint = 768;
@@ -144,9 +321,11 @@ class _EncounterDraftPanelState extends State<EncounterDraftPanel> {
     final ws = widget.workspace;
     return Obx(() {
       final composer = ws.composer.value;
-      if (composer == null || ws.dock.value != DraftDock.floating) {
-        return const SizedBox.shrink();
-      }
+      final dock = ws.dock.value;
+      final shown =
+          dock == DraftDock.floating ||
+          (dock == DraftDock.side && widget.showWhenSide);
+      if (composer == null || !shown) return const SizedBox.shrink();
       // Read every Rx here, inside the Obx. The LayoutBuilder below runs
       // during layout, outside the reactive capture.
       final size = ws.size.value;
@@ -156,7 +335,13 @@ class _EncounterDraftPanelState extends State<EncounterDraftPanel> {
       return Positioned.fill(
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final bounds = constraints.biggest;
+            // The panel sits outside the chart's Scaffold now, so the
+            // keyboard is not already taken out of its constraints.
+            final inset = MediaQuery.viewInsetsOf(context).bottom;
+            final bounds = Size(
+              constraints.maxWidth,
+              (constraints.maxHeight - inset).clamp(0.0, double.infinity),
+            );
             final wide = bounds.width >= EncounterDraftPanel.wideBreakpoint;
             final short = bounds.height < EncounterDraftPanel.shortBodyHeight;
 
@@ -201,6 +386,7 @@ class _EncounterDraftPanelState extends State<EncounterDraftPanel> {
                     movable: !fullBody && wide,
                     resizable: !fullBody,
                     resizeAllEdges: wide,
+                    canPinSide: widget.canPinSide,
                     canDock: widget.canDock,
                     onDock: widget.onDock,
                   ),
@@ -228,6 +414,7 @@ class _DraftPanelBody extends StatelessWidget {
   /// Wide layouts resize from every edge; a full-width sheet only from the
   /// top.
   final bool resizeAllEdges;
+  final bool canPinSide;
   final bool canDock;
   final VoidCallback? onDock;
 
@@ -243,6 +430,7 @@ class _DraftPanelBody extends StatelessWidget {
     required this.movable,
     required this.resizable,
     required this.resizeAllEdges,
+    required this.canPinSide,
     required this.canDock,
     required this.onDock,
   });
@@ -292,6 +480,8 @@ class _DraftPanelBody extends StatelessWidget {
                     movable: movable,
                     maximized: maximized,
                     showSizeControls: showSizeControls,
+                    onPinSide: canPinSide ? workspace.pinSide : null,
+                    onFloat: null,
                     canDock: canDock,
                     onDock: onDock,
                     isDark: isDark,
@@ -428,6 +618,12 @@ class _DraftPanelHeader extends StatelessWidget {
   final bool movable;
   final bool maximized;
   final bool showSizeControls;
+
+  /// Offered on a floating panel: move it beside the chart.
+  final VoidCallback? onPinSide;
+
+  /// Offered on the side column: pop it out as a floating panel.
+  final VoidCallback? onFloat;
   final bool canDock;
   final VoidCallback? onDock;
   final bool isDark;
@@ -439,6 +635,8 @@ class _DraftPanelHeader extends StatelessWidget {
     required this.movable,
     required this.maximized,
     required this.showSizeControls,
+    required this.onPinSide,
+    required this.onFloat,
     required this.canDock,
     required this.onDock,
     required this.isDark,
@@ -452,16 +650,20 @@ class _DraftPanelHeader extends StatelessWidget {
       String id,
       IconData icon,
       String tooltip,
-      VoidCallback onPressed,
-    ) {
+      VoidCallback onPressed, {
+      bool isDanger = false,
+    }) {
       return IconButton(
         key: Key('draft-panel-$id'),
         tooltip: tooltip,
         visualDensity: VisualDensity.compact,
-        constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+        constraints: const BoxConstraints.tightFor(width: 28, height: 28),
         padding: EdgeInsets.zero,
-        iconSize: 15,
-        color: fg,
+        iconSize: 14,
+        color: isDanger ? const Color(0xFFEF4444) : fg,
+        hoverColor: isDanger
+            ? const Color(0xFFEF4444).withValues(alpha: 0.12)
+            : null,
         onPressed: onPressed,
         icon: Icon(icon),
       );
@@ -478,9 +680,9 @@ class _DraftPanelHeader extends StatelessWidget {
         cursor: movable ? SystemMouseCursors.move : MouseCursor.defer,
         child: Container(
           height: 40,
-          padding: const EdgeInsets.only(left: 12, right: 4),
+          padding: const EdgeInsets.only(left: 12, right: 6),
           decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
+            color: isDark ? const Color(0xFF1E293B) : const Color(0xFFF8FAFC),
             border: Border(
               bottom: BorderSide(
                 color: isDark
@@ -503,10 +705,43 @@ class _DraftPanelHeader extends StatelessWidget {
                       : null,
                   child: Row(
                     children: [
-                      const Icon(
-                        LucideIcons.filePenLine,
-                        size: 14,
-                        color: Color(0xFF0D9488),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(
+                            0xFF0D9488,
+                          ).withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(4),
+                          border: Border.all(
+                            color: const Color(
+                              0xFF0D9488,
+                            ).withValues(alpha: 0.3),
+                            width: 0.5,
+                          ),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              LucideIcons.filePenLine,
+                              size: 11,
+                              color: Color(0xFF0D9488),
+                            ),
+                            SizedBox(width: 4),
+                            Text(
+                              'NOTE',
+                              style: TextStyle(
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.6,
+                                color: Color(0xFF0D9488),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                       const SizedBox(width: 8),
                       Flexible(
@@ -530,6 +765,14 @@ class _DraftPanelHeader extends StatelessWidget {
                   ),
                 ),
               ),
+              Container(
+                width: 1,
+                height: 16,
+                margin: const EdgeInsets.symmetric(horizontal: 4),
+                color: isDark
+                    ? const Color(0xFF334155)
+                    : const Color(0xFFE2E8F0),
+              ),
               if (showSizeControls) ...[
                 button(
                   'minimize',
@@ -544,6 +787,20 @@ class _DraftPanelHeader extends StatelessWidget {
                   workspace.toggleMaximized,
                 ),
               ],
+              if (onPinSide != null)
+                button(
+                  'pin-side',
+                  LucideIcons.panelRight,
+                  'Pin beside the chart',
+                  onPinSide!,
+                ),
+              if (onFloat != null)
+                button(
+                  'float',
+                  LucideIcons.pictureInPicture2,
+                  'Float over the chart',
+                  onFloat!,
+                ),
               if (canDock)
                 button(
                   'dock',
@@ -565,6 +822,7 @@ class _DraftPanelHeader extends StatelessWidget {
                 LucideIcons.x,
                 'Close draft',
                 () => confirmCloseDraft(context, workspace),
+                isDanger: true,
               ),
             ],
           ),

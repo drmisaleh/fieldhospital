@@ -350,6 +350,164 @@ void main() {
     });
   });
 
+  group('5. the host: over the whole view, or a column beside it', () {
+    final chart = find.byKey(const Key('chart'));
+    final side = find.byKey(const Key('draft-side-panel'));
+    final divider = find.byKey(const Key('draft-side-divider'));
+
+    Future<void> pumpHost(
+      WidgetTester tester, {
+      Size size = const Size(1400, 800),
+      bool canDock = true,
+    }) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: EncounterDraftHost(
+            workspace: ws,
+            canDock: canDock,
+            // Stands in for the encounter view's Scaffold: an app bar and a
+            // body, so "over the whole view" can be checked against the bar.
+            child: Scaffold(
+              appBar: AppBar(
+                key: const Key('chart-app-bar'),
+                title: const Text('Encounter'),
+              ),
+              body: const ColoredBox(key: Key('chart'), color: Colors.white),
+            ),
+          ),
+        ),
+      );
+    }
+
+    testWidgets('floating, the panel can cover the app bar', (tester) async {
+      await pumpHost(tester);
+      await ws.open(draft());
+      ws.undock();
+      await tester.pump();
+      expect(
+        tester.getRect(panel).top,
+        lessThan(tester.getRect(find.byKey(const Key('chart-app-bar'))).bottom),
+      );
+      await tester.drag(header, const Offset(0, -5000));
+      await tester.pump();
+      expect(tester.getRect(panel).top, 0);
+      await drain(tester);
+    });
+
+    testWidgets('pinned to the side, the chart gives up the width', (
+      tester,
+    ) async {
+      await pumpHost(tester);
+      await ws.open(draft());
+      ws.undock();
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('draft-panel-pin-side')));
+      await tester.pump();
+
+      expect(ws.dock.value, DraftDock.side);
+      expect(panel, findsNothing);
+      expect(side, findsOneWidget);
+      final sideRect = tester.getRect(side);
+      expect(sideRect.width, ws.sideWidth.value);
+      expect(sideRect.right, 1400);
+      final chartRect = tester.getRect(find.byType(Scaffold));
+      expect(chartRect.right, lessThanOrEqualTo(sideRect.left));
+      expect(find.descendant(of: side, matching: field), findsOneWidget);
+      await drain(tester);
+    });
+
+    testWidgets('the divider resizes the column, within limits', (
+      tester,
+    ) async {
+      await pumpHost(tester);
+      await ws.open(draft());
+      ws.pinSide();
+      await tester.pump();
+      final before = tester.getRect(side).width;
+
+      await tester.drag(divider, const Offset(-100, 0));
+      await tester.pump();
+      expect(tester.getRect(side).width, closeTo(before + 100, 0.5));
+
+      await tester.drag(divider, const Offset(5000, 0));
+      await tester.pump();
+      expect(tester.getRect(side).width, EncounterDraftWorkspace.minPanelWidth);
+
+      await tester.drag(divider, const Offset(-5000, 0));
+      await tester.pump();
+      expect(
+        tester.getRect(find.byType(Scaffold)).width,
+        greaterThanOrEqualTo(EncounterDraftHost.minChartWidth),
+      );
+      await drain(tester);
+    });
+
+    testWidgets('float pops it out; hide and show return to the side', (
+      tester,
+    ) async {
+      await pumpHost(tester);
+      await ws.open(draft());
+      ws.pinSide();
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('draft-panel-float')));
+      await tester.pump();
+      expect(ws.dock.value, DraftDock.floating);
+      expect(panel, findsOneWidget);
+      expect(side, findsNothing);
+
+      ws.pinSide();
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('draft-panel-hide')));
+      await tester.pump();
+      expect(side, findsNothing);
+      ws.show();
+      await tester.pump();
+      expect(ws.dock.value, DraftDock.side);
+      expect(side, findsOneWidget);
+      await drain(tester);
+    });
+
+    testWidgets('typing survives the move to the side and back', (
+      tester,
+    ) async {
+      await pumpHost(tester);
+      await ws.open(draft());
+      ws.undock();
+      await tester.pump();
+      await tester.enterText(field, 'floating words');
+      await tester.pump();
+      ws.pinSide();
+      await tester.pump();
+      expect(
+        tester.widget<TextField>(field).controller!.text,
+        contains('floating words'),
+      );
+      ws.undock();
+      await tester.pump();
+      expect(
+        tester.widget<TextField>(field).controller!.text,
+        contains('floating words'),
+      );
+      await drain(tester);
+    });
+
+    testWidgets('too narrow for a column, the side dock shows as a panel', (
+      tester,
+    ) async {
+      await pumpHost(tester, size: const Size(700, 800));
+      await ws.open(draft());
+      ws.pinSide();
+      await tester.pump();
+      expect(side, findsNothing);
+      expect(panel, findsOneWidget);
+      expect(find.byKey(const Key('draft-panel-pin-side')), findsNothing);
+      await drain(tester);
+    });
+  });
+
   group('4. focus', () {
     testWidgets('touching the panel focuses it', (tester) async {
       await pump(tester);
