@@ -1,8 +1,8 @@
 import '../../../../app/routes/app_links.dart';
 import 'draft_persistence.dart';
 
-/// How an encounter's chart was left — which tab, how far down the timeline
-/// — kept per encounter on this device.
+/// How an encounter's chart was left — which tab, how far down the timeline,
+/// which of its events — kept per encounter on this device.
 ///
 /// The location owns the tab: a link with a tab slug lands there, and a link
 /// without one lands on Overview. What this adds is the second case — a chart
@@ -17,6 +17,9 @@ class EncounterTabMemory {
   static const _field = 'slug';
   static const _timelineForm = 'timeline';
   static const _scrollField = 'scroll';
+  static const _filterField = 'filter';
+
+  static const String defaultTimelineFilter = 'all';
 
   static String scopeFor(String encounterId) => 'encounter_tab.$encounterId';
 
@@ -46,8 +49,19 @@ class EncounterTabMemory {
   static void saveTimelineScroll(String encounterId, double offset) =>
       _put(encounterId, _timelineForm, {_scrollField: offset});
 
-  /// Replace one form in the scope, keeping the others: the store writes a
-  /// scope whole.
+  /// Which kind of event the timeline was showing, or [defaultTimelineFilter].
+  static String loadTimelineFilter(String encounterId) {
+    final raw = DraftPersistence.instance.read(
+      scopeFor(encounterId),
+    )[_timelineForm]?[_filterField];
+    return raw is String && raw.isNotEmpty ? raw : defaultTimelineFilter;
+  }
+
+  static void saveTimelineFilter(String encounterId, String filter) =>
+      _put(encounterId, _timelineForm, {_filterField: filter});
+
+  /// Merge [fields] into one form of the scope, keeping the form's other
+  /// fields and the other forms: the store writes a scope whole.
   static void _put(
     String encounterId,
     String form,
@@ -55,7 +69,7 @@ class EncounterTabMemory {
   ) {
     final scope = scopeFor(encounterId);
     final forms = DraftPersistence.instance.read(scope);
-    forms[form] = fields;
+    forms[form] = {...?forms[form], ...fields};
     DraftPersistence.instance.write(scope, forms);
   }
 }

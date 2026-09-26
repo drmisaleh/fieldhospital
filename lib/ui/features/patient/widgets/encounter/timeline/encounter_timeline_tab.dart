@@ -55,8 +55,15 @@ class EncounterTimelineTab extends StatefulWidget {
 class _EncounterTimelineTabState extends State<EncounterTimelineTab> {
   /// Which kind of event the column is showing. It lives here rather than in
   /// the chart so that moving to another tab and back leaves the filter where
-  /// the clinician set it.
-  final RxString selectedTimelineFilter = 'all'.obs;
+  /// the clinician set it — and it starts where this encounter's timeline
+  /// was last left on this device.
+  late final RxString selectedTimelineFilter =
+      EncounterTabMemory.loadTimelineFilter(widget.encounter.id).obs;
+
+  void _setFilter(String key) {
+    selectedTimelineFilter.value = key;
+    EncounterTabMemory.saveTimelineFilter(widget.encounter.id, key);
+  }
 
   /// The feed scrolls itself now, so the position is ours to hold.
   ///
@@ -649,7 +656,7 @@ class _EncounterTimelineTabState extends State<EncounterTimelineTab> {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       onSelected: (selected) {
         if (selected) {
-          selectedTimelineFilter.value = key;
+          _setFilter(key);
         }
       },
     );

@@ -57,6 +57,27 @@ void main() {
     expect(EncounterTabMemory.loadTimelineScroll('e2'), 0);
   });
 
+  test('the timeline filter comes back, and keeps the scroll beside it', () {
+    expect(
+      EncounterTabMemory.loadTimelineFilter('e1'),
+      EncounterTabMemory.defaultTimelineFilter,
+    );
+    EncounterTabMemory.saveTimelineScroll('e1', 640);
+    EncounterTabMemory.saveTimelineFilter('e1', 'notes');
+    expect(EncounterTabMemory.loadTimelineFilter('e1'), 'notes');
+    expect(
+      EncounterTabMemory.loadTimelineScroll('e1'),
+      640,
+      reason: 'a form is merged, not replaced',
+    );
+    EncounterTabMemory.saveTimelineScroll('e1', 10);
+    expect(EncounterTabMemory.loadTimelineFilter('e1'), 'notes');
+    expect(
+      EncounterTabMemory.loadTimelineFilter('e2'),
+      EncounterTabMemory.defaultTimelineFilter,
+    );
+  });
+
   test('a bad timeline offset reads as the top', () {
     store.write(EncounterTabMemory.scopeFor('e1'), {
       'timeline': {'scroll': -1},
