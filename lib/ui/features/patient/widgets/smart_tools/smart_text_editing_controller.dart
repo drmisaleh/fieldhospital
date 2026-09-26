@@ -3,22 +3,31 @@ import 'package:flutter/material.dart';
 import '../../../../../data/services/smart_tools/smart_list_parser.dart';
 import 'clinical_markdown_spans.dart';
 
-/// Information about an active dot-phrase trigger at the user's cursor.
+/// Information about an active trigger at the user's cursor: a `.phrase`
+/// or an `@token`.
 class DotTriggerMatch {
-  /// Start index of the `.` character in the text.
+  /// Start index of the sigil character in the text.
   final int start;
 
   /// End index (usually the cursor position).
   final int end;
 
-  /// The text typed after the dot, e.g. "so" for ".so".
+  /// The text typed after the sigil, e.g. "so" for ".so".
   final String query;
+
+  /// The character that opened the trigger: `.` for a phrase, `@` for a
+  /// token.
+  final String sigil;
 
   const DotTriggerMatch({
     required this.start,
     required this.end,
     required this.query,
+    this.sigil = '.',
   });
+
+  bool get isPhrase => sigil == '.';
+  bool get isToken => sigil == '@';
 
   int get length => end - start;
 }
@@ -175,6 +184,17 @@ class SmartTextEditingController extends TextEditingController {
   /// decimal numbers (e.g. `12.5 mg`) or email addresses are not treated as
   /// phrase triggers.
   DotTriggerMatch? getActiveDotTrigger() {
+    final trigger = getActiveTrigger();
+    return trigger != null && trigger.isPhrase ? trigger : null;
+  }
+
+  /// The `.phrase` or `@token` being typed at the cursor, if any.
+  ///
+  /// Whichever sigil is nearer the cursor is the one being typed. Either must
+  /// be preceded by start-of-line or whitespace, so `12.5 mg` and
+  /// `name@example.org` are not triggers, and a token typed in full,
+  /// `@NAME@`, is finished rather than still being searched for.
+  DotTriggerMatch? getActiveTrigger() {
     final cursor = selection.baseOffset;
     if (cursor <= 0 || selection.baseOffset != selection.extentOffset) {
       return null;
@@ -182,22 +202,21 @@ class SmartTextEditingController extends TextEditingController {
 
     final textBeforeCursor = text.substring(0, cursor);
 
-    // Look for the last dot before cursor
-    final lastDotIndex = textBeforeCursor.lastIndexOf('.');
-    if (lastDotIndex < 0) return null;
+    final lastDot = textBeforeCursor.lastIndexOf('.');
+    final lastAt = textBeforeCursor.lastIndexOf('@');
+    final sigilIndex = lastDot > lastAt ? lastDot : lastAt;
+    if (sigilIndex < 0) return null;
+    final sigil = textBeforeCursor[sigilIndex];
 
-    // Check that the character before the dot is whitespace, newline, or start of string
-    if (lastDotIndex > 0) {
-      final charBeforeDot = textBeforeCursor[lastDotIndex - 1];
-      if (charBeforeDot != ' ' &&
-          charBeforeDot != '\n' &&
-          charBeforeDot != '\r' &&
-          charBeforeDot != '\t') {
+    // Check that the character before the sigil is whitespace, newline, or start of string
+    if (sigilIndex > 0) {
+      final before = textBeforeCursor[sigilIndex - 1];
+      if (before != ' ' && before != '\n' && before != '\r' && before != '\t') {
         return null;
       }
     }
 
-    final query = textBeforeCursor.substring(lastDotIndex + 1);
+    final query = textBeforeCursor.substring(sigilIndex + 1);
 
     // If query contains spaces or line breaks, the user has moved past the trigger
     if (query.contains(' ') || query.contains('\n') || query.contains('\t')) {
@@ -205,9 +224,10 @@ class SmartTextEditingController extends TextEditingController {
     }
 
     return DotTriggerMatch(
-      start: lastDotIndex,
+      start: sigilIndex,
       end: cursor,
       query: query.toLowerCase(),
+      sigil: sigil,
     );
   }
 
@@ -445,7 +465,8 @@ class SmartTextEditingController extends TextEditingController {
   /// offsets.
   bool replaceSmartList(SmartListMatch match, String chosenOption) {
     var target = match;
-    final inPlace = match.start >= 0 &&
+    final inPlace =
+        match.start >= 0 &&
         match.end <= text.length &&
         text.substring(match.start, match.end) == match.raw;
     if (!inPlace) {
@@ -461,7 +482,9 @@ class SmartTextEditingController extends TextEditingController {
     text = SmartListParser.replaceMatch(text, target, chosenOption);
 
     // Advance cursor to end of the substituted option
-    selection = TextSelection.collapsed(offset: target.start + chosenOption.length);
+    selection = TextSelection.collapsed(
+      offset: target.start + chosenOption.length,
+    );
     return true;
   }
 }

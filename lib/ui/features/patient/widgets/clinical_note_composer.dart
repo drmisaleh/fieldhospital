@@ -10,6 +10,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../data/models/clinical_entry.dart';
 import '../../../../data/models/clinical_narrative.dart';
+import '../../../../data/models/smart_tools/smart_link_token.dart';
 import '../../../../data/models/smart_tools/smart_phrase.dart';
 import '../../../../data/services/smart_tools/smart_link_resolver.dart';
 import '../../../../data/services/smart_tools/smart_list_parser.dart';
@@ -922,7 +923,7 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
   final OverlayPortalController _overlayController = OverlayPortalController();
   final GlobalKey _fieldKey = GlobalKey();
   final GlobalKey _targetKey = GlobalKey();
-  DotTriggerMatch? _currentDotTrigger;
+  DotTriggerMatch? _currentTrigger;
   int _selectedPhraseIndex = 0;
   Worker? _sync;
 
@@ -945,6 +946,52 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
     for (final s in widget.sections)
       NoteSectionSpec(s.key, s.title, hint: s.hint),
   ];
+
+  /// The rows the menu offers for what is being typed: tokens after `@`,
+  /// phrases after `.`, each narrowed to the query.
+  List<SmartAutocompleteEntry> _menuEntries(DotTriggerMatch trigger) {
+    if (trigger.isToken) {
+      return [
+        for (final t in SmartLinkCatalog.search(trigger.query))
+          SmartAutocompleteEntry(
+            chip: t.token,
+            title: t.title,
+            category: t.category,
+            detail: t.description,
+            value: t,
+          ),
+      ];
+    }
+    final phrases = _c.smartPhrases.isNotEmpty
+        ? _c.smartPhrases
+        : SmartPhraseCatalog.defaults;
+    return [
+      for (final p in _filterPhrases(phrases, trigger.query))
+        SmartAutocompleteEntry(
+          chip: p.trigger,
+          title: p.title,
+          category: p.category,
+          detail: (p.description ?? p.content).replaceAll('\n', ' ').trim(),
+          value: p,
+        ),
+    ];
+  }
+
+  /// A chosen row: a phrase expands, a token resolves, in place of what
+  /// was typed to find it.
+  void _onSelectEntry(SmartAutocompleteEntry entry) {
+    final value = entry.value;
+    if (value is SmartPhrase) {
+      _onSelectPhrase(value);
+    } else if (value is SmartLinkToken) {
+      _insertToken(value.token, replacing: _currentTrigger);
+      if (_overlayController.isShowing) _overlayController.hide();
+      setState(() {
+        _currentTrigger = null;
+        _selectedPhraseIndex = 0;
+      });
+    }
+  }
 
   List<SmartPhrase> _filterPhrases(List<SmartPhrase> phrases, String query) {
     final q = query.toLowerCase();
@@ -1020,11 +1067,8 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
             _jumpToNextSmartList();
             return KeyEventResult.handled;
           }
-          if (_overlayController.isShowing && _currentDotTrigger != null) {
-            final phrases = _c.smartPhrases.isNotEmpty
-                ? _c.smartPhrases
-                : SmartPhraseCatalog.defaults;
-            final matches = _filterPhrases(phrases, _currentDotTrigger!.query);
+          if (_overlayController.isShowing && _currentTrigger != null) {
+            final matches = _menuEntries(_currentTrigger!);
             if (matches.isNotEmpty) {
               if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
                 setState(() {
@@ -1041,14 +1085,14 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
                 return KeyEventResult.handled;
               } else if (event.logicalKey == LogicalKeyboardKey.enter ||
                   event.logicalKey == LogicalKeyboardKey.tab) {
-                final phrase =
-                    matches[_selectedPhraseIndex.clamp(0, matches.length - 1)];
-                _onSelectPhrase(phrase);
+                _onSelectEntry(
+                  matches[_selectedPhraseIndex.clamp(0, matches.length - 1)],
+                );
                 return KeyEventResult.handled;
               } else if (event.logicalKey == LogicalKeyboardKey.escape) {
                 _overlayController.hide();
                 setState(() {
-                  _currentDotTrigger = null;
+                  _currentTrigger = null;
                   _selectedPhraseIndex = 0;
                 });
                 return KeyEventResult.handled;
@@ -1131,19 +1175,21 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
     if (!mounted) return;
     _publishOutline();
     if (!_c.isEditable) return;
-    final trigger = _text.getActiveDotTrigger();
+    final trigger = _text.getActiveTrigger();
     if (trigger != null) {
-      final queryChanged = _currentDotTrigger?.query != trigger.query;
+      final queryChanged =
+          _currentTrigger?.query != trigger.query ||
+          _currentTrigger?.sigil != trigger.sigil;
       setState(() {
-        _currentDotTrigger = trigger;
+        _currentTrigger = trigger;
         if (queryChanged) _selectedPhraseIndex = 0;
       });
       if (!_overlayController.isShowing) _overlayController.show();
     } else {
       if (_overlayController.isShowing) _overlayController.hide();
-      if (_currentDotTrigger != null) {
+      if (_currentTrigger != null) {
         setState(() {
-          _currentDotTrigger = null;
+          _currentTrigger = null;
           _selectedPhraseIndex = 0;
         });
       }
@@ -1314,7 +1360,11 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
     _focus.requestFocus();
   }
 
-  void _onInsertToken(String token) {
+  void _onInsertToken(String token) => _insertToken(token);
+
+  /// Puts the token's current value at the cursor, or over [replacing] when
+  /// the token was picked from the menu the `@` opened.
+  void _insertToken(String token, {DotTriggerMatch? replacing}) {
     final resolved = SmartLinkResolver.resolve(
       token,
       widget.smartLinkContext ?? const SmartLinkContext(),
@@ -1323,8 +1373,11 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
       final cur = _text.selection.baseOffset < 0
           ? _text.text.length
           : _text.selection.baseOffset;
-      var prefix = _text.text.substring(0, cur);
-      var suffix = _text.text.substring(cur);
+      final len = _text.text.length;
+      final from = (replacing?.start ?? cur).clamp(0, len);
+      final to = (replacing?.end ?? cur).clamp(from, len);
+      var prefix = _text.text.substring(0, from);
+      var suffix = _text.text.substring(to);
 
       // A generated table is a block: markdown reads it as a grid only when
       // it starts its own line and is not run into whatever follows.
@@ -1351,8 +1404,8 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
     );
 
     _mutate(() {
-      if (_currentDotTrigger != null) {
-        _text.expandTrigger(_currentDotTrigger!, resolved);
+      if (_currentTrigger != null) {
+        _text.expandTrigger(_currentTrigger!, resolved);
         return;
       }
       final cur = _text.selection.baseOffset < 0
@@ -1378,7 +1431,7 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
 
     if (_overlayController.isShowing) _overlayController.hide();
     setState(() {
-      _currentDotTrigger = null;
+      _currentTrigger = null;
       _selectedPhraseIndex = 0;
     });
   }
@@ -1482,7 +1535,7 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
           child: OverlayPortal(
             controller: _overlayController,
             overlayChildBuilder: (context) {
-              if (_currentDotTrigger == null) return const SizedBox.shrink();
+              if (_currentTrigger == null) return const SizedBox.shrink();
 
               // Calculate caret anchoring and dynamic upward flip
               var showUp = false;
@@ -1500,7 +1553,7 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
                   targetBox.hasSize &&
                   renderEditable.hasSize) {
                 try {
-                  final dotOffset = _currentDotTrigger!.start.clamp(
+                  final dotOffset = _currentTrigger!.start.clamp(
                     0,
                     _text.text.length,
                   );
@@ -1562,14 +1615,14 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
                 offset: followerOffset,
                 child: Align(
                   alignment: Alignment.topLeft,
-                  child: SmartPhraseAutocompleteOverlay(
-                    trigger: _currentDotTrigger!,
-                    phrases: phrases,
-                    onSelect: _onSelectPhrase,
+                  child: SmartAutocompleteOverlay(
+                    trigger: _currentTrigger!,
+                    entries: _menuEntries(_currentTrigger!),
+                    onSelect: _onSelectEntry,
                     onDismiss: () {
                       _overlayController.hide();
                       setState(() {
-                        _currentDotTrigger = null;
+                        _currentTrigger = null;
                         _selectedPhraseIndex = 0;
                       });
                     },

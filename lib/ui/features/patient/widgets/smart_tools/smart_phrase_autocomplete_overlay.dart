@@ -1,22 +1,49 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-import '../../../../../data/models/smart_tools/smart_phrase.dart';
 import 'smart_text_editing_controller.dart';
 
-/// Floating menu displayed dynamically anchored to the typed `.dotphrase`.
-class SmartPhraseAutocompleteOverlay extends StatefulWidget {
+/// One row of the menu: what is shown, and what choosing it means.
+///
+/// The menu does not know phrases from tokens; the composer maps each into
+/// a row and gets [value] back when it is chosen.
+class SmartAutocompleteEntry {
+  /// The short code in the chip, e.g. `.soap` or `@NAME@`.
+  final String chip;
+  final String title;
+  final String category;
+
+  /// One line under the title: a description, or the start of the text.
+  final String detail;
+
+  /// What the row stands for: a phrase or a token.
+  final Object value;
+
+  const SmartAutocompleteEntry({
+    required this.chip,
+    required this.title,
+    required this.category,
+    required this.detail,
+    required this.value,
+  });
+}
+
+/// Floating menu anchored to the `.phrase` or `@token` being typed.
+///
+/// [entries] are already narrowed to the query; the menu shows them, marks
+/// the selected one, and highlights where the query matched each title.
+class SmartAutocompleteOverlay extends StatefulWidget {
   final DotTriggerMatch trigger;
-  final List<SmartPhrase> phrases;
-  final ValueChanged<SmartPhrase> onSelect;
+  final List<SmartAutocompleteEntry> entries;
+  final ValueChanged<SmartAutocompleteEntry> onSelect;
   final VoidCallback onDismiss;
   final int selectedIndex;
   final bool showUp;
 
-  const SmartPhraseAutocompleteOverlay({
+  const SmartAutocompleteOverlay({
     super.key,
     required this.trigger,
-    required this.phrases,
+    required this.entries,
     required this.onSelect,
     required this.onDismiss,
     this.selectedIndex = 0,
@@ -24,12 +51,11 @@ class SmartPhraseAutocompleteOverlay extends StatefulWidget {
   });
 
   @override
-  State<SmartPhraseAutocompleteOverlay> createState() =>
-      _SmartPhraseAutocompleteOverlayState();
+  State<SmartAutocompleteOverlay> createState() =>
+      _SmartAutocompleteOverlayState();
 }
 
-class _SmartPhraseAutocompleteOverlayState
-    extends State<SmartPhraseAutocompleteOverlay> {
+class _SmartAutocompleteOverlayState extends State<SmartAutocompleteOverlay> {
   late final ScrollController _scrollController;
 
   @override
@@ -39,7 +65,7 @@ class _SmartPhraseAutocompleteOverlayState
   }
 
   @override
-  void didUpdateWidget(covariant SmartPhraseAutocompleteOverlay oldWidget) {
+  void didUpdateWidget(covariant SmartAutocompleteOverlay oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.selectedIndex != oldWidget.selectedIndex &&
         _scrollController.hasClients) {
@@ -114,22 +140,17 @@ class _SmartPhraseAutocompleteOverlayState
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final query = widget.trigger.query.toLowerCase();
-
-    final matches = widget.phrases.where((p) {
-      if (query.isEmpty) return true;
-      return p.code.toLowerCase().contains(query) ||
-          p.title.toLowerCase().contains(query) ||
-          p.category.toLowerCase().contains(query);
-    }).toList();
-
+    final matches = widget.entries;
     if (matches.isEmpty) {
       return const SizedBox.shrink();
     }
+    final isToken = widget.trigger.isToken;
 
     final effectiveIndex = widget.selectedIndex.clamp(0, matches.length - 1);
     final surfaceColor = isDark ? const Color(0xFF1E293B) : Colors.white;
-    final borderColor = isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
+    final borderColor = isDark
+        ? const Color(0xFF334155)
+        : const Color(0xFFE2E8F0);
     const accentColor = Color(0xFF0D9488);
 
     return Material(
@@ -160,7 +181,9 @@ class _SmartPhraseAutocompleteOverlayState
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+                color: isDark
+                    ? const Color(0xFF0F172A)
+                    : const Color(0xFFF8FAFC),
                 border: Border(
                   bottom: BorderSide(
                     color: isDark
@@ -171,14 +194,14 @@ class _SmartPhraseAutocompleteOverlayState
               ),
               child: Row(
                 children: [
-                  const Icon(
-                    LucideIcons.sparkles,
+                  Icon(
+                    isToken ? LucideIcons.database : LucideIcons.sparkles,
                     size: 14,
                     color: accentColor,
                   ),
                   const SizedBox(width: 6),
                   Text(
-                    'SmartPhrases',
+                    isToken ? 'SmartLinks' : 'SmartPhrases',
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
@@ -196,7 +219,7 @@ class _SmartPhraseAutocompleteOverlayState
                       borderRadius: BorderRadius.circular(4),
                     ),
                     child: Text(
-                      '.${widget.trigger.query}',
+                      '${widget.trigger.sigil}${widget.trigger.query}',
                       style: const TextStyle(
                         fontFamily: 'monospace',
                         fontSize: 11,
@@ -210,7 +233,9 @@ class _SmartPhraseAutocompleteOverlayState
                     '${matches.length} found',
                     style: TextStyle(
                       fontSize: 11,
-                      color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+                      color: isDark
+                          ? const Color(0xFF94A3B8)
+                          : const Color(0xFF64748B),
                     ),
                   ),
                   const Spacer(),
@@ -224,7 +249,9 @@ class _SmartPhraseAutocompleteOverlayState
                         child: Icon(
                           LucideIcons.x,
                           size: 13,
-                          color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+                          color: isDark
+                              ? const Color(0xFF94A3B8)
+                              : const Color(0xFF64748B),
                         ),
                       ),
                     ),
@@ -247,7 +274,7 @@ class _SmartPhraseAutocompleteOverlayState
                       : const Color(0xFFE2E8F0),
                 ),
                 itemBuilder: (context, index) {
-                  final phrase = matches[index];
+                  final entry = matches[index];
                   final isSelected = index == effectiveIndex;
 
                   final normalTitleStyle = TextStyle(
@@ -262,7 +289,7 @@ class _SmartPhraseAutocompleteOverlayState
                   );
 
                   return InkWell(
-                    onTap: () => widget.onSelect(phrase),
+                    onTap: () => widget.onSelect(entry),
                     child: Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 10,
@@ -270,14 +297,13 @@ class _SmartPhraseAutocompleteOverlayState
                       ),
                       decoration: BoxDecoration(
                         color: isSelected
-                            ? accentColor.withValues(alpha: isDark ? 0.16 : 0.08)
+                            ? accentColor.withValues(
+                                alpha: isDark ? 0.16 : 0.08,
+                              )
                             : Colors.transparent,
                         border: isSelected
                             ? const Border(
-                                left: BorderSide(
-                                  color: accentColor,
-                                  width: 3,
-                                ),
+                                left: BorderSide(color: accentColor, width: 3),
                               )
                             : null,
                       ),
@@ -299,21 +325,21 @@ class _SmartPhraseAutocompleteOverlayState
                                 color: isSelected
                                     ? accentColor.withValues(alpha: 0.4)
                                     : (isDark
-                                        ? const Color(0xFF334155)
-                                        : const Color(0xFFCBD5E1)),
+                                          ? const Color(0xFF334155)
+                                          : const Color(0xFFCBD5E1)),
                                 width: 0.8,
                               ),
                             ),
                             child: Text(
-                              phrase.trigger,
+                              entry.chip,
                               style: TextStyle(
                                 fontFamily: 'monospace',
                                 fontWeight: FontWeight.bold,
                                 color: isSelected
                                     ? accentColor
                                     : (isDark
-                                        ? const Color(0xFFCBD5E1)
-                                        : const Color(0xFF334155)),
+                                          ? const Color(0xFFCBD5E1)
+                                          : const Color(0xFF334155)),
                                 fontSize: 11.5,
                               ),
                             ),
@@ -329,7 +355,7 @@ class _SmartPhraseAutocompleteOverlayState
                                   children: [
                                     Expanded(
                                       child: _highlightMatch(
-                                        phrase.title,
+                                        entry.title,
                                         widget.trigger.query,
                                         normalTitleStyle,
                                         matchTitleStyle,
@@ -343,12 +369,14 @@ class _SmartPhraseAutocompleteOverlayState
                                       ),
                                       decoration: BoxDecoration(
                                         color: isDark
-                                            ? const Color(0xFF334155).withValues(alpha: 0.5)
+                                            ? const Color(
+                                                0xFF334155,
+                                              ).withValues(alpha: 0.5)
                                             : const Color(0xFFE2E8F0),
                                         borderRadius: BorderRadius.circular(3),
                                       ),
                                       child: Text(
-                                        phrase.category,
+                                        entry.category,
                                         style: TextStyle(
                                           fontSize: 9.5,
                                           fontWeight: FontWeight.w600,
@@ -362,15 +390,15 @@ class _SmartPhraseAutocompleteOverlayState
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
-                                  (phrase.description ?? phrase.content)
-                                      .replaceAll('\n', ' ')
-                                      .trim(),
+                                  entry.detail,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
                                     fontSize: 11,
                                     color: isDark
-                                        ? const Color(0xFF94A3B8).withValues(alpha: 0.8)
+                                        ? const Color(
+                                            0xFF94A3B8,
+                                          ).withValues(alpha: 0.8)
                                         : const Color(0xFF64748B),
                                   ),
                                 ),
@@ -422,7 +450,9 @@ class _SmartPhraseAutocompleteOverlayState
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
               decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+                color: isDark
+                    ? const Color(0xFF0F172A)
+                    : const Color(0xFFF8FAFC),
                 border: Border(
                   top: BorderSide(
                     color: isDark

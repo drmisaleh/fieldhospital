@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_entry.dart';
@@ -53,7 +54,10 @@ void main() {
       );
 
       // Clinician completes the choice
-      controller.onNarrativeTyped('content', 'Patient presents with mild wound pain.');
+      controller.onNarrativeTyped(
+        'content',
+        'Patient presents with mild wound pain.',
+      );
       expect(controller.canSign, isTrue);
       expect(controller.signingBlockedReason, isNull);
     });
@@ -95,112 +99,177 @@ void main() {
 
     tearDown(() => Get.reset());
 
-    testWidgets('renders SmartTools action bar with unresolved placeholder badge',
-        (tester) async {
-      final entry = ClinicalEntry(
-        id: 'n2',
-        encounterId: 'e1',
-        patientId: 'pt-1',
-        type: ClinicalEntryType.genericNote,
-        authorId: 'u1',
-        authorName: 'Dr A',
-        authorRole: 'doctor',
-        status: ClinicalNoteStatus.draft,
-        createdAt: DateTime.now(),
-        genericNote: GenericNoteData(
-          title: 'Consult',
-          content: 'Abdomen {soft|tender}. Extremities {warm|cool}.',
-        ),
-      );
+    testWidgets(
+      'renders SmartTools action bar with unresolved placeholder badge',
+      (tester) async {
+        final entry = ClinicalEntry(
+          id: 'n2',
+          encounterId: 'e1',
+          patientId: 'pt-1',
+          type: ClinicalEntryType.genericNote,
+          authorId: 'u1',
+          authorName: 'Dr A',
+          authorRole: 'doctor',
+          status: ClinicalNoteStatus.draft,
+          createdAt: DateTime.now(),
+          genericNote: GenericNoteData(
+            title: 'Consult',
+            content: 'Abdomen {soft|tender}. Extremities {warm|cool}.',
+          ),
+        );
 
-      final controller = ClinicalNoteComposerController(
-        database: db,
-        note: entry,
-        checkpointDelay: Duration.zero,
-      );
-      controller.onInit();
+        final controller = ClinicalNoteComposerController(
+          database: db,
+          note: entry,
+          checkpointDelay: Duration.zero,
+        );
+        controller.onInit();
 
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: ClinicalNoteComposer(
-              controller: controller,
-              sections: composerSectionsFor(entry),
-              smartLinkContext: context,
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ClinicalNoteComposer(
+                controller: controller,
+                sections: composerSectionsFor(entry),
+                smartLinkContext: context,
+              ),
             ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      // The bar belongs to the region being written: it appears with focus.
-      await tester.tap(find.byKey(const Key('composer-field-note')));
-      await tester.pump();
+        );
+        await tester.pumpAndSettle();
+        // The bar belongs to the region being written: it appears with focus.
+        await tester.tap(find.byKey(const Key('composer-field-note')));
+        await tester.pump();
 
-      expect(
-        find.byKey(const Key('smart-tools-next-f2-btn-note')),
-        findsOneWidget,
-      );
-      // Badge displays "2" for the two placeholders
-      expect(find.text('2'), findsOneWidget);
-    });
+        expect(
+          find.byKey(const Key('smart-tools-next-f2-btn-note')),
+          findsOneWidget,
+        );
+        // Badge displays "2" for the two placeholders
+        expect(find.text('2'), findsOneWidget);
+      },
+    );
 
-    testWidgets('tapping Next F2 button opens SmartListPickerSheet and replaces selection',
-        (tester) async {
-      final entry = ClinicalEntry(
-        id: 'n3',
-        encounterId: 'e1',
-        patientId: 'pt-1',
-        type: ClinicalEntryType.genericNote,
-        authorId: 'u1',
-        authorName: 'Dr A',
-        authorRole: 'doctor',
-        status: ClinicalNoteStatus.draft,
-        createdAt: DateTime.now(),
-        genericNote: GenericNoteData(
-          title: 'Note',
-          content: 'Pain is {mild|severe} at rest.',
-        ),
-      );
+    testWidgets(
+      'typing @ opens the SmartLinks menu, and Enter puts the value in',
+      (tester) async {
+        final entry = ClinicalEntry(
+          id: 'n3',
+          encounterId: 'e1',
+          patientId: 'pt-1',
+          type: ClinicalEntryType.genericNote,
+          authorId: 'u1',
+          authorName: 'Dr A',
+          authorRole: 'doctor',
+          status: ClinicalNoteStatus.draft,
+          createdAt: DateTime.now(),
+          genericNote: GenericNoteData(
+            title: 'Consult',
+            content: 'Seen today.',
+          ),
+        );
 
-      final controller = ClinicalNoteComposerController(
-        database: db,
-        note: entry,
-        checkpointDelay: Duration.zero,
-      );
-      controller.onInit();
+        final controller = ClinicalNoteComposerController(
+          database: db,
+          note: entry,
+          checkpointDelay: Duration.zero,
+        );
+        controller.onInit();
 
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: ClinicalNoteComposer(
-              controller: controller,
-              sections: composerSectionsFor(entry),
-              smartLinkContext: context,
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ClinicalNoteComposer(
+                controller: controller,
+                sections: composerSectionsFor(entry),
+                smartLinkContext: context,
+              ),
             ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('composer-field-note')));
-      await tester.pump();
+        );
+        await tester.pumpAndSettle();
 
-      // Tap Next { } (F2)
-      await tester.tap(find.byKey(const Key('smart-tools-next-f2-btn-note')));
-      await tester.pumpAndSettle();
+        final field = find.byKey(const Key('composer-field-note'));
+        await tester.tap(field);
+        await tester.pump();
+        final text = tester.widget<TextField>(field).controller!;
+        await tester.enterText(field, '${text.text}\n@na');
+        await tester.pump();
 
-      // SmartListPickerSheet appears with options "mild" and "severe"
-      expect(find.byType(SmartListPickerSheet), findsOneWidget);
-      expect(find.text('mild'), findsOneWidget);
-      expect(find.text('severe'), findsOneWidget);
+        // The menu is the token one, narrowed to what was typed.
+        expect(find.text('SmartLinks'), findsOneWidget);
+        expect(find.text('@NAME@'), findsOneWidget);
+        expect(find.text('@AGE@'), findsNothing);
 
-      // Select "mild"
-      await tester.tap(find.text('mild'));
-      await tester.pumpAndSettle();
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pump();
 
-      // Text field has updated
-      expect(find.textContaining('Pain is mild at rest.'), findsOneWidget);
-      // No more unresolved placeholders
-      expect(controller.canSign, isTrue);
-    });
+        // The trigger is gone and the patient's name stands where it was.
+        expect(text.text, endsWith('\nTariq Omar'));
+        expect(text.text, isNot(contains('@na')));
+        expect(find.text('SmartLinks'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'tapping Next F2 button opens SmartListPickerSheet and replaces selection',
+      (tester) async {
+        final entry = ClinicalEntry(
+          id: 'n3',
+          encounterId: 'e1',
+          patientId: 'pt-1',
+          type: ClinicalEntryType.genericNote,
+          authorId: 'u1',
+          authorName: 'Dr A',
+          authorRole: 'doctor',
+          status: ClinicalNoteStatus.draft,
+          createdAt: DateTime.now(),
+          genericNote: GenericNoteData(
+            title: 'Note',
+            content: 'Pain is {mild|severe} at rest.',
+          ),
+        );
+
+        final controller = ClinicalNoteComposerController(
+          database: db,
+          note: entry,
+          checkpointDelay: Duration.zero,
+        );
+        controller.onInit();
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ClinicalNoteComposer(
+                controller: controller,
+                sections: composerSectionsFor(entry),
+                smartLinkContext: context,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('composer-field-note')));
+        await tester.pump();
+
+        // Tap Next { } (F2)
+        await tester.tap(find.byKey(const Key('smart-tools-next-f2-btn-note')));
+        await tester.pumpAndSettle();
+
+        // SmartListPickerSheet appears with options "mild" and "severe"
+        expect(find.byType(SmartListPickerSheet), findsOneWidget);
+        expect(find.text('mild'), findsOneWidget);
+        expect(find.text('severe'), findsOneWidget);
+
+        // Select "mild"
+        await tester.tap(find.text('mild'));
+        await tester.pumpAndSettle();
+
+        // Text field has updated
+        expect(find.textContaining('Pain is mild at rest.'), findsOneWidget);
+        // No more unresolved placeholders
+        expect(controller.canSign, isTrue);
+      },
+    );
   });
 }

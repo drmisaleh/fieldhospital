@@ -167,7 +167,10 @@ void main() {
 
     test('hasUnresolved checks correctly', () {
       expect(SmartListParser.hasUnresolved(sample), isTrue);
-      expect(SmartListParser.hasUnresolved('Normal abdomen. No pain.'), isFalse);
+      expect(
+        SmartListParser.hasUnresolved('Normal abdomen. No pain.'),
+        isFalse,
+      );
     });
 
     test('findNext navigates forward and wraps around', () {
@@ -225,7 +228,10 @@ void main() {
       // Single section test
       final single = {'hpi': 'Patient reports {mild|severe} pain.'};
       final singleBlocking = SmartToolsGuard.blockingReason(single);
-      expect(singleBlocking, contains('The hpi section contains 1 unselected template choice'));
+      expect(
+        singleBlocking,
+        contains('The hpi section contains 1 unselected template choice'),
+      );
 
       // Clean notes have null blocking reason
       final clean = {'hpi': 'Pain resolved.', 'plan': 'Discharged.'};
@@ -291,6 +297,38 @@ void main() {
       controller.text = 'test.email';
       controller.selection = const TextSelection.collapsed(offset: 10);
       expect(controller.getActiveDotTrigger(), isNull);
+    });
+
+    test('getActiveTrigger finds an @token being typed, and not an email', () {
+      final controller = SmartTextEditingController();
+
+      controller.text = 'Seen by @cl';
+      controller.selection = const TextSelection.collapsed(offset: 11);
+      final trigger = controller.getActiveTrigger();
+      expect(trigger, isNotNull);
+      expect(trigger!.isToken, isTrue);
+      expect(trigger.query, 'cl');
+      expect(trigger.start, 8);
+      // A token is not a phrase.
+      expect(controller.getActiveDotTrigger(), isNull);
+
+      // An address is not a trigger: the @ follows a letter.
+      controller.text = 'Contact a@b';
+      controller.selection = const TextSelection.collapsed(offset: 11);
+      expect(controller.getActiveTrigger(), isNull);
+
+      // A token typed in full is finished, not still being searched for.
+      controller.text = '@NAME@';
+      controller.selection = const TextSelection.collapsed(offset: 6);
+      expect(controller.getActiveTrigger(), isNull);
+
+      // Whichever sigil is nearer the cursor is the one being typed.
+      controller.text = '.soap @na';
+      controller.selection = const TextSelection.collapsed(offset: 9);
+      expect(controller.getActiveTrigger()!.sigil, '@');
+      controller.text = '@NAME@ .so';
+      controller.selection = const TextSelection.collapsed(offset: 10);
+      expect(controller.getActiveTrigger()!.sigil, '.');
     });
 
     test('expandTrigger replaces trigger and auto-selects first SmartList', () {

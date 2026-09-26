@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../../../data/models/smart_tools/smart_link_token.dart';
 import '../../../../../data/models/smart_tools/smart_phrase.dart';
 import 'smart_phrase_management_dialog.dart';
 
@@ -290,42 +291,16 @@ class SmartToolsActionBar extends StatelessWidget {
             ),
             onSelected: onInsertToken,
             itemBuilder: (context) {
-              return const [
-                PopupMenuItem(
-                  value: '@VITALS@',
-                  child: Text('Latest Vitals (@VITALS@)'),
-                ),
-                // Generated rather than typed: these are values the record
-                // already holds, and retyping them is how a note ends up
-                // asserting yesterday's numbers as today's.
-                PopupMenuItem(
-                  value: '@VITALS_TABLE@',
-                  child: Text('Recent Vitals table (@VITALS_TABLE@)'),
-                ),
-                PopupMenuItem(
-                  value: '@LABS_TABLE@',
-                  child: Text('Recent Labs table (@LABS_TABLE@)'),
-                ),
-                PopupMenuItem(
-                  value: '@NAME@',
-                  child: Text('Patient Name (@NAME@)'),
-                ),
-                PopupMenuItem(
-                  value: '@AGE@',
-                  child: Text('Patient Age (@AGE@)'),
-                ),
-                PopupMenuItem(
-                  value: '@ALLERGIES@',
-                  child: Text('Allergies (@ALLERGIES@)'),
-                ),
-                PopupMenuItem(
-                  value: '@MEDS@',
-                  child: Text('Active Medications (@MEDS@)'),
-                ),
-                PopupMenuItem(
-                  value: '@TRIAGE@',
-                  child: Text('Triage Category (@TRIAGE@)'),
-                ),
+              // Generated rather than typed: these are values the record
+              // already holds, and retyping them is how a note ends up
+              // asserting yesterday's numbers as today's. The same list the
+              // `@` menu in the field offers.
+              return [
+                for (final t in SmartLinkCatalog.all)
+                  PopupMenuItem(
+                    value: t.token,
+                    child: Text('${t.title} (${t.token})'),
+                  ),
               ];
             },
           ),
