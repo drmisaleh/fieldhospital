@@ -1460,6 +1460,13 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                 if (!_isViewingDraft) workspace.dockBack();
               },
               onUndock: workspace.undock,
+              // Beside the chart is offered only where a column and the
+              // chart both fit; narrower, the side dock would float anyway.
+              onPinSide:
+                  MediaQuery.sizeOf(context).width >=
+                      EncounterDraftWorkspace.sideDockMinScreenWidth
+                  ? workspace.pinSide
+                  : null,
               onClose: () => confirmCloseDraft(context, workspace),
               isDark: isDark,
             ),
@@ -1549,6 +1556,7 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
     required bool isActive,
     required VoidCallback onTap,
     required VoidCallback onUndock,
+    VoidCallback? onPinSide,
     required VoidCallback onClose,
     required bool isDark,
   }) {
@@ -1655,6 +1663,28 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                 );
               }),
               const SizedBox(width: 4),
+              // Dock to the right: a column beside the chart.
+              if (onPinSide != null) ...[
+                Tooltip(
+                  message: 'Dock to the right — beside the chart',
+                  child: InkWell(
+                    key: const Key('btn-pin-side-draft'),
+                    onTap: onPinSide,
+                    borderRadius: BorderRadius.circular(10),
+                    child: Padding(
+                      padding: const EdgeInsets.all(2),
+                      child: Icon(
+                        LucideIcons.panelRight,
+                        size: 12,
+                        color: isDark
+                            ? const Color(0xFF94A3B8)
+                            : const Color(0xFF64748B),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 2),
+              ],
               // Undock: float the composer over the whole chart.
               Tooltip(
                 message: 'Undock — write while reading the chart',
