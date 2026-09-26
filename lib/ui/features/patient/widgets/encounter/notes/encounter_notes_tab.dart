@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -44,6 +46,8 @@ class NotesListMemory {
   static const _filterField = 'filter';
   static const _searchField = 'search';
   static const _selectedField = 'selected';
+  static const _listScrollField = 'listScroll';
+  static const _readerScrollField = 'readerScroll';
 
   static const String defaultFilter = 'all';
 
@@ -91,15 +95,35 @@ class NotesListMemory {
     return raw is String && raw.isNotEmpty ? raw : null;
   }
 
+  /// How far the list was scrolled, or 0.
+  static double loadListScroll(String patientId) =>
+      _double(patientId, _listScrollField);
+
+  /// How far the reader was scrolled — meaningful only with the note it was
+  /// saved beside, which [loadSelected] gives.
+  static double loadReaderScroll(String patientId) =>
+      _double(patientId, _readerScrollField);
+
+  static double _double(String patientId, String field) {
+    final raw = DraftPersistence.instance.read(
+      scopeFor(patientId),
+    )[_viewForm]?[field];
+    return raw is num && raw.isFinite && raw >= 0 ? raw.toDouble() : 0;
+  }
+
   static void saveView(
     String patientId, {
     required String filter,
     required String search,
     String? selected,
+    double listScroll = 0,
+    double readerScroll = 0,
   }) => _put(patientId, _viewForm, {
     _filterField: filter,
     _searchField: search,
     _selectedField: selected,
+    _listScrollField: listScroll,
+    _readerScrollField: readerScroll,
   });
 
   /// Replace one form in the scope, keeping the others: the store writes a
@@ -197,8 +221,25 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
   final RxString _selectedCategoryFilter = 'all'.obs;
   final RxString _searchQuery = ''.obs;
   final TextEditingController _searchController = TextEditingController();
-  final ScrollController _listScrollController = ScrollController();
-  final ScrollController _detailScrollController = ScrollController();
+
+  /// Start where they were left. A saved offset past the end is clamped by
+  /// the scroll position itself on attach.
+  late final ScrollController _listScrollController = ScrollController(
+    initialScrollOffset: NotesListMemory.loadListScroll(widget.patient.id),
+  );
+  late final ScrollController _detailScrollController = ScrollController(
+    initialScrollOffset: NotesListMemory.loadReaderScroll(widget.patient.id),
+  );
+
+  /// Scrolling is continuous; the memory is written once it settles.
+  Timer? _scrollSaveTimer;
+
+  void _onScrolled() {
+    _scrollSaveTimer?.cancel();
+    _scrollSaveTimer = Timer(const Duration(milliseconds: 250), _rememberView);
+  }
+
+  double _offsetOf(ScrollController c) => c.hasClients ? c.offset : 0;
 
   /// Encounter IDs that are expanded in the master list.
   /// Current encounter is expanded by default.
@@ -221,6 +262,8 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
     _searchQuery.value = search.trim();
     _searchController.text = search;
     _selectedEntryId = NotesListMemory.loadSelected(widget.patient.id);
+    _listScrollController.addListener(_onScrolled);
+    _detailScrollController.addListener(_onScrolled);
     if (Get.isRegistered<DeviceSettings>()) {
       _draftPaneWidth = Get.find<DeviceSettings>().notesDraftPaneWidth.value;
     }
@@ -249,12 +292,17 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
   void _rememberExpanded() =>
       NotesListMemory.save(widget.patient.id, _expandedEncounterIds);
 
-  void _rememberView() => NotesListMemory.saveView(
-    widget.patient.id,
-    filter: _selectedCategoryFilter.value,
-    search: _searchController.text,
-    selected: _selectedEntryId,
-  );
+  void _rememberView() {
+    if (!mounted) return;
+    NotesListMemory.saveView(
+      widget.patient.id,
+      filter: _selectedCategoryFilter.value,
+      search: _searchController.text,
+      selected: _selectedEntryId,
+      listScroll: _offsetOf(_listScrollController),
+      readerScroll: _offsetOf(_detailScrollController),
+    );
+  }
 
   void _selectEntry(String? id) {
     setState(() {
@@ -319,6 +367,7 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
 
   @override
   void dispose() {
+    _scrollSaveTimer?.cancel();
     _searchController.dispose();
     _listScrollController.dispose();
     _detailScrollController.dispose();

@@ -66,6 +66,27 @@ void main() {
     expect(NotesListMemory.loadSelected('p1'), isNull);
   });
 
+  test('the scroll positions come back, and bad values read as the top', () {
+    expect(NotesListMemory.loadListScroll('p1'), 0);
+    expect(NotesListMemory.loadReaderScroll('p1'), 0);
+    NotesListMemory.saveView(
+      'p1',
+      filter: 'all',
+      search: '',
+      selected: 'n1',
+      listScroll: 240,
+      readerScroll: 1080.5,
+    );
+    expect(NotesListMemory.loadListScroll('p1'), 240);
+    expect(NotesListMemory.loadReaderScroll('p1'), 1080.5);
+
+    store.write(NotesListMemory.scopeFor('p1'), {
+      'view': {'listScroll': -5, 'readerScroll': 'far'},
+    });
+    expect(NotesListMemory.loadListScroll('p1'), 0);
+    expect(NotesListMemory.loadReaderScroll('p1'), 0);
+  });
+
   test('an empty filter reads as the default', () {
     NotesListMemory.saveView('p1', filter: '', search: 'x');
     expect(NotesListMemory.loadFilter('p1'), NotesListMemory.defaultFilter);
