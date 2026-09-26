@@ -1,7 +1,9 @@
 import 'dart:math' as math;
+import 'dart:ui' show FontFeature;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -498,7 +500,15 @@ class _ClinicalNoteComposerState extends State<ClinicalNoteComposer> {
             constraints.maxWidth >= ClinicalNoteComposer._wideBreakpoint;
         return Column(
           children: [
-            _ComposerHeader(controller: w.controller, custom: w.header),
+            _ComposerHeader(
+              controller: w.controller,
+              sections: w.sections,
+              smartLinkContext: w.smartLinkContext,
+              onSigned: w.onSigned,
+              onAddAddendum: w.onAddAddendum,
+              onRetract: w.onRetract,
+              custom: w.header,
+            ),
             Expanded(
               child: wide
                   ? Row(
@@ -520,14 +530,7 @@ class _ClinicalNoteComposerState extends State<ClinicalNoteComposer> {
                     )
                   : editor,
             ),
-            _ComposerActions(
-              controller: w.controller,
-              sections: w.sections,
-              smartLinkContext: w.smartLinkContext,
-              onSigned: w.onSigned,
-              onAddAddendum: w.onAddAddendum,
-              onRetract: w.onRetract,
-            ),
+            _ComposerStatusBar(controller: w.controller),
           ],
         );
       },
@@ -535,48 +538,126 @@ class _ClinicalNoteComposerState extends State<ClinicalNoteComposer> {
   }
 }
 
-/// Title, and the status line §38 asks for: subtle, inline, never a dialog.
+/// Title, top action controls, and status line: subtle, inline, never a dialog.
 class _ComposerHeader extends StatelessWidget {
   final ClinicalNoteComposerController controller;
+  final List<ComposerSection> sections;
+  final SmartLinkContext? smartLinkContext;
+  final VoidCallback? onSigned;
+  final Future<void> Function(String reason)? onAddAddendum;
+  final Future<void> Function(String reason)? onRetract;
   final Widget? custom;
 
-  const _ComposerHeader({required this.controller, this.custom});
+  const _ComposerHeader({
+    required this.controller,
+    required this.sections,
+    this.smartLinkContext,
+    this.onSigned,
+    this.onAddAddendum,
+    this.onRetract,
+    this.custom,
+  });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+
     return Obx(() {
       final note = controller.note;
       final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+      final blocked = controller.signingBlockedReason;
+
       return Container(
         padding: EdgeInsets.fromLTRB(
           16,
-          keyboardOpen ? 6 : 12,
+          keyboardOpen ? 6 : 10,
           16,
-          keyboardOpen ? 6 : 12,
+          keyboardOpen ? 6 : 10,
         ),
         decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF0F172A) : Colors.white,
           border: Border(bottom: BorderSide(color: theme.dividerColor)),
         ),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
+              runSpacing: 8,
               children: [
-                Expanded(
-                  child: Text(
-                    noteTitleOf(note),
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      noteTitleOf(note),
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 15,
+                      ),
                     ),
-                  ),
+                    const SizedBox(width: 8),
+                    _StatusChip(controller: controller),
+                  ],
                 ),
-                _StatusChip(controller: controller),
+                _ComposerTopActions(
+                  controller: controller,
+                  sections: sections,
+                  smartLinkContext: smartLinkContext,
+                  onSigned: onSigned,
+                  onAddAddendum: onAddAddendum,
+                  onRetract: onRetract,
+                ),
               ],
             ),
-            if (!keyboardOpen) ...[
-              const SizedBox(height: 4),
-              _AttributionLine(note: note),
+            if (controller.errorMessage.value != null) ...[
+              const SizedBox(height: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.errorContainer.withValues(
+                    alpha: 0.5,
+                  ),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  controller.errorMessage.value!,
+                  key: const Key('composer-error'),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.error,
+                  ),
+                ),
+              ),
+            ],
+            if (blocked != null && controller.isEditable) ...[
+              const SizedBox(height: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF59E0B).withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(
+                    color: const Color(0xFFF59E0B).withValues(alpha: 0.3),
+                  ),
+                ),
+                child: Text(
+                  blocked,
+                  key: const Key('composer-sign-blocked'),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: isDark
+                        ? const Color(0xFFFCD34D)
+                        : const Color(0xFFB45309),
+                  ),
+                ),
+              ),
             ],
             if (note.isAddendum) ...[
               const SizedBox(height: 8),
@@ -828,7 +909,10 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
   late final FocusNode _focus;
   final LayerLink _layerLink = LayerLink();
   final OverlayPortalController _overlayController = OverlayPortalController();
+  final GlobalKey _fieldKey = GlobalKey();
+  final GlobalKey _targetKey = GlobalKey();
   DotTriggerMatch? _currentDotTrigger;
+  int _selectedPhraseIndex = 0;
   Worker? _sync;
 
   /// Whether the rendering is shown instead of the editor.
@@ -850,6 +934,27 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
     for (final s in widget.sections)
       NoteSectionSpec(s.key, s.title, hint: s.hint),
   ];
+
+  List<SmartPhrase> _filterPhrases(List<SmartPhrase> phrases, String query) {
+    final q = query.toLowerCase();
+    return phrases.where((p) {
+      if (q.isEmpty) return true;
+      return p.code.toLowerCase().contains(q) ||
+          p.title.toLowerCase().contains(q) ||
+          p.category.toLowerCase().contains(q);
+    }).toList();
+  }
+
+  RenderEditable? _findRenderEditable(RenderObject? root) {
+    if (root == null) return null;
+    if (root is RenderEditable) return root;
+    RenderEditable? found;
+    root.visitChildren((child) {
+      if (found != null) return;
+      found = _findRenderEditable(child);
+    });
+    return found;
+  }
 
   /// The document as stored, or — for a note written before documents
   /// were kept — its fields composed into one under the template's
@@ -899,10 +1004,46 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
     _text = SmartTextEditingController(text: initial);
     _focus = FocusNode(
       onKeyEvent: (node, event) {
-        if (event is KeyDownEvent &&
-            event.logicalKey == LogicalKeyboardKey.f2) {
-          _jumpToNextSmartList();
-          return KeyEventResult.handled;
+        if (event is KeyDownEvent) {
+          if (event.logicalKey == LogicalKeyboardKey.f2) {
+            _jumpToNextSmartList();
+            return KeyEventResult.handled;
+          }
+          if (_overlayController.isShowing && _currentDotTrigger != null) {
+            final phrases = _c.smartPhrases.isNotEmpty
+                ? _c.smartPhrases
+                : SmartPhraseCatalog.defaults;
+            final matches = _filterPhrases(phrases, _currentDotTrigger!.query);
+            if (matches.isNotEmpty) {
+              if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+                setState(() {
+                  _selectedPhraseIndex =
+                      (_selectedPhraseIndex + 1) % matches.length;
+                });
+                return KeyEventResult.handled;
+              } else if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
+                setState(() {
+                  _selectedPhraseIndex =
+                      (_selectedPhraseIndex - 1 + matches.length) %
+                      matches.length;
+                });
+                return KeyEventResult.handled;
+              } else if (event.logicalKey == LogicalKeyboardKey.enter ||
+                  event.logicalKey == LogicalKeyboardKey.tab) {
+                final phrase =
+                    matches[_selectedPhraseIndex.clamp(0, matches.length - 1)];
+                _onSelectPhrase(phrase);
+                return KeyEventResult.handled;
+              } else if (event.logicalKey == LogicalKeyboardKey.escape) {
+                _overlayController.hide();
+                setState(() {
+                  _currentDotTrigger = null;
+                  _selectedPhraseIndex = 0;
+                });
+                return KeyEventResult.handled;
+              }
+            }
+          }
         }
         return KeyEventResult.ignored;
       },
@@ -966,12 +1107,19 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
     if (!_c.isEditable) return;
     final trigger = _text.getActiveDotTrigger();
     if (trigger != null) {
-      setState(() => _currentDotTrigger = trigger);
+      final queryChanged = _currentDotTrigger?.query != trigger.query;
+      setState(() {
+        _currentDotTrigger = trigger;
+        if (queryChanged) _selectedPhraseIndex = 0;
+      });
       if (!_overlayController.isShowing) _overlayController.show();
     } else {
       if (_overlayController.isShowing) _overlayController.hide();
       if (_currentDotTrigger != null) {
-        setState(() => _currentDotTrigger = null);
+        setState(() {
+          _currentDotTrigger = null;
+          _selectedPhraseIndex = 0;
+        });
       }
     }
     _syncSections();
@@ -1203,7 +1351,10 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
     });
 
     if (_overlayController.isShowing) _overlayController.hide();
-    setState(() => _currentDotTrigger = null);
+    setState(() {
+      _currentDotTrigger = null;
+      _selectedPhraseIndex = 0;
+    });
   }
 
   /// The editor, its rendering, or both side by side.
@@ -1211,16 +1362,20 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
   /// Markdown is styled as it is typed, so the preview is there for what
   /// inline styling cannot show — a table as a grid. On a wide screen both
   /// fit, and nobody has to toggle to check a table came out right.
-  Widget _editorOrPreview(ThemeData theme, bool editable) {
+  Widget _editorOrPreview(
+    ThemeData theme,
+    bool editable, {
+    double? fieldMinHeight,
+  }) {
     if (!editable) return _rendered(theme);
-    if (!_previewing) return _field(theme);
+    if (!_previewing) return _field(theme, minHeight: fieldMinHeight);
     return LayoutBuilder(
       builder: (context, constraints) {
         if (constraints.maxWidth < _splitBreakpoint) return _rendered(theme);
         return Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Expanded(child: _field(theme)),
+            Expanded(child: _field(theme, minHeight: fieldMinHeight)),
             const SizedBox(width: 12),
             Expanded(child: _rendered(theme)),
           ],
@@ -1232,8 +1387,14 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
   /// Below this the split view is two columns too narrow to write in.
   static const double _splitBreakpoint = 900;
 
-  Widget _field(ThemeData theme) {
-    return TextField(
+  /// Space between the section prompts and the field.
+  static const double _promptGap = 4;
+
+  /// The field reaches at least [minHeight] so the writing area is the whole
+  /// panel, not eight lines with blank panel beneath: a tap anywhere in it
+  /// starts typing, and the note still grows past it and scrolls.
+  Widget _field(ThemeData theme, {double? minHeight}) {
+    final field = TextField(
       key: const Key('composer-field-$_key'),
       controller: _text,
       focusNode: _focus,
@@ -1241,9 +1402,33 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
       maxLines: null,
       scrollPadding: const EdgeInsets.only(bottom: 120),
       style: theme.textTheme.bodyMedium?.copyWith(fontSize: 14.5, height: 1.6),
-      decoration: const InputDecoration.collapsed(hintText: null),
+      decoration: _fieldDecoration,
+    );
+    return KeyedSubtree(
+      key: _fieldKey,
+      child: minHeight == null
+          ? field
+          : ConstrainedBox(
+              constraints: BoxConstraints(minHeight: minHeight),
+              child: field,
+            ),
     );
   }
+
+  /// Plain text on the panel, no box. Every state's border is set because
+  /// the collapsed decoration only clears the resting one; the app theme
+  /// would otherwise draw its outline around the field whenever it has focus.
+  static const InputDecoration _fieldDecoration = InputDecoration(
+    isCollapsed: true,
+    filled: false,
+    contentPadding: EdgeInsets.zero,
+    border: InputBorder.none,
+    enabledBorder: InputBorder.none,
+    focusedBorder: InputBorder.none,
+    disabledBorder: InputBorder.none,
+    errorBorder: InputBorder.none,
+    focusedErrorBorder: InputBorder.none,
+  );
 
   Widget _rendered(ThemeData theme) {
     return Container(
@@ -1254,94 +1439,101 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final editable = _c.isEditable;
-    final phrases = _c.smartPhrases.isNotEmpty
-        ? _c.smartPhrases
-        : SmartPhraseCatalog.defaults;
-
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 100),
-      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+  Widget _buildEditorBody(
+    ThemeData theme,
+    bool editable,
+    List<SmartPhrase> phrases, {
+    double? fieldMinHeight,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Obx(() {
-          // Reads the sections so the bar's placeholder count and the
-          // provenance strip follow what is typed.
-          _c.sections.length;
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (editable) ...[
-                SmartToolsActionBar(
-                  sectionKey: _key,
-                  onFormat: _onFormat,
-                  unresolvedCount: SmartListParser.findAll(_text.text).length,
-                  availablePhrases: phrases,
-                  onJumpNextSmartList: _jumpToNextSmartList,
-                  onSelectPhrase: _onSelectPhrase,
-                  onInsertToken: _onInsertToken,
-                ),
-                const SizedBox(height: 8),
-              ],
-              Row(
-                children: [
-                  Expanded(
-                    child: _ProvenanceStrip(
-                      controller: _c,
-                      // The document's sections right now, template or
-                      // invented, so a heading the clinician added has a
-                      // pill like any other.
-                      sections: [
-                        for (final key in NoteDocument.regionsByHeading(
-                          _text.text,
-                          _specs,
-                        ).keys)
-                          ComposerSection(
-                            key: key,
-                            title: key == NoteDocument.preambleKey
-                                ? 'Preamble'
-                                : NoteDocument.titleForKey(key, _specs),
-                          ),
-                      ],
-                      onJumpTo: jumpTo,
-                    ),
-                  ),
-                  if (editable)
-                    IconButton(
-                      key: const Key('composer-preview-toggle-$_key'),
-                      tooltip: _previewing
-                          ? 'Back to editing'
-                          : 'Preview how this will read',
-                      icon: Icon(
-                        _previewing ? LucideIcons.pencil : LucideIcons.eye,
-                        size: 15,
-                      ),
-                      visualDensity: VisualDensity.compact,
-                      onPressed: () =>
-                          setState(() => _previewing = !_previewing),
-                    ),
-                ],
-              ),
-            ],
-          );
-        }),
-        // What is waiting on a decision sits above the document, where a
-        // long note cannot push it out of sight.
         _SectionPrompts(controller: _c, template: _specs),
-        const SizedBox(height: 4),
+        const SizedBox(height: _promptGap),
         CompositedTransformTarget(
+          key: _targetKey,
           link: _layerLink,
           child: OverlayPortal(
             controller: _overlayController,
             overlayChildBuilder: (context) {
               if (_currentDotTrigger == null) return const SizedBox.shrink();
+
+              // Calculate caret anchoring and dynamic upward flip
+              var showUp = false;
+              var followerOffset = const Offset(0, 4);
+              var followerAnchor = Alignment.topLeft;
+              var targetAnchor = Alignment.bottomLeft;
+
+              final renderBox = _fieldKey.currentContext?.findRenderObject();
+              final targetBox =
+                  _targetKey.currentContext?.findRenderObject() as RenderBox?;
+              final renderEditable = _findRenderEditable(renderBox);
+
+              if (renderEditable != null &&
+                  targetBox != null &&
+                  targetBox.hasSize &&
+                  renderEditable.hasSize) {
+                try {
+                  final dotOffset = _currentDotTrigger!.start.clamp(
+                    0,
+                    _text.text.length,
+                  );
+                  final caretRect = renderEditable.getLocalRectForCaret(
+                    TextPosition(offset: dotOffset),
+                  );
+                  final caretGlobal = renderEditable.localToGlobal(
+                    caretRect.bottomLeft,
+                  );
+                  final targetGlobal = targetBox.localToGlobal(Offset.zero);
+                  final relativeOffset = caretGlobal - targetGlobal;
+
+                  final mediaQuery = MediaQuery.of(context);
+                  final screenHeight = mediaQuery.size.height;
+                  final screenWidth = mediaQuery.size.width;
+                  final viewInsetsBottom = mediaQuery.viewInsets.bottom;
+                  final safeTop = mediaQuery.padding.top;
+
+                  final availableBelow =
+                      screenHeight - viewInsetsBottom - caretGlobal.dy;
+                  final availableAbove =
+                      (caretGlobal.dy - caretRect.height) - safeTop;
+
+                  showUp =
+                      availableBelow < 290 && availableAbove > availableBelow;
+
+                  // Clamp horizontally so the 390px overlay does not overflow screen edge
+                  const overlayWidth = 390.0;
+                  final maxGlobalX = math.max(
+                    16.0,
+                    screenWidth - overlayWidth - 16.0,
+                  );
+                  final clampedGlobalX = caretGlobal.dx.clamp(16.0, maxGlobalX);
+                  final adjustedDx = clampedGlobalX - targetGlobal.dx;
+
+                  targetAnchor = Alignment.topLeft;
+                  if (showUp) {
+                    followerAnchor = Alignment.bottomLeft;
+                    followerOffset = Offset(
+                      adjustedDx,
+                      relativeOffset.dy - caretRect.height - 6,
+                    );
+                  } else {
+                    followerAnchor = Alignment.topLeft;
+                    followerOffset = Offset(adjustedDx, relativeOffset.dy + 4);
+                  }
+                } catch (_) {
+                  showUp = false;
+                  targetAnchor = Alignment.bottomLeft;
+                  followerAnchor = Alignment.topLeft;
+                  followerOffset = const Offset(0, 4);
+                }
+              }
+
               return CompositedTransformFollower(
                 link: _layerLink,
-                targetAnchor: Alignment.bottomLeft,
-                followerAnchor: Alignment.topLeft,
-                offset: const Offset(0, 4),
+                targetAnchor: targetAnchor,
+                followerAnchor: followerAnchor,
+                offset: followerOffset,
                 child: Align(
                   alignment: Alignment.topLeft,
                   child: SmartPhraseAutocompleteOverlay(
@@ -1350,8 +1542,13 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
                     onSelect: _onSelectPhrase,
                     onDismiss: () {
                       _overlayController.hide();
-                      setState(() => _currentDotTrigger = null);
+                      setState(() {
+                        _currentDotTrigger = null;
+                        _selectedPhraseIndex = 0;
+                      });
                     },
+                    selectedIndex: _selectedPhraseIndex,
+                    showUp: showUp,
                   ),
                 ),
               );
@@ -1359,7 +1556,11 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
             // A note that can no longer be edited is read, not typed into,
             // and a disabled field can only show a table as a column of
             // pipes: the reader gets the rendering.
-            child: _editorOrPreview(theme, editable),
+            child: _editorOrPreview(
+              theme,
+              editable,
+              fieldMinHeight: fieldMinHeight,
+            ),
           ),
         ),
         if (widget.structuredBody != null) ...[
@@ -1367,6 +1568,148 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
           RepaintBoundary(child: widget.structuredBody!),
         ],
       ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final editable = _c.isEditable;
+    final phrases = _c.smartPhrases.isNotEmpty
+        ? _c.smartPhrases
+        : SmartPhraseCatalog.defaults;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compactMode = constraints.maxHeight < 240;
+
+        final toolbar = Obx(() {
+          // Reads the sections so the bar's placeholder count and the
+          // provenance strip follow what is typed.
+          _c.sections.length;
+          return Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+            decoration: BoxDecoration(
+              color: isDark ? const Color(0xFF1E293B) : const Color(0xFFF8FAFC),
+              border: Border(
+                bottom: BorderSide(
+                  color: isDark
+                      ? const Color(0xFF334155)
+                      : const Color(0xFFE2E8F0),
+                ),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (editable) ...[
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ValueListenableBuilder<TextEditingValue>(
+                          valueListenable: _text,
+                          builder: (context, val, _) {
+                            return SmartToolsActionBar(
+                              sectionKey: _key,
+                              onFormat: _onFormat,
+                              unresolvedCount: SmartListParser.findAll(
+                                val.text,
+                              ).length,
+                              availablePhrases: phrases,
+                              onJumpNextSmartList: _jumpToNextSmartList,
+                              onSelectPhrase: _onSelectPhrase,
+                              onInsertToken: _onInsertToken,
+                            );
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      IconButton(
+                        key: const Key('composer-preview-toggle-$_key'),
+                        tooltip: _previewing
+                            ? 'Back to editing'
+                            : 'Preview how this will read',
+                        icon: Icon(
+                          _previewing ? LucideIcons.pencil : LucideIcons.eye,
+                          size: 15,
+                        ),
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () =>
+                            setState(() => _previewing = !_previewing),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                ],
+                _ProvenanceStrip(
+                  controller: _c,
+                  sections: [
+                    for (final key in NoteDocument.regionsByHeading(
+                      _text.text,
+                      _specs,
+                    ).keys)
+                      ComposerSection(
+                        key: key,
+                        title: key == NoteDocument.preambleKey
+                            ? 'Preamble'
+                            : NoteDocument.titleForKey(key, _specs),
+                      ),
+                  ],
+                  onJumpTo: jumpTo,
+                ),
+              ],
+            ),
+          );
+        });
+
+        if (compactMode) {
+          return ListView(
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 24),
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            children: [
+              toolbar,
+              const SizedBox(height: 8),
+              _buildEditorBody(theme, editable, phrases),
+            ],
+          );
+        }
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            toolbar,
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, inner) {
+                  const padding = EdgeInsets.fromLTRB(20, 12, 20, 40);
+                  // What is left under the toolbar is the field's floor,
+                  // less the list's padding and the gap above the field.
+                  final fieldMinHeight = inner.maxHeight.isFinite
+                      ? inner.maxHeight - padding.vertical - _promptGap
+                      : null;
+                  return ListView(
+                    padding: padding,
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
+                    children: [
+                      _buildEditorBody(
+                        theme,
+                        editable,
+                        phrases,
+                        fieldMinHeight:
+                            fieldMinHeight != null && fieldMinHeight > 0
+                            ? fieldMinHeight
+                            : null,
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -1760,18 +2103,15 @@ Future<String?> _askForReason(
   return reason;
 }
 
-class _ComposerActions extends StatelessWidget {
+class _ComposerTopActions extends StatelessWidget {
   final ClinicalNoteComposerController controller;
-
-  /// Needed for printing: the footer has the note, but only the caller knows
-  /// which sections it is showing and what each is called.
   final List<ComposerSection> sections;
   final SmartLinkContext? smartLinkContext;
   final VoidCallback? onSigned;
   final Future<void> Function(String reason)? onAddAddendum;
   final Future<void> Function(String reason)? onRetract;
 
-  const _ComposerActions({
+  const _ComposerTopActions({
     required this.controller,
     required this.sections,
     this.smartLinkContext,
@@ -1801,10 +2141,6 @@ class _ComposerActions extends StatelessWidget {
   }
 
   Future<void> _confirmAndSign(BuildContext context) async {
-    // The template's headings this note lacks. Pointed out, not enforced:
-    // the headings are the clinician's, and a note without a Plan may be
-    // exactly the note they meant. A note never opened in the composer has
-    // no document, and so nothing to point out.
     final document = controller.note.document;
     final missing = document == null
         ? const <String>[]
@@ -1812,7 +2148,6 @@ class _ComposerActions extends StatelessWidget {
             for (final s in sections) NoteSectionSpec(s.key, s.title),
           ]);
 
-    // §30: concise, and honest about what signing costs.
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -1880,8 +2215,6 @@ class _ComposerActions extends StatelessWidget {
       title: sections.length == 1 ? sections.single.title : 'Clinical note',
       patientLine: 'Patient ${note.patientId}',
       authorLine: '${note.authorName} (${note.authorRole})',
-      // The status goes on the page because a printout outlives the screen
-      // that said it was a draft.
       statusLine: signed
           ? 'Signed by ${note.signedBy ?? note.authorName}'
           : 'DRAFT - not signed',
@@ -1913,102 +2246,184 @@ class _ComposerActions extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Obx(() {
-      final blocked = controller.signingBlockedReason;
       final busy =
           controller.status.value == ComposerStatus.saving ||
           controller.status.value == ComposerStatus.signing;
 
-      final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+      if (controller.note.status.isRetracted) {
+        return const SizedBox.shrink();
+      }
+
+      return Wrap(
+        alignment: WrapAlignment.end,
+        spacing: 6,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          TextButton.icon(
+            key: const Key('composer-print'),
+            onPressed: busy ? null : () => _print(),
+            icon: const Icon(LucideIcons.printer, size: 14),
+            label: const Text('Print'),
+            style: TextButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            ),
+          ),
+          if (onRetract != null)
+            TextButton(
+              key: const Key('composer-retract'),
+              onPressed: busy ? null : () => _retract(context),
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                foregroundColor: theme.colorScheme.error,
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              ),
+              child: const Text('Entered in error'),
+            ),
+          if (controller.isEditable) ...[
+            OutlinedButton.icon(
+              key: const Key('composer-copy-forward'),
+              icon: const Icon(LucideIcons.copy, size: 13),
+              label: const Text('Import Context'),
+              style: OutlinedButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+              ),
+              onPressed: busy ? null : () => _openCopyForward(context),
+            ),
+            TextButton.icon(
+              key: const Key('composer-save'),
+              onPressed: busy ? null : controller.checkpointNow,
+              icon: const Icon(LucideIcons.save, size: 14),
+              label: const Text('Save draft'),
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+              ),
+            ),
+            FilledButton.icon(
+              key: const Key('composer-sign'),
+              onPressed: busy || !controller.canSign
+                  ? null
+                  : () => _confirmAndSign(context),
+              icon: const Icon(LucideIcons.penLine, size: 14),
+              label: const Text('Sign'),
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFF0D9488),
+                foregroundColor: Colors.white,
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 6,
+                ),
+              ),
+            ),
+          ] else if (onAddAddendum != null) ...[
+            FilledButton.icon(
+              key: const Key('composer-addendum'),
+              onPressed: busy ? null : () => _addendum(context),
+              icon: const Icon(LucideIcons.cornerDownRight, size: 14),
+              label: const Text('Add addendum'),
+              style: FilledButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
+              ),
+            ),
+          ],
+        ],
+      );
+    });
+  }
+}
+
+class _ComposerStatusBar extends StatelessWidget {
+  final ClinicalNoteComposerController controller;
+
+  const _ComposerStatusBar({required this.controller});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+
+    return Obx(() {
+      final note = controller.note;
+      final docText = note.document ?? '';
+      final wordCount = docText.trim().isEmpty
+          ? 0
+          : RegExp(r'\S+').allMatches(docText.trim()).length;
 
       return Container(
-        padding: EdgeInsets.symmetric(
-          horizontal: 12,
-          vertical: keyboardOpen ? 6 : 12,
-        ),
+        height: 28,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
         decoration: BoxDecoration(
-          border: Border(top: BorderSide(color: theme.dividerColor)),
+          color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+          border: Border(
+            top: BorderSide(
+              color: isDark
+                  ? const Color(0xFF334155).withValues(alpha: 0.6)
+                  : const Color(0xFFE2E8F0),
+            ),
+          ),
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        child: Row(
           children: [
-            if (controller.errorMessage.value != null)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Text(
-                  controller.errorMessage.value!,
-                  key: const Key('composer-error'),
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.error,
-                  ),
+            Expanded(
+              child: Text(
+                'Documented by ${note.authorName} (${note.authorRole})'
+                '${note.signedBy != null && note.signedBy!.isNotEmpty ? ' · Signed by ${note.signedBy}' : ''}',
+                style: TextStyle(
+                  fontSize: 11,
+                  color: isDark
+                      ? const Color(0xFF94A3B8)
+                      : const Color(0xFF64748B),
                 ),
+                overflow: TextOverflow.ellipsis,
               ),
-            // The reason sits above the buttons rather than beside them: on a
-            // phone there is not room for both on one line, and a blocking
-            // reason squeezed to two words is worse than no reason at all.
-            if (blocked != null && controller.isEditable)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Text(
-                  blocked,
-                  key: const Key('composer-sign-blocked'),
-                  style: theme.textTheme.bodySmall,
-                ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              '$wordCount words',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w500,
+                color: isDark
+                    ? const Color(0xFF94A3B8)
+                    : const Color(0xFF64748B),
+                fontFeatures: const [FontFeature.tabularFigures()],
               ),
-            // Wrap, not Row: adding one more action must push a button onto
-            // the next line rather than overflow the footer off the screen.
-            Wrap(
-              alignment: WrapAlignment.end,
-              spacing: 8,
-              runSpacing: 4,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                // A retracted note offers nothing: it has been withdrawn, and
-                // appending to or re-signing a withdrawal says nothing useful.
-                if (!controller.note.status.isRetracted) ...[
-                  // Print is offered whatever the state, with the state
-                  // printed on the page: a draft leaving the building must
-                  // say it is a draft rather than look final on paper.
-                  TextButton(
-                    key: const Key('composer-print'),
-                    onPressed: busy ? null : () => _print(),
-                    child: const Text('Print'),
-                  ),
-                  if (onRetract != null)
-                    TextButton(
-                      key: const Key('composer-retract'),
-                      onPressed: busy ? null : () => _retract(context),
-                      child: const Text('Entered in error'),
-                    ),
-                  if (controller.isEditable) ...[
-                    OutlinedButton.icon(
-                      key: const Key('composer-copy-forward'),
-                      icon: const Icon(LucideIcons.copy, size: 14),
-                      label: const Text('Import Context'),
-                      onPressed: busy ? null : () => _openCopyForward(context),
-                    ),
-                    TextButton(
-                      key: const Key('composer-save'),
-                      onPressed: busy ? null : controller.checkpointNow,
-                      child: const Text('Save draft'),
-                    ),
-                    FilledButton.icon(
-                      key: const Key('composer-sign'),
-                      onPressed: busy || !controller.canSign
-                          ? null
-                          : () => _confirmAndSign(context),
-                      icon: const Icon(LucideIcons.penLine, size: 16),
-                      label: const Text('Sign'),
-                    ),
-                  ] else if (onAddAddendum != null) ...[
-                    FilledButton.icon(
-                      key: const Key('composer-addendum'),
-                      onPressed: busy ? null : () => _addendum(context),
-                      icon: const Icon(LucideIcons.cornerDownRight, size: 16),
-                      label: const Text('Add addendum'),
-                    ),
-                  ],
-                ],
-              ],
+            ),
+            const SizedBox(width: 6),
+            Text(
+              '·',
+              style: TextStyle(
+                fontSize: 11,
+                color: isDark
+                    ? const Color(0xFF64748B)
+                    : const Color(0xFF94A3B8),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Text(
+              '${docText.length} chars',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w500,
+                color: isDark
+                    ? const Color(0xFF94A3B8)
+                    : const Color(0xFF64748B),
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
             ),
           ],
         ),

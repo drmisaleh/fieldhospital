@@ -105,10 +105,7 @@ void main() {
       // into, so it renders its narrative instead of holding an editor. That
       // is also what lets a table read as a grid rather than as pipes.
       expect(find.byKey(const Key('composer-field-note')), findsNothing);
-      expect(
-        find.byKey(const Key('composer-rendered-note')),
-        findsOneWidget,
-      );
+      expect(find.byKey(const Key('composer-rendered-note')), findsOneWidget);
 
       // Not merely disabled — absent. A signed note has nothing left to
       // sign, and the action in its place is the one that does apply.
@@ -249,9 +246,7 @@ void main() {
         extentOffset: at + 'stable'.length,
       );
 
-      await tester.tap(
-        find.byKey(const Key('smart-tools-format-bold-note')),
-      );
+      await tester.tap(find.byKey(const Key('smart-tools-format-bold-note')));
       await tester.pump();
 
       expect(field.controller!.text, doc('Patient is **stable**'));
@@ -275,21 +270,14 @@ void main() {
       expect(find.byKey(const Key('composer-field-note')), findsOneWidget);
       expect(find.byKey(const Key('composer-rendered-note')), findsNothing);
 
-      await tester.tap(
-        find.byKey(const Key('composer-preview-toggle-note')),
-      );
+      await tester.tap(find.byKey(const Key('composer-preview-toggle-note')));
       await tester.pump();
 
       // Narrow: the preview replaces the editor rather than squeezing beside it.
-      expect(
-        find.byKey(const Key('composer-rendered-note')),
-        findsOneWidget,
-      );
+      expect(find.byKey(const Key('composer-rendered-note')), findsOneWidget);
       expect(find.byKey(const Key('composer-field-note')), findsNothing);
 
-      await tester.tap(
-        find.byKey(const Key('composer-preview-toggle-note')),
-      );
+      await tester.tap(find.byKey(const Key('composer-preview-toggle-note')));
       await tester.pump();
       expect(find.byKey(const Key('composer-field-note')), findsOneWidget);
     });
@@ -297,16 +285,11 @@ void main() {
     testWidgets('a wide screen shows both at once', (tester) async {
       await pump(tester, note(), size: const Size(1400, 900));
 
-      await tester.tap(
-        find.byKey(const Key('composer-preview-toggle-note')),
-      );
+      await tester.tap(find.byKey(const Key('composer-preview-toggle-note')));
       await tester.pump();
 
       expect(find.byKey(const Key('composer-field-note')), findsOneWidget);
-      expect(
-        find.byKey(const Key('composer-rendered-note')),
-        findsOneWidget,
-      );
+      expect(find.byKey(const Key('composer-rendered-note')), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });
@@ -612,6 +595,43 @@ void main() {
       await tester.pump();
 
       expect(find.text('Dictated'), findsOneWidget);
+    });
+  });
+
+  group('7. the writing area is the whole panel', () {
+    testWidgets(
+      'the field reaches the bottom of the list and takes a tap there',
+      (tester) async {
+        await pump(tester, note());
+        final field = find.byKey(const Key('composer-field-note'));
+        final list = find.ancestor(of: field, matching: find.byType(ListView));
+        final fieldRect = tester.getRect(field);
+        final listRect = tester.getRect(list);
+
+        // Not eight lines with panel beneath: the field ends where the list's
+        // bottom padding starts.
+        expect(fieldRect.bottom, closeTo(listRect.bottom - 40, 1));
+
+        await tester.tapAt(Offset(fieldRect.center.dx, fieldRect.bottom - 20));
+        await tester.pump();
+        final editable = tester.widget<EditableText>(
+          find.descendant(of: field, matching: find.byType(EditableText)),
+        );
+        expect(editable.focusNode.hasFocus, isTrue);
+      },
+    );
+
+    testWidgets('focus draws no outline around the field', (tester) async {
+      await pump(tester, note());
+      final field = find.byKey(const Key('composer-field-note'));
+      await tester.tap(field);
+      await tester.pump();
+
+      final decorator = tester.widget<InputDecorator>(
+        find.descendant(of: field, matching: find.byType(InputDecorator)),
+      );
+      expect(decorator.decoration.enabledBorder, InputBorder.none);
+      expect(decorator.decoration.focusedBorder, InputBorder.none);
     });
   });
 }
