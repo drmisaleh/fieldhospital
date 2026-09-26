@@ -5,6 +5,7 @@ import 'package:get/get.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_entry.dart';
 import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
+import 'package:icrc_fieldhospital/data/services/device_settings.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/encounter_draft_workspace.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/clinical_note_composer_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_session_controller.dart';
@@ -376,6 +377,33 @@ void main() {
       expect(session.draftWorkspaces, isEmpty);
       expect(a.hasDraft, isFalse);
       expect(db.adds, 1);
+    });
+  });
+
+  group('6. the side column width is a device setting', () {
+    test('a new workspace starts at the remembered width', () {
+      Get.put(DeviceSettings()).draftSideWidth.value = 520;
+      final fresh = EncounterDraftWorkspace(encounterId: 'e2', db: db);
+      addTearDown(fresh.onClose);
+      expect(fresh.sideWidth.value, 520);
+    });
+
+    test('letting go of the divider saves the width', () async {
+      final settings = Get.put(DeviceSettings());
+      await ws.open(draft(id: 'n1'));
+      ws.resizeSide(80, 1000);
+      expect(
+        settings.draftSideWidth.value,
+        DeviceSettings.defaultDraftSideWidth,
+        reason: 'mid-drag values are not written',
+      );
+      ws.commitSideWidth();
+      expect(settings.draftSideWidth.value, ws.sideWidth.value);
+    });
+
+    test('without device settings, the default applies', () {
+      expect(ws.sideWidth.value, DeviceSettings.defaultDraftSideWidth);
+      ws.commitSideWidth(); // nothing to save to; must not throw
     });
   });
 

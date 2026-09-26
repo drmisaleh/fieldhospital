@@ -16,6 +16,10 @@ class DeviceSettings extends GetxService {
   static const _kSoftLock = 'shared_device.soft_lock_minutes';
   static const _kHardSignOut = 'shared_device.hard_sign_out_minutes';
   static const _kFrontCamera = 'shared_device.front_camera';
+  static const _kDraftSideWidth = 'draft_panel.side_width';
+
+  /// Width of the note composer's side column when none has been saved.
+  static const double defaultDraftSideWidth = 460;
 
   static const int defaultSoftLockMinutes = 3;
   static const int defaultHardSignOutMinutes = 30;
@@ -39,6 +43,10 @@ class DeviceSettings extends GetxService {
   /// Handheld tablets read a badge more easily with the screen-side camera.
   final RxBool useFrontCamera = false.obs;
 
+  /// How wide the note composer's side column was last left. A device
+  /// setting, not a user one: it is about this screen's size.
+  final RxDouble draftSideWidth = defaultDraftSideWidth.obs;
+
   final RxBool loaded = false.obs;
 
   SharedPreferences? _prefs;
@@ -60,10 +68,13 @@ class DeviceSettings extends GetxService {
       }
       deviceId.value = id;
       sharedDeviceMode.value = prefs.getBool(_kShared) ?? false;
-      softLockMinutes.value = prefs.getInt(_kSoftLock) ?? defaultSoftLockMinutes;
+      softLockMinutes.value =
+          prefs.getInt(_kSoftLock) ?? defaultSoftLockMinutes;
       hardSignOutMinutes.value =
           prefs.getInt(_kHardSignOut) ?? defaultHardSignOutMinutes;
       useFrontCamera.value = prefs.getBool(_kFrontCamera) ?? false;
+      draftSideWidth.value =
+          prefs.getDouble(_kDraftSideWidth) ?? defaultDraftSideWidth;
     } catch (e) {
       // Storage unavailable (private browsing, a test without mock prefs):
       // run with defaults rather than fail to start.
@@ -93,5 +104,10 @@ class DeviceSettings extends GetxService {
   Future<void> setUseFrontCamera(bool value) async {
     useFrontCamera.value = value;
     await _prefs?.setBool(_kFrontCamera, value);
+  }
+
+  Future<void> setDraftSideWidth(double value) async {
+    draftSideWidth.value = value;
+    await _prefs?.setDouble(_kDraftSideWidth, value);
   }
 }

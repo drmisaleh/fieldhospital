@@ -5,6 +5,7 @@ import 'package:get/get.dart';
 
 import '../../../../data/models/clinical_entry.dart';
 import '../../../../data/services/database_service.dart';
+import '../../../../data/services/device_settings.dart';
 import '../widgets/composer_smart_link_source.dart';
 import 'clinical_note_composer_controller.dart';
 import 'patient_controller.dart';
@@ -99,8 +100,13 @@ class EncounterDraftWorkspace extends GetxController {
   final RxBool focused = false.obs;
 
   /// Width of the side column when docked beside the chart. Kept here so it
-  /// survives the view being rebuilt, like [frame].
-  final RxDouble sideWidth = 460.0.obs;
+  /// survives the view being rebuilt, like [frame], and starts from the
+  /// width this device last left it at. [commitSideWidth] saves it back.
+  late final RxDouble sideWidth = _rememberedSideWidth().obs;
+
+  static double _rememberedSideWidth() => Get.isRegistered<DeviceSettings>()
+      ? Get.find<DeviceSettings>().draftSideWidth.value
+      : DeviceSettings.defaultDraftSideWidth;
 
   /// Where the draft was last on screen — floating or beside the chart — so
   /// hiding and showing it goes back to the same place.
@@ -260,6 +266,13 @@ class EncounterDraftWorkspace extends GetxController {
     if (!hasDraft) return;
     final upper = maxWidth < minPanelWidth ? minPanelWidth : maxWidth;
     sideWidth.value = (sideWidth.value + delta).clamp(minPanelWidth, upper);
+  }
+
+  /// The divider was let go: remember the width on this device, so the next
+  /// encounter, and the next launch, open the column the same size.
+  void commitSideWidth() {
+    if (!Get.isRegistered<DeviceSettings>()) return;
+    unawaited(Get.find<DeviceSettings>().setDraftSideWidth(sideWidth.value));
   }
 
   Future<void> _checkpoint() async {

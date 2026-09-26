@@ -192,6 +192,7 @@ class _SideDivider extends StatelessWidget {
         // The column is on the right: dragging left widens it.
         onHorizontalDragUpdate: (d) =>
             workspace.resizeSide(-d.delta.dx, maxWidth),
+        onHorizontalDragEnd: (_) => workspace.commitSideWidth(),
         child: Container(
           width: width,
           color: isDark ? const Color(0xFF1E293B) : const Color(0xFFE2E8F0),
