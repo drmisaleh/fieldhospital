@@ -1,8 +1,8 @@
 import '../../../../app/routes/app_links.dart';
 import 'draft_persistence.dart';
 
-/// Which tab an encounter's chart was last on, kept per encounter on this
-/// device.
+/// How an encounter's chart was left — which tab, how far down the timeline
+/// — kept per encounter on this device.
 ///
 /// The location owns the tab: a link with a tab slug lands there, and a link
 /// without one lands on Overview. What this adds is the second case — a chart
@@ -15,6 +15,8 @@ import 'draft_persistence.dart';
 class EncounterTabMemory {
   static const _form = 'tab';
   static const _field = 'slug';
+  static const _timelineForm = 'timeline';
+  static const _scrollField = 'scroll';
 
   static String scopeFor(String encounterId) => 'encounter_tab.$encounterId';
 
@@ -30,9 +32,30 @@ class EncounterTabMemory {
     return null;
   }
 
-  static void save(String encounterId, EncounterTab tab) {
-    DraftPersistence.instance.write(scopeFor(encounterId), {
-      _form: {_field: tab.slug},
-    });
+  static void save(String encounterId, EncounterTab tab) =>
+      _put(encounterId, _form, {_field: tab.slug});
+
+  /// How far the timeline feed was scrolled, or 0.
+  static double loadTimelineScroll(String encounterId) {
+    final raw = DraftPersistence.instance.read(
+      scopeFor(encounterId),
+    )[_timelineForm]?[_scrollField];
+    return raw is num && raw.isFinite && raw >= 0 ? raw.toDouble() : 0;
+  }
+
+  static void saveTimelineScroll(String encounterId, double offset) =>
+      _put(encounterId, _timelineForm, {_scrollField: offset});
+
+  /// Replace one form in the scope, keeping the others: the store writes a
+  /// scope whole.
+  static void _put(
+    String encounterId,
+    String form,
+    Map<String, Object?> fields,
+  ) {
+    final scope = scopeFor(encounterId);
+    final forms = DraftPersistence.instance.read(scope);
+    forms[form] = fields;
+    DraftPersistence.instance.write(scope, forms);
   }
 }

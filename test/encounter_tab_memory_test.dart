@@ -41,6 +41,29 @@ void main() {
     expect(EncounterTabMemory.load('e1'), isNull);
   });
 
+  test('the timeline scroll comes back, beside the tab', () {
+    expect(EncounterTabMemory.loadTimelineScroll('e1'), 0);
+    EncounterTabMemory.save('e1', EncounterTab.timeline);
+    EncounterTabMemory.saveTimelineScroll('e1', 640);
+    expect(EncounterTabMemory.loadTimelineScroll('e1'), 640);
+    expect(
+      EncounterTabMemory.load('e1'),
+      EncounterTab.timeline,
+      reason: 'saving one keeps the other',
+    );
+
+    EncounterTabMemory.save('e1', EncounterTab.notes);
+    expect(EncounterTabMemory.loadTimelineScroll('e1'), 640);
+    expect(EncounterTabMemory.loadTimelineScroll('e2'), 0);
+  });
+
+  test('a bad timeline offset reads as the top', () {
+    store.write(EncounterTabMemory.scopeFor('e1'), {
+      'timeline': {'scroll': -1},
+    });
+    expect(EncounterTabMemory.loadTimelineScroll('e1'), 0);
+  });
+
   test('sign-out forgets it', () async {
     EncounterTabMemory.save('e1', EncounterTab.charts);
     await DraftPersistence.instance.clearAll();

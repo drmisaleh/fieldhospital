@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../../../app/routes/app_links.dart';
+import '../../../controllers/encounter_tab_memory.dart';
 import '../../../../../../data/models/clinical_service.dart';
 import '../../../../../../data/models/patient.dart';
 import '../../../../../../data/models/app_permissions.dart';
@@ -59,11 +62,37 @@ class _EncounterTimelineTabState extends State<EncounterTimelineTab> {
   ///
   /// Changing the filter rebuilds the scroll view; without a controller of
   /// our own that would hand the clinician back to the top of the timeline
-  /// every time they narrowed it.
-  final ScrollController _feedScrollController = ScrollController();
+  /// every time they narrowed it. It starts where this encounter's feed was
+  /// last left on this device; an offset past the end is clamped on attach.
+  late final ScrollController _feedScrollController = ScrollController(
+    initialScrollOffset: EncounterTabMemory.loadTimelineScroll(
+      widget.encounter.id,
+    ),
+  );
+
+  /// Scrolling is continuous; the memory is written once it settles.
+  Timer? _scrollSaveTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _feedScrollController.addListener(_onScrolled);
+  }
+
+  void _onScrolled() {
+    _scrollSaveTimer?.cancel();
+    _scrollSaveTimer = Timer(const Duration(milliseconds: 250), () {
+      if (!mounted || !_feedScrollController.hasClients) return;
+      EncounterTabMemory.saveTimelineScroll(
+        widget.encounter.id,
+        _feedScrollController.offset,
+      );
+    });
+  }
 
   @override
   void dispose() {
+    _scrollSaveTimer?.cancel();
     _feedScrollController.dispose();
     super.dispose();
   }
@@ -74,7 +103,6 @@ class _EncounterTimelineTabState extends State<EncounterTimelineTab> {
   bool get canEdit => widget.canEdit;
   PatientController get patientCtrl => widget.patientCtrl;
   AuthController get authCtrl => widget.authCtrl;
-
 
   /// Whether [e] belongs under [filter]; 'all' takes everything.
   ///
@@ -264,8 +292,12 @@ class _EncounterTimelineTabState extends State<EncounterTimelineTab> {
                             // Dedicated Notes Tab Shortcut
                             if (widget.onGoToTab != null)
                               OutlinedButton.icon(
-                                onPressed: () => widget.onGoToTab!(EncounterTab.notes),
-                                icon: const Icon(LucideIcons.fileText, size: 13),
+                                onPressed: () =>
+                                    widget.onGoToTab!(EncounterTab.notes),
+                                icon: const Icon(
+                                  LucideIcons.fileText,
+                                  size: 13,
+                                ),
                                 label: const Text(
                                   'Notes Workspace',
                                   style: TextStyle(
@@ -275,7 +307,9 @@ class _EncounterTimelineTabState extends State<EncounterTimelineTab> {
                                 ),
                                 style: OutlinedButton.styleFrom(
                                   foregroundColor: const Color(0xFF0D9488),
-                                  side: const BorderSide(color: Color(0xFF0D9488)),
+                                  side: const BorderSide(
+                                    color: Color(0xFF0D9488),
+                                  ),
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 10,
                                     vertical: 6,
@@ -304,7 +338,11 @@ class _EncounterTimelineTabState extends State<EncounterTimelineTab> {
                                   child: const Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      Icon(LucideIcons.plus, size: 13, color: Colors.white),
+                                      Icon(
+                                        LucideIcons.plus,
+                                        size: 13,
+                                        color: Colors.white,
+                                      ),
                                       SizedBox(width: 4),
                                       Text(
                                         'Order / Procedure',
@@ -329,7 +367,11 @@ class _EncounterTimelineTabState extends State<EncounterTimelineTab> {
                                     return;
                                   }
                                   if (val == 'lab') {
-                                    showEncounterRequestLabDialog(context, patientCtrl, encounter);
+                                    showEncounterRequestLabDialog(
+                                      context,
+                                      patientCtrl,
+                                      encounter,
+                                    );
                                   } else if (val == 'rad') {
                                     showEncounterRequestRadiologyDialog(
                                       context,
@@ -343,7 +385,11 @@ class _EncounterTimelineTabState extends State<EncounterTimelineTab> {
                                       encounter,
                                     );
                                   } else if (val == 'surgery') {
-                                    showEncounterAddSurgeryDialog(context, patient, encounter);
+                                    showEncounterAddSurgeryDialog(
+                                      context,
+                                      patient,
+                                      encounter,
+                                    );
                                   } else if (val == 'plan') {
                                     showEncounterClinicalPlanDialog(
                                       context,
@@ -437,7 +483,9 @@ class _EncounterTimelineTabState extends State<EncounterTimelineTab> {
                                 padding: const EdgeInsets.all(6),
                                 visualDensity: VisualDensity.compact,
                                 side: BorderSide(
-                                  color: const Color(0xFF6366F1).withValues(alpha: 0.4),
+                                  color: const Color(
+                                    0xFF6366F1,
+                                  ).withValues(alpha: 0.4),
                                 ),
                                 shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(6),
@@ -448,7 +496,9 @@ class _EncounterTimelineTabState extends State<EncounterTimelineTab> {
                                   context: context,
                                   encounter: encounter,
                                   patient: patient,
-                                  entries: PatientScope.sessionOrFocused(context).selectedEncounterClinicalEntries,
+                                  entries: PatientScope.sessionOrFocused(
+                                    context,
+                                  ).selectedEncounterClinicalEntries,
                                 );
                               },
                             ),
@@ -521,7 +571,9 @@ class _EncounterTimelineTabState extends State<EncounterTimelineTab> {
                           style: TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.bold,
-                            color: isDark ? Colors.white : const Color(0xFF0F172A),
+                            color: isDark
+                                ? Colors.white
+                                : const Color(0xFF0F172A),
                           ),
                         ),
                         const SizedBox(height: 6),
@@ -833,7 +885,10 @@ class _EncounterTimelineTabState extends State<EncounterTimelineTab> {
             icon: LucideIcons.fileImage,
             color: const Color(0xFF0284C7),
             isLast: isLast,
-            child: buildEncounterRadiologyTimelineCard(context, item.radiology!),
+            child: buildEncounterRadiologyTimelineCard(
+              context,
+              item.radiology!,
+            ),
           );
         }
         return _buildGenericEventCard(
@@ -954,5 +1009,4 @@ class _EncounterTimelineTabState extends State<EncounterTimelineTab> {
         );
     }
   }
-
 }
