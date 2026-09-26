@@ -419,10 +419,45 @@ void main() {
       expect(fresh.dock.value, DraftDock.side);
     });
 
-    test('nothing remembered means the Notes tab, as before', () async {
+    test('nothing remembered and no width means the Notes tab', () async {
       Get.put(DeviceSettings());
       await ws.open(draft(id: 'n1'));
       expect(ws.dock.value, DraftDock.docked);
+    });
+
+    test('nothing remembered: a tablet or desktop opens beside the chart', () {
+      Get.put(DeviceSettings());
+      expect(ws.defaultDockFor(1200), DraftDock.side);
+      expect(
+        ws.defaultDockFor(EncounterDraftWorkspace.sideDockMinScreenWidth),
+        DraftDock.side,
+      );
+    });
+
+    test('nothing remembered: a phone opens in the Notes tab', () {
+      Get.put(DeviceSettings());
+      expect(ws.defaultDockFor(400), DraftDock.docked);
+      expect(
+        ws.defaultDockFor(EncounterDraftWorkspace.sideDockMinScreenWidth - 1),
+        DraftDock.docked,
+      );
+    });
+
+    test('a remembered choice wins over the width', () async {
+      await Get.put(
+        DeviceSettings(),
+      ).setDraftDock(dock: 'docked', lastShown: 'floating');
+      final fresh = EncounterDraftWorkspace(encounterId: 'e2', db: db);
+      addTearDown(fresh.onClose);
+      expect(fresh.defaultDockFor(1200), DraftDock.docked);
+      await fresh.open(draft(id: 'n9'), screenWidth: 1200);
+      expect(fresh.dock.value, DraftDock.docked);
+    });
+
+    test('opening with a width uses it', () async {
+      Get.put(DeviceSettings());
+      await ws.open(draft(id: 'n1'), screenWidth: 1200);
+      expect(ws.dock.value, DraftDock.side);
     });
 
     test('a remembered hidden opens where it was last visible', () async {

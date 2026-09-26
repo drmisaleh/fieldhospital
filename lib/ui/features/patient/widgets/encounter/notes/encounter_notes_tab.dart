@@ -327,7 +327,9 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
 
   /// Start writing [draft] in this tab's right pane, or bring it back there.
   void _openDraftInWorkspace(ClinicalEntry draft) {
-    workspace.open(draft);
+    // The width decides where a first note goes on this device: beside the
+    // chart where there is room, in this tab where there is not.
+    workspace.open(draft, screenWidth: MediaQuery.sizeOf(context).width);
   }
 
   Future<void> _copyNoteToCurrentDraft(

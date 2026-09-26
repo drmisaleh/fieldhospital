@@ -150,11 +150,29 @@ class EncounterDraftWorkspace extends GetxController {
   /// clinician last put one on this device. A remembered "hidden" is not
   /// used here — a note just started must be somewhere on screen — so it
   /// opens where it was last visible instead.
-  DraftDock get defaultDock {
+  DraftDock get defaultDock => defaultDockFor(null);
+
+  /// The narrowest screen on which the side column and the chart both fit:
+  /// the column's minimum, the chart's minimum, and the divider between.
+  /// Below it the side dock shows as a floating panel, so it is not offered
+  /// as a default either.
+  static const double sideDockMinScreenWidth = 808;
+
+  /// As [defaultDock], for a screen [screenWidth] wide.
+  ///
+  /// With nothing remembered on this device, a tablet or desktop opens the
+  /// note beside the chart, where it can be written while the chart is read;
+  /// a phone opens it in the Notes tab, the only place it fits. A remembered
+  /// choice wins over both. Null means the width is not known, which keeps
+  /// the Notes tab.
+  DraftDock defaultDockFor(double? screenWidth) {
     final remembered = _rememberedDock();
-    if (remembered == null) return DraftDock.docked;
     if (remembered == DraftDock.hidden) return _lastShown;
-    return remembered;
+    if (remembered != null) return remembered;
+    if (screenWidth != null && screenWidth >= sideDockMinScreenWidth) {
+      return DraftDock.side;
+    }
+    return DraftDock.docked;
   }
 
   void _commitDock() {
@@ -194,8 +212,12 @@ class EncounterDraftWorkspace extends GetxController {
   /// different draft replaces the current one, but only after its checkpoint
   /// has landed: fired un-awaited, a blank draft's first insert raced its
   /// replacement and could be lost.
-  Future<void> open(ClinicalEntry draft, {DraftDock? at}) async {
-    at ??= defaultDock;
+  Future<void> open(
+    ClinicalEntry draft, {
+    DraftDock? at,
+    double? screenWidth,
+  }) async {
+    at ??= defaultDockFor(screenWidth);
     final current = composer.value;
     if (current != null && current.note.id == draft.id) {
       if (dock.value != at) {

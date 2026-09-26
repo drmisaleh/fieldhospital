@@ -121,8 +121,10 @@ class EncounterDraftHost extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final total = constraints.maxWidth;
+        // The same threshold the workspace uses to offer the side dock as
+        // a default: the column's minimum, the chart's, and the divider.
         final sideFits =
-            _maxSideWidth(total) >= EncounterDraftWorkspace.minPanelWidth;
+            total >= EncounterDraftWorkspace.sideDockMinScreenWidth;
         return Obx(() {
           final ws = workspace;
           final showSide = ws.isSide && sideFits;
