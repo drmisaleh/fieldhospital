@@ -73,8 +73,14 @@ class PatientSessionController extends GetxController {
   /// died with them. The session lives until the patient's tab closes, so a
   /// half-written note survives reading the chart, and even leaving for
   /// another patient and coming back. See [EncounterDraftWorkspace].
-  final RxMap<String, EncounterDraftWorkspace> draftWorkspaces =
-      <String, EncounterDraftWorkspace>{}.obs;
+  ///
+  /// A plain map, deliberately. Nothing needs to watch the map itself — the
+  /// panel and the notes tab watch each workspace's `composer` — and the
+  /// encounter view fills it from `didChangeDependencies`. A reactive map
+  /// there notified the tab strip, which reads it through
+  /// `hasUnsavedDrafts`, mid-build: "setState() called during build".
+  final Map<String, EncounterDraftWorkspace> draftWorkspaces =
+      <String, EncounterDraftWorkspace>{};
 
   /// The workspace for [encounterId], creating it on first use.
   ///
