@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,6 +11,7 @@ import 'package:icrc_fieldhospital/data/services/smart_tools/smart_link_resolver
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/clinical_note_composer_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/clinical_note_composer.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/smart_tools/smart_list_picker_sheet.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/widgets/smart_tools/smart_phrase_autocomplete_overlay.dart';
 
 void main() {
   group('SmartTools Pre-Signature Guard in Controller', () {
@@ -150,51 +152,67 @@ void main() {
       },
     );
 
+    // A draft with [content], opened for writing, with the cursor at its end.
+    Future<TextEditingController> pumpNote(
+      WidgetTester tester,
+      String content, {
+      Size size = const Size(800, 600),
+    }) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final entry = ClinicalEntry(
+        id: 'n3',
+        encounterId: 'e1',
+        patientId: 'pt-1',
+        type: ClinicalEntryType.genericNote,
+        authorId: 'u1',
+        authorName: 'Dr A',
+        authorRole: 'doctor',
+        status: ClinicalNoteStatus.draft,
+        createdAt: DateTime.now(),
+        genericNote: GenericNoteData(title: 'Consult', content: content),
+      );
+      final controller = ClinicalNoteComposerController(
+        database: db,
+        note: entry,
+        checkpointDelay: Duration.zero,
+      );
+      controller.onInit();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ClinicalNoteComposer(
+              controller: controller,
+              sections: composerSectionsFor(entry),
+              smartLinkContext: context,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('composer-field-note')));
+      await tester.pump();
+      return tester
+          .widget<TextField>(find.byKey(const Key('composer-field-note')))
+          .controller!;
+    }
+
+    // Types [suffix] after what is there. The menu's place is measured after
+    // the frame that lays the new text out, so it takes a second frame.
+    Future<void> typeAtEnd(WidgetTester tester, String suffix) async {
+      final field = find.byKey(const Key('composer-field-note'));
+      final text = tester.widget<TextField>(field).controller!;
+      await tester.enterText(field, '${text.text}$suffix');
+      await tester.pump();
+      await tester.pump();
+    }
+
     testWidgets(
       'typing @ opens the SmartLinks menu, and Enter puts the value in',
       (tester) async {
-        final entry = ClinicalEntry(
-          id: 'n3',
-          encounterId: 'e1',
-          patientId: 'pt-1',
-          type: ClinicalEntryType.genericNote,
-          authorId: 'u1',
-          authorName: 'Dr A',
-          authorRole: 'doctor',
-          status: ClinicalNoteStatus.draft,
-          createdAt: DateTime.now(),
-          genericNote: GenericNoteData(
-            title: 'Consult',
-            content: 'Seen today.',
-          ),
-        );
-
-        final controller = ClinicalNoteComposerController(
-          database: db,
-          note: entry,
-          checkpointDelay: Duration.zero,
-        );
-        controller.onInit();
-
-        await tester.pumpWidget(
-          MaterialApp(
-            home: Scaffold(
-              body: ClinicalNoteComposer(
-                controller: controller,
-                sections: composerSectionsFor(entry),
-                smartLinkContext: context,
-              ),
-            ),
-          ),
-        );
-        await tester.pumpAndSettle();
-
-        final field = find.byKey(const Key('composer-field-note'));
-        await tester.tap(field);
-        await tester.pump();
-        final text = tester.widget<TextField>(field).controller!;
-        await tester.enterText(field, '${text.text}\n@na');
-        await tester.pump();
+        final text = await pumpNote(tester, 'Seen today.');
+        await typeAtEnd(tester, '\n@na');
 
         // The menu is the token one, narrowed to what was typed.
         expect(find.text('SmartLinks'), findsOneWidget);
@@ -210,6 +228,64 @@ void main() {
         expect(find.text('SmartLinks'), findsNothing);
       },
     );
+
+    // Where the caret is on screen.
+    Rect caretRect(WidgetTester tester) {
+      final state = tester.state<EditableTextState>(
+        find.descendant(
+          of: find.byKey(const Key('composer-field-note')),
+          matching: find.byType(EditableText),
+        ),
+      );
+      final editable = state.renderEditable;
+      final local = editable.getLocalRectForCaret(
+        TextPosition(offset: state.textEditingValue.selection.baseOffset),
+      );
+      return Rect.fromPoints(
+        editable.localToGlobal(local.topLeft),
+        editable.localToGlobal(local.bottomRight),
+      );
+    }
+
+    testWidgets('the menu opens directly under the line being typed', (
+      tester,
+    ) async {
+      // Tall enough that there is room beneath the fifth line.
+      await pumpNote(tester, 'One.', size: const Size(800, 1200));
+      await typeAtEnd(tester, '\nTwo.\nThree.\nFour.\n.so');
+
+      final menu = tester.getRect(find.byType(SmartAutocompleteOverlay));
+      final caret = caretRect(tester);
+      expect(menu.top, closeTo(caret.bottom + 4, 1));
+      expect(menu.left, greaterThanOrEqualTo(16));
+    });
+
+    testWidgets('with no room beneath, the menu opens directly over the line', (
+      tester,
+    ) async {
+      // A short window: the fifth line is near the bottom.
+      await pumpNote(tester, 'One.', size: const Size(800, 600));
+      await typeAtEnd(tester, '\nTwo.\nThree.\nFour.\n.so');
+
+      final menu = tester.getRect(find.byType(SmartAutocompleteOverlay));
+      final caret = caretRect(tester);
+      expect(menu.bottom, closeTo(caret.top - 6, 1));
+      // On screen, not above it.
+      expect(menu.top, greaterThan(0));
+    });
+
+    testWidgets('a mouse click on a row inserts instead of closing the menu', (
+      tester,
+    ) async {
+      final text = await pumpNote(tester, 'Seen today.');
+      await typeAtEnd(tester, ' @na');
+
+      await tester.tap(find.text('@NAME@'), kind: PointerDeviceKind.mouse);
+      await tester.pump();
+
+      expect(text.text, endsWith('Seen today. Tariq Omar'));
+      expect(find.text('SmartLinks'), findsNothing);
+    });
 
     testWidgets(
       'tapping Next F2 button opens SmartListPickerSheet and replaces selection',

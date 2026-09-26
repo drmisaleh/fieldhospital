@@ -924,6 +924,12 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
   final GlobalKey _fieldKey = GlobalKey();
   final GlobalKey _targetKey = GlobalKey();
   DotTriggerMatch? _currentTrigger;
+
+  /// Where the menu goes, measured from the field after it has laid out.
+  /// Null until measured: nothing is drawn rather than a menu somewhere
+  /// wrong.
+  _MenuAnchor? _menuAnchor;
+  bool _menuMeasureScheduled = false;
   int _selectedPhraseIndex = 0;
   Worker? _sync;
 
@@ -1001,6 +1007,85 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
           p.title.toLowerCase().contains(q) ||
           p.category.toLowerCase().contains(q);
     }).toList();
+  }
+
+  /// Measures the menu's place once the current frame has laid out, and
+  /// rebuilds if it moved.
+  ///
+  /// Never during a build: a build sees the layout of the previous frame,
+  /// and a field whose new text has not been laid out yet reports its caret
+  /// at the top-left corner, which is how the menu ended up behind the title.
+  void _scheduleMenuMeasure() {
+    if (_menuMeasureScheduled) return;
+    _menuMeasureScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _menuMeasureScheduled = false;
+      if (!mounted) return;
+      final next = _measureMenuAnchor();
+      if (next != _menuAnchor) setState(() => _menuAnchor = next);
+    });
+  }
+
+  _MenuAnchor? _measureMenuAnchor() {
+    final trigger = _currentTrigger;
+    if (trigger == null) return null;
+    final targetBox =
+        _targetKey.currentContext?.findRenderObject() as RenderBox?;
+    if (targetBox == null || !targetBox.attached || !targetBox.hasSize) {
+      return null;
+    }
+    final renderEditable = _findRenderEditable(
+      _fieldKey.currentContext?.findRenderObject(),
+    );
+    if (renderEditable == null ||
+        !renderEditable.attached ||
+        !renderEditable.hasSize) {
+      // No field to anchor to: under whatever the target is.
+      return const _MenuAnchor(
+        offset: Offset(0, 4),
+        targetAnchor: Alignment.bottomLeft,
+        followerAnchor: Alignment.topLeft,
+        showUp: false,
+      );
+    }
+
+    final Rect caretRect;
+    try {
+      caretRect = renderEditable.getLocalRectForCaret(
+        TextPosition(offset: trigger.start.clamp(0, _text.text.length)),
+      );
+    } catch (_) {
+      return null;
+    }
+    final caretGlobal = renderEditable.localToGlobal(caretRect.bottomLeft);
+    final targetGlobal = targetBox.localToGlobal(Offset.zero);
+    final relative = caretGlobal - targetGlobal;
+
+    final media = MediaQuery.of(context);
+    final availableBelow =
+        media.size.height - media.viewInsets.bottom - caretGlobal.dy;
+    final availableAbove =
+        (caretGlobal.dy - caretRect.height) - media.padding.top;
+    final showUp = availableBelow < 290 && availableAbove > availableBelow;
+
+    // Clamped so the 390px menu does not run off the right edge.
+    const overlayWidth = 390.0;
+    final maxGlobalX = math.max(16.0, media.size.width - overlayWidth - 16.0);
+    final dx = caretGlobal.dx.clamp(16.0, maxGlobalX) - targetGlobal.dx;
+
+    return showUp
+        ? _MenuAnchor(
+            offset: Offset(dx, relative.dy - caretRect.height - 6),
+            targetAnchor: Alignment.topLeft,
+            followerAnchor: Alignment.bottomLeft,
+            showUp: true,
+          )
+        : _MenuAnchor(
+            offset: Offset(dx, relative.dy + 4),
+            targetAnchor: Alignment.topLeft,
+            followerAnchor: Alignment.topLeft,
+            showUp: false,
+          );
   }
 
   RenderEditable? _findRenderEditable(RenderObject? root) {
@@ -1185,11 +1270,13 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
         if (queryChanged) _selectedPhraseIndex = 0;
       });
       if (!_overlayController.isShowing) _overlayController.show();
+      _scheduleMenuMeasure();
     } else {
       if (_overlayController.isShowing) _overlayController.hide();
       if (_currentTrigger != null) {
         setState(() {
           _currentTrigger = null;
+          _menuAnchor = null;
           _selectedPhraseIndex = 0;
         });
       }
@@ -1535,99 +1622,51 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
           child: OverlayPortal(
             controller: _overlayController,
             overlayChildBuilder: (context) {
-              if (_currentTrigger == null) return const SizedBox.shrink();
+              final trigger = _currentTrigger;
+              if (trigger == null) return const SizedBox.shrink();
+              // The place is measured once this frame has laid out; until
+              // then nothing is drawn.
+              _scheduleMenuMeasure();
+              final anchor = _menuAnchor;
+              if (anchor == null) return const SizedBox.shrink();
 
-              // Calculate caret anchoring and dynamic upward flip
-              var showUp = false;
-              var followerOffset = const Offset(0, 4);
-              var followerAnchor = Alignment.topLeft;
-              var targetAnchor = Alignment.bottomLeft;
-
-              final renderBox = _fieldKey.currentContext?.findRenderObject();
-              final targetBox =
-                  _targetKey.currentContext?.findRenderObject() as RenderBox?;
-              final renderEditable = _findRenderEditable(renderBox);
-
-              if (renderEditable != null &&
-                  targetBox != null &&
-                  targetBox.hasSize &&
-                  renderEditable.hasSize) {
-                try {
-                  final dotOffset = _currentTrigger!.start.clamp(
-                    0,
-                    _text.text.length,
-                  );
-                  final caretRect = renderEditable.getLocalRectForCaret(
-                    TextPosition(offset: dotOffset),
-                  );
-                  final caretGlobal = renderEditable.localToGlobal(
-                    caretRect.bottomLeft,
-                  );
-                  final targetGlobal = targetBox.localToGlobal(Offset.zero);
-                  final relativeOffset = caretGlobal - targetGlobal;
-
-                  final mediaQuery = MediaQuery.of(context);
-                  final screenHeight = mediaQuery.size.height;
-                  final screenWidth = mediaQuery.size.width;
-                  final viewInsetsBottom = mediaQuery.viewInsets.bottom;
-                  final safeTop = mediaQuery.padding.top;
-
-                  final availableBelow =
-                      screenHeight - viewInsetsBottom - caretGlobal.dy;
-                  final availableAbove =
-                      (caretGlobal.dy - caretRect.height) - safeTop;
-
-                  showUp =
-                      availableBelow < 290 && availableAbove > availableBelow;
-
-                  // Clamp horizontally so the 390px overlay does not overflow screen edge
-                  const overlayWidth = 390.0;
-                  final maxGlobalX = math.max(
-                    16.0,
-                    screenWidth - overlayWidth - 16.0,
-                  );
-                  final clampedGlobalX = caretGlobal.dx.clamp(16.0, maxGlobalX);
-                  final adjustedDx = clampedGlobalX - targetGlobal.dx;
-
-                  targetAnchor = Alignment.topLeft;
-                  if (showUp) {
-                    followerAnchor = Alignment.bottomLeft;
-                    followerOffset = Offset(
-                      adjustedDx,
-                      relativeOffset.dy - caretRect.height - 6,
-                    );
-                  } else {
-                    followerAnchor = Alignment.topLeft;
-                    followerOffset = Offset(adjustedDx, relativeOffset.dy + 4);
-                  }
-                } catch (_) {
-                  showUp = false;
-                  targetAnchor = Alignment.bottomLeft;
-                  followerAnchor = Alignment.topLeft;
-                  followerOffset = const Offset(0, 4);
-                }
-              }
-
-              return CompositedTransformFollower(
-                link: _layerLink,
-                targetAnchor: targetAnchor,
-                followerAnchor: followerAnchor,
-                offset: followerOffset,
-                child: Align(
-                  alignment: Alignment.topLeft,
-                  child: SmartAutocompleteOverlay(
-                    trigger: _currentTrigger!,
-                    entries: _menuEntries(_currentTrigger!),
-                    onSelect: _onSelectEntry,
-                    onDismiss: () {
-                      _overlayController.hide();
-                      setState(() {
-                        _currentTrigger = null;
-                        _selectedPhraseIndex = 0;
-                      });
-                    },
-                    selectedIndex: _selectedPhraseIndex,
-                    showUp: showUp,
+              // The overlay lays its children out at the full window size,
+              // and the corner the follower anchors by is its own box's. So
+              // the menu is laid out unconstrained here: the follower's box
+              // is then the menu, and an upward flip puts the menu's bottom
+              // at the caret rather than the bottom of a window-tall box
+              // — which left the menu itself far above the top of the screen.
+              return OverflowBox(
+                alignment: Alignment.topLeft,
+                minWidth: 0,
+                maxWidth: double.infinity,
+                minHeight: 0,
+                maxHeight: double.infinity,
+                child: CompositedTransformFollower(
+                  link: _layerLink,
+                  targetAnchor: anchor.targetAnchor,
+                  followerAnchor: anchor.followerAnchor,
+                  offset: anchor.offset,
+                  // Part of the field as far as tapping goes. Otherwise a
+                  // tap on a row is a tap outside the field, which on the
+                  // web and with a mouse takes focus away — and the menu
+                  // with it — before the tap lands on the row.
+                  child: TextFieldTapRegion(
+                    child: SmartAutocompleteOverlay(
+                      trigger: trigger,
+                      entries: _menuEntries(trigger),
+                      onSelect: _onSelectEntry,
+                      onDismiss: () {
+                        _overlayController.hide();
+                        setState(() {
+                          _currentTrigger = null;
+                          _menuAnchor = null;
+                          _selectedPhraseIndex = 0;
+                        });
+                      },
+                      selectedIndex: _selectedPhraseIndex,
+                      showUp: anchor.showUp,
+                    ),
                   ),
                 ),
               );
@@ -2537,4 +2576,31 @@ class _ComposerStatusBar extends StatelessWidget {
       );
     });
   }
+}
+
+/// Where the menu is drawn relative to the editor: a follower offset and the
+/// corners it is measured between, plus whether it opens upward.
+class _MenuAnchor {
+  final Offset offset;
+  final Alignment targetAnchor;
+  final Alignment followerAnchor;
+  final bool showUp;
+
+  const _MenuAnchor({
+    required this.offset,
+    required this.targetAnchor,
+    required this.followerAnchor,
+    required this.showUp,
+  });
+
+  @override
+  bool operator ==(Object other) =>
+      other is _MenuAnchor &&
+      other.offset == offset &&
+      other.targetAnchor == targetAnchor &&
+      other.followerAnchor == followerAnchor &&
+      other.showUp == showUp;
+
+  @override
+  int get hashCode => Object.hash(offset, targetAnchor, followerAnchor, showUp);
 }
