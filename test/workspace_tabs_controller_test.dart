@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/controllers/draft_persistence.dart';
 import 'package:icrc_fieldhospital/ui/features/workspace/controllers/tabs_controller.dart';
+import 'package:icrc_fieldhospital/ui/features/workspace/controllers/workspace_tab_memory.dart';
 import 'package:icrc_fieldhospital/ui/features/workspace/models/workspace_tab.dart';
 
 /// Stage 2 of docs/patient-tabs-design.md. Tabs are derived from the router
@@ -8,10 +10,12 @@ import 'package:icrc_fieldhospital/ui/features/workspace/models/workspace_tab.da
 void main() {
   late List<String> navigated;
   late List<String> notices;
+
   /// Patient the chart-session registry is pointed at, newest last. `null`
   /// entries mean "no chart focused".
   late List<String?> focused;
   late List<String> released;
+
   /// Charts reported as holding in-progress form input.
   late Set<String> unsaved;
   late TabsController tabs;
@@ -20,7 +24,21 @@ void main() {
   String idOf(String patientId) =>
       tabs.tabs.firstWhere((t) => t.patientId == patientId).id;
 
+  /// A fresh store per test: open charts are kept on the device, and one
+  /// test's strip must not come back in the next.
+  late InMemoryDraftPersistence store;
+
+  TabsController newController() => TabsController(
+    navigate: navigated.add,
+    notify: (title, _) => notices.add(title),
+    focusSession: focused.add,
+    releaseSession: released.add,
+    hasUnsavedWork: unsaved.contains,
+  )..onInit();
+
   setUp(() {
+    store = InMemoryDraftPersistence();
+    DraftPersistence.instance = store;
     navigated = [];
     notices = [];
     focused = [];
@@ -77,13 +95,16 @@ void main() {
       expect(tabs.activeId.value, idOf('p2'));
     });
 
-    test('an encounter-only tab is upgraded when a route names the patient', () {
-      tabs.syncLocation('/encounters/e1');
-      expect(tabs.tabs.single.patientId, isNull);
+    test(
+      'an encounter-only tab is upgraded when a route names the patient',
+      () {
+        tabs.syncLocation('/encounters/e1');
+        expect(tabs.tabs.single.patientId, isNull);
 
-      tabs.syncLocation('/encounters/e1?patientId=p1');
-      expect(tabs.tabs.single.patientId, 'p1');
-    });
+        tabs.syncLocation('/encounters/e1?patientId=p1');
+        expect(tabs.tabs.single.patientId, 'p1');
+      },
+    );
 
     test('navigating within a tab records history', () {
       tabs.syncLocation('/patients/p1');
@@ -270,8 +291,10 @@ void main() {
       tabs.moveToIndex('nope', 1);
       tabs.moveToIndex(idOf('p1'), 99);
 
-      expect(tabs.tabs.map((t) => t.patientId), ['p2', 'p1'],
-          reason: 'only the clamped move applied');
+      expect(tabs.tabs.map((t) => t.patientId), [
+        'p2',
+        'p1',
+      ], reason: 'only the clamped move applied');
     });
 
     test('reordering never loses or duplicates a tab', () {
@@ -282,8 +305,12 @@ void main() {
       tabs.moveToIndex(idOf('p4'), 0);
       tabs.moveToIndex(idOf('p2'), 3);
 
-      expect(tabs.tabs.map((t) => t.patientId).toSet(),
-          {'p1', 'p2', 'p3', 'p4'});
+      expect(tabs.tabs.map((t) => t.patientId).toSet(), {
+        'p1',
+        'p2',
+        'p3',
+        'p4',
+      });
       expect(tabs.tabs, hasLength(4));
     });
   });
@@ -307,8 +334,7 @@ void main() {
       expect(navigated, isEmpty);
     });
 
-    test('switching encounter chart tabs is remembered but not a back step',
-        () {
+    test('switching encounter chart tabs is remembered but not a back step', () {
       // The chart's tab lives in the URL now. The workspace tab should return
       // to the tab the clinician left on, without every tab looked at becoming
       // a step to walk back through.
@@ -326,8 +352,9 @@ void main() {
       tabs.syncLocation('/encounters/e1/medications?patientId=p1');
       tabs.syncLocation('/patients/p1');
 
-      expect(tabs.tabs.single.history,
-          ['/encounters/e1/medications?patientId=p1']);
+      expect(tabs.tabs.single.history, [
+        '/encounters/e1/medications?patientId=p1',
+      ]);
     });
 
     test('opening the plan form from the chart is a back step', () {
@@ -361,12 +388,15 @@ void main() {
       expect(focused, ['p1']);
     });
 
-    test('leaving for a portal focuses nothing, so shims read an empty session', () {
-      tabs.syncLocation('/patients/p1');
-      tabs.syncLocation('/dashboard');
+    test(
+      'leaving for a portal focuses nothing, so shims read an empty session',
+      () {
+        tabs.syncLocation('/patients/p1');
+        tabs.syncLocation('/dashboard');
 
-      expect(focused, ['p1', null]);
-    });
+        expect(focused, ['p1', null]);
+      },
+    );
 
     test('switching charts re-points the session', () {
       tabs.syncLocation('/patients/p1');
@@ -394,7 +424,9 @@ void main() {
 
       tabs.syncLocation('/patients/newcomer');
 
-      expect(released, ['p0'], reason: 'the evicted chart must not leak streams');
+      expect(released, [
+        'p0',
+      ], reason: 'the evicted chart must not leak streams');
     });
 
     test('a session is kept while another tab still shows that patient', () {
@@ -450,8 +482,11 @@ void main() {
 
       tabs.syncLocation('/patients/newcomer');
 
-      expect(tabs.tabs.map((t) => t.patientId), contains('p0'),
-          reason: 'a half-written note must not be evicted');
+      expect(
+        tabs.tabs.map((t) => t.patientId),
+        contains('p0'),
+        reason: 'a half-written note must not be evicted',
+      );
     });
 
     test('closeAll spares a chart holding a draft', () {
@@ -464,17 +499,20 @@ void main() {
       expect(tabs.tabs.map((t) => t.patientId), ['p2']);
     });
 
-    test('every chart holding a draft blocks a new one rather than evicting', () {
-      for (var i = 0; i < TabsController.maxTabs; i++) {
-        tabs.syncLocation('/patients/p$i');
-        unsaved.add('p$i');
-      }
+    test(
+      'every chart holding a draft blocks a new one rather than evicting',
+      () {
+        for (var i = 0; i < TabsController.maxTabs; i++) {
+          tabs.syncLocation('/patients/p$i');
+          unsaved.add('p$i');
+        }
 
-      tabs.syncLocation('/patients/newcomer');
+        tabs.syncLocation('/patients/newcomer');
 
-      expect(tabs.tabs.map((t) => t.patientId), isNot(contains('newcomer')));
-      expect(notices, ['Too many open charts']);
-    });
+        expect(tabs.tabs.map((t) => t.patientId), isNot(contains('newcomer')));
+        expect(notices, ['Too many open charts']);
+      },
+    );
   });
 
   group('record tabs', () {
@@ -511,29 +549,41 @@ void main() {
 
       tabs.syncLocation('/patients/p1');
 
-      expect(tabs.tabs, hasLength(2), reason: 'the chart tab is reused, not the dossier');
+      expect(
+        tabs.tabs,
+        hasLength(2),
+        reason: 'the chart tab is reused, not the dossier',
+      );
       expect(tabs.tabs.first.kind, TabKind.patient);
       expect(tabs.tabs.last.kind, TabKind.surgery);
     });
 
-    test('closing a dossier keeps the session its patient chart still uses', () {
-      tabs.syncLocation('/patients/p1');
-      tabs.syncLocation('/dossier/s1');
-      tabs.tabs[1] = tabs.tabs[1].copyWith(patientId: 'p1');
-      released.clear();
+    test(
+      'closing a dossier keeps the session its patient chart still uses',
+      () {
+        tabs.syncLocation('/patients/p1');
+        tabs.syncLocation('/dossier/s1');
+        tabs.tabs[1] = tabs.tabs[1].copyWith(patientId: 'p1');
+        released.clear();
 
-      tabs.close(tabs.tabs[1].id);
+        tabs.close(tabs.tabs[1].id);
 
-      expect(released, isEmpty,
-          reason: 'the chart tab is still reading that patient');
-    });
+        expect(
+          released,
+          isEmpty,
+          reason: 'the chart tab is still reading that patient',
+        );
+      },
+    );
 
     test('lab and radiology requests each open a tab', () {
       tabs.syncLocation('/lab-portal/r1');
       tabs.syncLocation('/radiology-portal/r2');
 
-      expect(tabs.tabs.map((t) => t.kind),
-          [TabKind.labRequest, TabKind.radiologyRequest]);
+      expect(tabs.tabs.map((t) => t.kind), [
+        TabKind.labRequest,
+        TabKind.radiologyRequest,
+      ]);
     });
 
     test('a portal itself opens no tab and focuses nothing', () {
@@ -554,6 +604,95 @@ void main() {
 
       expect(tabs.tabs, hasLength(TabsController.maxTabs));
       expect(tabs.tabs.map((t) => t.recordId), isNot(contains('s0')));
+    });
+  });
+  group('what was open comes back after a restart', () {
+    test('the strip is kept as it changes, and cleared when empty', () {
+      final live = newController();
+      live.syncLocation('/patients/p1');
+      live.syncLocation('/patients/p2');
+      expect(WorkspaceTabMemory.load().locations, [
+        '/patients/p1',
+        '/patients/p2',
+      ]);
+      expect(WorkspaceTabMemory.load().active, '/patients/p2');
+
+      live.closeAll();
+      expect(WorkspaceTabMemory.load().isEmpty, isTrue);
+    });
+
+    test(
+      'opening on the dashboard puts the charts back and goes to the front one',
+      () {
+        final before = newController();
+        before.syncLocation('/patients/p1');
+        before.syncLocation('/patients/p2');
+        before.syncLocation('/patients/p1');
+        before.togglePinned(before.tabs.first.id);
+        navigated.clear();
+
+        // A restart: a new controller, the same device store.
+        final after = newController();
+        after.syncLocation('/dashboard');
+
+        expect(after.tabs.map((t) => t.patientId), ['p1', 'p2']);
+        expect(after.tabs.first.pinned, isTrue);
+        expect(after.tabs.last.pinned, isFalse);
+        expect(after.active?.patientId, 'p1');
+        expect(
+          navigated.last,
+          '/patients/p1',
+          reason: 'back to the front chart',
+        );
+      },
+    );
+
+    test(
+      'opening on a chart, as a refresh does, keeps that chart in front',
+      () {
+        final before = newController();
+        before.syncLocation('/patients/p1');
+        before.syncLocation('/patients/p2');
+        navigated.clear();
+
+        final after = newController();
+        after.syncLocation('/patients/p2/timeline');
+
+        expect(after.tabs.map((t) => t.patientId), ['p1', 'p2']);
+        expect(after.active?.patientId, 'p2');
+        expect(after.active?.location, '/patients/p2/timeline');
+        expect(navigated, isEmpty, reason: 'already where it should be');
+      },
+    );
+
+    test('the memory is consulted once', () {
+      newController().syncLocation('/patients/p1');
+      final after = newController();
+      after.syncLocation('/dashboard');
+      after.closeAll();
+      after.syncLocation('/dashboard');
+      expect(after.tabs, isEmpty);
+    });
+
+    test('sign-out forgets it', () async {
+      newController().syncLocation('/patients/p1');
+      await DraftPersistence.instance.clearAll();
+      final after = newController();
+      after.syncLocation('/dashboard');
+      expect(after.tabs, isEmpty);
+      expect(navigated, isEmpty);
+    });
+
+    test('a controller told not to remember keeps a bare strip', () {
+      newController().syncLocation('/patients/p1');
+      final bare = TabsController(
+        navigate: navigated.add,
+        focusSession: focused.add,
+        releaseSession: released.add,
+        rememberTabs: false,
+      )..onInit();
+      bare.syncLocation('/dashboard');
+      expect(bare.tabs, isEmpty);
     });
   });
 }

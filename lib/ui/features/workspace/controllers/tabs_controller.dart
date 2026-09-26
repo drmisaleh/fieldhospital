@@ -11,6 +11,7 @@ import '../../patient/controllers/patient_controller.dart';
 import '../../patient/controllers/patient_session_registry.dart';
 import '../../surgery/controllers/surgery_controller.dart';
 import '../models/workspace_tab.dart';
+import 'workspace_tab_memory.dart';
 
 /// Owns the set of records the clinician currently has open.
 ///
@@ -48,19 +49,22 @@ class TabsController extends GetxController {
     void Function(String? patientId)? focusSession,
     void Function(String patientId)? releaseSession,
     bool Function(String patientId)? hasUnsavedWork,
-  })  // Lazy on purpose: a direct `AppRouter.router.go` tear-off would build
-      // the router while InitialBinding is still registering dependencies.
-      : _navigate = navigate ?? ((location) => AppRouter.router.go(location)),
-        _notify = notify ?? AppToast.snackbar,
-        _focusSession = focusSession ??
-            ((patientId) =>
-                Get.find<PatientSessionRegistry>().focus(patientId)),
-        _releaseSession = releaseSession ??
-            ((patientId) =>
-                Get.find<PatientSessionRegistry>().release(patientId)),
-        _hasUnsavedWork = hasUnsavedWork ??
-            ((patientId) => Get.find<PatientSessionRegistry>()
-                .hasUnsavedDrafts(patientId));
+    this.rememberTabs = true,
+  }) // Lazy on purpose: a direct `AppRouter.router.go` tear-off would build
+    // the router while InitialBinding is still registering dependencies.
+    : _navigate = navigate ?? ((location) => AppRouter.router.go(location)),
+       _notify = notify ?? AppToast.snackbar,
+       _focusSession =
+           focusSession ??
+           ((patientId) => Get.find<PatientSessionRegistry>().focus(patientId)),
+       _releaseSession =
+           releaseSession ??
+           ((patientId) =>
+               Get.find<PatientSessionRegistry>().release(patientId)),
+       _hasUnsavedWork =
+           hasUnsavedWork ??
+           ((patientId) =>
+               Get.find<PatientSessionRegistry>().hasUnsavedDrafts(patientId));
 
   /// Open tabs, in strip order.
   final RxList<WorkspaceTab> tabs = <WorkspaceTab>[].obs;
@@ -68,6 +72,14 @@ class TabsController extends GetxController {
   /// Id of the focused tab, or null while a workspace screen (dashboard, a
   /// portal, settings) is showing. Tabs stay open in that case.
   final RxnString activeId = RxnString();
+
+  /// Whether the open charts are kept on the device and put back after a
+  /// restart. On by default; a test that wants a bare strip turns it off.
+  final bool rememberTabs;
+
+  /// The memory has been consulted once, on the first location the shell
+  /// showed. Restoring is not something to do twice.
+  bool _restored = false;
 
   /// Patient the currently routed screen belongs to, and the location that
   /// answer was computed for.
@@ -97,6 +109,10 @@ class TabsController extends GetxController {
   @override
   void onInit() {
     super.onInit();
+    if (rememberTabs) {
+      ever(tabs, (_) => _remember());
+      ever(activeId, (_) => _remember());
+    }
     // Patient records stream in after the first frame, so a tab opened from a
     // deep link is titled 'Patient' until its record arrives. Re-title when it
     // does rather than leaving the strip unlabelled.
@@ -120,6 +136,17 @@ class TabsController extends GetxController {
   /// Must be called outside the build phase — the workspace shell defers it to
   /// a post-frame callback.
   void syncLocation(String location) {
+    if (!_restored) {
+      _restored = true;
+      final active = _restoreRemembered();
+      // Opened on a workspace screen — the dashboard after a restart — go
+      // back to the chart that was in front. Opened on a chart, as a web
+      // refresh does, that chart is the one to show and is reconciled below.
+      if (active != null && LocationSubject.parse(location).isEmpty) {
+        _navigate(active);
+        return;
+      }
+    }
     _publishScope(location);
     final subject = LocationSubject.parse(location);
 
@@ -153,7 +180,8 @@ class TabsController extends GetxController {
           // Another view of the same screen - a chart tab, a plan form
           // section - changes where this workspace tab returns to, but is not
           // a step to walk back through.
-          history: moved &&
+          history:
+              moved &&
                   AppLinks.screenOf(existing.location) !=
                       AppLinks.screenOf(location)
               ? [...existing.history, existing.location]
@@ -291,6 +319,49 @@ class TabsController extends GetxController {
 
   // --- internals -----------------------------------------------------------
 
+  void _remember() {
+    if (!rememberTabs) return;
+    final active = tabs.firstWhereOrNull((t) => t.id == activeId.value);
+    WorkspaceTabMemory.save(
+      WorkspaceTabMemory(
+        locations: [for (final t in tabs) t.location],
+        pinned: {
+          for (final t in tabs)
+            if (t.pinned) t.location,
+        },
+        active: active?.location,
+      ),
+    );
+  }
+
+  /// Put back the charts that were open, in order, pinned as they were, and
+  /// return the location of the one that was in front, or null if nothing
+  /// was kept. Only for an empty strip: a strip with tabs is already live.
+  String? _restoreRemembered() {
+    if (!rememberTabs || tabs.isNotEmpty) return null;
+    final memory = WorkspaceTabMemory.load();
+    if (memory.isEmpty) return null;
+    for (final location in memory.locations) {
+      syncLocation(location);
+      if (memory.pinned.contains(location)) {
+        final tab = tabs.lastOrNull;
+        if (tab != null && tab.location == location && !tab.pinned) {
+          togglePinned(tab.id);
+        }
+      }
+    }
+    final active = memory.active;
+    if (active != null) {
+      final tab = tabs.firstWhereOrNull((t) => t.location == active);
+      if (tab != null) {
+        activeId.value = tab.id;
+        _focusSession(tab.patientId);
+      }
+      return active;
+    }
+    return tabs.isEmpty ? null : tabs.last.location;
+  }
+
   /// Release the chart session a closed tab owned, cancelling its Supabase
   /// subscriptions. Skipped when another tab still shows the same patient.
   void _dispose(WorkspaceTab tab) {
@@ -382,9 +453,9 @@ class TabsController extends GetxController {
   }
 
   Patient? _patient(String patientId) => Get.isRegistered<PatientController>()
-      ? Get.find<PatientController>()
-            .patients
-            .firstWhereOrNull((p) => p.id == patientId)
+      ? Get.find<PatientController>().patients.firstWhereOrNull(
+          (p) => p.id == patientId,
+        )
       : null;
 
   String? _patientName(String? patientId) =>
@@ -443,8 +514,7 @@ class TabsController extends GetxController {
   /// Patient behind [encounterId], if the shared encounter list knows it.
   String? _patientForEncounter(String encounterId) {
     if (!Get.isRegistered<PatientController>()) return null;
-    return Get.find<PatientController>()
-        .allEncounters
+    return Get.find<PatientController>().allEncounters
         .firstWhereOrNull((e) => e.id == encounterId)
         ?.patientId;
   }
@@ -501,12 +571,14 @@ class TabsController extends GetxController {
     for (var i = 0; i < tabs.length; i++) {
       final tab = tabs[i];
       if (tab.patientId == null && tab.recordId == null) continue;
-      final label = _labelFor(LocationSubject(
-        patientId: tab.patientId,
-        encounterId: tab.encounterId,
-        recordId: tab.recordId,
-        kind: tab.kind,
-      ));
+      final label = _labelFor(
+        LocationSubject(
+          patientId: tab.patientId,
+          encounterId: tab.encounterId,
+          recordId: tab.recordId,
+          kind: tab.kind,
+        ),
+      );
       if (label.$1 != tab.title || label.$2 != tab.subtitle) {
         tabs[i] = tab.copyWith(title: label.$1, subtitle: label.$2);
       }

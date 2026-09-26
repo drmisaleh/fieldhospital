@@ -34,7 +34,10 @@ void main() {
       expect(WorkspaceShell.sectionIndexForLocation(Routes.PATIENTS), 1);
       expect(WorkspaceShell.sectionIndexForLocation(Routes.SETTINGS), 6);
       expect(WorkspaceShell.sectionIndexForLocation(Routes.USER_MANAGEMENT), 9);
-      expect(WorkspaceShell.sectionIndexForLocation(Routes.PATHWAYS_PORTAL), 13);
+      expect(
+        WorkspaceShell.sectionIndexForLocation(Routes.PATHWAYS_PORTAL),
+        13,
+      );
     });
 
     test('every portal in the sidebar can be highlighted', () {
@@ -55,8 +58,11 @@ void main() {
         Routes.USER_MANAGEMENT,
         Routes.ROSTER,
       ]) {
-        expect(WorkspaceShell.sectionIndexForLocation(route), isNotNull,
-            reason: '$route is a dashboard section and must be selectable');
+        expect(
+          WorkspaceShell.sectionIndexForLocation(route),
+          isNotNull,
+          reason: '$route is a dashboard section and must be selectable',
+        );
       }
     });
 
@@ -76,14 +82,17 @@ void main() {
         Routes.PHARMACY_PORTAL,
         Routes.USER_MANAGEMENT,
       ];
-      final indices =
-          sections.map(WorkspaceShell.sectionIndexForLocation).toList();
+      final indices = sections
+          .map(WorkspaceShell.sectionIndexForLocation)
+          .toList();
       expect(indices.toSet(), hasLength(indices.length));
     });
 
     test('ignores query parameters when resolving the section', () {
       expect(
-        WorkspaceShell.sectionIndexForLocation('${Routes.ER_PORTAL}?encounterId=e1'),
+        WorkspaceShell.sectionIndexForLocation(
+          '${Routes.ER_PORTAL}?encounterId=e1',
+        ),
         3,
       );
     });
@@ -96,35 +105,42 @@ void main() {
 
   group('TabStrip mobile drawer trigger button', () {
     setUp(() {
-      Get.put(TabsController());
+      Get.put(TabsController(rememberTabs: false));
     });
     tearDown(Get.reset);
 
-    testWidgets('renders mobile menu button when showMenuButton is true', (tester) async {
+    testWidgets('renders mobile menu button when showMenuButton is true', (
+      tester,
+    ) async {
       await tester.pumpWidget(
-        const MaterialApp(
-          home: Scaffold(
-            body: TabStrip(showMenuButton: true),
-          ),
-        ),
+        const MaterialApp(home: Scaffold(body: TabStrip(showMenuButton: true))),
       );
       await tester.pump();
-      expect(find.byKey(const Key('mobile-tab-strip-menu-button')), findsOneWidget);
-    });
-
-    testWidgets('does not render mobile menu button when showMenuButton is false', (tester) async {
-      await tester.pumpWidget(
-        const MaterialApp(
-          home: Scaffold(
-            body: TabStrip(showMenuButton: false),
-          ),
-        ),
+      expect(
+        find.byKey(const Key('mobile-tab-strip-menu-button')),
+        findsOneWidget,
       );
-      await tester.pump();
-      expect(find.byKey(const Key('mobile-tab-strip-menu-button')), findsNothing);
     });
 
-    testWidgets('tapping mobile menu button opens the Scaffold drawer', (tester) async {
+    testWidgets(
+      'does not render mobile menu button when showMenuButton is false',
+      (tester) async {
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: Scaffold(body: TabStrip(showMenuButton: false)),
+          ),
+        );
+        await tester.pump();
+        expect(
+          find.byKey(const Key('mobile-tab-strip-menu-button')),
+          findsNothing,
+        );
+      },
+    );
+
+    testWidgets('tapping mobile menu button opens the Scaffold drawer', (
+      tester,
+    ) async {
       await tester.pumpWidget(
         const MaterialApp(
           home: Scaffold(
@@ -143,4 +159,3 @@ void main() {
     });
   });
 }
-

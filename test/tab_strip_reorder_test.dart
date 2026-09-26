@@ -18,6 +18,7 @@ void main() {
   setUp(() {
     tabs = Get.put(
       TabsController(
+        rememberTabs: false,
         navigate: (_) {},
         notify: (_, _) {},
         focusSession: (_) {},
@@ -34,9 +35,7 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
       const MaterialApp(
-        home: Scaffold(
-          body: Column(children: [TabStrip()]),
-        ),
+        home: Scaffold(body: Column(children: [TabStrip()])),
       ),
     );
     await tester.pumpAndSettle();
@@ -68,8 +67,11 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(tabs.tabs.last.id, moved, reason: 'dropped onto the last slot');
     expect(tabs.tabs, hasLength(3), reason: 'reordering must not lose a tab');
-    expect(tabs.tabs.map((t) => t.id).toSet(), hasLength(3),
-        reason: 'nor duplicate one');
+    expect(
+      tabs.tabs.map((t) => t.id).toSet(),
+      hasLength(3),
+      reason: 'nor duplicate one',
+    );
   });
 
   testWidgets('a tab dropped on itself changes nothing', (tester) async {
@@ -122,13 +124,16 @@ void main() {
     expect(tabs.tabs, hasLength(1));
   });
 
-  test('opening a tab autocollapses the sidebar when DashboardController is present', () {
-    Get.put<AuthService>(MockAuthService());
-    Get.put<DatabaseService>(MockDatabaseService());
-    final dash = Get.put(DashboardController());
-    dash.isSidebarCollapsed.value = false;
+  test(
+    'opening a tab autocollapses the sidebar when DashboardController is present',
+    () {
+      Get.put<AuthService>(MockAuthService());
+      Get.put<DatabaseService>(MockDatabaseService());
+      final dash = Get.put(DashboardController());
+      dash.isSidebarCollapsed.value = false;
 
-    tabs.syncLocation('/patients/p1');
-    expect(dash.isSidebarCollapsed.value, isTrue);
-  });
+      tabs.syncLocation('/patients/p1');
+      expect(dash.isSidebarCollapsed.value, isTrue);
+    },
+  );
 }

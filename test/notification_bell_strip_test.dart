@@ -49,6 +49,7 @@ void main() {
     service = _FakeNotificationService();
     Get.put(
       TabsController(
+        rememberTabs: false,
         navigate: (_) {},
         notify: (_, _) {},
         focusSession: (_) {},
@@ -72,7 +73,9 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(1200, 300));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
-      const MaterialApp(home: Scaffold(body: Column(children: [TabStrip()]))),
+      const MaterialApp(
+        home: Scaffold(body: Column(children: [TabStrip()])),
+      ),
     );
     // Not pumpAndSettle: AuthController raises a snackbar when its permission
     // matrix is unavailable, and settling would wait on that animation.

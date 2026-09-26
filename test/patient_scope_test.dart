@@ -13,7 +13,9 @@ import 'package:icrc_fieldhospital/ui/features/workspace/widgets/patient_scope.d
 /// observable is rejected by Get outright — so the accessor must never hand
 /// back null. See docs/patient-tabs-design.md §3.5.
 void main() {
-  setUp(() => Get.put<PatientRepository>(PatientRepository(MockDatabaseService())));
+  setUp(
+    () => Get.put<PatientRepository>(PatientRepository(MockDatabaseService())),
+  );
   tearDown(Get.reset);
 
   Future<PatientSessionController> resolve(
@@ -27,16 +29,19 @@ void main() {
         return const SizedBox();
       },
     );
-    await tester.pumpWidget(MaterialApp(
-      home: scopeTo == null
-          ? probe
-          : PatientScope(patientId: scopeTo, child: probe),
-    ));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: scopeTo == null
+            ? probe
+            : PatientScope(patientId: scopeTo, child: probe),
+      ),
+    );
     return resolved;
   }
 
-  testWidgets('outside any scope it returns the empty session, not null',
-      (tester) async {
+  testWidgets('outside any scope it returns the empty session, not null', (
+    tester,
+  ) async {
     Get.put(PatientSessionRegistry());
 
     final session = await resolve(tester);
@@ -67,6 +72,7 @@ void main() {
 
     setUp(() {
       tabs = TabsController(
+        rememberTabs: false,
         navigate: (_) {},
         notify: (_, _) {},
         focusSession: (_) {},
@@ -96,8 +102,9 @@ void main() {
       );
     });
 
-    testWidgets('is safe to call inside an Obx on every route shape',
-        (tester) async {
+    testWidgets('is safe to call inside an Obx on every route shape', (
+      tester,
+    ) async {
       // scopeFor runs inside the shell's Obx. An Obx whose body reads no
       // observable is rejected by Get outright, so scopeFor must touch the
       // published values even when it can answer from the location alone.
