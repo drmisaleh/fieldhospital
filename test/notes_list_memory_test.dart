@@ -39,6 +39,31 @@ void main() {
     expect(NotesListMemory.load('p1', 'e2'), {'e2'});
   });
 
+  test('the filter and search come back, per patient', () {
+    expect(NotesListMemory.loadFilter('p1'), NotesListMemory.defaultFilter);
+    expect(NotesListMemory.loadSearch('p1'), '');
+
+    NotesListMemory.saveView('p1', filter: 'drafts', search: 'wound');
+    expect(NotesListMemory.loadFilter('p1'), 'drafts');
+    expect(NotesListMemory.loadSearch('p1'), 'wound');
+    expect(NotesListMemory.loadFilter('p2'), NotesListMemory.defaultFilter);
+  });
+
+  test('saving the view keeps the open encounters, and the reverse', () {
+    NotesListMemory.save('p1', {'e1', 'e3'});
+    NotesListMemory.saveView('p1', filter: 'nursing', search: '');
+    expect(NotesListMemory.load('p1', 'e2'), {'e1', 'e3'});
+
+    NotesListMemory.save('p1', {'e5'});
+    expect(NotesListMemory.loadFilter('p1'), 'nursing');
+  });
+
+  test('an empty filter reads as the default', () {
+    NotesListMemory.saveView('p1', filter: '', search: 'x');
+    expect(NotesListMemory.loadFilter('p1'), NotesListMemory.defaultFilter);
+    expect(NotesListMemory.loadSearch('p1'), 'x');
+  });
+
   test('a value of the wrong shape reads as the default', () {
     store.write(NotesListMemory.scopeFor('p1'), {
       'expanded': {'encounters': 'e1,e3'},

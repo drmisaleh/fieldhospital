@@ -29,8 +29,8 @@ import '../timeline/encounter_clinical_entry_card.dart';
 /// Chronological relationship between an encounter and the currently viewed encounter.
 enum EncounterChronology { current, future, previous }
 
-/// Which encounters the notes list had open, kept per patient on this
-/// device.
+/// How the notes list was left — which encounters open, which filter, what
+/// search — kept per patient on this device.
 ///
 /// Held in [DraftPersistence] under a scope of its own, beside — not inside —
 /// the patient's form drafts: it must not read as unsaved work on the tab
@@ -38,8 +38,13 @@ enum EncounterChronology { current, future, previous }
 /// It goes with everything else there on sign-out or a user switch, since on
 /// a shared tablet it is a trace of whose chart was open.
 class NotesListMemory {
-  static const _form = 'expanded';
-  static const _field = 'encounters';
+  static const _expandedForm = 'expanded';
+  static const _encountersField = 'encounters';
+  static const _viewForm = 'view';
+  static const _filterField = 'filter';
+  static const _searchField = 'search';
+
+  static const String defaultFilter = 'all';
 
   static String scopeFor(String patientId) => 'notes_list.$patientId';
 
@@ -47,7 +52,7 @@ class NotesListMemory {
   /// chart never opened here, just [currentEncounterId].
   static Set<String> load(String patientId, String currentEncounterId) {
     final saved = DraftPersistence.instance.read(scopeFor(patientId));
-    final raw = saved[_form]?[_field];
+    final raw = saved[_expandedForm]?[_encountersField];
     if (raw is List) {
       return {
         for (final id in raw)
@@ -57,10 +62,39 @@ class NotesListMemory {
     return {currentEncounterId};
   }
 
-  static void save(String patientId, Set<String> expanded) {
-    DraftPersistence.instance.write(scopeFor(patientId), {
-      _form: {_field: expanded.toList()},
-    });
+  static void save(String patientId, Set<String> expanded) =>
+      _put(patientId, _expandedForm, {_encountersField: expanded.toList()});
+
+  /// The filter chip that was selected, or [defaultFilter].
+  static String loadFilter(String patientId) {
+    final raw = DraftPersistence.instance.read(
+      scopeFor(patientId),
+    )[_viewForm]?[_filterField];
+    return raw is String && raw.isNotEmpty ? raw : defaultFilter;
+  }
+
+  /// The search text that was in the box, or nothing.
+  static String loadSearch(String patientId) {
+    final raw = DraftPersistence.instance.read(
+      scopeFor(patientId),
+    )[_viewForm]?[_searchField];
+    return raw is String ? raw : '';
+  }
+
+  static void saveView(
+    String patientId, {
+    required String filter,
+    required String search,
+  }) =>
+      _put(patientId, _viewForm, {_filterField: filter, _searchField: search});
+
+  /// Replace one form in the scope, keeping the others: the store writes a
+  /// scope whole.
+  static void _put(String patientId, String form, Map<String, Object?> fields) {
+    final scope = scopeFor(patientId);
+    final forms = DraftPersistence.instance.read(scope);
+    forms[form] = fields;
+    DraftPersistence.instance.write(scope, forms);
   }
 }
 
@@ -166,6 +200,12 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
     _expandedEncounterIds.addAll(
       NotesListMemory.load(widget.patient.id, widget.encounter.id),
     );
+    _selectedCategoryFilter.value = NotesListMemory.loadFilter(
+      widget.patient.id,
+    );
+    final search = NotesListMemory.loadSearch(widget.patient.id);
+    _searchQuery.value = search.trim();
+    _searchController.text = search;
     if (Get.isRegistered<DeviceSettings>()) {
       _draftPaneWidth = Get.find<DeviceSettings>().notesDraftPaneWidth.value;
     }
@@ -193,6 +233,22 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
 
   void _rememberExpanded() =>
       NotesListMemory.save(widget.patient.id, _expandedEncounterIds);
+
+  void _rememberView() => NotesListMemory.saveView(
+    widget.patient.id,
+    filter: _selectedCategoryFilter.value,
+    search: _searchController.text,
+  );
+
+  void _setFilter(String key) {
+    _selectedCategoryFilter.value = key;
+    _rememberView();
+  }
+
+  void _setSearch(String text) {
+    _searchQuery.value = text.trim();
+    _rememberView();
+  }
 
   void _toggleEncounterExpansion(String encounterId) {
     setState(() {
@@ -529,7 +585,7 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
     final color = activeColor ?? const Color(0xFF0D9488);
 
     return InkWell(
-      onTap: () => _selectedCategoryFilter.value = key,
+      onTap: () => _setFilter(key),
       borderRadius: BorderRadius.circular(20),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 150),
@@ -742,7 +798,7 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                       height: 32,
                       child: TextField(
                         controller: _searchController,
-                        onChanged: (val) => _searchQuery.value = val.trim(),
+                        onChanged: _setSearch,
                         style: const TextStyle(fontSize: 12),
                         decoration: InputDecoration(
                           hintText: 'Search notes...',
@@ -753,7 +809,7 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                                   padding: EdgeInsets.zero,
                                   onPressed: () {
                                     _searchController.clear();
-                                    _searchQuery.value = '';
+                                    _setSearch('');
                                   },
                                 )
                               : null,
