@@ -198,13 +198,12 @@ void main() {
           .controller!;
     }
 
-    // Types [suffix] after what is there. The menu's place is measured after
-    // the frame that lays the new text out, so it takes a second frame.
+    // Types [suffix] after what is there. The menu is placed in the same
+    // frame that lays the new text out, so one frame is enough.
     Future<void> typeAtEnd(WidgetTester tester, String suffix) async {
       final field = find.byKey(const Key('composer-field-note'));
       final text = tester.widget<TextField>(field).controller!;
       await tester.enterText(field, '${text.text}$suffix');
-      await tester.pump();
       await tester.pump();
     }
 
@@ -272,6 +271,64 @@ void main() {
       expect(menu.bottom, closeTo(caret.top - 6, 1));
       // On screen, not above it.
       expect(menu.top, greaterThan(0));
+    });
+
+    testWidgets('typing ## offers section headings, and Enter opens one', (
+      tester,
+    ) async {
+      final text = await pumpNote(tester, 'Seen today.');
+      await typeAtEnd(tester, '\n## ass');
+
+      expect(find.text('Sections'), findsOneWidget);
+      final menu = find.byType(SmartAutocompleteOverlay);
+      // The title is a rich text with the typed part marked.
+      expect(
+        find.descendant(
+          of: menu,
+          matching: find.byWidgetPredicate(
+            (w) => w is RichText && w.text.toPlainText() == 'Assessment',
+          ),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+
+      // The heading is its own block, and the cursor is on the line
+      // beneath it, ready to write the section.
+      expect(text.text, endsWith('Seen today.\n\n## Assessment\n\n'));
+      expect(text.selection.baseOffset, text.text.length - 1);
+      expect(find.text('Sections'), findsNothing);
+    });
+
+    testWidgets('a heading the note already has is not offered again', (
+      tester,
+    ) async {
+      final text = await pumpNote(tester, 'Seen today.');
+      // The note has a "Note" section already.
+      expect(text.text, contains('## Note'));
+      await typeAtEnd(tester, '\n## not');
+
+      expect(find.text('Sections'), findsNothing);
+    });
+
+    testWidgets('the menu\'s own tooltip can open without a layout assertion', (
+      tester,
+    ) async {
+      // A Tooltip places itself during layout and refuses a follower layer
+      // between itself and the overlay; the menu must not be anchored by one.
+      await pumpNote(tester, 'Seen today.');
+      await typeAtEnd(tester, ' @na');
+
+      final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await gesture.addPointer(location: Offset.zero);
+      addTearDown(gesture.removePointer);
+      await gesture.moveTo(tester.getCenter(find.byTooltip('Dismiss (ESC)')));
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('Dismiss (ESC)'), findsOneWidget);
     });
 
     testWidgets('a mouse click on a row inserts instead of closing the menu', (

@@ -20,6 +20,7 @@ import 'smart_tools/smart_phrase_autocomplete_overlay.dart';
 import 'clinical_markdown_pdf.dart';
 import 'smart_tools/clinical_markdown_view.dart';
 import 'smart_tools/note_document.dart';
+import 'smart_tools/section_heading_catalog.dart';
 import 'smart_tools/clinical_copy_forward_dialog.dart';
 import 'smart_tools/smart_text_editing_controller.dart';
 import 'smart_tools/smart_tools_action_bar.dart';
@@ -449,7 +450,7 @@ class ClinicalNoteComposer extends StatefulWidget {
 
   /// The width at which a side list earns its place. Below this it would eat
   /// the writing area, which is the thing the clinician came for.
-  static const double _wideBreakpoint = 900;
+  static const double _wideBreakpoint = 700;
 
   @override
   State<ClinicalNoteComposer> createState() => _ClinicalNoteComposerState();
@@ -467,10 +468,6 @@ class _ClinicalNoteComposerState extends State<ClinicalNoteComposer> {
   @override
   void initState() {
     super.initState();
-    // Seeded from the document the editor is about to compose, so the
-    // navigator has its headings on the first frame and the editor's own
-    // publish, in the same frame, finds nothing to change. Publishing
-    // during that build would mark the navigator dirty mid-build.
     final specs = [
       for (final s in widget.sections) NoteSectionSpec(s.key, s.title),
     ];
@@ -501,47 +498,20 @@ class _ClinicalNoteComposerState extends State<ClinicalNoteComposer> {
       smartLinkContext: w.smartLinkContext,
       outline: _outline,
     );
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final wide =
-            (w.showSidebar ?? true) &&
-            constraints.maxWidth >= ClinicalNoteComposer._wideBreakpoint;
-        return Column(
-          children: [
-            _ComposerHeader(
-              controller: w.controller,
-              sections: w.sections,
-              smartLinkContext: w.smartLinkContext,
-              onSigned: w.onSigned,
-              onAddAddendum: w.onAddAddendum,
-              onRetract: w.onRetract,
-              custom: w.header,
-            ),
-            Expanded(
-              child: wide
-                  ? Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        SizedBox(
-                          width: 220,
-                          child: _SectionNav(
-                            controller: w.controller,
-                            sections: w.sections,
-                            outline: _outline,
-                            onJumpTo: (offset) =>
-                                _editorKey.currentState?.jumpToOffset(offset),
-                          ),
-                        ),
-                        const VerticalDivider(width: 1),
-                        Expanded(child: editor),
-                      ],
-                    )
-                  : editor,
-            ),
-            _ComposerStatusBar(controller: w.controller),
-          ],
-        );
-      },
+    return Column(
+      children: [
+        _ComposerHeader(
+          controller: w.controller,
+          sections: w.sections,
+          smartLinkContext: w.smartLinkContext,
+          onSigned: w.onSigned,
+          onAddAddendum: w.onAddAddendum,
+          onRetract: w.onRetract,
+          custom: w.header,
+        ),
+        Expanded(child: editor),
+        _ComposerStatusBar(controller: w.controller),
+      ],
     );
   }
 }
@@ -804,73 +774,6 @@ class _StatusChip extends StatelessWidget {
   }
 }
 
-/// The note's outline: every heading the document holds, in order, with
-/// what is waiting under it. A tap puts the cursor at that heading's text.
-class _SectionNav extends StatelessWidget {
-  final ClinicalNoteComposerController controller;
-  final List<ComposerSection> sections;
-  final ValueListenable<List<NoteHeading>> outline;
-
-  /// Puts the cursor at an offset: the outline is a way in, not a list.
-  final void Function(int offset)? onJumpTo;
-
-  const _SectionNav({
-    required this.controller,
-    required this.sections,
-    required this.outline,
-    this.onJumpTo,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return ValueListenableBuilder<List<NoteHeading>>(
-      valueListenable: outline,
-      builder: (context, headings, _) {
-        if (headings.isEmpty) {
-          return Padding(
-            padding: const EdgeInsets.all(16),
-            child: Text(
-              'Headings you write appear here.',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          );
-        }
-        return ListView.builder(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          itemCount: headings.length,
-          itemBuilder: (context, i) {
-            final h = headings[i];
-            final key = h.key;
-            return Obx(() {
-              final state = controller.sections[key];
-              final needsAttention =
-                  controller.pendingNarrative.containsKey(key) ||
-                  (state?.isUnreviewedAiDraft ?? false);
-              return ListTile(
-                key: ValueKey('outline-${h.start}'),
-                dense: true,
-                contentPadding: EdgeInsets.only(
-                  // A deeper heading sits under its parent.
-                  left: 16.0 + 12.0 * (h.level - 2).clamp(0, 4),
-                  right: 8,
-                ),
-                onTap: onJumpTo == null ? null : () => onJumpTo!(h.bodyStart),
-                title: Text(h.title),
-                // Not colour alone (§50): an icon carries the same meaning.
-                trailing: needsAttention
-                    ? const Icon(LucideIcons.circleAlert, size: 16)
-                    : (state?.narrative.trim().isNotEmpty ?? false)
-                    ? const Icon(LucideIcons.check, size: 16)
-                    : null,
-              );
-            });
-          },
-        );
-      },
-    );
-  }
-}
-
 /// The note as one field.
 ///
 /// One markdown document holds the note — see [NoteDocument]. The
@@ -919,17 +822,11 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
 
   late final SmartTextEditingController _text;
   late final FocusNode _focus;
-  final LayerLink _layerLink = LayerLink();
   final OverlayPortalController _overlayController = OverlayPortalController();
   final GlobalKey _fieldKey = GlobalKey();
   final GlobalKey _targetKey = GlobalKey();
   DotTriggerMatch? _currentTrigger;
 
-  /// Where the menu goes, measured from the field after it has laid out.
-  /// Null until measured: nothing is drawn rather than a menu somewhere
-  /// wrong.
-  _MenuAnchor? _menuAnchor;
-  bool _menuMeasureScheduled = false;
   int _selectedPhraseIndex = 0;
   Worker? _sync;
 
@@ -954,8 +851,10 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
   ];
 
   /// The rows the menu offers for what is being typed: tokens after `@`,
-  /// phrases after `.`, each narrowed to the query.
+  /// phrases after `.`, section headings after `##`, each narrowed to the
+  /// query.
   List<SmartAutocompleteEntry> _menuEntries(DotTriggerMatch trigger) {
+    if (trigger.isHeading) return _headingEntries(trigger);
     if (trigger.isToken) {
       return [
         for (final t in SmartLinkCatalog.search(trigger.query))
@@ -983,12 +882,67 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
     ];
   }
 
-  /// A chosen row: a phrase expands, a token resolves, in place of what
-  /// was typed to find it.
+  /// The sections a `##` can open: the same offers the toolbar's menu and
+  /// the strip's `+` make, narrowed to what was typed.
+  List<SmartAutocompleteEntry> _headingEntries(DotTriggerMatch trigger) {
+    return [
+      for (final o in SectionHeadingCatalog.offer(
+        _text.text,
+        _specs,
+        query: trigger.query,
+      ))
+        SmartAutocompleteEntry(
+          chip: '##',
+          title: o.title,
+          category: o.fromTemplate ? 'Template' : 'Common',
+          detail:
+              o.hint ??
+              (o.fromTemplate
+                  ? 'A section of this note type'
+                  : 'A new section'),
+          value: o,
+        ),
+    ];
+  }
+
+  /// The one way a section is added, whichever surface asked: a heading on
+  /// its own line with the cursor beneath it, ready to write the section.
+  /// [replacing] is the `## ass` typed to find it, which the heading takes
+  /// the place of; without it the section goes in at the cursor.
+  void _insertHeading(String title, {DotTriggerMatch? replacing}) {
+    var doc = _text.text;
+    var at = _text.selection.baseOffset < 0
+        ? doc.length
+        : _text.selection.start;
+    if (replacing != null) {
+      final from = replacing.start.clamp(0, doc.length);
+      final to = replacing.end.clamp(from, doc.length);
+      doc = doc.replaceRange(from, to, '');
+      at = from;
+    }
+    final res = NoteDocument.insertSection(doc, title, atOffset: at);
+    _mutate(() {
+      _text.value = TextEditingValue(
+        text: res.doc,
+        selection: TextSelection.collapsed(offset: res.caretOffset),
+      );
+    });
+  }
+
+  /// A chosen row: a phrase expands, a token resolves, a heading opens a
+  /// section, each in place of what was typed to find it.
   void _onSelectEntry(SmartAutocompleteEntry entry) {
     final value = entry.value;
+    final trigger = _currentTrigger;
     if (value is SmartPhrase) {
       _onSelectPhrase(value);
+    } else if (value is SectionHeadingOffer && trigger != null) {
+      _insertHeading(value.title, replacing: trigger);
+      if (_overlayController.isShowing) _overlayController.hide();
+      setState(() {
+        _currentTrigger = null;
+        _selectedPhraseIndex = 0;
+      });
     } else if (value is SmartLinkToken) {
       _insertToken(value.token, replacing: _currentTrigger);
       if (_overlayController.isShowing) _overlayController.hide();
@@ -1009,83 +963,73 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
     }).toList();
   }
 
-  /// Measures the menu's place once the current frame has laid out, and
-  /// rebuilds if it moved.
+  /// Where the menu goes, in the overlay's coordinates.
   ///
-  /// Never during a build: a build sees the layout of the previous frame,
-  /// and a field whose new text has not been laid out yet reports its caret
-  /// at the top-left corner, which is how the menu ended up behind the title.
-  void _scheduleMenuMeasure() {
-    if (_menuMeasureScheduled) return;
-    _menuMeasureScheduled = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _menuMeasureScheduled = false;
-      if (!mounted) return;
-      final next = _measureMenuAnchor();
-      if (next != _menuAnchor) setState(() => _menuAnchor = next);
-    });
-  }
-
-  _MenuAnchor? _measureMenuAnchor() {
-    final trigger = _currentTrigger;
-    if (trigger == null) return null;
-    final targetBox =
+  /// Worked out during the overlay child's layout, which runs after the
+  /// field has laid out this frame's text, so the caret is where it is now
+  /// — not where a build, one frame behind, would think it is. Nothing
+  /// between the field and the portal is a follower layer, so the transform
+  /// up to it is known at layout time.
+  ({double x, double y, bool showUp})? _menuPlacement(
+    BuildContext context,
+    DotTriggerMatch trigger,
+    OverlayChildLayoutInfo info,
+  ) {
+    // The portal's child is not visible: draw nothing.
+    if (info.childPaintTransform.determinant() == 0.0) return null;
+    final portalBox =
         _targetKey.currentContext?.findRenderObject() as RenderBox?;
-    if (targetBox == null || !targetBox.attached || !targetBox.hasSize) {
+    if (portalBox == null || !portalBox.attached || !portalBox.hasSize) {
       return null;
     }
+
     final renderEditable = _findRenderEditable(
       _fieldKey.currentContext?.findRenderObject(),
     );
     if (renderEditable == null ||
         !renderEditable.attached ||
         !renderEditable.hasSize) {
-      // No field to anchor to: under whatever the target is.
-      return const _MenuAnchor(
-        offset: Offset(0, 4),
-        targetAnchor: Alignment.bottomLeft,
-        followerAnchor: Alignment.topLeft,
-        showUp: false,
+      // No field to anchor to: under whatever the portal wraps.
+      final childRect = MatrixUtils.transformRect(
+        info.childPaintTransform,
+        Offset.zero & info.childSize,
       );
+      return (x: childRect.left, y: childRect.bottom + 4, showUp: false);
     }
 
-    final Rect caretRect;
+    final Rect caretLocal;
     try {
-      caretRect = renderEditable.getLocalRectForCaret(
+      caretLocal = renderEditable.getLocalRectForCaret(
         TextPosition(offset: trigger.start.clamp(0, _text.text.length)),
       );
     } catch (_) {
       return null;
     }
-    final caretGlobal = renderEditable.localToGlobal(caretRect.bottomLeft);
-    final targetGlobal = targetBox.localToGlobal(Offset.zero);
-    final relative = caretGlobal - targetGlobal;
+    // Field -> portal child -> overlay.
+    final caret = MatrixUtils.transformRect(
+      info.childPaintTransform,
+      MatrixUtils.transformRect(
+        renderEditable.getTransformTo(portalBox),
+        caretLocal,
+      ),
+    );
 
-    final media = MediaQuery.of(context);
     final availableBelow =
-        media.size.height - media.viewInsets.bottom - caretGlobal.dy;
-    final availableAbove =
-        (caretGlobal.dy - caretRect.height) - media.padding.top;
+        info.overlaySize.height -
+        MediaQuery.viewInsetsOf(context).bottom -
+        caret.bottom;
+    final availableAbove = caret.top - MediaQuery.paddingOf(context).top;
     final showUp = availableBelow < 290 && availableAbove > availableBelow;
 
-    // Clamped so the 390px menu does not run off the right edge.
+    // Clamped so the 390px menu stays 16px inside the overlay.
     const overlayWidth = 390.0;
-    final maxGlobalX = math.max(16.0, media.size.width - overlayWidth - 16.0);
-    final dx = caretGlobal.dx.clamp(16.0, maxGlobalX) - targetGlobal.dx;
-
+    final maxX = math.max(16.0, info.overlaySize.width - overlayWidth - 16.0);
+    final x = caret.left.clamp(16.0, maxX);
     return showUp
-        ? _MenuAnchor(
-            offset: Offset(dx, relative.dy - caretRect.height - 6),
-            targetAnchor: Alignment.topLeft,
-            followerAnchor: Alignment.bottomLeft,
-            showUp: true,
-          )
-        : _MenuAnchor(
-            offset: Offset(dx, relative.dy + 4),
-            targetAnchor: Alignment.topLeft,
-            followerAnchor: Alignment.topLeft,
-            showUp: false,
-          );
+        // A distance from the overlay's bottom edge: the menu's bottom lands
+        // 6px above the caret without knowing the menu's height.
+        ? (x: x, y: info.overlaySize.height - (caret.top - 6), showUp: true)
+        : (x: x, y: caret.bottom + 4, showUp: false);
   }
 
   RenderEditable? _findRenderEditable(RenderObject? root) {
@@ -1238,6 +1182,35 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
     );
   }
 
+  /// Inserts a modular markdown section with heading [title] and places
+  /// the cursor in its body.
+  void addSection(String title) {
+    if (!_c.isEditable) return;
+    _insertHeading(title);
+    // The buttons are on a toolbar, so pressing one takes focus off the
+    // field. Giving it back is what makes adding then typing work.
+    _focus.requestFocus();
+  }
+
+  /// Reorders the markdown section at [oldIndex] to [newIndex] in outline
+  /// order, cleanly moving its body text with it.
+  void reorderSections(int oldIndex, int newIndex) {
+    if (!_c.isEditable) return;
+    final updated = NoteDocument.reorderHeadings(
+      _text.text,
+      _specs,
+      oldIndex,
+      newIndex,
+    );
+    if (updated == _text.text) return;
+    _mutate(() {
+      _text.value = TextEditingValue(
+        text: updated,
+        selection: const TextSelection.collapsed(offset: 0),
+      );
+    });
+  }
+
   void _publishOutline() {
     final outline = widget.outline;
     if (outline == null || _outlinedText == _text.text) return;
@@ -1270,13 +1243,11 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
         if (queryChanged) _selectedPhraseIndex = 0;
       });
       if (!_overlayController.isShowing) _overlayController.show();
-      _scheduleMenuMeasure();
     } else {
       if (_overlayController.isShowing) _overlayController.hide();
       if (_currentTrigger != null) {
         setState(() {
           _currentTrigger = null;
-          _menuAnchor = null;
           _selectedPhraseIndex = 0;
         });
       }
@@ -1430,6 +1401,12 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
           _text.toggleBold();
         case SmartFormat.italic:
           _text.toggleItalic();
+        case SmartFormat.highlight:
+          _text.toggleHighlight();
+        case SmartFormat.subscript:
+          _text.toggleSubscript();
+        case SmartFormat.superscript:
+          _text.toggleSuperscript();
         case SmartFormat.bulletList:
           _text.toggleBulletList();
         case SmartFormat.numberedList:
@@ -1601,7 +1578,10 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
       key: const Key('composer-rendered-$_key'),
       width: double.infinity,
       padding: const EdgeInsets.symmetric(vertical: 4),
-      child: ClinicalMarkdownView(source: _text.text),
+      child: ClinicalMarkdownView(
+        source: _text.text,
+        collapsibleSections: true,
+      ),
     );
   }
 
@@ -1614,71 +1594,64 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (editable)
+          ValueListenableBuilder<TextEditingValue>(
+            valueListenable: _text,
+            builder: (context, val, _) {
+              final missing = NoteDocument.missingTemplateHeadings(
+                val.text,
+                _specs,
+              );
+              return _MissingSectionsBar(missing: missing, onAdd: addSection);
+            },
+          ),
         _SectionPrompts(controller: _c, template: _specs),
         const SizedBox(height: _promptGap),
-        CompositedTransformTarget(
+        // Anchored with the layout-builder portal rather than a follower
+        // layer: a follower only knows its transform once composited, and a
+        // Tooltip inside the menu — which places itself the same way during
+        // layout — asserts on finding one between itself and the overlay.
+        OverlayPortal.overlayChildLayoutBuilder(
+          // The box that `info.childPaintTransform` describes.
           key: _targetKey,
-          link: _layerLink,
-          child: OverlayPortal(
-            controller: _overlayController,
-            overlayChildBuilder: (context) {
-              final trigger = _currentTrigger;
-              if (trigger == null) return const SizedBox.shrink();
-              // The place is measured once this frame has laid out; until
-              // then nothing is drawn.
-              _scheduleMenuMeasure();
-              final anchor = _menuAnchor;
-              if (anchor == null) return const SizedBox.shrink();
+          controller: _overlayController,
+          overlayChildBuilder: (context, info) {
+            final trigger = _currentTrigger;
+            if (trigger == null) return const SizedBox.shrink();
+            final place = _menuPlacement(context, trigger, info);
+            if (place == null) return const SizedBox.shrink();
 
-              // The overlay lays its children out at the full window size,
-              // and the corner the follower anchors by is its own box's. So
-              // the menu is laid out unconstrained here: the follower's box
-              // is then the menu, and an upward flip puts the menu's bottom
-              // at the caret rather than the bottom of a window-tall box
-              // — which left the menu itself far above the top of the screen.
-              return OverflowBox(
-                alignment: Alignment.topLeft,
-                minWidth: 0,
-                maxWidth: double.infinity,
-                minHeight: 0,
-                maxHeight: double.infinity,
-                child: CompositedTransformFollower(
-                  link: _layerLink,
-                  targetAnchor: anchor.targetAnchor,
-                  followerAnchor: anchor.followerAnchor,
-                  offset: anchor.offset,
-                  // Part of the field as far as tapping goes. Otherwise a
-                  // tap on a row is a tap outside the field, which on the
-                  // web and with a mouse takes focus away — and the menu
-                  // with it — before the tap lands on the row.
-                  child: TextFieldTapRegion(
-                    child: SmartAutocompleteOverlay(
-                      trigger: trigger,
-                      entries: _menuEntries(trigger),
-                      onSelect: _onSelectEntry,
-                      onDismiss: () {
-                        _overlayController.hide();
-                        setState(() {
-                          _currentTrigger = null;
-                          _menuAnchor = null;
-                          _selectedPhraseIndex = 0;
-                        });
-                      },
-                      selectedIndex: _selectedPhraseIndex,
-                      showUp: anchor.showUp,
-                    ),
-                  ),
-                ),
-              );
-            },
-            // A note that can no longer be edited is read, not typed into,
-            // and a disabled field can only show a table as a column of
-            // pipes: the reader gets the rendering.
-            child: _editorOrPreview(
-              theme,
-              editable,
-              fieldMinHeight: fieldMinHeight,
-            ),
+            // Part of the field as far as tapping goes. Otherwise a tap on
+            // a row is a tap outside the field, which on the web and with a
+            // mouse takes focus away — and the menu with it — before the
+            // tap lands on the row.
+            final menu = TextFieldTapRegion(
+              child: SmartAutocompleteOverlay(
+                trigger: trigger,
+                entries: _menuEntries(trigger),
+                onSelect: _onSelectEntry,
+                onDismiss: () {
+                  _overlayController.hide();
+                  setState(() {
+                    _currentTrigger = null;
+                    _selectedPhraseIndex = 0;
+                  });
+                },
+                selectedIndex: _selectedPhraseIndex,
+                showUp: place.showUp,
+              ),
+            );
+            return place.showUp
+                ? Positioned(left: place.x, bottom: place.y, child: menu)
+                : Positioned(left: place.x, top: place.y, child: menu);
+          },
+          // A note that can no longer be edited is read, not typed into,
+          // and a disabled field can only show a table as a column of
+          // pipes: the reader gets the rendering.
+          child: _editorOrPreview(
+            theme,
+            editable,
+            fieldMinHeight: fieldMinHeight,
           ),
         ),
         if (widget.structuredBody != null) ...[
@@ -1738,6 +1711,11 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
                               onJumpNextSmartList: _jumpToNextSmartList,
                               onSelectPhrase: _onSelectPhrase,
                               onInsertToken: _onInsertToken,
+                              onAddSection: addSection,
+                              sectionOffers: SectionHeadingCatalog.offer(
+                                val.text,
+                                _specs,
+                              ),
                             );
                           },
                         ),
@@ -1774,7 +1752,14 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
                             : NoteDocument.titleForKey(key, _specs),
                       ),
                   ],
+                  outline: widget.outline,
                   onJumpTo: jumpTo,
+                  onReorder: editable ? reorderSections : null,
+                  onAddSection: editable ? addSection : null,
+                  sectionOffers: SectionHeadingCatalog.offer(
+                    _text.text,
+                    _specs,
+                  ),
                 ),
               ],
             ),
@@ -1833,45 +1818,364 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
 }
 
 /// Where each section's text came from, named in words beside its title.
-/// Interactive pills allow quick jumping to any section with live completion status.
+/// Interactive pills allow quick jumping to any section with live completion status,
+/// adding modular headings, and modal reordering of section blocks.
 class _ProvenanceStrip extends StatelessWidget {
   final ClinicalNoteComposerController controller;
   final List<ComposerSection> sections;
+  final ValueListenable<List<NoteHeading>>? outline;
   final void Function(String key)? onJumpTo;
+  final void Function(int oldIndex, int newIndex)? onReorder;
+  final void Function(String title)? onAddSection;
+
+  /// What the `+` offers: the same list the toolbar and `##` get.
+  final List<SectionHeadingOffer> sectionOffers;
 
   const _ProvenanceStrip({
     required this.controller,
     required this.sections,
+    this.outline,
     this.onJumpTo,
+    this.onReorder,
+    this.onAddSection,
+    this.sectionOffers = const [],
+  });
+
+  void _showReorderDialog(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+
+    showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        return Dialog(
+          backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420, maxHeight: 520),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(18, 18, 18, 14),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(6),
+                        decoration: BoxDecoration(
+                          color: theme.colorScheme.primary.withValues(
+                            alpha: 0.12,
+                          ),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Icon(
+                          LucideIcons.arrowUpDown,
+                          size: 16,
+                          color: theme.colorScheme.primary,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Reorder Sections',
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            Text(
+                              'Drag handles to change section order in note',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.hintColor,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(LucideIcons.x, size: 16),
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => Navigator.of(ctx).pop(),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  const Divider(height: 1),
+                  Flexible(
+                    child: outline != null
+                        ? ValueListenableBuilder<List<NoteHeading>>(
+                            valueListenable: outline!,
+                            builder: (context, headings, _) {
+                              if (headings.isEmpty) {
+                                return const Center(
+                                  child: Padding(
+                                    padding: EdgeInsets.all(24),
+                                    child: Text('No headings to reorder'),
+                                  ),
+                                );
+                              }
+                              return Theme(
+                                data: theme.copyWith(
+                                  canvasColor: Colors.transparent,
+                                ),
+                                child: ReorderableListView.builder(
+                                  shrinkWrap: true,
+                                  buildDefaultDragHandles: false,
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 6,
+                                  ),
+                                  itemCount: headings.length,
+                                  onReorder: (oldIndex, newIndex) {
+                                    onReorder?.call(oldIndex, newIndex);
+                                  },
+                                  itemBuilder: (context, i) {
+                                    final h = headings[i];
+                                    final key = h.key;
+                                    return KeyedSubtree(
+                                      key: ValueKey(
+                                        'reorder-${h.key}-${h.start}',
+                                      ),
+                                      child: Obx(() {
+                                        final state = controller.sections[key];
+                                        final needsAttention =
+                                            controller.pendingNarrative
+                                                .containsKey(key) ||
+                                            (state?.isUnreviewedAiDraft ??
+                                                false);
+                                        final hasContent =
+                                            state?.narrative
+                                                .trim()
+                                                .isNotEmpty ??
+                                            false;
+                                        return Container(
+                                          margin: const EdgeInsets.symmetric(
+                                            vertical: 3,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: isDark
+                                                ? const Color(0xFF0F172A)
+                                                : const Color(0xFFF8FAFC),
+                                            borderRadius: BorderRadius.circular(
+                                              8,
+                                            ),
+                                            border: Border.all(
+                                              color: isDark
+                                                  ? const Color(0xFF334155)
+                                                  : const Color(0xFFE2E8F0),
+                                            ),
+                                          ),
+                                          child: ListTile(
+                                            dense: true,
+                                            contentPadding: EdgeInsets.only(
+                                              left:
+                                                  8.0 +
+                                                  8.0 *
+                                                      (h.level - 2).clamp(0, 4),
+                                              right: 12,
+                                            ),
+                                            leading:
+                                                ReorderableDragStartListener(
+                                                  index: i,
+                                                  child: MouseRegion(
+                                                    cursor:
+                                                        SystemMouseCursors.grab,
+                                                    child: Padding(
+                                                      padding:
+                                                          const EdgeInsets.all(
+                                                            6,
+                                                          ),
+                                                      child: Icon(
+                                                        LucideIcons
+                                                            .gripVertical,
+                                                        size: 16,
+                                                        color: theme.hintColor,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                            title: Text(
+                                              h.title,
+                                              style: TextStyle(
+                                                fontSize: 13,
+                                                fontWeight: h.level <= 2
+                                                    ? FontWeight.w600
+                                                    : FontWeight.normal,
+                                              ),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                            trailing: needsAttention
+                                                ? const Icon(
+                                                    LucideIcons.circleAlert,
+                                                    size: 15,
+                                                    color: Color(0xFFF59E0B),
+                                                  )
+                                                : hasContent
+                                                ? const Icon(
+                                                    LucideIcons.check,
+                                                    size: 15,
+                                                    color: Color(0xFF10B981),
+                                                  )
+                                                : null,
+                                          ),
+                                        );
+                                      }),
+                                    );
+                                  },
+                                ),
+                              );
+                            },
+                          )
+                        : const SizedBox.shrink(),
+                  ),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: FilledButton.tonal(
+                      onPressed: () => Navigator.of(ctx).pop(),
+                      child: const Text('Done'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final canReorder =
+        onReorder != null && controller.isEditable && sections.length > 1;
+    final canAdd = onAddSection != null && controller.isEditable;
+
+    return Wrap(
+      spacing: 6,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        for (final s in sections)
+          _SectionPill(
+            section: s,
+            controller: controller,
+            onTap: onJumpTo == null ? null : () => onJumpTo!(s.key),
+          ),
+        if (canReorder)
+          IconButton.outlined(
+            key: const Key('composer-reorder-sections'),
+            tooltip: 'Reorder sections',
+            onPressed: () => _showReorderDialog(context),
+            icon: const Icon(LucideIcons.arrowUpDown, size: 12),
+            visualDensity: VisualDensity.compact,
+            padding: const EdgeInsets.all(5),
+            constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+            style: IconButton.styleFrom(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
+          ),
+        if (canAdd)
+          PopupMenuButton<String>(
+            key: const Key('composer-add-section-menu'),
+            tooltip: 'Add section heading',
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(),
+            onSelected: (val) {
+              if (val == '__custom__') {
+                SmartToolsActionBar.promptCustomSection(context, onAddSection!);
+              } else {
+                onAddSection!(val);
+              }
+            },
+            itemBuilder: (context) => [
+              const PopupMenuItem(
+                value: '__custom__',
+                child: Row(
+                  children: [
+                    Icon(LucideIcons.penLine, size: 14),
+                    SizedBox(width: 8),
+                    Text('Custom Section...'),
+                  ],
+                ),
+              ),
+              const PopupMenuDivider(),
+              for (final o in sectionOffers)
+                PopupMenuItem(
+                  value: o.title,
+                  child: Text(
+                    o.title,
+                    style: o.fromTemplate
+                        ? const TextStyle(fontWeight: FontWeight.w600)
+                        : null,
+                  ),
+                ),
+            ],
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: isDark
+                      ? const Color(0xFF334155)
+                      : const Color(0xFFCBD5E1),
+                  style: BorderStyle.solid,
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    LucideIcons.plus,
+                    size: 11,
+                    color: theme.colorScheme.primary,
+                  ),
+                  const SizedBox(width: 3),
+                  Text(
+                    'Section',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: theme.colorScheme.primary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _SectionPill extends StatelessWidget {
+  final ComposerSection section;
+  final ClinicalNoteComposerController controller;
+  final VoidCallback? onTap;
+
+  const _SectionPill({
+    required this.section,
+    required this.controller,
+    this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-
-    return Obx(
-      () => Wrap(
-        spacing: 8,
-        runSpacing: 4,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          for (final s in sections) _buildPill(context, theme, isDark, s),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildPill(
-    BuildContext context,
-    ThemeData theme,
-    bool isDark,
-    ComposerSection s,
-  ) {
-    final state = controller.sections[s.key];
+    final state = controller.sections[section.key];
     final hasContent = state?.narrative.trim().isNotEmpty ?? false;
     final needsAttention =
-        controller.pendingNarrative.containsKey(s.key) ||
+        controller.pendingNarrative.containsKey(section.key) ||
         (state?.isUnreviewedAiDraft ?? false);
 
     final origin = state?.origin ?? NarrativeOrigin.human;
@@ -1896,55 +2200,139 @@ class _ProvenanceStrip extends StatelessWidget {
         ? (isDark ? const Color(0xFF6EE7B7) : const Color(0xFF047857))
         : (isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B));
 
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onJumpTo == null ? null : () => onJumpTo!(s.key),
-        borderRadius: BorderRadius.circular(12),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-          decoration: BoxDecoration(
-            color: chipBg,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: chipBorder, width: 1),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (needsAttention)
-                const Padding(
-                  padding: EdgeInsets.only(right: 4),
-                  child: Icon(
-                    LucideIcons.circleAlert,
-                    size: 11,
-                    color: Color(0xFFF59E0B),
+    return Tooltip(
+      message: 'Jump to ${section.title}',
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          key: Key('section-pill-${section.key}'),
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(12),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: chipBg,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: chipBorder, width: 1),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (needsAttention)
+                  const Padding(
+                    padding: EdgeInsets.only(right: 4),
+                    child: Icon(
+                      LucideIcons.circleAlert,
+                      size: 11,
+                      color: Color(0xFFF59E0B),
+                    ),
+                  )
+                else if (hasContent)
+                  const Padding(
+                    padding: EdgeInsets.only(right: 4),
+                    child: Icon(
+                      LucideIcons.check,
+                      size: 11,
+                      color: Color(0xFF10B981),
+                    ),
                   ),
-                )
-              else if (hasContent)
-                const Padding(
-                  padding: EdgeInsets.only(right: 4),
-                  child: Icon(
-                    LucideIcons.check,
-                    size: 11,
-                    color: Color(0xFF10B981),
+                Flexible(
+                  child: Text(
+                    section.title,
+                    overflow: TextOverflow.ellipsis,
+                    softWrap: false,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      fontWeight: hasContent
+                          ? FontWeight.w600
+                          : FontWeight.w500,
+                      color: textColor,
+                    ),
                   ),
                 ),
-              Flexible(
-                child: Text(
-                  s.title,
-                  overflow: TextOverflow.ellipsis,
-                  softWrap: false,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    fontWeight: hasContent ? FontWeight.w600 : FontWeight.w500,
-                    color: textColor,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 4),
-              _OriginBadge(origin: origin),
-            ],
+                const SizedBox(width: 4),
+                _OriginBadge(origin: origin),
+              ],
+            ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Quick-add chip row showing template sections currently missing from the note.
+class _MissingSectionsBar extends StatelessWidget {
+  final List<String> missing;
+  final ValueChanged<String> onAdd;
+
+  const _MissingSectionsBar({required this.missing, required this.onAdd});
+
+  @override
+  Widget build(BuildContext context) {
+    if (missing.isEmpty) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF0F2922) : const Color(0xFFF0FDFA),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(
+          color: const Color(0xFF0D9488).withValues(alpha: 0.3),
+        ),
+      ),
+      child: Row(
+        children: [
+          const Icon(LucideIcons.sparkles, size: 13, color: Color(0xFF0D9488)),
+          const SizedBox(width: 6),
+          Text(
+            'Missing sections:',
+            style: theme.textTheme.labelSmall?.copyWith(
+              fontWeight: FontWeight.w600,
+              color: const Color(0xFF0D9488),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (final title in missing)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: ActionChip(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        avatar: const Icon(
+                          LucideIcons.plus,
+                          size: 12,
+                          color: Color(0xFF0D9488),
+                        ),
+                        label: Text(
+                          title,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFF0D9488),
+                          ),
+                        ),
+                        backgroundColor: isDark
+                            ? const Color(0xFF134E4A)
+                            : Colors.white,
+                        side: BorderSide(
+                          color: const Color(0xFF0D9488).withValues(alpha: 0.4),
+                        ),
+                        onPressed: () => onAdd(title),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -2576,31 +2964,4 @@ class _ComposerStatusBar extends StatelessWidget {
       );
     });
   }
-}
-
-/// Where the menu is drawn relative to the editor: a follower offset and the
-/// corners it is measured between, plus whether it opens upward.
-class _MenuAnchor {
-  final Offset offset;
-  final Alignment targetAnchor;
-  final Alignment followerAnchor;
-  final bool showUp;
-
-  const _MenuAnchor({
-    required this.offset,
-    required this.targetAnchor,
-    required this.followerAnchor,
-    required this.showUp,
-  });
-
-  @override
-  bool operator ==(Object other) =>
-      other is _MenuAnchor &&
-      other.offset == offset &&
-      other.targetAnchor == targetAnchor &&
-      other.followerAnchor == followerAnchor &&
-      other.showUp == showUp;
-
-  @override
-  int get hashCode => Object.hash(offset, targetAnchor, followerAnchor, showUp);
 }

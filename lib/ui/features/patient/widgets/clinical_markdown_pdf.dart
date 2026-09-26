@@ -67,22 +67,36 @@ class _Run {
   final bool bold;
   final bool italic;
   final bool mono;
+  final bool highlight;
+
+  /// Above the line (1), on it (0), or below it (-1).
+  final int script;
   final PdfColor? color;
 
   const _Run({
     this.bold = false,
     this.italic = false,
     this.mono = false,
+    this.highlight = false,
+    this.script = 0,
     this.color,
   });
 
-  _Run copyWith({bool? bold, bool? italic, bool? mono, PdfColor? color}) =>
-      _Run(
-        bold: bold ?? this.bold,
-        italic: italic ?? this.italic,
-        mono: mono ?? this.mono,
-        color: color ?? this.color,
-      );
+  _Run copyWith({
+    bool? bold,
+    bool? italic,
+    bool? mono,
+    bool? highlight,
+    int? script,
+    PdfColor? color,
+  }) => _Run(
+    bold: bold ?? this.bold,
+    italic: italic ?? this.italic,
+    mono: mono ?? this.mono,
+    highlight: highlight ?? this.highlight,
+    script: script ?? this.script,
+    color: color ?? this.color,
+  );
 }
 
 abstract final class ClinicalMarkdownPdf {
@@ -389,6 +403,12 @@ class _PdfBuilder {
           spans.addAll(_inline(node.children, run.copyWith(italic: true)));
         case 'code':
           spans.add(_span(node.textContent, run.copyWith(mono: true)));
+        case 'mark':
+          spans.addAll(_inline(node.children, run.copyWith(highlight: true)));
+        case 'sup':
+          spans.addAll(_inline(node.children, run.copyWith(script: 1)));
+        case 'sub':
+          spans.addAll(_inline(node.children, run.copyWith(script: -1)));
         case 'br':
           spans.add(_span('\n', run));
         default:
@@ -400,15 +420,32 @@ class _PdfBuilder {
 
   /// One run, set in the face its own script needs.
   pw.TextSpan _span(String text, _Run run) {
-    return pw.TextSpan(text: text, style: _style(text, run));
+    // A script sits a third of the size above the line, or a little below
+    // it; PDF space has y upward.
+    final shift = switch (run.script) {
+      > 0 => _scriptSize(run) * 0.5,
+      < 0 => -_scriptSize(run) * 0.2,
+      _ => 0.0,
+    };
+    return pw.TextSpan(text: text, style: _style(text, run), baseline: shift);
   }
 
+  double _scriptSize(_Run run) => run.script == 0 ? fontSize : fontSize * 0.7;
+
+  /// Marker-pen yellow behind a highlighted run.
+  static final pw.BoxDecoration _highlight = pw.BoxDecoration(
+    color: PdfColor.fromHex('#FFF59D'),
+  );
+
   pw.TextStyle _style(String text, _Run run) {
+    final size = _scriptSize(run);
+    final background = run.highlight ? _highlight : null;
     if (run.mono) {
       return pw.TextStyle(
         font: fonts.mono,
-        fontSize: fontSize,
+        fontSize: size,
         color: run.color,
+        background: background,
       );
     }
 
@@ -421,10 +458,11 @@ class _PdfBuilder {
     return pw.TextStyle(
       font: rtl ? arabic : latin,
       fontFallback: [if (rtl) latin else arabic],
-      fontSize: fontSize,
+      fontSize: size,
       fontWeight: run.bold ? pw.FontWeight.bold : null,
       fontStyle: run.italic ? pw.FontStyle.italic : null,
       color: run.color,
+      background: background,
     );
   }
 }

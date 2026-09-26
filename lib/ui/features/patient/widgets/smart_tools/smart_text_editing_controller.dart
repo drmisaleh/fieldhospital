@@ -3,8 +3,8 @@ import 'package:flutter/material.dart';
 import '../../../../../data/services/smart_tools/smart_list_parser.dart';
 import 'clinical_markdown_spans.dart';
 
-/// Information about an active trigger at the user's cursor: a `.phrase`
-/// or an `@token`.
+/// Information about an active trigger at the user's cursor: a `.phrase`,
+/// an `@token`, or a `## heading` line being typed.
 class DotTriggerMatch {
   /// Start index of the sigil character in the text.
   final int start;
@@ -16,18 +16,28 @@ class DotTriggerMatch {
   final String query;
 
   /// The character that opened the trigger: `.` for a phrase, `@` for a
-  /// token.
+  /// token, `#` for a heading.
   final String sigil;
+
+  /// For a heading, how many `#` were typed; otherwise 0.
+  final int level;
 
   const DotTriggerMatch({
     required this.start,
     required this.end,
     required this.query,
     this.sigil = '.',
+    this.level = 0,
   });
 
   bool get isPhrase => sigil == '.';
   bool get isToken => sigil == '@';
+  bool get isHeading => sigil == '#';
+
+  /// What was typed, as a menu shows it back: `.so`, `@na`, `## ass`.
+  String get typed => isHeading
+      ? '${'#' * level}${query.isEmpty ? '' : ' $query'}'
+      : '$sigil$query';
 
   int get length => end - start;
 }
@@ -188,12 +198,15 @@ class SmartTextEditingController extends TextEditingController {
     return trigger != null && trigger.isPhrase ? trigger : null;
   }
 
-  /// The `.phrase` or `@token` being typed at the cursor, if any.
+  /// The `.phrase`, `@token` or `## heading` being typed at the cursor, if
+  /// any.
   ///
-  /// Whichever sigil is nearer the cursor is the one being typed. Either must
-  /// be preceded by start-of-line or whitespace, so `12.5 mg` and
+  /// Whichever sigil is nearer the cursor is the one being typed. A dot or
+  /// an at must be preceded by start-of-line or whitespace, so `12.5 mg` and
   /// `name@example.org` are not triggers, and a token typed in full,
-  /// `@NAME@`, is finished rather than still being searched for.
+  /// `@NAME@`, is finished rather than still being searched for. A heading
+  /// is the whole line: one to six `#` at its start and a space, so `#3 rib`
+  /// is a rib and not a heading.
   DotTriggerMatch? getActiveTrigger() {
     final cursor = selection.baseOffset;
     if (cursor <= 0 || selection.baseOffset != selection.extentOffset) {
@@ -201,7 +214,29 @@ class SmartTextEditingController extends TextEditingController {
     }
 
     final textBeforeCursor = text.substring(0, cursor);
+    return _dotOrAtTrigger(textBeforeCursor, cursor) ??
+        _headingTrigger(textBeforeCursor, cursor);
+  }
 
+  /// `## Ass` on the current line, up to the cursor. Exactly two `#`: that
+  /// is the level a note's sections are, so it is the one that offers them.
+  static final RegExp _headingLine = RegExp(r'^ {0,3}(##)(?:[ \t]+(.*))?$');
+
+  DotTriggerMatch? _headingTrigger(String textBeforeCursor, int cursor) {
+    final lineStart = textBeforeCursor.lastIndexOf('\n') + 1;
+    final line = textBeforeCursor.substring(lineStart);
+    final m = _headingLine.firstMatch(line);
+    if (m == null) return null;
+    return DotTriggerMatch(
+      start: lineStart + line.indexOf('#'),
+      end: cursor,
+      query: (m.group(2) ?? '').trim().toLowerCase(),
+      sigil: '#',
+      level: m.group(1)!.length,
+    );
+  }
+
+  DotTriggerMatch? _dotOrAtTrigger(String textBeforeCursor, int cursor) {
     final lastDot = textBeforeCursor.lastIndexOf('.');
     final lastAt = textBeforeCursor.lastIndexOf('@');
     final sigilIndex = lastDot > lastAt ? lastDot : lastAt;
@@ -265,6 +300,9 @@ class SmartTextEditingController extends TextEditingController {
   void toggleBold() => _toggleWrap('**');
   void toggleItalic() => _toggleWrap('*');
   void toggleCode() => _toggleWrap('`');
+  void toggleHighlight() => _toggleWrap('==');
+  void toggleSubscript() => _toggleWrap('~');
+  void toggleSuperscript() => _toggleWrap('^');
 
   /// Bullet the touched lines, or unbullet them if every one is already a
   /// bullet.

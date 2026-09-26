@@ -14,12 +14,25 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:markdown/markdown.dart' as md;
 
 import '../../../../../data/services/smart_tools/clinical_markdown_parser.dart';
 
+class _CollapsibleGroup {
+  final int index;
+  final md.Element? heading;
+  final List<md.Node> body;
+
+  const _CollapsibleGroup({
+    required this.index,
+    required this.heading,
+    required this.body,
+  });
+}
+
 /// A read-only rendering of one narrative section.
-class ClinicalMarkdownView extends StatelessWidget {
+class ClinicalMarkdownView extends StatefulWidget {
   final String source;
   final TextStyle? baseStyle;
 
@@ -27,37 +40,258 @@ class ClinicalMarkdownView extends StatelessWidget {
   /// follows the ambient [Directionality].
   final TextDirection? textDirection;
 
+  /// Whether headings can be interactively collapsed/expanded like an accordion.
+  final bool collapsibleSections;
+
   const ClinicalMarkdownView({
     super.key,
     required this.source,
     this.baseStyle,
     this.textDirection,
+    this.collapsibleSections = false,
   });
+
+  @override
+  State<ClinicalMarkdownView> createState() => _ClinicalMarkdownViewState();
+}
+
+class _ClinicalMarkdownViewState extends State<ClinicalMarkdownView> {
+  final Set<int> _collapsed = {};
+
+  void _toggle(int index) {
+    setState(() {
+      if (_collapsed.contains(index)) {
+        _collapsed.remove(index);
+      } else {
+        _collapsed.add(index);
+      }
+    });
+  }
+
+  void _collapseAll(int count) {
+    setState(() {
+      _collapsed.addAll(List.generate(count, (i) => i));
+    });
+  }
+
+  void _expandAll() {
+    setState(() {
+      _collapsed.clear();
+    });
+  }
+
+  Widget _buildCollapsibleHeader({
+    required ThemeData theme,
+    required bool isDark,
+    required TextStyle base,
+    required _CollapsibleGroup section,
+    required bool isCollapsed,
+    required VoidCallback onToggle,
+  }) {
+    final title = section.heading!.textContent;
+    return Container(
+      margin: const EdgeInsets.only(top: 10, bottom: 4),
+      decoration: BoxDecoration(
+        color: isDark
+            ? const Color(0xFF1E293B).withValues(alpha: 0.6)
+            : const Color(0xFFF1F5F9),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(
+          color: isDark
+              ? const Color(0xFF334155).withValues(alpha: 0.6)
+              : const Color(0xFFE2E8F0),
+          width: 0.8,
+        ),
+      ),
+      child: InkWell(
+        onTap: onToggle,
+        borderRadius: BorderRadius.circular(6),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          child: Row(
+            children: [
+              AnimatedRotation(
+                turns: isCollapsed ? 0.0 : 0.25,
+                duration: const Duration(milliseconds: 150),
+                child: const Icon(
+                  LucideIcons.chevronRight,
+                  size: 14,
+                  color: Color(0xFF0D9488),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  title,
+                  style: base.copyWith(
+                    fontWeight: FontWeight.w700,
+                    fontSize: (base.fontSize ?? 14) * 1.15,
+                    color: isDark ? Colors.white : const Color(0xFF0F172A),
+                  ),
+                ),
+              ),
+              if (isCollapsed)
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? const Color(0xFF334155)
+                        : const Color(0xFFE2E8F0),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Text(
+                    'collapsed',
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w500,
+                      color: isDark
+                          ? const Color(0xFF94A3B8)
+                          : const Color(0xFF64748B),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
     final base =
-        baseStyle ??
+        widget.baseStyle ??
         theme.textTheme.bodyMedium ??
         const TextStyle(fontSize: 14);
 
-    final builder = _MarkdownBuilder(theme: theme, base: base);
-    final blocks = builder.blocks(parseClinicalMarkdown(source));
-
-    final content = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: blocks,
+    final nodes = parseClinicalMarkdown(widget.source);
+    final builder = _MarkdownBuilder(
+      theme: theme,
+      base: base,
     );
 
-    // Clinicians copy out of notes constantly — a handover, a referral. A
-    // disabled TextField gave them that for free; a widget tree has to ask.
+    Widget content;
+    if (!widget.collapsibleSections) {
+      final blocks = builder.blocks(nodes);
+      content = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: blocks,
+      );
+    } else {
+      final sections = <_CollapsibleGroup>[];
+      md.Element? currentHeading;
+      var currentBody = <md.Node>[];
+
+      for (final node in nodes) {
+        if (node is md.Element && (node.tag == 'h1' || node.tag == 'h2')) {
+          if (currentHeading != null || currentBody.isNotEmpty) {
+            sections.add(
+              _CollapsibleGroup(
+                index: sections.length,
+                heading: currentHeading,
+                body: currentBody,
+              ),
+            );
+            currentBody = [];
+          }
+          currentHeading = node;
+        } else {
+          currentBody.add(node);
+        }
+      }
+      if (currentHeading != null || currentBody.isNotEmpty) {
+        sections.add(
+          _CollapsibleGroup(
+            index: sections.length,
+            heading: currentHeading,
+            body: currentBody,
+          ),
+        );
+      }
+
+      final headingSectionsCount =
+          sections.where((s) => s.heading != null).length;
+
+      content = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (headingSectionsCount >= 2) ...[
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton.icon(
+                    onPressed: _expandAll,
+                    icon: const Icon(LucideIcons.chevronsUpDown, size: 12),
+                    label: const Text('Expand all'),
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
+                      textStyle: const TextStyle(fontSize: 11),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  TextButton.icon(
+                    onPressed: () => _collapseAll(sections.length),
+                    icon: const Icon(LucideIcons.chevronsDownUp, size: 12),
+                    label: const Text('Collapse all'),
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
+                      textStyle: const TextStyle(fontSize: 11),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          for (final sec in sections) ...[
+            if (sec.heading == null)
+              ...builder.blocks(sec.body)
+            else ...[
+              _buildCollapsibleHeader(
+                theme: theme,
+                isDark: isDark,
+                base: base,
+                section: sec,
+                isCollapsed: _collapsed.contains(sec.index),
+                onToggle: () => _toggle(sec.index),
+              ),
+              if (!_collapsed.contains(sec.index))
+                Padding(
+                  padding: const EdgeInsets.only(left: 6, top: 2, bottom: 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: builder.blocks(sec.body),
+                  ),
+                ),
+            ],
+          ],
+        ],
+      );
+    }
+
     final selectable = SelectionArea(child: content);
 
-    return textDirection == null
+    return widget.textDirection == null
         ? selectable
-        : Directionality(textDirection: textDirection!, child: selectable);
+        : Directionality(
+            textDirection: widget.textDirection!,
+            child: selectable,
+          );
   }
 }
 
@@ -365,6 +599,17 @@ class _MarkdownBuilder {
               ),
             ),
           );
+        case 'mark':
+          spans.addAll(
+            _inline(
+              node.children,
+              style.copyWith(backgroundColor: _highlight(theme)),
+            ),
+          );
+        case 'sup':
+          spans.add(_script(node, style, raised: true));
+        case 'sub':
+          spans.add(_script(node, style, raised: false));
         case 'br':
           spans.add(const TextSpan(text: '\n'));
         default:
@@ -374,4 +619,25 @@ class _MarkdownBuilder {
     }
     return spans;
   }
+
+  /// A superscript or subscript: smaller, and set against the top or the
+  /// bottom of the line. A text span cannot move off the baseline, so this
+  /// is a widget in the line.
+  InlineSpan _script(md.Element node, TextStyle style, {required bool raised}) {
+    final small = style.copyWith(fontSize: (style.fontSize ?? 14) * 0.75);
+    return WidgetSpan(
+      alignment: raised
+          ? PlaceholderAlignment.top
+          : PlaceholderAlignment.bottom,
+      child: Text.rich(
+        TextSpan(style: small, children: _inline(node.children, small)),
+      ),
+    );
+  }
+
+  /// Marker-pen yellow, muted in the dark.
+  static Color _highlight(ThemeData theme) =>
+      theme.brightness == Brightness.dark
+      ? const Color(0x59FFD54F)
+      : const Color(0x99FFF176);
 }

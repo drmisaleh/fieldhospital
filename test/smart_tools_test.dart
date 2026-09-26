@@ -331,6 +331,41 @@ void main() {
       expect(controller.getActiveTrigger()!.sigil, '.');
     });
 
+    test('getActiveTrigger finds a heading line being typed', () {
+      final controller = SmartTextEditingController();
+
+      controller.text = 'Seen.\n## Ass';
+      controller.selection = const TextSelection.collapsed(offset: 12);
+      final trigger = controller.getActiveTrigger();
+      expect(trigger, isNotNull);
+      expect(trigger!.isHeading, isTrue);
+      expect(trigger.level, 2);
+      expect(trigger.query, 'ass');
+      expect(trigger.start, 6);
+      expect(trigger.typed, '## ass');
+
+      // Just the marks, nothing typed yet: every section is on offer.
+      controller.text = '## ';
+      controller.selection = const TextSelection.collapsed(offset: 3);
+      expect(controller.getActiveTrigger()!.query, '');
+      expect(controller.getActiveTrigger()!.level, 2);
+
+      // Sections are level two; other headings are just headings.
+      controller.text = '### Sub';
+      controller.selection = const TextSelection.collapsed(offset: 7);
+      expect(controller.getActiveTrigger(), isNull);
+
+      // A rib is not a heading: no space after the #.
+      controller.text = '#3 rib fracture';
+      controller.selection = const TextSelection.collapsed(offset: 15);
+      expect(controller.getActiveTrigger(), isNull);
+
+      // A phrase typed on a heading line is the phrase, being nearer.
+      controller.text = '## Plan .so';
+      controller.selection = const TextSelection.collapsed(offset: 11);
+      expect(controller.getActiveTrigger()!.isPhrase, isTrue);
+    });
+
     test('expandTrigger replaces trigger and auto-selects first SmartList', () {
       final controller = SmartTextEditingController(text: 'Initial: .so');
       controller.selection = const TextSelection.collapsed(offset: 12);

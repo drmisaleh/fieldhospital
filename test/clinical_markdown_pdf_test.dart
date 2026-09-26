@@ -94,6 +94,29 @@ void main() {
     });
   });
 
+  group('highlight and scripts reach the page', () {
+    test('a highlighted run has a background', () {
+      final span = firstTextSpan(build('==Allergic to penicillin=='));
+      expect(span.style?.background, isNotNull);
+      expect(span.text, startsWith('Allergic'));
+    });
+
+    test('a superscript sits above the line and a subscript below', () {
+      final sup = firstTextSpan(build('^2^'));
+      expect(sup.baseline, greaterThan(0));
+      final sub = firstTextSpan(build('~2~'));
+      expect(sub.baseline, lessThan(0));
+      // Both are set smaller than the body.
+      final body = firstTextSpan(build('2'));
+      expect(sup.style?.fontSize, lessThan(body.style!.fontSize!));
+      expect(sub.style?.fontSize, lessThan(body.style!.fontSize!));
+    });
+
+    test('a note with all three renders', () async {
+      expect(await render('==Allergic== to H~2~O at 5 m^2^.'), isNotEmpty);
+    });
+  });
+
   group('Arabic is set in a font that can join it', () {
     // The pdf package only shapes Arabic when it is the run's own font, not a
     // fallback — the rule prescription_print.dart already had to learn.

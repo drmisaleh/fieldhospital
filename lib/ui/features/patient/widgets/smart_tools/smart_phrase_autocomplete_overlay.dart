@@ -145,6 +145,7 @@ class _SmartAutocompleteOverlayState extends State<SmartAutocompleteOverlay> {
       return const SizedBox.shrink();
     }
     final isToken = widget.trigger.isToken;
+    final isHeading = widget.trigger.isHeading;
 
     final effectiveIndex = widget.selectedIndex.clamp(0, matches.length - 1);
     final surfaceColor = isDark ? const Color(0xFF1E293B) : Colors.white;
@@ -195,13 +196,21 @@ class _SmartAutocompleteOverlayState extends State<SmartAutocompleteOverlay> {
               child: Row(
                 children: [
                   Icon(
-                    isToken ? LucideIcons.database : LucideIcons.sparkles,
+                    isHeading
+                        ? LucideIcons.heading
+                        : isToken
+                        ? LucideIcons.database
+                        : LucideIcons.sparkles,
                     size: 14,
                     color: accentColor,
                   ),
                   const SizedBox(width: 6),
                   Text(
-                    isToken ? 'SmartLinks' : 'SmartPhrases',
+                    isHeading
+                        ? 'Sections'
+                        : isToken
+                        ? 'SmartLinks'
+                        : 'SmartPhrases',
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
@@ -219,7 +228,7 @@ class _SmartAutocompleteOverlayState extends State<SmartAutocompleteOverlay> {
                       borderRadius: BorderRadius.circular(4),
                     ),
                     child: Text(
-                      '${widget.trigger.sigil}${widget.trigger.query}',
+                      widget.trigger.typed,
                       style: const TextStyle(
                         fontFamily: 'monospace',
                         fontSize: 11,

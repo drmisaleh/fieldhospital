@@ -212,7 +212,25 @@ void main() {
       for (final name in [
         'bold',
         'italic',
+        'highlight',
         'bulletList',
+      ]) {
+        expect(
+          find.byKey(Key('smart-tools-format-$name-note')),
+          findsOneWidget,
+          reason: '$name should be offered inline',
+        );
+      }
+
+      // Check overflow menu
+      expect(
+        find.byKey(const Key('smart-tools-format-more-note')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const Key('smart-tools-format-more-note')));
+      await tester.pumpAndSettle();
+
+      for (final name in [
         'numberedList',
         'heading',
         'quote',
@@ -221,7 +239,7 @@ void main() {
         expect(
           find.byKey(Key('smart-tools-format-$name-note')),
           findsOneWidget,
-          reason: '$name should be offered',
+          reason: '$name should be offered in overflow menu',
         );
       }
     });
@@ -582,9 +600,9 @@ void main() {
       );
     });
 
-    testWidgets('wide puts a section list beside the note', (tester) async {
+    testWidgets('wide gives full width to note with top section navigation', (tester) async {
       await pump(tester, note(), size: const Size(1200, 900));
-      expect(find.byType(VerticalDivider), findsOneWidget);
+      expect(find.byType(VerticalDivider), findsNothing);
     });
 
     testWidgets('provenance is named, not only coloured', (tester) async {

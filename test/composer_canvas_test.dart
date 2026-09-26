@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_entry.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_narrative.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_note_type.dart';
@@ -46,6 +47,14 @@ void main() {
       final parsed = NoteDocument.parse(
         specs,
         '## Subjective\n A \n\n\n## Objective\n\n## Plan\nC\n',
+      );
+      expect(parsed, {'subjective': 'A', 'objective': '', 'plan': 'C'});
+    });
+
+    test('parses the bodies back case-insensitively, trimmed', () {
+      final parsed = NoteDocument.parse(
+        specs,
+        '## subjective\n A \n\n\n## OBJECTIVE\n\n## pLaN\nC\n',
       );
       expect(parsed, {'subjective': 'A', 'objective': '', 'plan': 'C'});
     });
@@ -141,6 +150,14 @@ void main() {
       expect(keys, ['subjective', 'wound-care', 'plan', 'plan-2']);
     });
 
+    test('headings matching against template is case-insensitive', () {
+      final keys = NoteDocument.keyedHeadings(
+        '## subjective\nA\n## OBJECTIVE\nB\n## pLaN\nC',
+        specs,
+      ).map((h) => h.key);
+      expect(keys, ['subjective', 'objective', 'plan']);
+    });
+
     test('signing can name the template headings a note lacks', () {
       expect(
         NoteDocument.missingTemplateHeadings(
@@ -149,6 +166,49 @@ void main() {
         ),
         ['Objective'],
         reason: 'any level counts, and the title is what matters',
+      );
+      expect(
+        NoteDocument.missingTemplateHeadings(
+          '## subjective\nA\n### PLAN\nB',
+          specs,
+        ),
+        ['Objective'],
+        reason: 'heading detection is case-insensitive',
+      );
+      expect(
+        NoteDocument.missingTemplateHeadings(
+          '## SUBJECTIVE:\nA\n## OBJECTIVE:\nB\n## PLAN:\nC',
+          specs,
+        ),
+        isEmpty,
+        reason: 'uppercase headings with trailing colons are recognized',
+      );
+      expect(
+        NoteDocument.missingTemplateHeadings(
+          'SUBJECTIVE:\nA\nOBJECTIVE:\nB\nPLAN:\nC',
+          specs,
+        ),
+        isEmpty,
+        reason: 'standalone uppercase headings with colons are recognized',
+      );
+      expect(
+        NoteDocument.missingTemplateHeadings(
+          '**SUBJECTIVE:**\nA\n**OBJECTIVE**\nB\n## PLAN ##\nC',
+          specs,
+        ),
+        isEmpty,
+        reason: 'bold and closing-hash uppercase headings are recognized',
+      );
+      expect(
+        NoteDocument.missingTemplateHeadings(
+          '## HPI\nPatient cough.\n## ASSESSMENT AND PLAN\nRx.',
+          const [
+            NoteSectionSpec('hpi', 'History of Present Illness'),
+            NoteSectionSpec('assessmentAndPlan', 'Assessment & Plan'),
+          ],
+        ),
+        isEmpty,
+        reason: 'clinical acronyms and & vs and are recognized across casing',
       );
       expect(NoteDocument.missingTemplateHeadings('', specs), [
         'Subjective',
@@ -164,6 +224,26 @@ void main() {
       expect(
         const NoteHeading(level: 2, title: 'Plan', start: 0, bodyStart: 8).key,
         'plan',
+      );
+    });
+
+    test('insertSection appends or inserts with valid caret offset', () {
+      final res1 = NoteDocument.insertSection('## Subjective\nA', 'Objective');
+      expect(res1.doc, '## Subjective\nA\n\n## Objective\n\n');
+      expect(res1.caretOffset, res1.doc.length);
+
+      final res2 = NoteDocument.insertSection('', 'Assessment');
+      expect(res2.doc, '## Assessment\n\n');
+      expect(res2.caretOffset, res2.doc.length);
+    });
+
+    test('reorderHeadings moves section blocks cleanly', () {
+      final doc = '## Subjective\nText A\n\n## Objective\nText B\n\n## Plan\nText C\n';
+      // Move Plan (index 2) to before Objective (target index 1)
+      final reordered = NoteDocument.reorderHeadings(doc, specs, 2, 1);
+      expect(
+        reordered,
+        '## Subjective\nText A\n\n## Plan\nText C\n\n## Objective\nText B\n',
       );
     });
   });
@@ -301,7 +381,7 @@ void main() {
 
     testWidgets('the navigator puts the cursor at a section', (tester) async {
       await pump(tester, size: const Size(1100, 1400));
-      await tester.tap(find.widgetWithText(ListTile, 'Plan'));
+      await tester.tap(find.byKey(const Key('section-pill-plan')));
       await tester.pump();
 
       final f = field(tester);
@@ -319,10 +399,10 @@ void main() {
       tester,
     ) async {
       await pump(tester, size: const Size(1100, 1400));
-      for (final title in ['Subjective', 'Objective', 'Plan']) {
-        expect(find.widgetWithText(ListTile, title), findsOneWidget);
+      for (final key in ['subjective', 'objective', 'plan']) {
+        expect(find.byKey(Key('section-pill-$key')), findsOneWidget);
       }
-      expect(find.widgetWithText(ListTile, 'Wound care'), findsNothing);
+      expect(find.byKey(const Key('section-pill-wound-care')), findsNothing);
 
       // A heading the clinician types inside a section is a section too.
       final before = field(tester).controller!.text;
@@ -333,9 +413,9 @@ void main() {
       );
       await tester.pump();
 
-      expect(find.widgetWithText(ListTile, 'Wound care'), findsOneWidget);
+      expect(find.byKey(const Key('section-pill-wound-care')), findsOneWidget);
 
-      await tester.tap(find.widgetWithText(ListTile, 'Wound care'));
+      await tester.tap(find.byKey(const Key('section-pill-wound-care')));
       await tester.pump();
       final f = field(tester);
       final cursor = f.controller!.selection.baseOffset;
@@ -406,5 +486,106 @@ void main() {
       expect(find.byType(TextField), findsNothing);
       expect(find.byKey(const Key('composer-rendered-note')), findsOneWidget);
     });
+
+    testWidgets(
+      'missing template sections chip inserts heading into document on tap',
+      (tester) async {
+        await pump(tester, size: const Size(1100, 1400));
+        final f = field(tester);
+
+        // Erase "## Plan" from the note to make it a missing template heading
+        final textWithoutPlan = f.controller!.text.replaceAll(
+          RegExp(r'## Plan\n[^\n]*\n?'),
+          '',
+        );
+        f.controller!.text = textWithoutPlan;
+        await tester.pump();
+
+        // The missing sections bar should appear with a "+ Plan" chip
+        expect(find.text('Missing sections:'), findsOneWidget);
+        final planChip = find.widgetWithText(ActionChip, 'Plan');
+        expect(planChip, findsOneWidget);
+
+        // Tap the chip to insert the missing section
+        await tester.tap(planChip);
+        await tester.pump();
+
+        // The document now has ## Plan restored and chip is removed
+        expect(f.controller!.text, contains('## Plan'));
+        expect(find.widgetWithText(ActionChip, 'Plan'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'collapsible markdown sections toggle folding state when tapped',
+      (tester) async {
+        tester.view.physicalSize = const Size(700, 1400);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final signed = progress().copyWith(
+          status: ClinicalNoteStatus.signed,
+          signedBy: 'Dr A',
+          signedAt: DateTime(2026, 9, 25),
+        );
+        final c = ClinicalNoteComposerController(
+          database: db,
+          note: signed,
+          checkpointDelay: Duration.zero,
+        )..onInit();
+        addTearDown(c.onClose);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ClinicalNoteComposer(
+                controller: c,
+                sections: composerSectionsFor(signed),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        // In signed mode, rendered note with collapsibleSections is active
+        expect(find.text('Collapse all'), findsOneWidget);
+
+        // Tap "Collapse all"
+        await tester.tap(find.text('Collapse all'));
+        await tester.pump();
+        expect(find.text('Expand all'), findsOneWidget);
+
+        // Tap "Expand all"
+        await tester.tap(find.text('Expand all'));
+        await tester.pump();
+        expect(find.text('Collapse all'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'top section navigator provides full-width layout and opens reorder dialog',
+      (tester) async {
+        await pump(tester, size: const Size(800, 900));
+
+        // Editor is full-width (no sidebar, no VerticalDivider)
+        expect(find.byType(VerticalDivider), findsNothing);
+        expect(find.byKey(const Key('section-pill-subjective')), findsOneWidget);
+        expect(find.byKey(const Key('section-pill-objective')), findsOneWidget);
+        expect(find.byKey(const Key('section-pill-plan')), findsOneWidget);
+
+        // Tap the Reorder button in the top navigator to open the reorder dialog
+        final reorderBtn = find.byKey(const Key('composer-reorder-sections'));
+        expect(reorderBtn, findsOneWidget);
+        await tester.tap(reorderBtn);
+        await tester.pumpAndSettle();
+
+        // Reorder dialog is open with grip drag handles
+        expect(find.text('Reorder Sections'), findsOneWidget);
+        expect(find.byIcon(LucideIcons.gripVertical), findsWidgets);
+
+        // Close the dialog
+        await tester.tap(find.text('Done'));
+        await tester.pumpAndSettle();
+        expect(find.text('Reorder Sections'), findsNothing);
+      },
+    );
   });
 }

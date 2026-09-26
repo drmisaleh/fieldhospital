@@ -78,10 +78,14 @@ class MarkdownSpanTheme {
   final Color codeBackground;
   final String monospaceFamily;
 
+  /// Behind `==highlighted==` text.
+  final Color highlightBackground;
+
   const MarkdownSpanTheme({
     required this.markerColor,
     required this.codeBackground,
     this.monospaceFamily = 'monospace',
+    this.highlightBackground = const Color(0x99FFF176),
   });
 
   factory MarkdownSpanTheme.of(BuildContext context) {
@@ -91,6 +95,10 @@ class MarkdownSpanTheme {
       // letting the prose read over it.
       markerColor: scheme.onSurfaceVariant.withValues(alpha: 0.45),
       codeBackground: scheme.surfaceContainerHighest.withValues(alpha: 0.6),
+      // Marker-pen yellow, muted in the dark.
+      highlightBackground: Theme.of(context).brightness == Brightness.dark
+          ? const Color(0x59FFD54F)
+          : const Color(0x99FFF176),
     );
   }
 }
@@ -130,9 +138,15 @@ abstract final class ClinicalMarkdownSpans {
   );
   static final RegExp _code = RegExp(r'`([^`\n]+)`');
 
+  /// `==highlight==`, `H~2~O`, `m^2^`: the same flanking rule as emphasis,
+  /// and the same one the parser applies, so `~5 mg` stays an approximation.
+  static final RegExp _highlight = RegExp(r'==(?=\S)(.+?)(?<=\S)==');
+  static final RegExp _subscript = RegExp(r'~(?=\S)(.+?)(?<=\S)~');
+  static final RegExp _superscript = RegExp(r'\^(?=\S)(.+?)(?<=\S)\^');
+
   /// A backslash escape. Both characters are masked, so the escaped one
   /// cannot act as a delimiter.
-  static final RegExp _escape = RegExp(r'\\[\\`*_{}\[\]()#+\-.!|]');
+  static final RegExp _escape = RegExp(r'\\[\\`*_{}\[\]()#+\-.!|=~^]');
 
   /// Scans [text] for Markdown, treating [opaqueRanges] as unreadable.
   ///
@@ -449,7 +463,30 @@ abstract final class ClinicalMarkdownSpans {
         backgroundColor: theme.codeBackground,
       ),
     );
+    run(
+      _highlight,
+      2,
+      (s) => s.copyWith(backgroundColor: theme.highlightBackground),
+    );
+    // A span in a field cannot leave the baseline, so a script is shown by
+    // its size and the font's own script forms where the face has them.
+    run(
+      _subscript,
+      1,
+      (s) =>
+          _smaller(s).copyWith(fontFeatures: const [FontFeature.subscripts()]),
+    );
+    run(
+      _superscript,
+      1,
+      (s) => _smaller(
+        s,
+      ).copyWith(fontFeatures: const [FontFeature.superscripts()]),
+    );
   }
+
+  static TextStyle _smaller(TextStyle s) =>
+      s.fontSize == null ? s : s.copyWith(fontSize: s.fontSize! * 0.8);
 
   static StyleMark _markerMark(int start, int end, MarkdownSpanTheme theme) {
     return StyleMark(

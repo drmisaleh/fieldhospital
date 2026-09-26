@@ -103,6 +103,37 @@ void main() {
       expect(texts, isNot(contains('**')));
     });
 
+    testWidgets('highlight, subscript and superscript render as such', (
+      tester,
+    ) async {
+      await pumpView(tester, '==Allergic== to H~2~O at 5 m^2^.');
+
+      final texts = renderedText(tester).join(' | ');
+      expect(texts, contains('Allergic'));
+      expect(texts, isNot(contains('==')));
+      expect(texts, isNot(contains('~')));
+      expect(texts, isNot(contains('^')));
+
+      // The highlighted run has a background; the scripts are set smaller,
+      // as widgets in the line.
+      final highlighted = <TextSpan>[];
+      for (final t in tester.widgetList<Text>(find.byType(Text))) {
+        t.textSpan?.visitChildren((s) {
+          if (s is TextSpan && s.text == 'Allergic') highlighted.add(s);
+          return true;
+        });
+      }
+      expect(highlighted.single.style?.backgroundColor, isNotNull);
+      final scripts = tester
+          .widgetList<Text>(find.byType(Text))
+          .where((t) => t.textSpan?.toPlainText() == '2')
+          .toList();
+      expect(scripts, hasLength(2));
+      for (final s in scripts) {
+        expect((s.textSpan as TextSpan).style?.fontSize, lessThan(14));
+      }
+    });
+
     testWidgets('task lists render as checkboxes in both states', (
       tester,
     ) async {

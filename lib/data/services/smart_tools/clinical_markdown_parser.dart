@@ -11,9 +11,41 @@ import 'package:markdown/markdown.dart' as md;
 /// Any line ending, so a note pasted from a Windows machine still parses.
 final RegExp _lineEnding = RegExp(r'\r\n|\r|\n');
 
+/// The marks a narrative has beyond CommonMark, and what each is typed as:
+/// `==highlight==`, `H~2~O` for a subscript, `m^2^` for a superscript.
+///
+/// The same flanking rule as emphasis: the opening mark must be followed by
+/// something other than a space and the closing one preceded by it, so
+/// `~5 mg` and `~10 mg` in one sentence stay two approximations rather than
+/// becoming a subscript between them.
+final List<md.InlineSyntax> clinicalInlineSyntaxes = [
+  md.DelimiterSyntax(
+    '=+',
+    requiresDelimiterRun: true,
+    allowIntraWord: true,
+    startCharacter: '='.codeUnitAt(0),
+    tags: [md.DelimiterTag('mark', 2)],
+  ),
+  md.DelimiterSyntax(
+    '~+',
+    requiresDelimiterRun: true,
+    allowIntraWord: true,
+    startCharacter: '~'.codeUnitAt(0),
+    tags: [md.DelimiterTag('sub', 1)],
+  ),
+  md.DelimiterSyntax(
+    r'\^+',
+    requiresDelimiterRun: true,
+    allowIntraWord: true,
+    startCharacter: '^'.codeUnitAt(0),
+    tags: [md.DelimiterTag('sup', 1)],
+  ),
+];
+
 /// Parses [source] into the document tree the renderers walk.
 ///
-/// The extension set adds tables and task lists. It cannot *remove* anything:
+/// The extension set adds tables, task lists, and the inline marks in
+/// [clinicalInlineSyntaxes]. It cannot *remove* anything:
 /// the parser always applies a standard set that includes raw HTML blocks and
 /// autolinks, and there is no subtract. So the narrative whitelist is not
 /// enforced here — it is enforced by what each renderer agrees to draw, which
@@ -28,6 +60,6 @@ List<md.Node> parseClinicalMarkdown(String source) {
       const md.TableSyntax(),
       const md.UnorderedListWithCheckboxSyntax(),
       const md.OrderedListWithCheckboxSyntax(),
-    ], const <md.InlineSyntax>[]),
+    ], clinicalInlineSyntaxes),
   ).parseLines(source.split(_lineEnding));
 }

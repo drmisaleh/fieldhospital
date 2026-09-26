@@ -42,6 +42,26 @@ void main() {
       expect(c.text, '***stable***');
     });
 
+    test('highlight, subscript and superscript wrap, then unwrap', () {
+      final c = withSelection('Allergic to penicillin', 12, 22);
+      c.toggleHighlight();
+      expect(c.text, 'Allergic to ==penicillin==');
+      c.toggleHighlight();
+      expect(c.text, 'Allergic to penicillin');
+
+      final h = withSelection('H2O', 1, 2);
+      h.toggleSubscript();
+      expect(h.text, 'H~2~O');
+      h.toggleSubscript();
+      expect(h.text, 'H2O');
+
+      final m = withSelection('5 m2', 3, 4);
+      m.toggleSuperscript();
+      expect(m.text, '5 m^2^');
+      m.toggleSuperscript();
+      expect(m.text, '5 m2');
+    });
+
     test('a collapsed caret formats nothing', () {
       final c = withSelection('Patient is stable', 5, 5);
       c.toggleBold();

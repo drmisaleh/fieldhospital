@@ -96,6 +96,41 @@ void main() {
     expect(find.text('↵ Enter'), findsOneWidget);
   });
 
+  testWidgets('a heading menu is headed Sections and shows the ## typed', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SmartAutocompleteOverlay(
+            trigger: const DotTriggerMatch(
+              start: 0,
+              end: 6,
+              query: 'ass',
+              sigil: '#',
+              level: 2,
+            ),
+            entries: const [
+              SmartAutocompleteEntry(
+                chip: '##',
+                title: 'Assessment',
+                category: 'Common',
+                detail: 'A new section',
+                value: 'Assessment',
+              ),
+            ],
+            onSelect: (_) {},
+            onDismiss: () {},
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('Sections'), findsOneWidget);
+    expect(find.text('## ass'), findsOneWidget);
+    expect(find.text('##'), findsOneWidget);
+  });
+
   testWidgets('a token menu is headed SmartLinks and shows the @ query', (
     tester,
   ) async {

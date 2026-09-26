@@ -51,6 +51,7 @@ void main() {
       'Patient is -ve for Murphy\'s, 2-3 cm laceration, #3 rib fracture.',
       'Mixed **bold with {a|b} inside** and `code` together.',
       'Escaped \\*not italic\\* stays literal.',
+      '==Allergic to penicillin==, H~2~O at 5 m^2^.',
       '',
     ];
 
@@ -73,6 +74,48 @@ void main() {
           expect(mark.start, lessThanOrEqualTo(mark.end));
         }
       }
+    });
+  });
+
+  group('highlight, subscript and superscript are styled as typed', () {
+    TextSpan piece(TextSpan span, String text) =>
+        span.children!.cast<TextSpan>().firstWhere((s) => s.text == text);
+
+    testWidgets('each mark styles its text and dims its markers', (
+      tester,
+    ) async {
+      final span = await _spanFor(
+        tester,
+        '==Allergic to penicillin== H~2~O 5 m^2^',
+      );
+      // The span is built against the widget's own theme, so the colours
+      // are compared with each other rather than with fixed values.
+      expect(
+        piece(span, 'Allergic to penicillin').style?.backgroundColor,
+        isNotNull,
+      );
+      final marker = piece(span, '==').style?.color;
+      expect(marker, isNotNull);
+      expect(piece(span, '~').style?.color, marker);
+      expect(piece(span, '^').style?.color, marker);
+      expect(
+        piece(span, '2').style?.fontFeatures,
+        contains(const FontFeature.subscripts()),
+      );
+      final sup = span.children!.cast<TextSpan>().where((s) => s.text == '2');
+      expect(
+        sup.map((s) => s.style?.fontFeatures?.first),
+        containsAll([
+          const FontFeature.subscripts(),
+          const FontFeature.superscripts(),
+        ]),
+      );
+    });
+
+    testWidgets('an approximation is not a subscript', (tester) async {
+      // Two ~ in one sentence, each before a number: neither is a mark.
+      final marks = _scan('Gave ~5 mg, then ~10 mg later.');
+      expect(marks, isEmpty);
     });
   });
 
@@ -110,8 +153,9 @@ void main() {
       }
     });
 
-    testWidgets('a SmartList inside bold keeps its placeholder styling',
-        (tester) async {
+    testWidgets('a SmartList inside bold keeps its placeholder styling', (
+      tester,
+    ) async {
       final span = await _spanFor(tester, 'Pain is **{mild|severe}** today.');
       final placeholder = (span.children!.cast<TextSpan>()).firstWhere(
         (s) => s.text == '{mild|severe}',
@@ -142,10 +186,7 @@ void main() {
 
       controller.replaceSmartList(match, 'mild');
       expect(controller.text, '# Plan\n\n**Pain** is mild today.');
-      expect(
-        controller.selection.baseOffset,
-        match.start + 'mild'.length,
-      );
+      expect(controller.selection.baseOffset, match.start + 'mild'.length);
     });
   });
 }
