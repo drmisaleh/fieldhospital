@@ -43,6 +43,7 @@ class NotesListMemory {
   static const _viewForm = 'view';
   static const _filterField = 'filter';
   static const _searchField = 'search';
+  static const _selectedField = 'selected';
 
   static const String defaultFilter = 'all';
 
@@ -81,12 +82,25 @@ class NotesListMemory {
     return raw is String ? raw : '';
   }
 
+  /// The note that was open in the reader, or null. Whether it still exists
+  /// is the tab's to check: a note can be deleted between visits.
+  static String? loadSelected(String patientId) {
+    final raw = DraftPersistence.instance.read(
+      scopeFor(patientId),
+    )[_viewForm]?[_selectedField];
+    return raw is String && raw.isNotEmpty ? raw : null;
+  }
+
   static void saveView(
     String patientId, {
     required String filter,
     required String search,
-  }) =>
-      _put(patientId, _viewForm, {_filterField: filter, _searchField: search});
+    String? selected,
+  }) => _put(patientId, _viewForm, {
+    _filterField: filter,
+    _searchField: search,
+    _selectedField: selected,
+  });
 
   /// Replace one form in the scope, keeping the others: the store writes a
   /// scope whole.
@@ -206,6 +220,7 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
     final search = NotesListMemory.loadSearch(widget.patient.id);
     _searchQuery.value = search.trim();
     _searchController.text = search;
+    _selectedEntryId = NotesListMemory.loadSelected(widget.patient.id);
     if (Get.isRegistered<DeviceSettings>()) {
       _draftPaneWidth = Get.find<DeviceSettings>().notesDraftPaneWidth.value;
     }
@@ -238,7 +253,15 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
     widget.patient.id,
     filter: _selectedCategoryFilter.value,
     search: _searchController.text,
+    selected: _selectedEntryId,
   );
+
+  void _selectEntry(String? id) {
+    setState(() {
+      _selectedEntryId = id;
+    });
+    _rememberView();
+  }
 
   void _setFilter(String key) {
     _selectedCategoryFilter.value = key;
@@ -756,9 +779,15 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
           .where((e) => e.status == ClinicalNoteStatus.draft)
           .length;
 
+      // The remembered choice counts only while that note still exists: it
+      // may have been deleted, or be another patient's if the id is stale.
+      final chosenId =
+          _selectedEntryId != null && notes.any((e) => e.id == _selectedEntryId)
+          ? _selectedEntryId
+          : null;
       // Determine effective selected note: prefer first note in current encounter
       final effectiveSelectedId =
-          _selectedEntryId ??
+          chosenId ??
           (currentNotes.isNotEmpty
               ? currentNotes.first.id
               : (filteredNotes.isNotEmpty ? filteredNotes.first.id : null));
@@ -1227,8 +1256,7 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                           Expanded(child: buildDraftComposer(workspace)),
                         ],
                       );
-                    } else if (_selectedEntryId != null &&
-                        selectedEntry != null) {
+                    } else if (chosenId != null && selectedEntry != null) {
                       return Column(
                         children: [
                           Container(
@@ -1248,9 +1276,7 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                                   ),
                                   label: const Text('Back to Notes'),
                                   onPressed: () {
-                                    setState(() {
-                                      _selectedEntryId = null;
-                                    });
+                                    _selectEntry(null);
                                   },
                                 ),
                                 if (workspace.hasDraft) ...[
@@ -1743,9 +1769,7 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
           // Reading a note takes the pane; a docked draft steps aside but
           // stays open.
           if (_isViewingDraft) workspace.hide();
-          setState(() {
-            _selectedEntryId = entry.id;
-          });
+          _selectEntry(entry.id);
         },
         borderRadius: BorderRadius.circular(10),
         child: AnimatedContainer(

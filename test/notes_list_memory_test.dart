@@ -58,6 +58,14 @@ void main() {
     expect(NotesListMemory.loadFilter('p1'), 'nursing');
   });
 
+  test('the open note comes back, and clearing it is remembered too', () {
+    expect(NotesListMemory.loadSelected('p1'), isNull);
+    NotesListMemory.saveView('p1', filter: 'all', search: '', selected: 'n1');
+    expect(NotesListMemory.loadSelected('p1'), 'n1');
+    NotesListMemory.saveView('p1', filter: 'all', search: '', selected: null);
+    expect(NotesListMemory.loadSelected('p1'), isNull);
+  });
+
   test('an empty filter reads as the default', () {
     NotesListMemory.saveView('p1', filter: '', search: 'x');
     expect(NotesListMemory.loadFilter('p1'), NotesListMemory.defaultFilter);
