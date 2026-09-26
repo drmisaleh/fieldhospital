@@ -47,17 +47,27 @@ void main() {
     expect(dash.isSidebarCollapsed.value, isFalse);
   });
 
-  test('every change is written to the setting', () {
+  test('the button is remembered', () {
     settings.loaded.value = true;
     final dash = DashboardController()..onInit();
     addTearDown(dash.onClose);
 
     dash.toggleSidebar();
     expect(settings.sidebarCollapsed.value, isTrue);
-    dash.expandSidebar();
+    dash.toggleSidebar();
     expect(settings.sidebarCollapsed.value, isFalse);
+  });
+
+  test('the collapse that opening a chart does is not', () {
+    settings.loaded.value = true;
+    final dash = DashboardController()..onInit();
+    addTearDown(dash.onClose);
+
     dash.collapseSidebar();
-    expect(settings.sidebarCollapsed.value, isTrue);
+    expect(dash.isSidebarCollapsed.value, isTrue);
+    expect(settings.sidebarCollapsed.value, isNull);
+    dash.expandSidebar();
+    expect(settings.sidebarCollapsed.value, isNull);
   });
 
   test('without device settings the sidebar simply starts open', () {

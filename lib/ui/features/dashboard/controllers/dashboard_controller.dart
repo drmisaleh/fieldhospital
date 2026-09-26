@@ -21,10 +21,8 @@ class DashboardController extends GetxController {
   final RxInt currentTabIndex = 0.obs;
   final RxBool isSidebarCollapsed = false.obs;
 
-  /// The two halves of remembering the sidebar on this device: adopting the
-  /// saved state once the settings have loaded, and writing every change.
+  /// Adopts the saved sidebar state once the settings have loaded.
   Worker? _sidebarLoadWorker;
-  Worker? _sidebarSaveWorker;
 
   StreamSubscription<List<ClinicalService>>? _encountersSub;
   StreamSubscription<List<LabActionOrder>>? _labSub;
@@ -136,7 +134,6 @@ class DashboardController extends GetxController {
   @override
   void onClose() {
     _sidebarLoadWorker?.dispose();
-    _sidebarSaveWorker?.dispose();
     _unbindDataStreams();
     _authSub?.cancel();
     super.onClose();
@@ -277,12 +274,18 @@ class DashboardController extends GetxController {
     }
   }
 
+  /// The sidebar button. This is the one change that is remembered: a
+  /// clinician who put the sidebar away wants it away next time, whereas
+  /// the collapse that opening a chart does (see [collapseSidebar]) says
+  /// nothing about what they want at the next launch.
   void toggleSidebar() {
     isSidebarCollapsed.toggle();
+    if (Get.isRegistered<DeviceSettings>()) {
+      Get.find<DeviceSettings>().setSidebarCollapsed(isSidebarCollapsed.value);
+    }
   }
 
-  /// Start the sidebar the way this device last left it, and keep the
-  /// setting current.
+  /// Start the sidebar the way this device's clinician last set it.
   ///
   /// The settings load from disk after this controller is registered, so the
   /// saved state is adopted when they arrive rather than read now. Nothing
@@ -308,10 +311,6 @@ class DashboardController extends GetxController {
         _sidebarLoadWorker = null;
       });
     }
-    _sidebarSaveWorker = ever(
-      isSidebarCollapsed,
-      (bool collapsed) => settings.setSidebarCollapsed(collapsed),
-    );
   }
 
   void collapseSidebar() {
