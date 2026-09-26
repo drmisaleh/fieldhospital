@@ -18,6 +18,7 @@ import '../../../../../../data/services/device_settings.dart';
 import '../../clinical_note_composer.dart';
 import '../../clinical_note_composer_sheet.dart';
 import '../../../controllers/clinical_note_composer_controller.dart';
+import '../../../controllers/draft_persistence.dart';
 import '../../../controllers/encounter_draft_workspace.dart';
 import 'encounter_draft_panel.dart';
 import '../../smart_tools/clinical_copy_forward_dialog.dart';
@@ -27,6 +28,41 @@ import '../timeline/encounter_clinical_entry_card.dart';
 
 /// Chronological relationship between an encounter and the currently viewed encounter.
 enum EncounterChronology { current, future, previous }
+
+/// Which encounters the notes list had open, kept per patient on this
+/// device.
+///
+/// Held in [DraftPersistence] under a scope of its own, beside — not inside —
+/// the patient's form drafts: it must not read as unsaved work on the tab
+/// chip, and it must survive the chart closing, which a form draft does not.
+/// It goes with everything else there on sign-out or a user switch, since on
+/// a shared tablet it is a trace of whose chart was open.
+class NotesListMemory {
+  static const _form = 'expanded';
+  static const _field = 'encounters';
+
+  static String scopeFor(String patientId) => 'notes_list.$patientId';
+
+  /// The encounters to show open: what was left open last time, or, for a
+  /// chart never opened here, just [currentEncounterId].
+  static Set<String> load(String patientId, String currentEncounterId) {
+    final saved = DraftPersistence.instance.read(scopeFor(patientId));
+    final raw = saved[_form]?[_field];
+    if (raw is List) {
+      return {
+        for (final id in raw)
+          if (id is String) id,
+      };
+    }
+    return {currentEncounterId};
+  }
+
+  static void save(String patientId, Set<String> expanded) {
+    DraftPersistence.instance.write(scopeFor(patientId), {
+      _form: {_field: expanded.toList()},
+    });
+  }
+}
 
 /// How the Notes tab's wide layout is split: the list on the left, the
 /// reader or docked draft on the right.
@@ -127,7 +163,9 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
   @override
   void initState() {
     super.initState();
-    _expandedEncounterIds.add(widget.encounter.id);
+    _expandedEncounterIds.addAll(
+      NotesListMemory.load(widget.patient.id, widget.encounter.id),
+    );
     if (Get.isRegistered<DeviceSettings>()) {
       _draftPaneWidth = Get.find<DeviceSettings>().notesDraftPaneWidth.value;
     }
@@ -143,10 +181,18 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
   @override
   void didUpdateWidget(EncounterNotesTab oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.encounter.id != widget.encounter.id) {
+    if (oldWidget.patient.id != widget.patient.id) {
+      _expandedEncounterIds
+        ..clear()
+        ..addAll(NotesListMemory.load(widget.patient.id, widget.encounter.id));
+    } else if (oldWidget.encounter.id != widget.encounter.id) {
       _expandedEncounterIds.add(widget.encounter.id);
+      _rememberExpanded();
     }
   }
+
+  void _rememberExpanded() =>
+      NotesListMemory.save(widget.patient.id, _expandedEncounterIds);
 
   void _toggleEncounterExpansion(String encounterId) {
     setState(() {
@@ -156,12 +202,14 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
         _expandedEncounterIds.add(encounterId);
       }
     });
+    _rememberExpanded();
   }
 
   void _expandAllEncounters(Iterable<String> ids) {
     setState(() {
       _expandedEncounterIds.addAll(ids);
     });
+    _rememberExpanded();
   }
 
   void _collapseAllEncounters() {
@@ -169,6 +217,7 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
       _expandedEncounterIds.clear();
       _expandedEncounterIds.add(widget.encounter.id);
     });
+    _rememberExpanded();
   }
 
   /// Explicitly chosen note ID. When null, the first note in the filtered
