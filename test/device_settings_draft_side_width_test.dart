@@ -1,3 +1,5 @@
+import 'dart:ui' show Rect;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icrc_fieldhospital/data/services/device_settings.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -28,5 +30,28 @@ void main() {
     SharedPreferences.setMockInitialValues({'draft_panel.side_width': 505.0});
     final settings = await DeviceSettings().load();
     expect(settings.draftSideWidth.value, 505);
+  });
+
+  test('the floating frame comes back after a restart', () async {
+    SharedPreferences.setMockInitialValues({});
+    final first = await DeviceSettings().load();
+    expect(first.draftFrame.value, isNull);
+    await first.setDraftFrame(const Rect.fromLTWH(40, 30, 480, 500));
+
+    final second = await DeviceSettings().load();
+    expect(second.draftFrame.value, const Rect.fromLTWH(40, 30, 480, 500));
+
+    await second.setDraftFrame(null);
+    final third = await DeviceSettings().load();
+    expect(third.draftFrame.value, isNull);
+  });
+
+  test('a corrupt frame reads as none, not a crash', () async {
+    SharedPreferences.setMockInitialValues({'draft_panel.frame': '1,2,x'});
+    final settings = await DeviceSettings().load();
+    expect(settings.draftFrame.value, isNull);
+    expect(DeviceSettings.decodeRect('1,2,-3,4'), isNull);
+    expect(DeviceSettings.decodeRect('1,2,3,4,5'), isNull);
+    expect(DeviceSettings.decodeRect(null), isNull);
   });
 }

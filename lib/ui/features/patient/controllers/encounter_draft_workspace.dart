@@ -93,8 +93,13 @@ class EncounterDraftWorkspace extends GetxController {
   /// Where a `normal` floating panel sits, in body coordinates. Null means
   /// the default anchor for the current breakpoint; set once it is dragged
   /// or resized. Kept across maximize, minimize, hide and dock so `restore`
-  /// puts the panel back where it was.
-  final Rxn<Rect> frame = Rxn<Rect>();
+  /// puts the panel back where it was, and seeded from where this device
+  /// last left it. [commitFrame] saves it back.
+  late final Rxn<Rect> frame = Rxn<Rect>(_rememberedFrame());
+
+  static Rect? _rememberedFrame() => Get.isRegistered<DeviceSettings>()
+      ? Get.find<DeviceSettings>().draftFrame.value
+      : null;
 
   /// Whether the floating panel holds keyboard focus. Written by the panel.
   final RxBool focused = false.obs;
@@ -358,6 +363,12 @@ class EncounterDraftWorkspace extends GetxController {
 
   /// Forget where it was dragged; the next show uses the default anchor.
   void resetFrame() => frame.value = null;
+
+  /// A drag or resize ended: remember the frame on this device.
+  void commitFrame() {
+    if (!Get.isRegistered<DeviceSettings>()) return;
+    unawaited(Get.find<DeviceSettings>().setDraftFrame(frame.value));
+  }
 
   static Rect _fit(Rect r, Size bounds) {
     final width = r.width.clamp(0.0, bounds.width);

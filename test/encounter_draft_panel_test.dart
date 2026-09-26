@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_entry.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
+import 'package:icrc_fieldhospital/data/services/device_settings.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/encounter_draft_workspace.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/encounter/notes/encounter_draft_panel.dart';
 
@@ -262,6 +263,18 @@ void main() {
       await drain(tester);
     });
 
+    testWidgets('letting go of the header remembers the frame', (tester) async {
+      final settings = Get.put(DeviceSettings());
+      await pump(tester);
+      await ws.open(draft());
+      ws.undock();
+      await tester.pump();
+      await tester.drag(header, const Offset(-200, 5));
+      await tester.pump();
+      expect(settings.draftFrame.value, tester.getRect(panel));
+      await drain(tester);
+    });
+
     testWidgets('past the edge is clamped', (tester) async {
       await pump(tester);
       await ws.open(draft());
@@ -351,7 +364,6 @@ void main() {
   });
 
   group('5. the host: over the whole view, or a column beside it', () {
-    final chart = find.byKey(const Key('chart'));
     final side = find.byKey(const Key('draft-side-panel'));
     final divider = find.byKey(const Key('draft-side-divider'));
 

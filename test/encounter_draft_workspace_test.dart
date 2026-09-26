@@ -404,6 +404,46 @@ void main() {
     test('without device settings, the default applies', () {
       expect(ws.sideWidth.value, DeviceSettings.defaultDraftSideWidth);
       ws.commitSideWidth(); // nothing to save to; must not throw
+      ws.commitFrame();
+    });
+  });
+
+  group('7. the floating frame is a device setting', () {
+    test('a new workspace starts where the panel was last left', () {
+      const remembered = Rect.fromLTWH(40, 30, 480, 500);
+      Get.put(DeviceSettings()).draftFrame.value = remembered;
+      final fresh = EncounterDraftWorkspace(encounterId: 'e2', db: db);
+      addTearDown(fresh.onClose);
+      expect(fresh.frame.value, remembered);
+      expect(fresh.frameIn(const Size(1200, 800)), remembered);
+    });
+
+    test('a remembered frame is fitted to a smaller screen, not lost', () {
+      Get.put(DeviceSettings()).draftFrame.value = const Rect.fromLTWH(
+        900,
+        600,
+        480,
+        500,
+      );
+      final fresh = EncounterDraftWorkspace(encounterId: 'e2', db: db);
+      addTearDown(fresh.onClose);
+      final fitted = fresh.frameIn(const Size(1000, 700));
+      expect(fitted.right, lessThanOrEqualTo(1000));
+      expect(fitted.bottom, lessThanOrEqualTo(700));
+      expect(fitted.size, const Size(480, 500));
+    });
+
+    test('letting go after a move or resize saves the frame', () async {
+      final settings = Get.put(DeviceSettings());
+      await ws.open(draft(id: 'n1'));
+      ws.moveBy(const Offset(-100, 0), const Size(1200, 800));
+      expect(
+        settings.draftFrame.value,
+        isNull,
+        reason: 'mid-drag values are not written',
+      );
+      ws.commitFrame();
+      expect(settings.draftFrame.value, ws.frame.value);
     });
   });
 

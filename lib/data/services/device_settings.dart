@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'dart:ui' show Rect;
 
 import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
@@ -17,6 +18,7 @@ class DeviceSettings extends GetxService {
   static const _kHardSignOut = 'shared_device.hard_sign_out_minutes';
   static const _kFrontCamera = 'shared_device.front_camera';
   static const _kDraftSideWidth = 'draft_panel.side_width';
+  static const _kDraftFrame = 'draft_panel.frame';
 
   /// Width of the note composer's side column when none has been saved.
   static const double defaultDraftSideWidth = 460;
@@ -47,6 +49,11 @@ class DeviceSettings extends GetxService {
   /// setting, not a user one: it is about this screen's size.
   final RxDouble draftSideWidth = defaultDraftSideWidth.obs;
 
+  /// Where the note composer's floating panel was last left, in the
+  /// encounter view's coordinates. Null until it has been dragged or
+  /// resized. Fitted to the screen on use, so a smaller window is fine.
+  final Rxn<Rect> draftFrame = Rxn<Rect>();
+
   final RxBool loaded = false.obs;
 
   SharedPreferences? _prefs;
@@ -75,6 +82,7 @@ class DeviceSettings extends GetxService {
       useFrontCamera.value = prefs.getBool(_kFrontCamera) ?? false;
       draftSideWidth.value =
           prefs.getDouble(_kDraftSideWidth) ?? defaultDraftSideWidth;
+      draftFrame.value = decodeRect(prefs.getString(_kDraftFrame));
     } catch (e) {
       // Storage unavailable (private browsing, a test without mock prefs):
       // run with defaults rather than fail to start.
@@ -109,5 +117,30 @@ class DeviceSettings extends GetxService {
   Future<void> setDraftSideWidth(double value) async {
     draftSideWidth.value = value;
     await _prefs?.setDouble(_kDraftSideWidth, value);
+  }
+
+  Future<void> setDraftFrame(Rect? value) async {
+    draftFrame.value = value;
+    if (value == null) {
+      await _prefs?.remove(_kDraftFrame);
+    } else {
+      await _prefs?.setString(_kDraftFrame, encodeRect(value));
+    }
+  }
+
+  /// `left,top,width,height`. A value that does not parse as four finite
+  /// numbers reads as null: a corrupt preference costs the default anchor,
+  /// not a crash at boot.
+  static String encodeRect(Rect r) =>
+      '${r.left},${r.top},${r.width},${r.height}';
+
+  static Rect? decodeRect(String? raw) {
+    if (raw == null) return null;
+    final parts = raw.split(',');
+    if (parts.length != 4) return null;
+    final n = parts.map((p) => double.tryParse(p.trim())).toList();
+    if (n.any((v) => v == null || !v.isFinite)) return null;
+    if (n[2]! < 0 || n[3]! < 0) return null;
+    return Rect.fromLTWH(n[0]!, n[1]!, n[2]!, n[3]!);
   }
 }

@@ -531,6 +531,7 @@ class _DraftPanelBody extends StatelessWidget {
             behavior: HitTestBehavior.translucent,
             dragStartBehavior: DragStartBehavior.down,
             onPanUpdate: (d) => workspace.resize(edge, d.delta, bounds),
+            onPanEnd: (_) => workspace.commitFrame(),
             child: const SizedBox.expand(),
           ),
         ),
@@ -677,6 +678,7 @@ class _DraftPanelHeader extends StatelessWidget {
       // from the first pixel rather than jumping after the slop.
       dragStartBehavior: DragStartBehavior.down,
       onPanUpdate: movable ? (d) => workspace.moveBy(d.delta, bounds) : null,
+      onPanEnd: movable ? (_) => workspace.commitFrame() : null,
       child: MouseRegion(
         cursor: movable ? SystemMouseCursors.move : MouseCursor.defer,
         child: Container(
