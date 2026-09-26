@@ -32,6 +32,7 @@ Widget buildDraftComposer(EncounterDraftWorkspace ws) {
     sections: composerSectionsFor(note, template: noteSectionTemplateOf(note)),
     structuredBody: structuredNoteBodyFor(c),
     smartLinkContext: ws.smartLinks?.build(),
+    focusRequests: ws.focusRequests,
     onSigned: () {
       ws.onSigned();
       AppToast.success('Note signed', 'It can no longer be edited.');

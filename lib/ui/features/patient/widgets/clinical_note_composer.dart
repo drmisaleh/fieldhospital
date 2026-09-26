@@ -427,6 +427,11 @@ class ClinicalNoteComposer extends StatefulWidget {
   /// Defaults to true (which follows wide breakpoint >= 900px).
   final bool? showSidebar;
 
+  /// Bumped by a host that wants the cursor in the note — a chip tapped in
+  /// another pane, say. The editor keeps its own focus node; this is the one
+  /// way in from outside.
+  final Listenable? focusRequests;
+
   const ClinicalNoteComposer({
     super.key,
     required this.controller,
@@ -438,6 +443,7 @@ class ClinicalNoteComposer extends StatefulWidget {
     this.structuredBody,
     this.smartLinkContext,
     this.showSidebar,
+    this.focusRequests,
   });
 
   /// The width at which a side list earns its place. Below this it would eat
@@ -486,6 +492,7 @@ class _ClinicalNoteComposerState extends State<ClinicalNoteComposer> {
   Widget build(BuildContext context) {
     final w = widget;
     final editor = _NoteDocumentEditor(
+      focusRequests: w.focusRequests,
       key: _editorKey,
       controller: w.controller,
       sections: w.sections,
@@ -887,6 +894,9 @@ class _NoteDocumentEditor extends StatefulWidget {
   /// Where the editor publishes the document's headings for the outline.
   final ValueNotifier<List<NoteHeading>>? outline;
 
+  /// See [ClinicalNoteComposer.focusRequests].
+  final Listenable? focusRequests;
+
   const _NoteDocumentEditor({
     super.key,
     required this.controller,
@@ -894,6 +904,7 @@ class _NoteDocumentEditor extends StatefulWidget {
     this.structuredBody,
     this.smartLinkContext,
     this.outline,
+    this.focusRequests,
   });
 
   @override
@@ -1049,6 +1060,7 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
       },
     )..addListener(_onFocusChange);
     _text.addListener(_onTextChanged);
+    widget.focusRequests?.addListener(_onFocusRequested);
     _publishOutline();
     // Adopting external changes happens here rather than in build():
     // assigning to a TextEditingController notifies its listeners, and
@@ -1059,11 +1071,25 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
   @override
   void dispose() {
     _sync?.dispose();
+    widget.focusRequests?.removeListener(_onFocusRequested);
     _text.removeListener(_onTextChanged);
     _focus.removeListener(_onFocusChange);
     _focus.dispose();
     _text.dispose();
     super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(covariant _NoteDocumentEditor old) {
+    super.didUpdateWidget(old);
+    if (old.focusRequests != widget.focusRequests) {
+      old.focusRequests?.removeListener(_onFocusRequested);
+      widget.focusRequests?.addListener(_onFocusRequested);
+    }
+  }
+
+  void _onFocusRequested() {
+    if (mounted) _focus.requestFocus();
   }
 
   /// Puts the cursor at the start of [key]'s text and focuses the field.
@@ -2260,82 +2286,110 @@ class _ComposerTopActions extends StatelessWidget {
         runSpacing: 4,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          TextButton.icon(
+          IconButton.outlined(
             key: const Key('composer-print'),
+            tooltip: 'Print note (PDF)',
             onPressed: busy ? null : () => _print(),
             icon: const Icon(LucideIcons.printer, size: 14),
-            label: const Text('Print'),
-            style: TextButton.styleFrom(
+            style: IconButton.styleFrom(
               visualDensity: VisualDensity.compact,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              padding: const EdgeInsets.all(6),
+              minimumSize: const Size(32, 32),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(6),
+              ),
             ),
           ),
           if (onRetract != null)
-            TextButton(
+            IconButton.outlined(
               key: const Key('composer-retract'),
+              tooltip: 'Mark entered in error',
               onPressed: busy ? null : () => _retract(context),
-              style: TextButton.styleFrom(
+              icon: const Icon(LucideIcons.undo2, size: 14),
+              style: IconButton.styleFrom(
                 visualDensity: VisualDensity.compact,
                 foregroundColor: theme.colorScheme.error,
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                side: BorderSide(
+                  color: theme.colorScheme.error.withValues(alpha: 0.5),
+                ),
+                padding: const EdgeInsets.all(6),
+                minimumSize: const Size(32, 32),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(6),
+                ),
               ),
-              child: const Text('Entered in error'),
             ),
           if (controller.isEditable) ...[
-            OutlinedButton.icon(
+            IconButton.outlined(
               key: const Key('composer-copy-forward'),
-              icon: const Icon(LucideIcons.copy, size: 13),
-              label: const Text('Import Context'),
-              style: OutlinedButton.styleFrom(
+              tooltip: 'Import Context (Copy Forward)',
+              icon: const Icon(LucideIcons.copy, size: 14),
+              style: IconButton.styleFrom(
                 visualDensity: VisualDensity.compact,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
+                padding: const EdgeInsets.all(6),
+                minimumSize: const Size(32, 32),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(6),
                 ),
               ),
               onPressed: busy ? null : () => _openCopyForward(context),
             ),
-            TextButton.icon(
+            IconButton.outlined(
               key: const Key('composer-save'),
+              tooltip: 'Save draft',
               onPressed: busy ? null : controller.checkpointNow,
               icon: const Icon(LucideIcons.save, size: 14),
-              label: const Text('Save draft'),
-              style: TextButton.styleFrom(
+              style: IconButton.styleFrom(
                 visualDensity: VisualDensity.compact,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
+                padding: const EdgeInsets.all(6),
+                minimumSize: const Size(32, 32),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(6),
                 ),
               ),
             ),
-            FilledButton.icon(
-              key: const Key('composer-sign'),
-              onPressed: busy || !controller.canSign
-                  ? null
-                  : () => _confirmAndSign(context),
-              icon: const Icon(LucideIcons.penLine, size: 14),
-              label: const Text('Sign'),
-              style: FilledButton.styleFrom(
-                backgroundColor: const Color(0xFF0D9488),
-                foregroundColor: Colors.white,
-                visualDensity: VisualDensity.compact,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 6,
+            Tooltip(
+              message: controller.canSign ? 'Sign note' : 'Signing blocked',
+              child: FilledButton.icon(
+                key: const Key('composer-sign'),
+                onPressed: busy || !controller.canSign
+                    ? null
+                    : () => _confirmAndSign(context),
+                icon: const Icon(LucideIcons.penLine, size: 13),
+                label: const Text('Sign'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF0D9488),
+                  foregroundColor: Colors.white,
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  minimumSize: const Size(0, 32),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(6),
+                  ),
                 ),
               ),
             ),
           ] else if (onAddAddendum != null) ...[
-            FilledButton.icon(
-              key: const Key('composer-addendum'),
-              onPressed: busy ? null : () => _addendum(context),
-              icon: const Icon(LucideIcons.cornerDownRight, size: 14),
-              label: const Text('Add addendum'),
-              style: FilledButton.styleFrom(
-                visualDensity: VisualDensity.compact,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 6,
+            Tooltip(
+              message: 'Add addendum to signed note',
+              child: FilledButton.icon(
+                key: const Key('composer-addendum'),
+                onPressed: busy ? null : () => _addendum(context),
+                icon: const Icon(LucideIcons.cornerDownRight, size: 13),
+                label: const Text('Addendum'),
+                style: FilledButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  minimumSize: const Size(0, 32),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(6),
+                  ),
                 ),
               ),
             ),

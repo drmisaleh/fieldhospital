@@ -1457,7 +1457,18 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
               controller: workspace.composer.value!,
               isActive: _isViewingDraft,
               onTap: () {
-                if (!_isViewingDraft) workspace.dockBack();
+                if (_isViewingDraft) return;
+                // Beside or over the chart, the note is already on screen:
+                // the chip puts the cursor in it rather than pulling it
+                // back here. Hidden, it comes back into this pane.
+                switch (workspace.dock.value) {
+                  case DraftDock.side:
+                  case DraftDock.floating:
+                    workspace.focusComposer();
+                  case DraftDock.docked:
+                  case DraftDock.hidden:
+                    workspace.dockBack();
+                }
               },
               onUndock: workspace.undock,
               // Beside the chart is offered only where a column and the

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui' show Offset, Rect, Size;
 
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:get/get.dart';
 
 import '../../../../data/models/clinical_entry.dart';
@@ -128,6 +129,18 @@ class EncounterDraftWorkspace extends GetxController {
 
   /// Whether the floating panel holds keyboard focus. Written by the panel.
   final RxBool focused = false.obs;
+
+  /// Bumped by [focusComposer]; the composer's editor listens and takes the
+  /// cursor. Deliberately never disposed: the editor removes its listener in
+  /// its own dispose, which can run after this controller's, and a notifier
+  /// disposed first would refuse it. A dormant notifier costs nothing.
+  final ValueNotifier<int> focusRequests = ValueNotifier<int>(0);
+
+  /// Put the cursor in the note, wherever its composer is showing.
+  void focusComposer() {
+    if (!hasDraft) return;
+    focusRequests.value++;
+  }
 
   /// Width of the side column when docked beside the chart. Kept here so it
   /// survives the view being rebuilt, like [frame], and starts from the

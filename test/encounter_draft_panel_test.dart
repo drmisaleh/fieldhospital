@@ -482,6 +482,21 @@ void main() {
       await drain(tester);
     });
 
+    testWidgets('a focus request puts the cursor in the side column', (
+      tester,
+    ) async {
+      await pumpHost(tester);
+      await ws.open(draft());
+      ws.pinSide();
+      await tester.pump();
+      expect(tester.widget<TextField>(field).focusNode?.hasFocus, isFalse);
+
+      ws.focusComposer();
+      await tester.pump();
+      expect(tester.widget<TextField>(field).focusNode?.hasFocus, isTrue);
+      await drain(tester);
+    });
+
     testWidgets('typing survives the move to the side and back', (
       tester,
     ) async {
