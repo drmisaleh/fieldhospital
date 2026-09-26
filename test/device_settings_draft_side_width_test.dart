@@ -75,6 +75,15 @@ void main() {
     expect(second.notesDraftPaneWidth.value, 520);
   });
 
+  test('the sidebar state comes back after a restart', () async {
+    SharedPreferences.setMockInitialValues({});
+    final first = await DeviceSettings().load();
+    expect(first.sidebarCollapsed.value, isNull);
+    await first.setSidebarCollapsed(true);
+    final second = await DeviceSettings().load();
+    expect(second.sidebarCollapsed.value, isTrue);
+  });
+
   test('a corrupt frame reads as none, not a crash', () async {
     SharedPreferences.setMockInitialValues({'draft_panel.frame': '1,2,x'});
     final settings = await DeviceSettings().load();

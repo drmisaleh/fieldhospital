@@ -8,6 +8,7 @@ import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/services/auth_service.dart';
 import '../../../../data/services/database_service.dart';
+import '../../../../data/services/device_settings.dart';
 
 class DashboardController extends GetxController {
   final DatabaseService _db = Get.find<DatabaseService>();
@@ -15,9 +16,15 @@ class DashboardController extends GetxController {
 
   final RxList<ClinicalService> allEncounters = <ClinicalService>[].obs;
   final RxList<LabActionOrder> allLabRequests = <LabActionOrder>[].obs;
-  final RxList<RadiologyActionOrder> allRadiologyRequests = <RadiologyActionOrder>[].obs;
+  final RxList<RadiologyActionOrder> allRadiologyRequests =
+      <RadiologyActionOrder>[].obs;
   final RxInt currentTabIndex = 0.obs;
   final RxBool isSidebarCollapsed = false.obs;
+
+  /// The two halves of remembering the sidebar on this device: adopting the
+  /// saved state once the settings have loaded, and writing every change.
+  Worker? _sidebarLoadWorker;
+  Worker? _sidebarSaveWorker;
 
   StreamSubscription<List<ClinicalService>>? _encountersSub;
   StreamSubscription<List<LabActionOrder>>? _labSub;
@@ -59,6 +66,7 @@ class DashboardController extends GetxController {
   @override
   void onInit() {
     super.onInit();
+    _rememberSidebar();
 
     // Streams query Supabase tables gated by `auth.uid() is not null` RLS
     // policies. This controller is registered permanent at app boot (see
@@ -127,6 +135,8 @@ class DashboardController extends GetxController {
 
   @override
   void onClose() {
+    _sidebarLoadWorker?.dispose();
+    _sidebarSaveWorker?.dispose();
     _unbindDataStreams();
     _authSub?.cancel();
     super.onClose();
@@ -165,18 +175,24 @@ class DashboardController extends GetxController {
         if (_isWithinRange(e.timestamp, monthRange)) admMonth++;
 
         if (e.isDaycare == true) {
-          if (e.isAdmissionScheduled == true && _isWithinRange(e.admissionDateTime, todayRange)) {
+          if (e.isAdmissionScheduled == true &&
+              _isWithinRange(e.admissionDateTime, todayRange)) {
             daycareSchToday++;
-          } else if (e.isAdmissionScheduled != true && _isWithinRange(e.timestamp, todayRange)) {
+          } else if (e.isAdmissionScheduled != true &&
+              _isWithinRange(e.timestamp, todayRange)) {
             daycareAdmToday++;
           }
         } else {
           if (_isWithinRange(e.admissionDateTime, todayRange)) newAdmToday++;
-          if (_isWithinRange(e.admissionDateTime, yesterdayRange)) newAdmYesterday++;
+          if (_isWithinRange(e.admissionDateTime, yesterdayRange)) {
+            newAdmYesterday++;
+          }
         }
 
         if (_isWithinRange(e.dischargeDateTime, todayRange)) dischToday++;
-        if (_isWithinRange(e.dischargeDateTime, yesterdayRange)) dischYesterday++;
+        if (_isWithinRange(e.dischargeDateTime, yesterdayRange)) {
+          dischYesterday++;
+        }
       }
     }
 
@@ -265,6 +281,39 @@ class DashboardController extends GetxController {
     isSidebarCollapsed.toggle();
   }
 
+  /// Start the sidebar the way this device last left it, and keep the
+  /// setting current.
+  ///
+  /// The settings load from disk after this controller is registered, so the
+  /// saved state is adopted when they arrive rather than read now. Nothing
+  /// saved keeps the default.
+  void _rememberSidebar() {
+    if (!Get.isRegistered<DeviceSettings>()) return;
+    final settings = Get.find<DeviceSettings>();
+
+    void adopt() {
+      final saved = settings.sidebarCollapsed.value;
+      if (saved != null && saved != isSidebarCollapsed.value) {
+        isSidebarCollapsed.value = saved;
+      }
+    }
+
+    if (settings.loaded.value) {
+      adopt();
+    } else {
+      _sidebarLoadWorker = ever(settings.loaded, (bool loaded) {
+        if (!loaded) return;
+        adopt();
+        _sidebarLoadWorker?.dispose();
+        _sidebarLoadWorker = null;
+      });
+    }
+    _sidebarSaveWorker = ever(
+      isSidebarCollapsed,
+      (bool collapsed) => settings.setSidebarCollapsed(collapsed),
+    );
+  }
+
   void collapseSidebar() {
     if (!isSidebarCollapsed.value) {
       isSidebarCollapsed.value = true;
@@ -311,14 +360,20 @@ class DashboardController extends GetxController {
     if (now.day == 1 && now.hour < 8) {
       startMonth = DateTime(now.year, now.month - 1, 1, 8, 0);
     }
-    DateTime endMonth = DateTime(startMonth.year, startMonth.month + 1, 1, 8, 0);
+    DateTime endMonth = DateTime(
+      startMonth.year,
+      startMonth.month + 1,
+      1,
+      8,
+      0,
+    );
     return DateTimeRange(start: startMonth, end: endMonth);
   }
 
   bool _isWithinRange(DateTime? time, DateTimeRange range) {
     if (time == null) return false;
-    return time.isAtSameMomentAs(range.start) || 
-           (time.isAfter(range.start) && time.isBefore(range.end));
+    return time.isAtSameMomentAs(range.start) ||
+        (time.isAfter(range.start) && time.isBefore(range.end));
   }
 
   // --- Getters for dashboard stats ---
