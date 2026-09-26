@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
@@ -13,6 +14,7 @@ import '../../../../workspace/widgets/patient_scope.dart';
 import '../../generate_document_dialog.dart';
 import '../../clinical_entry_history_dialog.dart';
 import '../../../../../../data/models/clinical_note_type.dart';
+import '../../../../../../data/services/device_settings.dart';
 import '../../clinical_note_composer.dart';
 import '../../clinical_note_composer_sheet.dart';
 import '../../../controllers/clinical_note_composer_controller.dart';
@@ -25,6 +27,37 @@ import '../timeline/encounter_clinical_entry_card.dart';
 
 /// Chronological relationship between an encounter and the currently viewed encounter.
 enum EncounterChronology { current, future, previous }
+
+/// How the Notes tab's wide layout is split: the list on the left, the
+/// reader or docked draft on the right.
+class NotesSplit {
+  final double list;
+  final double draft;
+  const NotesSplit({required this.list, required this.draft});
+
+  static const double dividerWidth = 8;
+  static const double minListWidth = 240;
+
+  /// The composer's own minimum: narrower squeezes its action row.
+  static const double minDraftWidth = 400;
+
+  /// The split for a body [total] wide. With no [draftWidth] dragged yet the
+  /// list takes about a third, clamped as it always did; otherwise the right
+  /// pane takes what was dragged, kept between the composer's minimum and
+  /// what leaves the list its own.
+  static NotesSplit fit(double total, double? draftWidth) {
+    final usable = total - dividerWidth;
+    if (draftWidth == null) {
+      final list = (total * 0.32).clamp(260.0, 340.0);
+      return NotesSplit(list: list, draft: usable - list);
+    }
+    final maxDraft = usable - minListWidth;
+    final draft = maxDraft < minDraftWidth
+        ? maxDraft
+        : draftWidth.clamp(minDraftWidth, maxDraft);
+    return NotesSplit(list: usable - draft, draft: draft);
+  }
+}
 
 /// Groups clinical notes by their associated encounter.
 class _EncounterNoteGroup {
@@ -87,10 +120,24 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
   /// Current encounter is expanded by default.
   final Set<String> _expandedEncounterIds = <String>{};
 
+  /// The right pane's width as dragged, raw; [NotesSplit.fit] clamps it on
+  /// use. Seeded from this device's last drag and written back on release.
+  double? _draftPaneWidth;
+
   @override
   void initState() {
     super.initState();
     _expandedEncounterIds.add(widget.encounter.id);
+    if (Get.isRegistered<DeviceSettings>()) {
+      _draftPaneWidth = Get.find<DeviceSettings>().notesDraftPaneWidth.value;
+    }
+  }
+
+  void _commitDraftPaneWidth(double total) {
+    if (!Get.isRegistered<DeviceSettings>()) return;
+    final fitted = NotesSplit.fit(total, _draftPaneWidth).draft;
+    _draftPaneWidth = fitted;
+    Get.find<DeviceSettings>().setNotesDraftPaneWidth(fitted);
   }
 
   @override
@@ -960,16 +1007,14 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                   }
 
                   if (isWide) {
-                    final leftPaneWidth = (constraints.maxWidth * 0.32).clamp(
-                      260.0,
-                      340.0,
-                    );
+                    final total = constraints.maxWidth;
+                    final split = NotesSplit.fit(total, _draftPaneWidth);
                     return Row(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         // LEFT PANE: NOTES LIST
                         SizedBox(
-                          width: leftPaneWidth,
+                          width: split.list,
                           child: _buildNotesListPane(
                             context: context,
                             groups: encounterGroups,
@@ -979,12 +1024,33 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                           ),
                         ),
 
-                        // VERTICAL DIVIDER
-                        VerticalDivider(
-                          width: 1,
-                          color: isDark
-                              ? const Color(0xFF334155)
-                              : const Color(0xFFE2E8F0),
+                        // DIVIDER: drag to resize the right pane. It is on
+                        // the right, so dragging left widens it.
+                        MouseRegion(
+                          cursor: SystemMouseCursors.resizeLeftRight,
+                          child: GestureDetector(
+                            key: const Key('notes-split-divider'),
+                            behavior: HitTestBehavior.opaque,
+                            dragStartBehavior: DragStartBehavior.down,
+                            onHorizontalDragUpdate: (d) => setState(() {
+                              _draftPaneWidth = split.draft - d.delta.dx;
+                            }),
+                            onHorizontalDragEnd: (_) =>
+                                _commitDraftPaneWidth(total),
+                            child: Container(
+                              width: NotesSplit.dividerWidth,
+                              color: isDark
+                                  ? const Color(0xFF1E293B)
+                                  : const Color(0xFFF1F5F9),
+                              alignment: Alignment.center,
+                              child: Container(
+                                width: 1,
+                                color: isDark
+                                    ? const Color(0xFF334155)
+                                    : const Color(0xFFE2E8F0),
+                              ),
+                            ),
+                          ),
                         ),
 
                         // RIGHT PANE: NOTE READER OR DRAFT WORKSPACE

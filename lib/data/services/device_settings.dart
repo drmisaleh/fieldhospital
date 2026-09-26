@@ -22,6 +22,7 @@ class DeviceSettings extends GetxService {
   static const _kDraftDock = 'draft_panel.dock';
   static const _kDraftLastShown = 'draft_panel.last_shown';
   static const _kDraftSize = 'draft_panel.size';
+  static const _kNotesDraftPaneWidth = 'notes_tab.draft_pane_width';
 
   /// Width of the note composer's side column when none has been saved.
   static const double defaultDraftSideWidth = 460;
@@ -68,6 +69,11 @@ class DeviceSettings extends GetxService {
   /// name: normal, maximized, or minimized to a pill.
   final RxnString draftSize = RxnString();
 
+  /// Width of the Notes tab's right pane — the reader, or the docked draft —
+  /// as last dragged. Null until it has been, which keeps today's proportional
+  /// split.
+  final RxnDouble notesDraftPaneWidth = RxnDouble();
+
   final RxBool loaded = false.obs;
 
   SharedPreferences? _prefs;
@@ -100,6 +106,7 @@ class DeviceSettings extends GetxService {
       draftDock.value = prefs.getString(_kDraftDock);
       draftLastShown.value = prefs.getString(_kDraftLastShown);
       draftSize.value = prefs.getString(_kDraftSize);
+      notesDraftPaneWidth.value = prefs.getDouble(_kNotesDraftPaneWidth);
     } catch (e) {
       // Storage unavailable (private browsing, a test without mock prefs):
       // run with defaults rather than fail to start.
@@ -158,6 +165,11 @@ class DeviceSettings extends GetxService {
   Future<void> setDraftSize(String size) async {
     draftSize.value = size;
     await _prefs?.setString(_kDraftSize, size);
+  }
+
+  Future<void> setNotesDraftPaneWidth(double value) async {
+    notesDraftPaneWidth.value = value;
+    await _prefs?.setDouble(_kNotesDraftPaneWidth, value);
   }
 
   /// `left,top,width,height`. A value that does not parse as four finite

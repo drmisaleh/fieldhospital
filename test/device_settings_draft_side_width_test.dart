@@ -66,6 +66,15 @@ void main() {
     expect(second.draftSize.value, 'maximized');
   });
 
+  test('the Notes tab pane width comes back after a restart', () async {
+    SharedPreferences.setMockInitialValues({});
+    final first = await DeviceSettings().load();
+    expect(first.notesDraftPaneWidth.value, isNull);
+    await first.setNotesDraftPaneWidth(520);
+    final second = await DeviceSettings().load();
+    expect(second.notesDraftPaneWidth.value, 520);
+  });
+
   test('a corrupt frame reads as none, not a crash', () async {
     SharedPreferences.setMockInitialValues({'draft_panel.frame': '1,2,x'});
     final settings = await DeviceSettings().load();
