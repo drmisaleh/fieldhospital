@@ -10,6 +10,7 @@ import '../../surgery/controllers/surgery_controller.dart';
 import '../controllers/patient_controller.dart';
 import '../controllers/patient_session_controller.dart';
 import '../controllers/diagnosis_controller.dart';
+import '../controllers/encounter_tab_memory.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../dashboard/controllers/dashboard_controller.dart';
 import '../widgets/diagnosis_management_widget.dart';
@@ -216,6 +217,14 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
   List<EncounterTab> _visibleTabs = EncounterTab.values.take(7).toList();
   bool? _userMciModeOverride;
 
+  /// The tab this chart was last left on, to go to once it is on screen.
+  ///
+  /// Set once, when the location named no tab; cleared as soon as the tab is
+  /// among the visible ones. A module tab (maternity, burns) is visible only
+  /// after the encounter resolves, so the move can wait a build or two.
+  EncounterTab? _pendingRestoreTab;
+  bool _restoreChecked = false;
+
   /// Writes the tab the clinician picked into the location.
   ///
   /// `Router.neglect` replaces the browser history entry instead of adding
@@ -229,6 +238,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
     if (selected == widget.tab) return;
     final state = GoRouterState.of(context);
     final encId = widget.encounterId ?? state.pathParameters['encounterId'];
+    if (encId != null) EncounterTabMemory.save(encId, selected);
     final isMciPath = state.uri.path.startsWith('/mci-portal');
     final link = isMciPath
         ? AppLinks.mciEncounter(encId, tab: selected)
@@ -300,6 +310,15 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
   }
 
   void _ensureTabController(List<EncounterTab> tabs) {
+    final restore = _pendingRestoreTab;
+    if (restore != null && tabs.contains(restore)) {
+      _pendingRestoreTab = null;
+      // After this build: moving the controller rewrites the location, and
+      // that is not something to do from inside a build.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _goToTab(restore);
+      });
+    }
     final changed =
         tabs.length != _visibleTabs.length ||
         Iterable<int>.generate(
@@ -344,6 +363,20 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
     // What the workers resolve against. They run outside the widget tree and
     // cannot read the route themselves.
     _targetEncounterId = targetId;
+
+    // A location that names no tab lands on Overview; go instead to the tab
+    // this chart was last left on, once. A location that names a tab is
+    // obeyed as it is.
+    if (!_restoreChecked && targetId != null && targetId.isNotEmpty) {
+      _restoreChecked = true;
+      if (routerState.pathParameters['tab'] == null &&
+          widget.tab == EncounterTab.overview) {
+        final remembered = EncounterTabMemory.load(targetId);
+        if (remembered != null && remembered != EncounterTab.overview) {
+          _pendingRestoreTab = remembered;
+        }
+      }
+    }
     _staticEncounter = staticEncounter;
     _fallbackPatient = args?['patient'] as Patient?;
     // The lists are usually already populated by the time a chart opens, and
