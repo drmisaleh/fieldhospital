@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -849,6 +850,24 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
   /// away from this: the two directions cannot then overwrite each other.
   final Map<String, String> _lastSynced = {};
 
+  Timer? _syncDebounceTimer;
+  Timer? _previewDebounceTimer;
+  bool _isInternalSync = false;
+  bool _isLocalTyping = false;
+  bool _isAdoptingExternal = false;
+  late final ValueNotifier<List<String>> _missingHeadings;
+  late final ValueNotifier<String> _previewText;
+
+  Duration get _syncDebounceDelay =>
+      _c.checkpointDelay == Duration.zero
+          ? Duration.zero
+          : const Duration(milliseconds: 250);
+
+  Duration get _previewDebounceDelay =>
+      _c.checkpointDelay == Duration.zero
+          ? Duration.zero
+          : const Duration(milliseconds: 300);
+
   ClinicalNoteComposerController get _c => widget.controller;
 
   List<NoteSectionSpec> get _specs => [
@@ -1183,6 +1202,7 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
                 );
                 return KeyEventResult.handled;
               } else if (event.logicalKey == LogicalKeyboardKey.escape) {
+                _closeSmartList();
                 _overlayController.hide();
                 setState(() {
                   _currentTrigger = null;
@@ -1196,6 +1216,10 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
         return KeyEventResult.ignored;
       },
     )..addListener(_onFocusChange);
+    _missingHeadings = ValueNotifier<List<String>>(
+      NoteDocument.missingTemplateHeadings(_text.text, _specs),
+    );
+    _previewText = ValueNotifier<String>(_text.text);
     _text.addListener(_onTextChanged);
     widget.focusRequests?.addListener(_onFocusRequested);
     _publishOutline();
@@ -1207,6 +1231,11 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
 
   @override
   void dispose() {
+    _syncDebounceTimer?.cancel();
+    _previewDebounceTimer?.cancel();
+    _flushPendingSync();
+    _missingHeadings.dispose();
+    _previewText.dispose();
     _sync?.dispose();
     widget.focusRequests?.removeListener(_onFocusRequested);
     _text.removeListener(_onTextChanged);
@@ -1223,6 +1252,9 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
       old.focusRequests?.removeListener(_onFocusRequested);
       widget.focusRequests?.addListener(_onFocusRequested);
     }
+    if (old.sections != widget.sections) {
+      _updateMissingHeadings();
+    }
   }
 
   void _onFocusRequested() {
@@ -1231,6 +1263,7 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
 
   /// Puts the cursor at the start of [key]'s text and focuses the field.
   void jumpTo(String key) {
+    _flushPendingSync();
     final range = NoteDocument.regionsByHeading(_text.text, _specs)[key];
     if (range == null) return;
     jumpToOffset(range.start);
@@ -1293,10 +1326,64 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
     if (!same) outline.value = next;
   }
 
-  void _onTextChanged() {
+  void _scheduleDebouncedSync() {
+    final delay = _syncDebounceDelay;
+    if (delay == Duration.zero) {
+      _flushPendingSync();
+      return;
+    }
+    _syncDebounceTimer?.cancel();
+    _syncDebounceTimer = Timer(delay, () {
+      if (!mounted) return;
+      _flushPendingSync();
+    });
+  }
+
+  void _flushPendingSync() {
+    _syncDebounceTimer?.cancel();
+    _syncDebounceTimer = null;
     if (!mounted) return;
     _publishOutline();
+    _syncSections();
+    _updateMissingHeadings();
+    _schedulePreviewUpdate(immediate: true);
+    _isLocalTyping = false;
+  }
+
+  /// Manually flush any pending section sync, outline updates, and missing checks.
+  void flush() => _flushPendingSync();
+
+  void _updateMissingHeadings() {
+    if (!mounted) return;
+    final next = NoteDocument.missingTemplateHeadings(_text.text, _specs);
+    if (!listEquals(_missingHeadings.value, next)) {
+      _missingHeadings.value = next;
+    }
+  }
+
+  void _schedulePreviewUpdate({bool immediate = false}) {
+    if (!_previewing && _c.isEditable) return;
+    final delay = _previewDebounceDelay;
+    if (immediate || delay == Duration.zero) {
+      _previewDebounceTimer?.cancel();
+      _previewDebounceTimer = null;
+      if (mounted && _previewText.value != _text.text) {
+        _previewText.value = _text.text;
+      }
+      return;
+    }
+    _previewDebounceTimer?.cancel();
+    _previewDebounceTimer = Timer(delay, () {
+      if (mounted && _previewText.value != _text.text) {
+        _previewText.value = _text.text;
+      }
+    });
+  }
+
+  void _onTextChanged() {
+    if (!mounted || _isAdoptingExternal) return;
     if (!_c.isEditable) return;
+    _isLocalTyping = true;
     final trigger = _text.getActiveTrigger();
     if (trigger != null) {
       final queryChanged =
@@ -1324,7 +1411,8 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
 
       if (tappedMatch != null) {
         if (_activeSmartList?.start != tappedMatch.start ||
-            _activeSmartList?.end != tappedMatch.end) {
+            _activeSmartList?.end != tappedMatch.end ||
+            !_overlayController.isShowing) {
           setState(() => _activateSmartList(tappedMatch!));
           if (!_overlayController.isShowing) _overlayController.show();
         }
@@ -1339,7 +1427,8 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
         if (_overlayController.isShowing) _overlayController.hide();
       }
     }
-    _syncSections();
+    _scheduleDebouncedSync();
+    _schedulePreviewUpdate();
   }
 
   /// Writes each region the document changed into its section. Only the
@@ -1348,24 +1437,29 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
   /// overwritten by a document that has not caught up with it yet.
   void _syncSections() {
     if (!_c.isEditable) return;
-    final doc = _text.text;
-    // The document is the truth; the fields follow from its headings.
-    _c.setDocument(doc);
-    final parsed = _sectionsOf(doc);
-    for (final entry in parsed.entries) {
-      if (_lastSynced[entry.key] == entry.value) continue;
-      _lastSynced[entry.key] = entry.value;
-      _c.onNarrativeTyped(entry.key, entry.value);
-    }
-    // A heading renamed or removed takes its text with it: the key it had
-    // is emptied, so a stale field is not saved under a heading the note
-    // no longer has. The text is still in the document, under its new key.
-    for (final key in _lastSynced.keys.toList()) {
-      if (parsed.containsKey(key) || (_lastSynced[key] ?? '').isEmpty) {
-        continue;
+    _isInternalSync = true;
+    try {
+      final doc = _text.text;
+      // The document is the truth; the fields follow from its headings.
+      _c.setDocument(doc);
+      final parsed = _sectionsOf(doc);
+      for (final entry in parsed.entries) {
+        if (_lastSynced[entry.key] == entry.value) continue;
+        _lastSynced[entry.key] = entry.value;
+        _c.onNarrativeTyped(entry.key, entry.value);
       }
-      _lastSynced[key] = '';
-      _c.onNarrativeTyped(key, '');
+      // A heading renamed or removed takes its text with it: the key it had
+      // is emptied, so a stale field is not saved under a heading the note
+      // no longer has. The text is still in the document, under its new key.
+      for (final key in _lastSynced.keys.toList()) {
+        if (parsed.containsKey(key) || (_lastSynced[key] ?? '').isEmpty) {
+          continue;
+        }
+        _lastSynced[key] = '';
+        _c.onNarrativeTyped(key, '');
+      }
+    } finally {
+      _isInternalSync = false;
     }
   }
 
@@ -1374,7 +1468,7 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
   /// region, and keeping the cursor where it was. In the region that
   /// changed, the cursor goes to the end of the new text.
   void _adoptExternalText() {
-    if (!mounted) return;
+    if (!mounted || _isInternalSync || _isLocalTyping) return;
     final specs = _specs;
     final doc = _text.text;
     final ranges = NoteDocument.regionsByHeading(doc, specs);
@@ -1426,17 +1520,30 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
     for (final key in changed) {
       _lastSynced[key] = (_c.sections[key]?.narrative ?? '').trim();
     }
-    _text.value = TextEditingValue(
-      text: rebuilt,
-      selection: TextSelection.collapsed(
-        offset: cursor < 0 ? -1 : math.min(cursor, rebuilt.length),
-      ),
-    );
-    _c.setDocument(rebuilt);
+    _isAdoptingExternal = true;
+    try {
+      _text.value = TextEditingValue(
+        text: rebuilt,
+        selection: TextSelection.collapsed(
+          offset: cursor < 0 ? -1 : math.min(cursor, rebuilt.length),
+        ),
+      );
+      _c.setDocument(rebuilt);
+      _missingHeadings.value = NoteDocument.missingTemplateHeadings(rebuilt, specs);
+      if (_previewing || !_c.isEditable) {
+        _previewText.value = rebuilt;
+      }
+      _publishOutline();
+    } finally {
+      _isAdoptingExternal = false;
+    }
   }
 
   void _onFocusChange() {
     if (!_focus.hasFocus) {
+      _isLocalTyping = false;
+      _flushPendingSync();
+      _closeSmartList();
       if (_overlayController.isShowing) _overlayController.hide();
       // Losing focus is a checkpoint (§29): the clinician has moved on,
       // which is a better moment to tell the server than an arbitrary timer.
@@ -1448,7 +1555,7 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
   /// sections brought up to date with it.
   bool _mutate(void Function() change) {
     change();
-    _syncSections();
+    _flushPendingSync();
     return true;
   }
 
@@ -1482,10 +1589,13 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
   }
 
   void _openSmartList(SmartListMatch match) {
-    _text.selection = TextSelection(
-      baseOffset: match.start,
-      extentOffset: match.end,
-    );
+    if (_text.selection.start != match.start ||
+        _text.selection.end != match.end) {
+      _text.selection = TextSelection(
+        baseOffset: match.start,
+        extentOffset: match.end,
+      );
+    }
     setState(() => _activateSmartList(match));
     if (!_overlayController.isShowing) _overlayController.show();
   }
@@ -1559,7 +1669,7 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
   }
 
   void _closeSmartList() {
-    if (_activeSmartList != null) {
+    if (_activeSmartList != null || _overlayController.isShowing) {
       setState(() => _activeSmartList = null);
       if (_currentTrigger == null && _overlayController.isShowing) {
         _overlayController.hide();
@@ -1708,11 +1818,27 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
       }
     });
 
-    if (_overlayController.isShowing) _overlayController.hide();
     setState(() {
       _currentTrigger = null;
       _selectedPhraseIndex = 0;
     });
+
+    final sel = _text.selection;
+    SmartListMatch? targetMatch;
+    if (sel.isValid) {
+      final all = SmartListParser.findAll(_text.text);
+      for (final m in all) {
+        if (sel.start >= m.start && sel.end <= m.end) {
+          targetMatch = m;
+          break;
+        }
+      }
+    }
+    if (targetMatch != null) {
+      _openSmartList(targetMatch);
+    } else {
+      _closeSmartList();
+    }
   }
 
   void _insertSnippetAtCursor(String snippet) {
@@ -1743,6 +1869,23 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
         );
       }
     });
+
+    final sel = _text.selection;
+    SmartListMatch? targetMatch;
+    if (sel.isValid) {
+      final all = SmartListParser.findAll(_text.text);
+      for (final m in all) {
+        if (sel.start >= m.start && sel.end <= m.end) {
+          targetMatch = m;
+          break;
+        }
+      }
+    }
+    if (targetMatch != null) {
+      _openSmartList(targetMatch);
+    } else {
+      _closeSmartList();
+    }
     AppToast.success('Inserted', 'Inserted example into note');
   }
 
@@ -1786,6 +1929,23 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
   /// Space between the section prompts and the field.
   static const double _promptGap = 4;
 
+  void _checkSmartListOnTap() {
+    if (!mounted || !_c.isEditable) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final sel = _text.selection;
+      if (!sel.isValid) return;
+      final all = SmartListParser.findAll(_text.text);
+      for (final m in all) {
+        if (sel.start >= m.start && sel.end <= m.end) {
+          setState(() => _activateSmartList(m));
+          if (!_overlayController.isShowing) _overlayController.show();
+          return;
+        }
+      }
+    });
+  }
+
   /// The field reaches at least [minHeight] so the writing area is the whole
   /// panel, not eight lines with blank panel beneath: a tap anywhere in it
   /// starts typing, and the note still grows past it and scrolls.
@@ -1799,6 +1959,7 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
       scrollPadding: const EdgeInsets.only(bottom: 120),
       style: theme.textTheme.bodyMedium?.copyWith(fontSize: 14.5, height: 1.6),
       decoration: _fieldDecoration,
+      onTap: _checkSmartListOnTap,
     );
     return KeyedSubtree(
       key: _fieldKey,
@@ -1831,9 +1992,14 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
       key: const Key('composer-rendered-$_key'),
       width: double.infinity,
       padding: const EdgeInsets.symmetric(vertical: 4),
-      child: ClinicalMarkdownView(
-        source: _text.text,
-        collapsibleSections: true,
+      child: ValueListenableBuilder<String>(
+        valueListenable: _previewText,
+        builder: (context, previewSource, _) {
+          return ClinicalMarkdownView(
+            source: previewSource,
+            collapsibleSections: true,
+          );
+        },
       ),
     );
   }
@@ -1848,13 +2014,9 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (editable)
-          ValueListenableBuilder<TextEditingValue>(
-            valueListenable: _text,
-            builder: (context, val, _) {
-              final missing = NoteDocument.missingTemplateHeadings(
-                val.text,
-                _specs,
-              );
+          ValueListenableBuilder<List<String>>(
+            valueListenable: _missingHeadings,
+            builder: (context, missing, _) {
               return _MissingSectionsBar(missing: missing, onAdd: addSection);
             },
           ),
@@ -2030,8 +2192,14 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
                           size: 15,
                         ),
                         visualDensity: VisualDensity.compact,
-                        onPressed: () =>
-                            setState(() => _previewing = !_previewing),
+                        onPressed: () {
+                          setState(() {
+                            _previewing = !_previewing;
+                            if (_previewing) {
+                              _previewText.value = _text.text;
+                            }
+                          });
+                        },
                       ),
                       const SizedBox(width: 4),
                       IconButton(

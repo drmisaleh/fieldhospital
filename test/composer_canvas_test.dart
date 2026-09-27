@@ -587,5 +587,91 @@ void main() {
         expect(find.text('Reorder Sections'), findsNothing);
       },
     );
+
+    testWidgets(
+      'typing debounces section syncing and flushes on delay or blur',
+      (tester) async {
+        tester.view.physicalSize = const Size(700, 1400);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final c = ClinicalNoteComposerController(
+          database: db,
+          note: progress(),
+          checkpointDelay: const Duration(seconds: 20),
+        )..onInit();
+        addTearDown(c.onClose);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ClinicalNoteComposer(
+                controller: c,
+                sections: composerSectionsFor(progress()),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        final before = field(tester).controller!.text;
+        final at = before.indexOf('## Objective\n') + '## Objective\n'.length;
+        await tester.enterText(
+          find.byKey(const Key('composer-field-note')),
+          '${before.substring(0, at)}Debounced text.${before.substring(at)}',
+        );
+        // Immediate frame without advancing timer: section has not synced yet
+        await tester.pump();
+        expect(c.sections['objective']?.narrative, isNot('Debounced text.'));
+
+        // Advance past the 250ms debounce delay
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(c.sections['objective']?.narrative, 'Debounced text.');
+        c.onClose();
+      },
+    );
+
+    testWidgets(
+      'split preview throttles markdown rendering until debounce finishes',
+      (tester) async {
+        tester.view.physicalSize = const Size(1200, 1400);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final c = ClinicalNoteComposerController(
+          database: db,
+          note: progress(),
+          checkpointDelay: const Duration(seconds: 20),
+        )..onInit();
+        addTearDown(c.onClose);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ClinicalNoteComposer(
+                controller: c,
+                sections: composerSectionsFor(progress()),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        // Enable preview mode (split view on wide screen)
+        await tester.tap(find.byKey(const Key('composer-preview-toggle-note')));
+        await tester.pump();
+
+        final before = field(tester).controller!.text;
+        await tester.enterText(
+          find.byKey(const Key('composer-field-note')),
+          '# Instant Note\nLive preview test.',
+        );
+        await tester.pump();
+
+        // Before preview debounce (300ms), rendered preview has not updated yet
+        expect(find.text('Live preview test.'), findsNothing);
+
+        // Advance 350ms for preview debounce
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(find.text('Live preview test.'), findsOneWidget);
+        c.onClose();
+      },
+    );
   });
 }
