@@ -1221,7 +1221,7 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
   }
 
   // -------------------------------------------------------------
-  // TAB 1: BED MATRIX (Visual Grid with Acuity, DNR & Diagnosis)
+  // TAB 1: BED MATRIX (Visual Grid with Acuity & Diagnosis)
   // -------------------------------------------------------------
   Widget _buildBedMatrixTab(
     ThemeData theme,
@@ -1398,14 +1398,11 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
       acuityLabel = 'URGENT';
     }
 
-    // 2. DNR / Code status evaluation
-    final allergies = patient?.allergies?.toLowerCase() ?? '';
-    final isDnr = allergies.contains('dnr') ||
-        allergies.contains('dnar') ||
-        allergies.contains('not resuscitate') ||
-        allergies.contains('and');
+    // No code status is recorded anywhere yet. The card used to guess one
+    // from the allergy text and called every record containing "and" DNR,
+    // so it shows none rather than a wrong one either way.
 
-    // 3. Primary diagnosis lookup
+    // 2. Primary diagnosis lookup
     String? diagnosis;
     if (Get.isRegistered<SurgeryController>()) {
       final surgery = Get.find<SurgeryController>()
@@ -1453,7 +1450,7 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                // Header: Bed #, Acuity Pill, DNR pill, stay duration
+                // Header: Bed #, Acuity Pill, stay duration
                 Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -1501,36 +1498,6 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  // DNR / Full Code pill
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 5,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: isDnr
-                          ? const Color(0xFF8B5CF6).withValues(alpha: 0.15)
-                          : const Color(0xFF10B981).withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(4),
-                      border: Border.all(
-                        color: isDnr
-                            ? const Color(0xFF8B5CF6)
-                            : Colors.transparent,
-                        width: 0.8,
-                      ),
-                    ),
-                    child: Text(
-                      isDnr ? 'DNR' : 'FULL CODE',
-                      style: TextStyle(
-                        fontSize: 9,
-                        fontWeight: FontWeight.bold,
-                        color: isDnr
-                            ? const Color(0xFF8B5CF6)
-                            : const Color(0xFF10B981),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 4),
                   Text(
                     stayDuration,
                     style: const TextStyle(

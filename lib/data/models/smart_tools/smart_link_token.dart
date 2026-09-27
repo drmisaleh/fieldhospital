@@ -58,7 +58,7 @@ abstract final class SmartLinkCatalog {
       code: 'ALLERGIES',
       title: 'Allergies',
       category: 'Patient',
-      description: 'Recorded allergies, or NKDA',
+      description: 'Recorded allergies, NKDA, or that none are recorded',
     ),
     SmartLinkToken(
       code: 'MEDS',

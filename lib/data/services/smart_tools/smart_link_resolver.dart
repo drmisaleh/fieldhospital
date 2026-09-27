@@ -126,7 +126,9 @@ abstract final class SmartLinkResolver {
           if (pAllergies != null && pAllergies.trim().isNotEmpty) {
             return pAllergies.trim();
           }
-          return 'NKDA (No known drug allergies)';
+          // Nothing recorded is not NKDA: a note that says so when nobody
+          // asked is a note someone will prescribe from.
+          return 'Allergy status not recorded';
 
         case 'MEDS':
         case 'MEDICATIONS':

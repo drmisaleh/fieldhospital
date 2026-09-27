@@ -5701,6 +5701,16 @@ class MockDatabaseService implements DatabaseService {
   }) async {
     await Future.delayed(const Duration(milliseconds: 300));
     _checkOneOpenDisposition(plan.encounterId, actions);
+    // As the real service does, refuse the whole plan before writing any
+    // of it if one medication change is not one create_clinical_plan knows.
+    for (final act in actions.whereType<MedicationActionOrder>()) {
+      if (act.planKind == null) {
+        throw ArgumentError(
+          'Unknown medication change "${act.orderType}" for '
+          '${act.medication}.',
+        );
+      }
+    }
     final planId = plan.id.isEmpty
         ? 'plan_${DateTime.now().millisecondsSinceEpoch}'
         : plan.id;
@@ -5752,7 +5762,8 @@ class MockDatabaseService implements DatabaseService {
     String planId, [
     String? clinicianId,
   ]) async {
-    final orderType = action.orderType.toLowerCase();
+    // Checked for every action before the plan was written.
+    final orderType = action.planKind!;
     final targetOrderId = action.toMedicationOrder().id.isNotEmpty
         ? action.toMedicationOrder().id
         : action.id;

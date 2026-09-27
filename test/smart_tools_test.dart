@@ -131,7 +131,9 @@ void main() {
       );
 
       expect(resolved, contains('Casualty: Casualty Red-04'));
-      expect(resolved, contains('Allergies: NKDA (No known drug allergies)'));
+      // Nothing on the record is unknown, never NKDA.
+      expect(resolved, contains('Allergies: Allergy status not recorded'));
+      expect(resolved, isNot(contains('NKDA')));
       expect(resolved, contains('Meds: No active medications'));
       expect(resolved, contains('Vitals: No vitals recorded'));
     });

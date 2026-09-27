@@ -3900,7 +3900,7 @@ class SupabaseDatabaseService implements DatabaseService {
     MedicationActionOrder action, {
     required String clinicianName,
   }) {
-    final kind = action.orderType.toLowerCase();
+    final kind = action.planKind;
     final order = action.toMedicationOrder();
     final targetOrderId = order.id.isNotEmpty ? order.id : action.id;
 
@@ -3956,7 +3956,12 @@ class SupabaseDatabaseService implements DatabaseService {
           'clinician_name': clinicianName,
         };
       default:
-        return null;
+        // Skipping it would save the plan without the change and tell
+        // nobody, which is how new drugs from the plan form went missing.
+        throw ArgumentError(
+          'Unknown medication change "${action.orderType}" for '
+          '${action.medication}.',
+        );
     }
   }
 

@@ -115,9 +115,8 @@ class _GenerateDocumentDialogState extends State<GenerateDocumentDialog> {
       if (assessment.pastMedicalHistory.isNotEmpty) {
         sb.writeln('Past History: ${assessment.pastMedicalHistory}');
       }
-      if (widget.patient.hasKnownAllergies) {
-        sb.writeln('Allergies: ${widget.patient.allergiesDisplay}');
-      }
+      // Always said: NKDA and not recorded are both things a reader needs.
+      sb.writeln('Allergies: ${widget.patient.allergiesDisplay}');
     } else {
       sb.writeln('Chief Complaint: N/A');
     }

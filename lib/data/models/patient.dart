@@ -1,4 +1,5 @@
 import '../../app/utils/app_datetime_utils.dart';
+import '../services/allergy_check_service.dart';
 
 enum Gender {
   male,
@@ -107,7 +108,9 @@ class Patient {
   String get allergiesDisplay =>
       (allergies != null && allergies!.trim().isNotEmpty) ? allergies!.trim() : 'Unknown';
 
-  bool get hasKnownAllergies => allergies != null && allergies!.trim().isNotEmpty;
+  /// The record names at least one allergy. "NKDA" is a record, but not an
+  /// allergy: shown red, it reads as the opposite of what it says.
+  bool get hasKnownAllergies => AllergyCheck.entries(allergies).isNotEmpty;
 
   int get age {
     final now = DateTime.now();

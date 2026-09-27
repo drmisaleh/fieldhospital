@@ -614,6 +614,35 @@ class MedicationActionOrder extends ClinicalAction {
   final MedicationOrder? _underlyingOrder;
   MedicationOrder? get underlyingOrder => _underlyingOrder;
 
+  /// The change create_clinical_plan makes for [orderType]: start, adjust,
+  /// hold, resume or stop. Null for a label it has no change for.
+  ///
+  /// A new drug staged from the prescribing form is labelled 'add', as the
+  /// action trail shows it; saving it is a start. The dose, frequency and
+  /// route labels are all an adjust.
+  static String? planKindOf(String orderType) {
+    switch (orderType.trim().toLowerCase()) {
+      case 'add':
+      case 'start':
+      case 'new':
+        return 'start';
+      case 'adjust':
+      case 'increasedose':
+      case 'reducedose':
+      case 'changefrequency':
+      case 'changeroute':
+        return 'adjust';
+      case 'hold':
+      case 'resume':
+      case 'stop':
+        return orderType.trim().toLowerCase();
+      default:
+        return null;
+    }
+  }
+
+  String? get planKind => planKindOf(orderType);
+
   MedicationActionOrder({
     required super.id,
     required super.patientId,
