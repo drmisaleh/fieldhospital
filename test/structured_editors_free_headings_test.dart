@@ -113,11 +113,15 @@ void main() {
         'when the clinician renamed the heading, it is appended, not guessed',
         (tester) async {
           final c = await pump(tester);
-          final renamed = text(
-            tester,
-          ).replaceFirst('## Review of Systems\n', '## ROS\nMy own ROS.\n');
+          // A title the catalog cannot read as Review of Systems. "ROS" was
+          // used here until d32090b taught the headings their acronyms:
+          // since then "## ROS" is the same section, not a renamed one.
+          final renamed = text(tester).replaceFirst(
+            '## Review of Systems\n',
+            '## Systems Enquiry\nMy own ROS.\n',
+          );
           await type(tester, renamed);
-          expect(c.sections['ros']?.narrative, 'My own ROS.');
+          expect(c.sections['systems-enquiry']?.narrative, 'My own ROS.');
 
           generateRos(c);
           await tester.pump();
@@ -125,7 +129,7 @@ void main() {
           final doc = text(tester);
           expect(
             doc,
-            contains('## ROS\nMy own ROS.'),
+            contains('## Systems Enquiry\nMy own ROS.'),
             reason: 'their section is untouched',
           );
           expect(
