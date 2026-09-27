@@ -1,5 +1,6 @@
 import '../../app/utils/app_datetime_utils.dart';
 import '../services/allergy_check_service.dart';
+import 'patient_allergy.dart';
 
 enum Gender {
   male,
@@ -47,7 +48,19 @@ class Patient {
   final DateTime createdAt;
   final DateTime updatedAt;
   final String? bloodGroup;
+
+  /// The summary of the allergy record, kept by the database
+  /// (patient_allergies). Written by a client, it is imported as unverified
+  /// rows; the rows are the record.
   final String? allergies;
+
+  /// What an empty allergy list means, and whether any allergy is high
+  /// risk. The database keeps these; nothing the app sends changes them.
+  final PatientAllergyStatus allergyStatus;
+  final bool allergyHighRisk;
+  final DateTime? allergyReviewedAt;
+  final String? allergyReviewedById;
+  final String? allergyReviewedByName;
 
   /// A registered newborn's mother.
   final String? motherPatientId;
@@ -84,6 +97,11 @@ class Patient {
     required this.updatedAt,
     this.bloodGroup,
     this.allergies,
+    this.allergyStatus = PatientAllergyStatus.unknown,
+    this.allergyHighRisk = false,
+    this.allergyReviewedAt,
+    this.allergyReviewedById,
+    this.allergyReviewedByName,
     this.motherPatientId,
     this.isUnidentified = false,
     this.dobIsEstimated = false,
@@ -192,6 +210,11 @@ class Patient {
     DateTime? updatedAt,
     String? bloodGroup,
     String? allergies,
+    PatientAllergyStatus? allergyStatus,
+    bool? allergyHighRisk,
+    DateTime? allergyReviewedAt,
+    String? allergyReviewedById,
+    String? allergyReviewedByName,
     String? motherPatientId,
     bool? isUnidentified,
     bool? dobIsEstimated,
@@ -218,6 +241,11 @@ class Patient {
       updatedAt: updatedAt ?? this.updatedAt,
       bloodGroup: bloodGroup ?? this.bloodGroup,
       allergies: allergies ?? this.allergies,
+      allergyStatus: allergyStatus ?? this.allergyStatus,
+      allergyHighRisk: allergyHighRisk ?? this.allergyHighRisk,
+      allergyReviewedAt: allergyReviewedAt ?? this.allergyReviewedAt,
+      allergyReviewedById: allergyReviewedById ?? this.allergyReviewedById,
+      allergyReviewedByName: allergyReviewedByName ?? this.allergyReviewedByName,
       motherPatientId: motherPatientId ?? this.motherPatientId,
       isUnidentified: isUnidentified ?? this.isUnidentified,
       dobIsEstimated: dobIsEstimated ?? this.dobIsEstimated,
@@ -247,6 +275,11 @@ class Patient {
       'updatedAt': AppDateTimeUtils.toUtcIsoRequired(updatedAt),
       'bloodGroup': bloodGroup,
       'allergies': allergies,
+      'allergyStatus': allergyStatus.name,
+      'allergyHighRisk': allergyHighRisk,
+      'allergyReviewedAt': AppDateTimeUtils.toUtcIso(allergyReviewedAt),
+      'allergyReviewedById': allergyReviewedById,
+      'allergyReviewedByName': allergyReviewedByName,
       'motherPatientId': motherPatientId,
       'is_unidentified': isUnidentified,
       'dob_is_estimated': dobIsEstimated,
@@ -284,6 +317,11 @@ class Patient {
           map['updatedAt'] ?? map['updated_at']),
       bloodGroup: map['bloodGroup'] ?? map['blood_group'],
       allergies: map['allergies'],
+      allergyStatus: PatientAllergyStatus.fromString(map['allergyStatus'] ?? map['allergy_status']),
+      allergyHighRisk: (map['allergyHighRisk'] ?? map['allergy_high_risk']) == true,
+      allergyReviewedAt: AppDateTimeUtils.parseToLocal(map['allergyReviewedAt'] ?? map['allergy_reviewed_at']),
+      allergyReviewedById: map['allergyReviewedById'] ?? map['allergy_reviewed_by_id'],
+      allergyReviewedByName: map['allergyReviewedByName'] ?? map['allergy_reviewed_by_name'],
       motherPatientId: map['motherPatientId'] ?? map['mother_patient_id'],
       isUnidentified:
           map['is_unidentified'] ?? map['isUnidentified'] ?? false,

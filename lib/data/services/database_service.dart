@@ -39,6 +39,8 @@ import 'follow_up_reconciliation.dart';
 import 'medication_scheduler_service.dart';
 import '../models/drug_product.dart';
 import '../models/allergen_catalog.dart';
+import '../models/patient_allergy.dart';
+import 'legacy_allergy_parser.dart';
 import '../models/pharmacy_stock.dart';
 import '../models/stock_requisition.dart';
 import '../../app/utils/app_datetime_utils.dart';
@@ -369,6 +371,29 @@ abstract class DatabaseService {
   /// taken or the parent would make a loop.
   Future<void> addAllergen(Allergen allergen);
   Future<void> updateAllergen(Allergen allergen);
+
+  /// A patient's allergy record (docs/allergy-design.md, phase 2): every
+  /// row, whatever its state. The patient's allergy status and the
+  /// patients.allergies summary follow the rows, server side.
+  Stream<List<PatientAllergy>> getPatientAllergiesStream(String patientId);
+  Future<List<PatientAllergy>> getPatientAllergiesOnce(String patientId);
+
+  /// Records an allergy; returns its id. Throws [StateError] when the same
+  /// allergy is already active on the record, or the database refuses it
+  /// (a confirmation without verify_allergy, a missing reason).
+  Future<String> addPatientAllergy(PatientAllergy allergy);
+
+  /// Saves a change to an allergy: its details, its verification, or
+  /// taking it off the record (with [PatientAllergy.statusReason]). An
+  /// allergy entered in error cannot be changed; throws [StateError].
+  Future<void> updatePatientAllergy(PatientAllergy allergy);
+
+  /// Says there are no known drug allergies, or that it is not known.
+  /// NKDA is refused ([StateError]) while a drug allergy is on the record.
+  Future<void> setPatientAllergyStatus(String patientId, PatientAllergyStatus status);
+
+  /// Records that the list was checked with the patient, now, by the user.
+  Future<void> reviewPatientAllergies(String patientId);
 
   /// The pharmacy portal's queue (docs/pharmacy-portal-design.md §4), newest
   /// first: every active or on-hold medication order in the hospital, and
@@ -1199,6 +1224,7 @@ class MockDatabaseService implements DatabaseService {
       <AllergenCrossReactivity>[...kCrossReactivitySeed].obs;
   // (drug product id, allergen code), one per tag.
   final RxList<(String, String)> _drugProductAllergens = <(String, String)>[].obs;
+  final RxList<PatientAllergy> _patientAllergies = <PatientAllergy>[].obs;
   final RxList<DispenseEvent> _dispenseEvents = <DispenseEvent>[].obs;
   final RxList<StockItem> _stockItems = <StockItem>[].obs;
   final RxList<StockMovement> _stockMovements = <StockMovement>[].obs;
@@ -2151,11 +2177,19 @@ class MockDatabaseService implements DatabaseService {
         Get.isRegistered<AuthService>() ? Get.find<AuthService>() : null;
     final effectiveCreatedBy =
         patient.createdBy ?? authService?.currentUser?.uid ?? 'mock_user_id';
-    final patientWithId = patient.copyWith(
-      id: newId,
-      createdBy: effectiveCreatedBy,
-    );
+    // A new patient's allergy status is the database's, whatever was sent;
+    // allergy text becomes unverified rows (patients_allergy_text_compat).
+    final patientWithId = Patient.fromMap({
+      ...patient.copyWith(id: newId, createdBy: effectiveCreatedBy).toMap(),
+      'allergyStatus': PatientAllergyStatus.unknown.name,
+      'allergyHighRisk': false,
+      'allergyReviewedAt': null,
+      'allergyReviewedById': null,
+      'allergyReviewedByName': null,
+    }, docId: newId);
     _patients.insert(0, patientWithId);
+    _importAllergyText(newId, patient.allergies);
+    _refreshAllergySummary(newId);
     _patients.refresh();
     return newId;
   }
@@ -2165,7 +2199,21 @@ class MockDatabaseService implements DatabaseService {
     await Future.delayed(const Duration(milliseconds: 200));
     final idx = _patients.indexWhere((p) => p.id == patient.id);
     if (idx != -1) {
-      _patients[idx] = patient.copyWith(updatedAt: DateTime.now());
+      final before = _patients[idx];
+      // The allergy status fields are the database's to keep
+      // (patients_allergy_fields_guard).
+      _patients[idx] = Patient.fromMap({
+        ...patient.copyWith(updatedAt: DateTime.now()).toMap(),
+        'allergyStatus': before.allergyStatus.name,
+        'allergyHighRisk': before.allergyHighRisk,
+        'allergyReviewedAt': before.allergyReviewedAt?.toUtc().toIso8601String(),
+        'allergyReviewedById': before.allergyReviewedById,
+        'allergyReviewedByName': before.allergyReviewedByName,
+      }, docId: patient.id);
+      if (patient.allergies != before.allergies) {
+        _importAllergyText(patient.id, patient.allergies);
+        _refreshAllergySummary(patient.id);
+      }
       _patients.refresh();
     }
   }
@@ -3310,6 +3358,260 @@ class MockDatabaseService implements DatabaseService {
     if (idx == -1) throw StateError('${allergen.code} is not in the catalog.');
     _checkAllergenParent(allergen);
     _allergens[idx] = allergen.copyWith(history: const []);
+  }
+
+  // --- Patient allergies, as 20260928100000's triggers keep them ---------
+
+  AllergyCatalog get _mockAllergyCatalog => AllergyCatalog(
+        allergens: _allergens,
+        crossRules: _allergenCrossRules,
+        productAllergens: _drugProductAllergens.fold<Map<String, List<String>>>({}, (byProduct, row) {
+          (byProduct[row.$1] ??= []).add(row.$2);
+          return byProduct;
+        }),
+      );
+
+  String? get _mockUserName =>
+      Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser?.name : null;
+
+  String? get _mockUserId =>
+      Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser?.uid : null;
+
+  /// refresh_patient_allergy_summary: the status, the high-risk flag and the
+  /// summary text follow the rows.
+  void _refreshAllergySummary(String patientId) {
+    final idx = _patients.indexWhere((p) => p.id == patientId);
+    if (idx == -1) return;
+    final p = _patients[idx];
+    final profile = PatientAllergyProfile(
+      status: p.allergyStatus,
+      entries: _patientAllergies.where((a) => a.patientId == patientId).toList(),
+    );
+    final text = profile.summaryText;
+    final status = profile.effectiveStatus;
+    final high = profile.active.any((a) => a.isSevereHistory);
+    if (p.allergies == text && p.allergyStatus == status && p.allergyHighRisk == high) return;
+    _patients[idx] = Patient.fromMap({
+      ...p.toMap(),
+      'allergies': text,
+      'allergyStatus': status.name,
+      'allergyHighRisk': high,
+    }, docId: p.id);
+  }
+
+  /// import_legacy_allergies: free text a client wrote becomes unverified
+  /// rows, skipping whatever is already on the record in any state.
+  void _importAllergyText(String patientId, String? text) {
+    if (text == null || text.trim().isEmpty) return;
+    final parsed = LegacyAllergyParser.parse(text, patientId: patientId, catalog: _mockAllergyCatalog);
+    for (final row in parsed.rows) {
+      final existing = _patientAllergies.where((a) => a.patientId == patientId);
+      if (LegacyAllergyParser.alreadyRecorded(row, existing)) continue;
+      _patientAllergies.add(row.copyWith(
+        id: 'pa_${DateTime.now().microsecondsSinceEpoch}_${_patientAllergies.length}',
+        history: [
+          {'at': DateTime.now().toIso8601String(), 'byName': row.recordedByName, 'action': 'recorded'},
+        ],
+      ));
+    }
+    final idx = _patients.indexWhere((p) => p.id == patientId);
+    final hasDrug = _patientAllergies.any((a) => a.patientId == patientId && a.countsForChecking && a.isDrugOrUnknownKind);
+    if (parsed.negative && !hasDrug && idx != -1 && _patients[idx].allergyStatus == PatientAllergyStatus.unknown) {
+      _patients[idx] = _patients[idx].copyWith(allergyStatus: PatientAllergyStatus.nkda);
+    }
+  }
+
+  /// patient_allergies_guard: what a save may and may not do.
+  PatientAllergy _guardAllergy(PatientAllergy a, {PatientAllergy? old}) {
+    if (old != null && old.verificationStatus == AllergyVerificationStatus.enteredInError) {
+      throw StateError('An allergy entered in error cannot be changed.');
+    }
+    if (old != null && old.patientId != a.patientId) {
+      throw StateError('An allergy cannot be moved to another patient.');
+    }
+    if (old == null && a.verificationStatus == AllergyVerificationStatus.enteredInError) {
+      throw StateError('A new allergy cannot be entered in error.');
+    }
+    final turningOff = a.verificationStatus == AllergyVerificationStatus.refuted ||
+        a.verificationStatus == AllergyVerificationStatus.enteredInError ||
+        a.clinicalStatus != AllergyClinicalStatus.active;
+    final changedState = old == null ||
+        old.verificationStatus != a.verificationStatus ||
+        old.clinicalStatus != a.clinicalStatus;
+    if (turningOff && changedState && (a.statusReason ?? '').trim().isEmpty) {
+      throw StateError('Say why this allergy is ${a.verificationStatus == AllergyVerificationStatus.refuted ? 'refuted' : a.verificationStatus == AllergyVerificationStatus.enteredInError ? 'entered in error' : a.clinicalStatus.name}.');
+    }
+    var row = a;
+    final code = a.allergenCode;
+    if (code != null && (old == null || old.allergenCode != code)) {
+      final allergen = _mockAllergyCatalog.byCode(code);
+      if (allergen == null) throw ArgumentError('Unknown allergen $code.');
+      row = row.copyWith(substance: allergen.name, category: LegacyAllergyParser.categoryOf(allergen.kind));
+    }
+    if (row.countsForChecking &&
+        _patientAllergies.any((e) =>
+            e.id != row.id &&
+            e.patientId == row.patientId &&
+            e.countsForChecking &&
+            (row.allergenCode != null
+                ? e.allergenCode == row.allergenCode
+                : e.allergenCode == null && e.substance.trim().toLowerCase() == row.substance.trim().toLowerCase()))) {
+      throw StateError('${row.substance} is already on the record.');
+    }
+    final verifying = (old == null || old.verificationStatus != row.verificationStatus) &&
+        (row.verificationStatus == AllergyVerificationStatus.confirmed ||
+            row.verificationStatus == AllergyVerificationStatus.refuted);
+    if (verifying) {
+      row = row.copyWith(verifiedAt: DateTime.now(), verifiedByName: _mockUserName);
+    }
+    return row;
+  }
+
+  @override
+  Stream<List<PatientAllergy>> getPatientAllergiesStream(String patientId) => _createMockStream(
+        _patientAllergies,
+        (list) => list.where((a) => a.patientId == patientId).toList()
+          ..sort((a, b) => a.recordedAt.compareTo(b.recordedAt)),
+      );
+
+  @override
+  Future<List<PatientAllergy>> getPatientAllergiesOnce(String patientId) async =>
+      _patientAllergies.where((a) => a.patientId == patientId).toList();
+
+  @override
+  Future<String> addPatientAllergy(PatientAllergy allergy) async {
+    await Future.delayed(const Duration(milliseconds: 50));
+    final id = 'pa_${DateTime.now().microsecondsSinceEpoch}';
+    final row = _guardAllergy(allergy.copyWith(id: id)).copyWith(
+      history: [
+        {'at': DateTime.now().toIso8601String(), 'byId': _mockUserId, 'byName': _mockUserName, 'action': 'recorded'},
+      ],
+    );
+    _patientAllergies.add(PatientAllergy.fromMap({
+      ...row.toMap(),
+      'recordedById': allergy.recordedById ?? _mockUserId,
+      'recordedByName': allergy.recordedByName ?? _mockUserName,
+    }, docId: id));
+    _refreshAllergySummary(allergy.patientId);
+    return id;
+  }
+
+  @override
+  Future<void> updatePatientAllergy(PatientAllergy allergy) async {
+    await Future.delayed(const Duration(milliseconds: 50));
+    final idx = _patientAllergies.indexWhere((a) => a.id == allergy.id);
+    if (idx == -1) throw StateError('No allergy ${allergy.id}.');
+    final old = _patientAllergies[idx];
+    final row = _guardAllergy(allergy, old: old);
+    final changes = <String, dynamic>{};
+    final before = old.toMap(), after = row.toMap();
+    for (final k in after.keys) {
+      if (const {'history', 'updatedAt', 'verifiedAt', 'verifiedByName'}.contains(k)) continue;
+      if ('${before[k]}' != '${after[k]}') changes[k] = {'from': before[k], 'to': after[k]};
+    }
+    _patientAllergies[idx] = PatientAllergy.fromMap({
+      ...after,
+      // What was recorded, and by whom, is not the editor's to rewrite.
+      'recordedAt': before['recordedAt'],
+      'recordedById': before['recordedById'],
+      'recordedByName': before['recordedByName'],
+      'legacyText': before['legacyText'],
+      'updatedAt': DateTime.now().toIso8601String(),
+      'history': [
+        ...old.history,
+        if (changes.isNotEmpty)
+          {
+            'at': DateTime.now().toIso8601String(),
+            'byId': _mockUserId,
+            'byName': _mockUserName,
+            'action': 'updated',
+            'reason': row.statusReason,
+            'changes': changes,
+          },
+      ],
+    }, docId: old.id);
+    _refreshAllergySummary(allergy.patientId);
+  }
+
+  @override
+  Future<void> setPatientAllergyStatus(String patientId, PatientAllergyStatus status) async {
+    await Future.delayed(const Duration(milliseconds: 50));
+    if (status == PatientAllergyStatus.hasAllergies) {
+      throw ArgumentError('The status is unknown or nkda; record an allergy to say there is one.');
+    }
+    if (status == PatientAllergyStatus.nkda &&
+        _patientAllergies.any((a) => a.patientId == patientId && a.countsForChecking && a.isDrugOrUnknownKind)) {
+      throw StateError(
+          'This patient has a drug allergy on the record. Refute or inactivate it before recording NKDA.');
+    }
+    final idx = _patients.indexWhere((p) => p.id == patientId);
+    if (idx == -1) throw StateError('No patient $patientId.');
+    _patients[idx] = _patients[idx].copyWith(
+      allergyStatus: status,
+      allergyReviewedAt: DateTime.now(),
+      allergyReviewedById: _mockUserId,
+      allergyReviewedByName: _mockUserName,
+    );
+    _refreshAllergySummary(patientId);
+  }
+
+  @override
+  Future<void> reviewPatientAllergies(String patientId) async {
+    await Future.delayed(const Duration(milliseconds: 50));
+    final idx = _patients.indexWhere((p) => p.id == patientId);
+    if (idx == -1) throw StateError('No patient $patientId.');
+    _patients[idx] = _patients[idx].copyWith(
+      allergyReviewedAt: DateTime.now(),
+      allergyReviewedById: _mockUserId,
+      allergyReviewedByName: _mockUserName,
+    );
+  }
+
+  /// The merge's step 8c for allergies, with the guard's fold: an allergy
+  /// the target already has goes inactive, its reactions and the worse
+  /// criticality carried onto the target's row.
+  void _moveAllergiesOnMerge(String sourceId, String targetId) {
+    int critRank(AllergyCriticality c) => switch (c) {
+          AllergyCriticality.high => 3,
+          AllergyCriticality.unableToAssess => 2,
+          AllergyCriticality.low => 1,
+        };
+    for (var i = 0; i < _patientAllergies.length; i++) {
+      final r = _patientAllergies[i];
+      if (r.patientId != sourceId) continue;
+      var moved = r.copyWith(patientId: targetId);
+      if (r.countsForChecking) {
+        final t = _patientAllergies.indexWhere((e) =>
+            e.patientId == targetId &&
+            e.countsForChecking &&
+            (r.allergenCode != null
+                ? e.allergenCode == r.allergenCode
+                : e.allergenCode == null && e.substance.trim().toLowerCase() == r.substance.trim().toLowerCase()));
+        if (t != -1) {
+          final target = _patientAllergies[t];
+          final severities = [target.severity, r.severity];
+          _patientAllergies[t] = target.copyWith(
+            criticality: critRank(r.criticality) > critRank(target.criticality) ? r.criticality : null,
+            severity: severities.contains(AllergySeverity.severe)
+                ? AllergySeverity.severe
+                : severities.contains(AllergySeverity.moderate)
+                    ? AllergySeverity.moderate
+                    : (target.severity ?? r.severity),
+            reactions: {...target.reactions, ...r.reactions}.toList()..sort((a, b) => a.name.compareTo(b.name)),
+            verificationStatus: r.verificationStatus == AllergyVerificationStatus.confirmed
+                ? AllergyVerificationStatus.confirmed
+                : null,
+          );
+          moved = moved.copyWith(
+            clinicalStatus: AllergyClinicalStatus.inactive,
+            statusReason: 'Folded into the same allergy on the record it was merged into',
+          );
+        }
+      }
+      _patientAllergies[i] = moved;
+    }
+    _refreshAllergySummary(sourceId);
+    _refreshAllergySummary(targetId);
   }
 
   @override
@@ -8594,8 +8896,12 @@ class MockDatabaseService implements DatabaseService {
       );
     }
 
+    // 4b. Allergies move with everything else; one the target already has
+    // is folded into the target's row.
+    _moveAllergiesOnMerge(sourcePatientId, targetPatientId);
+
     // 5. Soft deactivate source patient
-    _patients[sIdx] = source.copyWith(
+    _patients[sIdx] = _patients[sIdx].copyWith(
       isMerged: true,
       mergedIntoId: targetPatientId,
       isUnidentified: false,

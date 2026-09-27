@@ -56,6 +56,13 @@ class AppPermissions {
   static const amendClinicalNote = 'amend_clinical_note';
   static const readSensitiveNote = 'read_sensitive_note';
 
+  /// Record an allergy or intolerance, say a patient has none (NKDA), and
+  /// mark the list reviewed.
+  static const recordAllergy = 'record_allergy';
+
+  /// Confirm or refute an allergy, or strike one out as entered in error.
+  static const verifyAllergy = 'verify_allergy';
+
   // --- Medication & Pharmacy ---
   static const prescribeMedication = 'prescribe_medication';
   static const modifyMedicationOrder = 'modify_medication_order';
@@ -244,6 +251,19 @@ class AppPermissions {
       label: 'Read Confidential Note Types',
       category: 'Clinical Decisions',
       description: 'Open notes whose type is marked confidential. Granted to no role by default, and not inherited by administrators',
+    ),
+
+    AppPermissionItem(
+      code: recordAllergy,
+      label: 'Record Allergies',
+      category: 'Clinical Decisions',
+      description: 'Record allergies and intolerances, record NKDA, and mark the allergy list reviewed',
+    ),
+    AppPermissionItem(
+      code: verifyAllergy,
+      label: 'Verify Allergies',
+      category: 'Clinical Decisions',
+      description: 'Confirm or refute a recorded allergy, or strike one out as entered in error',
     ),
 
     // Medication & Pharmacy

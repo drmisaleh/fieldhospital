@@ -1,6 +1,7 @@
 import '../models/patient.dart';
 import '../models/drug_product.dart';
 import '../models/allergen_catalog.dart';
+import '../models/patient_allergy.dart';
 import '../models/clinical_service.dart';
 import '../models/ward.dart';
 import '../models/anthropometric_measurement.dart';
@@ -324,6 +325,9 @@ class PatientRepository {
 
   Future<void> setDrugProductAllergens(String drugProductId, List<String> codes) =>
       _db.setDrugProductAllergens(drugProductId, codes);
+
+  Stream<List<PatientAllergy>> getPatientAllergiesStream(String patientId) =>
+      _db.getPatientAllergiesStream(patientId);
 
   Stream<List<LabTest>> getLabCatalogStream({bool activeOnly = false}) =>
       _db.getLabCatalogStream(activeOnly: activeOnly);

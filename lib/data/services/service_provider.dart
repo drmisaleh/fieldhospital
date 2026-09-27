@@ -40,6 +40,7 @@ import '../models/roster_board.dart';
 import '../models/fluid_calculators.dart';
 import '../models/drug_product.dart';
 import '../models/allergen_catalog.dart';
+import '../models/patient_allergy.dart';
 import '../models/pharmacy_stock.dart';
 import '../models/stock_requisition.dart';
 import '../models/clinical_module.dart';
@@ -672,6 +673,27 @@ class DelegatingDatabaseService implements DatabaseService {
 
   @override
   Future<void> updateAllergen(Allergen allergen) => _sp.db.updateAllergen(allergen);
+
+  @override
+  Stream<List<PatientAllergy>> getPatientAllergiesStream(String patientId) =>
+      _sp.db.getPatientAllergiesStream(patientId);
+
+  @override
+  Future<List<PatientAllergy>> getPatientAllergiesOnce(String patientId) =>
+      _sp.db.getPatientAllergiesOnce(patientId);
+
+  @override
+  Future<String> addPatientAllergy(PatientAllergy allergy) => _sp.db.addPatientAllergy(allergy);
+
+  @override
+  Future<void> updatePatientAllergy(PatientAllergy allergy) => _sp.db.updatePatientAllergy(allergy);
+
+  @override
+  Future<void> setPatientAllergyStatus(String patientId, PatientAllergyStatus status) =>
+      _sp.db.setPatientAllergyStatus(patientId, status);
+
+  @override
+  Future<void> reviewPatientAllergies(String patientId) => _sp.db.reviewPatientAllergies(patientId);
 
   @override
   Stream<List<MedicationOrder>> getActiveMedicationOrdersStream() =>

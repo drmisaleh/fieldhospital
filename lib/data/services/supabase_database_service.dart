@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import '../models/drug_product.dart';
 import '../models/allergen_catalog.dart';
+import '../models/patient_allergy.dart';
 import '../models/surface_layout.dart';
 import '../models/pharmacy_stock.dart';
 import '../models/stock_requisition.dart';
@@ -514,7 +515,7 @@ class SupabaseDatabaseService implements DatabaseService {
     final patientToInsert = patient.createdBy != effectiveCreatedBy
         ? patient.copyWith(createdBy: effectiveCreatedBy)
         : patient;
-    final row = _toRow(patientToInsert.toMap(), drop: {'id'});
+    final row = _toRow(patientToInsert.toMap(), drop: _patientServerKeys);
     final inserted = await _db
         .from('patients')
         .insert(row)
@@ -525,8 +526,98 @@ class SupabaseDatabaseService implements DatabaseService {
 
   @override
   Future<void> updatePatient(Patient patient) async {
-    final row = _toRow(patient.toMap(), drop: {'id'});
+    final row = _toRow(patient.toMap(), drop: _patientServerKeys);
     await _db.from('patients').update(row).eq('id', patient.id);
+  }
+
+  // What a patient row never takes from the app: its id, and the allergy
+  // status the database derives from patient_allergies (20260928100000).
+  static const Set<String> _patientServerKeys = {
+    'id',
+    'allergyStatus',
+    'allergyHighRisk',
+    'allergyReviewedAt',
+    'allergyReviewedById',
+    'allergyReviewedByName',
+  };
+
+  // What an allergy row never takes from the app: the guard stamps who
+  // recorded and verified it, and keeps its history.
+  static const Set<String> _patientAllergyServerKeys = {
+    'id',
+    'recordedAt',
+    'recordedById',
+    'verifiedAt',
+    'verifiedByName',
+    'updatedAt',
+    'history',
+    'legacyText',
+  };
+
+  StateError _allergyError(PostgrestException e, PatientAllergy allergy) => StateError(
+        e.code == '23505' ? '${allergy.substance} is already on the record.' : e.message,
+      );
+
+  @override
+  Stream<List<PatientAllergy>> getPatientAllergiesStream(String patientId) {
+    return _db
+        .from('patient_allergies')
+        .stream(primaryKey: ['id'])
+        .eq('patient_id', patientId)
+        .map((rows) => [
+              for (final r in rows) PatientAllergy.fromMap(_toModelMap(r), docId: r['id'] as String),
+            ]..sort((a, b) => a.recordedAt.compareTo(b.recordedAt)));
+  }
+
+  @override
+  Future<List<PatientAllergy>> getPatientAllergiesOnce(String patientId) async {
+    final rows = await _db.from('patient_allergies').select().eq('patient_id', patientId);
+    return [
+      for (final r in rows) PatientAllergy.fromMap(_toModelMap(r), docId: r['id'] as String),
+    ];
+  }
+
+  @override
+  Future<String> addPatientAllergy(PatientAllergy allergy) async {
+    final row = _toRow(allergy.toMap(), drop: _patientAllergyServerKeys);
+    if (allergy.recordedByName == null) row.remove('recorded_by_name');
+    try {
+      final inserted = await _db.from('patient_allergies').insert(row).select('id').single();
+      return inserted['id'] as String;
+    } on PostgrestException catch (e) {
+      throw _allergyError(e, allergy);
+    }
+  }
+
+  @override
+  Future<void> updatePatientAllergy(PatientAllergy allergy) async {
+    final row = _toRow(allergy.toMap(), drop: {..._patientAllergyServerKeys, 'recordedByName'});
+    try {
+      await _db.from('patient_allergies').update(row).eq('id', allergy.id);
+    } on PostgrestException catch (e) {
+      throw _allergyError(e, allergy);
+    }
+  }
+
+  @override
+  Future<void> setPatientAllergyStatus(String patientId, PatientAllergyStatus status) async {
+    try {
+      await _db.rpc('set_patient_allergy_status', params: {
+        'p_patient_id': patientId,
+        'p_status': status.name,
+      });
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
+    }
+  }
+
+  @override
+  Future<void> reviewPatientAllergies(String patientId) async {
+    try {
+      await _db.rpc('review_patient_allergies', params: {'p_patient_id': patientId});
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
+    }
   }
 
   // ===========================================================================

@@ -8,6 +8,7 @@ import '../../../../data/models/clinical_entry.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/fluid_record.dart';
 import '../../../../data/models/patient.dart';
+import '../../../../data/models/patient_allergy.dart';
 import '../../../../data/repositories/patient_repository.dart';
 import '../../../../data/services/database_service.dart';
 import '../../../../data/services/service_provider.dart';
@@ -48,6 +49,25 @@ class PatientSessionController extends GetxController {
   final RxList<VitalEntry> selectedPatientVitals = <VitalEntry>[].obs;
   final RxList<ClinicalEntry> selectedPatientClinicalEntries =
       <ClinicalEntry>[].obs;
+
+  /// This patient's allergy record, every row whatever its state
+  /// (docs/allergy-design.md). [allergiesLoaded] is false until the first
+  /// answer: an empty list before then means "not asked yet", not "none".
+  final RxList<PatientAllergy> allergies = <PatientAllergy>[].obs;
+  final RxBool allergiesLoaded = false.obs;
+
+  /// The record as a whole: the status and review on the patient, and the
+  /// rows. What the banner, the prescribing check and @ALLERGIES@ read.
+  PatientAllergyProfile get allergyProfile {
+    final p = selectedPatient.value;
+    return PatientAllergyProfile(
+      status: p?.allergyStatus ?? PatientAllergyStatus.unknown,
+      highRisk: p?.allergyHighRisk ?? false,
+      reviewedAt: p?.allergyReviewedAt,
+      reviewedByName: p?.allergyReviewedByName,
+      entries: allergies.toList(),
+    );
+  }
 
   /// This chart's medications.
   ///
@@ -256,6 +276,10 @@ class PatientSessionController extends GetxController {
       _repo
           .getClinicalEntriesForPatient(id)
           .listen(selectedPatientClinicalEntries.assignAll),
+      _repo.getPatientAllergiesStream(id).listen((rows) {
+        allergies.assignAll(rows);
+        allergiesLoaded.value = true;
+      }),
     ]);
   }
 
