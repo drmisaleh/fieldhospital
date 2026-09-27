@@ -1,6 +1,7 @@
 import '../../../../app/utils/isolate_helper.dart';
 import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import '../../../../data/models/drug_product.dart';
+import '../../../../data/models/allergen_catalog.dart';
 import 'package:get/get.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/models/clinical_service.dart';
@@ -311,6 +312,23 @@ class PatientController extends GetxController {
   /// finds it here.
   final RxList<DrugProduct> drugProducts = <DrugProduct>[].obs;
 
+  /// The allergen catalog (docs/allergy-design.md), its cross-reactions,
+  /// and each formulary product's allergen tags.
+  final RxList<Allergen> allergens = <Allergen>[].obs;
+  final RxList<AllergenCrossReactivity> allergenCrossRules = <AllergenCrossReactivity>[].obs;
+  final RxMap<String, List<String>> drugProductAllergens = <String, List<String>>{}.obs;
+
+  AllergyCatalog? _allergyCatalog;
+
+  /// The catalog as loaded, rebuilt when any part of it changes; the seeded
+  /// one until the database has answered, so a check never runs against
+  /// nothing.
+  AllergyCatalog get allergyCatalog => _allergyCatalog ??= AllergyCatalog(
+        allergens: allergens.isEmpty ? kAllergenSeed : allergens,
+        crossRules: allergens.isEmpty ? kCrossReactivitySeed : allergenCrossRules.toList(),
+        productAllergens: Map.of(drugProductAllergens),
+      );
+
   /// The laboratory test & diagnostic catalog: all orderable tests/panels and analytes.
   final RxList<LabTest> labCatalog = <LabTest>[].obs;
 
@@ -396,6 +414,10 @@ class PatientController extends GetxController {
     fluidProducts.bindStream(_patientRepo.getFluidProductsStream());
     noteTypes.bindStream(_patientRepo.getClinicalNoteTypesStream());
     drugProducts.bindStream(_patientRepo.getDrugProductsStream());
+    allergens.bindStream(_patientRepo.getAllergensStream());
+    allergenCrossRules.bindStream(_patientRepo.getAllergenCrossReactivityStream());
+    drugProductAllergens.bindStream(_patientRepo.getDrugProductAllergensStream());
+    everAll([allergens, allergenCrossRules, drugProductAllergens], (_) => _allergyCatalog = null);
     labCatalog.bindStream(_patientRepo.getLabCatalogStream(activeOnly: false));
   }
 
@@ -1421,12 +1443,16 @@ class PatientController extends GetxController {
     }
   }
 
-  /// Adds [product] to the drug formulary. Returns whether it was saved.
-  Future<bool> addDrugProduct(DrugProduct product) async {
+  /// Adds [product] to the drug formulary, tagged with [allergenCodes].
+  /// Returns whether it was saved.
+  Future<bool> addDrugProduct(DrugProduct product, {List<String>? allergenCodes}) async {
     try {
-      await _patientRepo.addDrugProduct(product.copyWith(
+      final id = await _patientRepo.addDrugProduct(product.copyWith(
         history: [_fluidProductAudit('create', 'Added to the drug formulary')],
       ));
+      if (allergenCodes != null && allergenCodes.isNotEmpty) {
+        await _patientRepo.setDrugProductAllergens(id, allergenCodes);
+      }
       _showNotification('Product Added', '${product.label} is now offered when prescribing.');
       return true;
     } catch (e) {
@@ -1436,17 +1462,62 @@ class PatientController extends GetxController {
   }
 
   /// Saves an edit to a formulary product, recording what changed and why.
-  Future<bool> updateDrugProduct(DrugProduct product, {required String reason}) async {
+  /// [allergenCodes], when given, replaces its allergen tags.
+  Future<bool> updateDrugProduct(
+    DrugProduct product, {
+    required String reason,
+    List<String>? allergenCodes,
+  }) async {
     final before = drugProducts.firstWhereOrNull((p) => p.id == product.id);
     try {
-      await _patientRepo.updateDrugProduct(product.copyWith(history: [
-        ...product.history,
-        _fluidProductAudit('update', reason, before == null ? null : product.changesFrom(before)),
-      ]));
+      final changes = before == null ? null : product.changesFrom(before);
+      final had = [...?drugProductAllergens[product.id]]..sort();
+      final tagsChanged =
+          allergenCodes != null && had.join(',') != ([...allergenCodes]..sort()).join(',');
+      // A change to the tags alone goes on the trail through
+      // set_drug_product_allergens, not as an empty product edit.
+      if (!tagsChanged || changes == null || changes.isNotEmpty) {
+        await _patientRepo.updateDrugProduct(product.copyWith(history: [
+          ...product.history,
+          _fluidProductAudit('update', reason, changes),
+        ]));
+      }
+      if (tagsChanged) {
+        await _patientRepo.setDrugProductAllergens(product.id, allergenCodes);
+      }
       _showNotification('Product Updated', '${product.label} updated.');
       return true;
     } catch (e) {
       _showNotification('Error', 'Failed to update ${product.label}: ${e is StateError ? e.message : e}');
+      return false;
+    }
+  }
+
+  /// Adds an entry to the allergen catalog. Returns whether it was saved.
+  Future<bool> addAllergen(Allergen allergen) async {
+    try {
+      await _patientRepo.db.addAllergen(allergen.copyWith(
+        history: [_fluidProductAudit('create', 'Added to the allergen catalog').toMap()],
+      ));
+      _showNotification('Allergen Added', '${allergen.name} can now be recorded and matched.');
+      return true;
+    } catch (e) {
+      _showNotification('Error', 'Failed to add ${allergen.name}: ${e is StateError ? e.message : e}');
+      return false;
+    }
+  }
+
+  /// Saves an edit to a catalog entry - its name, synonyms, class, or
+  /// whether it is offered - with the reason.
+  Future<bool> updateAllergen(Allergen allergen, {required String reason}) async {
+    try {
+      await _patientRepo.db.updateAllergen(allergen.copyWith(
+        history: [_fluidProductAudit('update', reason).toMap()],
+      ));
+      _showNotification('Allergen Updated', '${allergen.name} updated.');
+      return true;
+    } catch (e) {
+      _showNotification('Error', 'Failed to update ${allergen.name}: ${e is StateError ? e.message : e}');
       return false;
     }
   }

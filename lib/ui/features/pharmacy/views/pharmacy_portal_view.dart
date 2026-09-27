@@ -23,6 +23,7 @@ import 'pharmacy_requisitions_view.dart';
 import 'pharmacy_stock_view.dart';
 import '../../dashboard/widgets/drug_formulary_panel.dart';
 import '../../dashboard/widgets/fluid_formulary_panel.dart';
+import '../../dashboard/widgets/allergen_catalog_panel.dart';
 import '../../../../data/models/prescription.dart';
 import 'pharmacy_prescriptions_view.dart';
 
@@ -532,7 +533,7 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> with TickerProvid
                   Padding(
                     padding: const EdgeInsets.only(top: 8, bottom: 24),
                     child: DefaultTabController(
-                      length: 2,
+                      length: 3,
                       child: Column(
                         children: [
                           Container(
@@ -551,7 +552,7 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> with TickerProvid
                                 color: isDark ? const Color(0xFF1E293B) : Colors.white,
                                 borderRadius: BorderRadius.circular(8),
                               ),
-                              tabs: const [Tab(text: 'Drugs'), Tab(text: 'Fluids')],
+                              tabs: const [Tab(text: 'Drugs'), Tab(text: 'Fluids'), Tab(text: 'Allergens')],
                             ),
                           ),
                           const SizedBox(height: 12),
@@ -560,6 +561,7 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> with TickerProvid
                               children: [
                                 SingleChildScrollView(child: const DrugFormularyPanel()),
                                 SingleChildScrollView(child: const FluidFormularyPanel()),
+                                SingleChildScrollView(child: const AllergenCatalogPanel()),
                               ],
                             ),
                           ),

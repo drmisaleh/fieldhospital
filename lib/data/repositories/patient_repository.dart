@@ -1,5 +1,6 @@
 import '../models/patient.dart';
 import '../models/drug_product.dart';
+import '../models/allergen_catalog.dart';
 import '../models/clinical_service.dart';
 import '../models/ward.dart';
 import '../models/anthropometric_measurement.dart';
@@ -312,6 +313,17 @@ class PatientRepository {
   Future<String> addDrugProduct(DrugProduct product) => _db.addDrugProduct(product);
 
   Future<void> updateDrugProduct(DrugProduct product) => _db.updateDrugProduct(product);
+
+  Stream<List<Allergen>> getAllergensStream() => _db.getAllergensStream();
+
+  Stream<List<AllergenCrossReactivity>> getAllergenCrossReactivityStream() =>
+      _db.getAllergenCrossReactivityStream();
+
+  Stream<Map<String, List<String>>> getDrugProductAllergensStream() =>
+      _db.getDrugProductAllergensStream();
+
+  Future<void> setDrugProductAllergens(String drugProductId, List<String> codes) =>
+      _db.setDrugProductAllergens(drugProductId, codes);
 
   Stream<List<LabTest>> getLabCatalogStream({bool activeOnly = false}) =>
       _db.getLabCatalogStream(activeOnly: activeOnly);

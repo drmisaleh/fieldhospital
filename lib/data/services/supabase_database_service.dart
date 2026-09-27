@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import '../models/drug_product.dart';
+import '../models/allergen_catalog.dart';
 import '../models/surface_layout.dart';
 import '../models/pharmacy_stock.dart';
 import '../models/stock_requisition.dart';
@@ -1585,6 +1586,75 @@ class SupabaseDatabaseService implements DatabaseService {
       await _db.from('drug_products').update(row).eq('id', product.id);
     } on PostgrestException catch (e) {
       throw _drugProductError(e, product);
+    }
+  }
+
+  @override
+  Stream<List<Allergen>> getAllergensStream() {
+    return _db.from('allergens').stream(primaryKey: ['code']).map(
+          (rows) => [
+            for (final r in rows) Allergen.fromMap(_toModelMap(r)),
+          ]..sort((a, b) => a.sortOrder.compareTo(b.sortOrder)),
+        );
+  }
+
+  @override
+  Stream<List<AllergenCrossReactivity>> getAllergenCrossReactivityStream() {
+    return _db
+        .from('allergen_cross_reactivity')
+        .stream(primaryKey: ['from_code', 'to_code'])
+        .map((rows) => [
+              for (final r in rows) AllergenCrossReactivity.fromMap(_toModelMap(r)),
+            ]);
+  }
+
+  @override
+  Stream<Map<String, List<String>>> getDrugProductAllergensStream() {
+    return _db
+        .from('drug_product_allergens')
+        .stream(primaryKey: ['drug_product_id', 'allergen_code'])
+        .map((rows) {
+      final byProduct = <String, List<String>>{};
+      for (final r in rows) {
+        (byProduct[r['drug_product_id'] as String] ??= []).add(r['allergen_code'] as String);
+      }
+      return byProduct;
+    });
+  }
+
+  @override
+  Future<void> setDrugProductAllergens(String drugProductId, List<String> codes) async {
+    try {
+      await _db.rpc('set_drug_product_allergens', params: {
+        'p_drug_product_id': drugProductId,
+        'p_codes': codes,
+      });
+    } on PostgrestException catch (e) {
+      if (e.code == '22023') throw ArgumentError(e.message);
+      throw StateError(e.message);
+    }
+  }
+
+  @override
+  Future<void> addAllergen(Allergen allergen) async {
+    try {
+      await _db.from('allergens').insert(_toRow(allergen.toMap()));
+    } on PostgrestException catch (e) {
+      throw StateError(
+        e.code == '23505' ? '${allergen.code} is already in the catalog.' : e.message,
+      );
+    }
+  }
+
+  @override
+  Future<void> updateAllergen(Allergen allergen) async {
+    try {
+      await _db
+          .from('allergens')
+          .update(_toRow(allergen.toMap(), drop: {'code'}))
+          .eq('code', allergen.code);
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
     }
   }
 

@@ -38,6 +38,7 @@ import '../models/master_data_audit_event.dart';
 import 'follow_up_reconciliation.dart';
 import 'medication_scheduler_service.dart';
 import '../models/drug_product.dart';
+import '../models/allergen_catalog.dart';
 import '../models/pharmacy_stock.dart';
 import '../models/stock_requisition.dart';
 import '../../app/utils/app_datetime_utils.dart';
@@ -349,6 +350,25 @@ abstract class DatabaseService {
   Stream<List<DrugProduct>> getDrugProductsStream();
   Future<String> addDrugProduct(DrugProduct product);
   Future<void> updateDrugProduct(DrugProduct product);
+
+  /// The allergen catalog (docs/allergy-design.md): every allergen,
+  /// inactive ones included, in catalog order.
+  Stream<List<Allergen>> getAllergensStream();
+
+  /// The known cross-reactions between allergens.
+  Stream<List<AllergenCrossReactivity>> getAllergenCrossReactivityStream();
+
+  /// Formulary product id -> the allergen codes it contains.
+  Stream<Map<String, List<String>>> getDrugProductAllergensStream();
+
+  /// Replaces [drugProductId]'s allergen tags with [codes], on the product's
+  /// audit trail. Throws [ArgumentError] for a code not in the catalog.
+  Future<void> setDrugProductAllergens(String drugProductId, List<String> codes);
+
+  /// Adds an allergen to the catalog. Throws [StateError] if the code is
+  /// taken or the parent would make a loop.
+  Future<void> addAllergen(Allergen allergen);
+  Future<void> updateAllergen(Allergen allergen);
 
   /// The pharmacy portal's queue (docs/pharmacy-portal-design.md §4), newest
   /// first: every active or on-hold medication order in the hospital, and
@@ -1174,6 +1194,11 @@ class MockDatabaseService implements DatabaseService {
   final RxList<ClinicalNoteTypeDefinition> _noteTypes =
       ClinicalNoteTypeDefinition.seeded().obs;
   final RxList<DrugProduct> _drugProducts = <DrugProduct>[].obs;
+  final RxList<Allergen> _allergens = <Allergen>[...kAllergenSeed].obs;
+  final RxList<AllergenCrossReactivity> _allergenCrossRules =
+      <AllergenCrossReactivity>[...kCrossReactivitySeed].obs;
+  // (drug product id, allergen code), one per tag.
+  final RxList<(String, String)> _drugProductAllergens = <(String, String)>[].obs;
   final RxList<DispenseEvent> _dispenseEvents = <DispenseEvent>[].obs;
   final RxList<StockItem> _stockItems = <StockItem>[].obs;
   final RxList<StockMovement> _stockMovements = <StockMovement>[].obs;
@@ -1233,6 +1258,12 @@ class MockDatabaseService implements DatabaseService {
       DrugProduct(id: 'dp_5', genericName: 'Tranexamic acid', form: DrugForm.injection,
           strength: '100 mg/mL (10 mL)', doseUnit: 'g', routes: const ['IV'], dispensingUnit: 'ampoule',
           storage: DrugStorage.room, sortOrder: 500, createdAt: DateTime(2026, 1, 1)),
+    ]);
+    // Tagged as 20260927200000 tags them, by generic name.
+    _drugProductAllergens.assignAll([
+      for (final p in _drugProducts)
+        for (final code in kFormularyAllergenSeed[p.genericName.trim().toLowerCase()] ?? const <String>[])
+          (p.id, code),
     ]);
 
     _labCatalog.assignAll([
@@ -3214,6 +3245,71 @@ class MockDatabaseService implements DatabaseService {
     final idx = _drugProducts.indexWhere((p) => p.id == product.id);
     if (idx == -1) throw StateError('Product ${product.id} is not in the formulary.');
     _drugProducts[idx] = product;
+  }
+
+  @override
+  Stream<List<Allergen>> getAllergensStream() => _createMockStream(
+        _allergens,
+        (list) => [...list]..sort((a, b) => a.sortOrder.compareTo(b.sortOrder)),
+      );
+
+  @override
+  Stream<List<AllergenCrossReactivity>> getAllergenCrossReactivityStream() =>
+      _createMockStream(_allergenCrossRules, (list) => [...list]);
+
+  @override
+  Stream<Map<String, List<String>>> getDrugProductAllergensStream() =>
+      _createMockStream(_drugProductAllergens, (list) => [...list]).map((rows) {
+        final byProduct = <String, List<String>>{};
+        for (final (productId, code) in rows) {
+          (byProduct[productId] ??= []).add(code);
+        }
+        return byProduct;
+      });
+
+  @override
+  Future<void> setDrugProductAllergens(String drugProductId, List<String> codes) async {
+    await Future.delayed(const Duration(milliseconds: 50));
+    final known = {for (final a in _allergens) a.code};
+    final unknown = codes.where((c) => !known.contains(c)).toList();
+    if (unknown.isNotEmpty) throw ArgumentError('Unknown allergen ${unknown.first}.');
+    if (!_drugProducts.any((p) => p.id == drugProductId)) {
+      throw StateError('No formulary product $drugProductId.');
+    }
+    _drugProductAllergens
+      ..removeWhere((r) => r.$1 == drugProductId)
+      ..addAll({for (final c in codes) (drugProductId, c)});
+  }
+
+  void _checkAllergenParent(Allergen allergen) {
+    final parent = allergen.parentCode;
+    if (parent == null) return;
+    final byCode = {for (final a in _allergens) a.code: a};
+    if (!byCode.containsKey(parent)) throw StateError('No allergen $parent to sit under.');
+    for (String? c = parent; c != null; c = byCode[c]?.parentCode) {
+      if (c == allergen.code) {
+        throw StateError('${allergen.name} cannot sit under $parent: that would make a loop.');
+      }
+    }
+  }
+
+  @override
+  Future<void> addAllergen(Allergen allergen) async {
+    await Future.delayed(const Duration(milliseconds: 50));
+    if (_allergens.any((a) => a.code == allergen.code)) {
+      throw StateError('${allergen.code} is already in the catalog.');
+    }
+    _checkAllergenParent(allergen);
+    _allergens.add(allergen.copyWith(history: const []));
+  }
+
+  @override
+  Future<void> updateAllergen(Allergen allergen) async {
+    await Future.delayed(const Duration(milliseconds: 50));
+    final idx = _allergens.indexWhere((a) => a.code == allergen.code);
+    if (idx == -1) throw StateError('${allergen.code} is not in the catalog.');
+    _checkAllergenParent(allergen);
+    _allergens[idx] = allergen.copyWith(history: const []);
   }
 
   @override
