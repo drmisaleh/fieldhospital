@@ -123,8 +123,8 @@ void main() {
     await tester.tap(find.byKey(const Key('allergy-override-confirm')));
     await tester.pumpAndSettle();
     expect(submitted.single.allergyOverrideReason, 'Tolerated on the last admission');
-    expect(submitted.single.toMap().containsKey('allergyOverrideReason'), isFalse,
-        reason: 'the reason goes to the action trail, not the order row');
+    expect(submitted.single.toMap()['allergyOverrideReason'], 'Tolerated on the last admission',
+        reason: 'the reason travels on the order row, where the database gate reads it');
   });
 
   testWidgets('the record checked is the patient the form is for, not the focused chart', (tester) async {

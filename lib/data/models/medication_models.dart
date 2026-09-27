@@ -1332,11 +1332,19 @@ class MedicationOrder {
   final String? parentOrderId;
   final int version;
 
-  /// Why the prescriber went ahead although this drug matched an allergy on
-  /// the patient's record. Carried with the order from the form to whichever
-  /// path saves it, then written to the order's action trail; it is not a
-  /// column on the order row, so [toMap] leaves it out.
+  /// Why the prescriber went ahead although this drug runs into the
+  /// patient's allergy record. Saved on the order; the database's allergy
+  /// gate (20260930100000) refuses an order whose conflicts need one and
+  /// have none, and writes it to the order's action trail.
   final String? allergyOverrideReason;
+
+  /// What the database's allergy check found when this order was written
+  /// (allergy_conflicts() rows, as JSON), when, and who overrode them. Kept
+  /// by the server; the app never sends them. A later order in the same
+  /// regimen treats what is here as already acknowledged.
+  final List<Map<String, dynamic>> allergyConflicts;
+  final DateTime? allergyCheckedAt;
+  final String? allergyOverrideById;
   final DateTime? discontinuedAt;
   final String? discontinuedBy;
   final String? discontinuedById;
@@ -1383,6 +1391,9 @@ class MedicationOrder {
     this.parentOrderId,
     this.version = 1,
     this.allergyOverrideReason,
+    this.allergyConflicts = const [],
+    this.allergyCheckedAt,
+    this.allergyOverrideById,
     this.discontinuedAt,
     this.discontinuedBy,
     this.discontinuedById,
@@ -1490,6 +1501,10 @@ class MedicationOrder {
       'supply': supply?.toMap(),
       'parentOrderId': parentOrderId,
       'version': version,
+      'allergyOverrideReason': allergyOverrideReason,
+      'allergyConflicts': allergyConflicts,
+      'allergyCheckedAt': AppDateTimeUtils.toUtcIso(allergyCheckedAt),
+      'allergyOverrideById': allergyOverrideById,
       'discontinuedAt': AppDateTimeUtils.toUtcIso(discontinuedAt),
       'discontinuedBy': discontinuedBy,
       'discontinuedById': discontinuedById,
@@ -1565,6 +1580,13 @@ class MedicationOrder {
       supply: MedicationSupply.tryFromMap(map['supply']),
       parentOrderId: map['parentOrderId'],
       version: (map['version'] as num?)?.toInt() ?? 1,
+      allergyOverrideReason: map['allergyOverrideReason'] as String?,
+      allergyConflicts: [
+        for (final c in (map['allergyConflicts'] as List?) ?? const [])
+          if (c is Map) Map<String, dynamic>.from(c),
+      ],
+      allergyCheckedAt: AppDateTimeUtils.parseToLocal(map['allergyCheckedAt']),
+      allergyOverrideById: map['allergyOverrideById']?.toString(),
       discontinuedAt: AppDateTimeUtils.parseToLocal(map['discontinuedAt']),
       discontinuedBy: map['discontinuedBy'],
       discontinuedById: map['discontinuedById'],
@@ -1611,6 +1633,10 @@ class MedicationOrder {
     Object? verificationNote = _unset,
     Object? supply = _unset,
     String? allergyOverrideReason,
+    bool clearAllergyOverride = false,
+    List<Map<String, dynamic>>? allergyConflicts,
+    DateTime? allergyCheckedAt,
+    String? allergyOverrideById,
     String? parentOrderId,
     int? version,
     DateTime? discontinuedAt,
@@ -1663,7 +1689,11 @@ class MedicationOrder {
       supply: identical(supply, _unset) ? this.supply : supply as MedicationSupply?,
       parentOrderId: parentOrderId ?? this.parentOrderId,
       version: version ?? this.version,
-      allergyOverrideReason: allergyOverrideReason ?? this.allergyOverrideReason,
+      allergyOverrideReason:
+          clearAllergyOverride ? null : (allergyOverrideReason ?? this.allergyOverrideReason),
+      allergyConflicts: allergyConflicts ?? this.allergyConflicts,
+      allergyCheckedAt: allergyCheckedAt ?? this.allergyCheckedAt,
+      allergyOverrideById: clearAllergyOverride ? null : (allergyOverrideById ?? this.allergyOverrideById),
       discontinuedAt: discontinuedAt ?? this.discontinuedAt,
       discontinuedBy: discontinuedBy ?? this.discontinuedBy,
       discontinuedById: discontinuedById ?? this.discontinuedById,

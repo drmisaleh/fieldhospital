@@ -458,8 +458,10 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
         context,
         drugs: [DrugConflicts(e.medicationName, e.conflicts)],
         administering: true,
+        prescriberReason: e.prescriberReason,
       );
-      if (reason == null || reason.trim().isEmpty) {
+      // Cancelled; or, for a conflict nobody has accepted yet, no reason.
+      if (reason == null || (reason.trim().isEmpty && !e.acknowledgedByPrescriber)) {
         AppToast.snackbar(
           'Not Recorded',
           'Dose was NOT given: ${e.message}',

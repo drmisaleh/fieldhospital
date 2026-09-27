@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import '../models/allergen_catalog.dart';
 import '../models/patient_allergy.dart';
 
@@ -271,6 +273,25 @@ abstract final class AllergyConflictEngine {
     return w;
   }
 
+  /// An order's snapshot (MedicationOrder.allergyConflicts) as conflicts.
+  static List<AllergyConflict> snapshotOf(Iterable<Map<String, dynamic>> raw) =>
+      [for (final c in raw) AllergyConflict.fromJson(c)];
+
+  /// [current] less what [acknowledged] already went through at the same
+  /// tier or worse, and less information. The database's allergy gate
+  /// applies the same rule to an order and its parent: titrating an
+  /// overridden order does not ask again; a new or worsened allergy does.
+  static List<AllergyConflict> unacknowledged(
+    Iterable<AllergyConflict> current,
+    Iterable<AllergyConflict> acknowledged,
+  ) =>
+      [
+        for (final c in current)
+          if (c.tier != AllergyConflictTier.info &&
+              !acknowledged.any((p) => p.allergyId == c.allergyId && p.tier.rank >= c.tier.rank))
+            c,
+      ];
+
   /// What is still missing before [conflicts] may be overridden with
   /// [reason]; null when nothing is. Information needs nothing.
   static String? overrideProblem(Iterable<AllergyConflict> conflicts, String? reason) {
@@ -284,6 +305,64 @@ abstract final class AllergyConflictEngine {
     }
     return null;
   }
+}
+
+/// Thrown when a drug about to be prescribed or given runs into an allergy
+/// on the patient's record and nobody has said why to go ahead anyway
+/// (docs/allergy-design.md). [fromServer] when the database refused it,
+/// having checked the record itself.
+///
+/// [prescriberReason] is set when giving a dose whose every conflict the
+/// prescriber already accepted: the nurse confirms, and need not argue it
+/// again.
+class AllergyConflictException implements Exception {
+  final String medicationName;
+  final List<AllergyConflict> conflicts;
+  final bool fromServer;
+  final String? prescriberReason;
+
+  AllergyConflictException(
+    this.medicationName,
+    this.conflicts, {
+    this.fromServer = false,
+    this.prescriberReason,
+  });
+
+  /// The database's refusal: its detail is
+  /// {"medication_name": ..., "conflicts": [allergy_conflicts() rows]}.
+  factory AllergyConflictException.fromServerDetail(String? detail, {String? fallbackName}) {
+    Map<String, dynamic> body = const {};
+    try {
+      final decoded = jsonDecode(detail ?? '{}');
+      if (decoded is Map) body = Map<String, dynamic>.from(decoded);
+    } catch (_) {
+      // A refusal without its detail is still a refusal.
+    }
+    return AllergyConflictException(
+      (body['medication_name'] as String?) ?? fallbackName ?? 'This drug',
+      [
+        for (final c in (body['conflicts'] as List?) ?? const [])
+          if (c is Map) AllergyConflict.fromJson(Map<String, dynamic>.from(c)),
+      ],
+      fromServer: true,
+    );
+  }
+
+  /// The HINT the database's allergy gate raises with.
+  static const serverHint = 'allergy_conflict';
+
+  AllergyConflictTier? get worstTier => AllergyConflictEngine.worst(conflicts);
+
+  bool get documentedAnaphylaxis => conflicts.any((c) => c.reactions.contains(AllergyReaction.anaphylaxis));
+
+  bool get acknowledgedByPrescriber => prescriberReason != null;
+
+  String get message =>
+      '$medicationName runs into the allergy record: '
+      '${conflicts.map((c) => c.substance).join(', ')}.';
+
+  @override
+  String toString() => message;
 }
 
 class _Match {

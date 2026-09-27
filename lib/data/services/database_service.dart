@@ -41,6 +41,7 @@ import '../models/drug_product.dart';
 import '../models/allergen_catalog.dart';
 import '../models/patient_allergy.dart';
 import 'legacy_allergy_parser.dart';
+import 'allergy_conflict_engine.dart';
 import '../models/pharmacy_stock.dart';
 import '../models/stock_requisition.dart';
 import '../../app/utils/app_datetime_utils.dart';
@@ -3626,7 +3627,64 @@ class MockDatabaseService implements DatabaseService {
   /// A new order as medication_orders_before_insert stores it: the
   /// pharmacy's starting check, and, for a regimen change, the supply on
   /// the ward, moved from the order it replaces.
+  /// medication_orders_allergy_gate (20260930100000): every new order is
+  /// checked against the allergy record; what its parent already accepted
+  /// is not asked again. Refuses with fromServer, as the database does, or
+  /// returns the order with the snapshot the database would keep.
+  MedicationOrder _allergyGate(MedicationOrder order) {
+    if (order.therapyCategory == TherapyCategory.bloodProduct) return order;
+    final conflicts = AllergyConflictEngine.check(
+      catalog: _mockAllergyCatalog,
+      allergies: _patientAllergies.where((a) => a.patientId == order.patientId),
+      drug: DrugUnderCheck(
+        drugProductId: order.drugProductId,
+        medicationName: order.medicationName,
+        genericName: order.genericName,
+      ),
+    );
+    final parent = order.parentOrderId == null
+        ? null
+        : _medicationOrders.firstWhereOrNull((o) => o.id == order.parentOrderId);
+    final unaccepted = AllergyConflictEngine.unacknowledged(
+      conflicts,
+      AllergyConflictEngine.snapshotOf(parent?.allergyConflicts ?? const []),
+    );
+    if (AllergyConflictEngine.overrideProblem(unaccepted, order.allergyOverrideReason) != null) {
+      throw AllergyConflictException(order.medicationName, unaccepted, fromServer: true);
+    }
+    final checked = order.copyWith(
+      allergyConflicts: [for (final c in conflicts) c.toJson()],
+      allergyCheckedAt: DateTime.now(),
+    );
+    return unaccepted.isEmpty
+        ? checked.copyWith(clearAllergyOverride: true)
+        : checked.copyWith(
+            allergyOverrideReason: order.allergyOverrideReason!.trim(),
+            allergyOverrideById: _mockUserId,
+          );
+  }
+
   MedicationOrder _asNewOrder(MedicationOrder order) {
+    order = _allergyGate(order);
+    // medication_orders_log_allergy_override: the override on the trail,
+    // written by the database, once.
+    final overrideReason = order.allergyOverrideReason;
+    if (overrideReason != null) {
+      _medicationOrderActions.add(MedicationOrderActionLog(
+        id: 'log_allergy_${DateTime.now().microsecondsSinceEpoch}',
+        medicationOrderId: order.id,
+        medicationName: order.medicationName,
+        actionType: MedicationOrderActionType.allergyOverride,
+        performedById: order.allergyOverrideById,
+        performedAt: DateTime.now(),
+        reason: overrideReason,
+        notes: 'Prescribed despite the allergy record: ${[
+          for (final c in AllergyConflictEngine.snapshotOf(order.allergyConflicts))
+            if (c.tier != AllergyConflictTier.info) '${c.substance} (${c.tier.name})',
+        ].join(', ')}',
+        planId: order.planId.isEmpty ? null : order.planId,
+      ));
+    }
     MedicationSupply? supply;
     final parentIdx = order.parentOrderId == null
         ? -1
@@ -6108,6 +6166,11 @@ class MockDatabaseService implements DatabaseService {
           '${act.medication}.',
         );
       }
+      // The allergy gate refuses the whole plan, not the drugs after the
+      // first one it saves.
+      if (act.planKind == 'start' || act.planKind == 'adjust') {
+        _allergyGate(act.toMedicationOrder());
+      }
     }
     final planId = plan.id.isEmpty
         ? 'plan_${DateTime.now().millisecondsSinceEpoch}'
@@ -7688,6 +7751,10 @@ class MockDatabaseService implements DatabaseService {
     String? planTitle,
   }) async {
     await Future.delayed(const Duration(milliseconds: 200));
+
+    // Refused before anything changes, as the database's single transaction
+    // would be: the original order stays active.
+    _allergyGate(newOrder.copyWith(parentOrderId: originalOrderId));
 
     final origOrder = _medicationOrders.firstWhereOrNull(
       (o) => o.id == originalOrderId,

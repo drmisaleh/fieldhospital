@@ -72,6 +72,29 @@ a typed reason, and a warning needs a reason. The server re-checks every
 insert into `medication_orders`, and so every write path, and keeps the
 conflicts it saw and the override on the order.
 
+## Where the check runs
+
+- **As the drug is picked**: the prescribing form shows the conflicts under
+  the drug field (`AllergyConflictEngine`, against the chart's copy of the
+  record).
+- **On submit**: one alert for everything being submitted, including a whole
+  plan from the clinical plan form, ER STAT, burns, OPD or MCI orders
+  (`submitClinicalPlanWithAllergyGate`). The reason travels on each
+  conflicting order as `allergy_override_reason`.
+- **In the database**: `medication_orders_allergy_gate` runs
+  `allergy_conflicts()` on every insert, so a direct prescription,
+  `create_clinical_plan` and `modify_medication_order_atomic` are all
+  covered. An unexplained conflict is refused (`P0001`, hint
+  `allergy_conflict`, the conflicts as JSON in the detail), and the whole plan
+  rolls back. An order that goes through keeps the snapshot; the override is
+  logged once, by the database, as an `allergyOverride` action.
+- **Regimen changes** inherit what the parent order accepted, at the same tier
+  or worse. Titrating does not ask again; an allergy recorded since, or one
+  grown worse, does.
+- **At the bedside**: giving a dose shows the conflicts again. What the
+  prescriber accepted needs a confirmation, and their reason goes on the MAR.
+  Anything new needs the nurse's own reason.
+
 ## Deliberately left out
 
 These are not seeded. The evidence is against them, and an alert that is

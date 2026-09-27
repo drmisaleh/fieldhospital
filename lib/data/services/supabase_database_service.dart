@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../models/drug_product.dart';
 import '../models/allergen_catalog.dart';
 import '../models/patient_allergy.dart';
+import 'allergy_conflict_engine.dart';
 import '../models/surface_layout.dart';
 import '../models/pharmacy_stock.dart';
 import '../models/stock_requisition.dart';
@@ -192,7 +193,19 @@ class SupabaseDatabaseService implements DatabaseService {
     'verifiedAt',
     'verificationNote',
     'supply',
+    // The allergy gate's (20260930100000): what it found, when, and who
+    // overrode it.
+    'allergyConflicts',
+    'allergyCheckedAt',
+    'allergyOverrideById',
   };
+
+  /// The allergy gate's refusal as the app's AllergyConflictException, or
+  /// null for any other error. Checked wherever an order row is written.
+  static AllergyConflictException? _allergyRefusal(PostgrestException e, {String? medicationName}) =>
+      e.hint == AllergyConflictException.serverHint
+          ? AllergyConflictException.fromServerDetail(e.details?.toString(), fallbackName: medicationName)
+          : null;
 
   // ===========================================================================
   // `actions` table adapter — the collapsed target for 11 of the 12
@@ -4049,6 +4062,10 @@ class SupabaseDatabaseService implements DatabaseService {
       );
       return planId as String;
     } on PostgrestException catch (e) {
+      // The allergy gate refused one of the plan's drugs: the plan was not
+      // saved, and the app asks for the reason it needs.
+      final refusal = _allergyRefusal(e);
+      if (refusal != null) throw refusal;
       throw StateError('${e.message} The plan was not saved.');
     }
   }
@@ -4886,12 +4903,16 @@ class SupabaseDatabaseService implements DatabaseService {
       overrides: _medOrderToRow,
       drop: _orderServerKeys,
     );
-    final inserted = await _db
-        .from('medication_orders')
-        .insert(row)
-        .select('id')
-        .single();
-    return inserted['id'] as String;
+    try {
+      final inserted = await _db
+          .from('medication_orders')
+          .insert(row)
+          .select('id')
+          .single();
+      return inserted['id'] as String;
+    } on PostgrestException catch (e) {
+      throw _allergyRefusal(e, medicationName: order.medicationName) ?? e;
+    }
   }
 
   @override
@@ -4901,7 +4922,11 @@ class SupabaseDatabaseService implements DatabaseService {
       overrides: _medOrderToRow,
       drop: _orderServerKeys,
     );
-    await _db.from('medication_orders').update(row).eq('id', order.id);
+    try {
+      await _db.from('medication_orders').update(row).eq('id', order.id);
+    } on PostgrestException catch (e) {
+      throw _allergyRefusal(e, medicationName: order.medicationName) ?? e;
+    }
   }
 
   @override
@@ -5126,20 +5151,24 @@ class SupabaseDatabaseService implements DatabaseService {
         .map((o) => _toRow(o.toMap(), drop: {'id', 'medicationOrderId'}))
         .toList();
 
-    final result = await _db.rpc(
-      'modify_medication_order_atomic',
-      params: {
-        'p_original_order_id': originalOrderId,
-        'p_new_order': newOrderRow,
-        'p_effective_date': AppDateTimeUtils.toUtcIsoRequired(effectiveDate),
-        'p_adjustment_reason': adjustmentReason,
-        'p_prescribing_clinician': 'Clinician',
-        'p_changes': changes,
-        'p_new_occurrences': occurrenceRows,
-        'p_prescribing_clinician_id': _currentUserId,
-      },
-    );
-    return result as String;
+    try {
+      final result = await _db.rpc(
+        'modify_medication_order_atomic',
+        params: {
+          'p_original_order_id': originalOrderId,
+          'p_new_order': newOrderRow,
+          'p_effective_date': AppDateTimeUtils.toUtcIsoRequired(effectiveDate),
+          'p_adjustment_reason': adjustmentReason,
+          'p_prescribing_clinician': 'Clinician',
+          'p_changes': changes,
+          'p_new_occurrences': occurrenceRows,
+          'p_prescribing_clinician_id': _currentUserId,
+        },
+      );
+      return result as String;
+    } on PostgrestException catch (e) {
+      throw _allergyRefusal(e, medicationName: newOrder.medicationName) ?? e;
+    }
   }
 
   @override

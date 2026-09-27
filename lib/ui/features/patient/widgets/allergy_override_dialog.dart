@@ -25,15 +25,24 @@ class DrugConflicts {
 /// One prompt for both the prescriber and the nurse at the bedside, so the
 /// two decisions read the same way on the trail.
 abstract final class AllergyOverrideDialog {
+  ///
+  /// [prescriberReason], when giving a dose whose every conflict the
+  /// prescriber already accepted: it is shown, and the nurse confirms
+  /// without having to argue it again (the answer may then be empty).
   static Future<String?> show(
     BuildContext context, {
     required List<DrugConflicts> drugs,
     required bool administering,
+    String? prescriberReason,
   }) =>
       showDialog<String>(
         context: context,
         barrierDismissible: false,
-        builder: (_) => _AllergyAlertDialog(drugs: drugs, administering: administering),
+        builder: (_) => _AllergyAlertDialog(
+          drugs: drugs,
+          administering: administering,
+          prescriberReason: prescriberReason,
+        ),
       );
 
   /// Whether [conflicts] need asking about at all.
@@ -44,8 +53,9 @@ abstract final class AllergyOverrideDialog {
 class _AllergyAlertDialog extends StatefulWidget {
   final List<DrugConflicts> drugs;
   final bool administering;
+  final String? prescriberReason;
 
-  const _AllergyAlertDialog({required this.drugs, required this.administering});
+  const _AllergyAlertDialog({required this.drugs, required this.administering, this.prescriberReason});
 
   @override
   State<_AllergyAlertDialog> createState() => _AllergyAlertDialogState();
@@ -78,9 +88,12 @@ class _AllergyAlertDialogState extends State<_AllergyAlertDialog> {
         if (_reason.text.trim().isNotEmpty) _reason.text.trim(),
       ].join('. ');
 
+  bool get _acknowledged => widget.prescriberReason != null;
+
   void _confirm() {
     final reason = _hardStop ? _reason.text.trim() : _composedReason;
-    final problem = AllergyConflictEngine.overrideProblem(widget.drugs.expand((d) => d.conflicts), reason);
+    final problem =
+        _acknowledged ? null : AllergyConflictEngine.overrideProblem(widget.drugs.expand((d) => d.conflicts), reason);
     if (problem != null) {
       setState(() => _error = problem);
       return;
@@ -195,14 +208,31 @@ class _AllergyAlertDialogState extends State<_AllergyAlertDialog> {
                     style: TextStyle(fontSize: 12, color: Colors.grey),
                   ),
                 ),
-              Text(
-                widget.administering
-                    ? 'Giving this dose needs a reason. It is recorded on the MAR and the order\'s audit trail.'
-                    : 'Going ahead needs a reason. It is recorded on the order\'s audit trail.',
-                style: const TextStyle(fontSize: 12, color: Colors.grey),
-              ),
+              if (_acknowledged) ...[
+                Container(
+                  key: const Key('allergy-prescriber-reason'),
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF1F5F9),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    'Prescribed despite this: "${widget.prescriberReason}". Check the patient and confirm; '
+                    'a note of your own is optional.',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ] else
+                Text(
+                  widget.administering
+                      ? 'Giving this dose needs a reason. It is recorded on the MAR and the order\'s audit trail.'
+                      : 'Going ahead needs a reason. It is recorded on the order\'s audit trail.',
+                  style: const TextStyle(fontSize: 12, color: Colors.grey),
+                ),
               const SizedBox(height: 12),
-              if (!_hardStop) ...[
+              if (!_hardStop && !_acknowledged) ...[
                 Wrap(
                   spacing: 6,
                   runSpacing: 6,
@@ -227,7 +257,11 @@ class _AllergyAlertDialogState extends State<_AllergyAlertDialog> {
                 maxLines: 2,
                 onChanged: (_) => setState(() => _error = null),
                 decoration: InputDecoration(
-                  labelText: _hardStop ? 'Reason *' : 'Reason (or pick one above)',
+                  labelText: _acknowledged
+                      ? 'Note (optional)'
+                      : _hardStop
+                          ? 'Reason *'
+                          : 'Reason (or pick one above)',
                   hintText: 'e.g. Tolerated amoxicillin in 2025; recorded reaction was a rash; no alternative',
                   border: const OutlineInputBorder(),
                 ),
@@ -250,7 +284,11 @@ class _AllergyAlertDialogState extends State<_AllergyAlertDialog> {
           key: const Key('allergy-override-confirm'),
           style: ElevatedButton.styleFrom(backgroundColor: color, foregroundColor: Colors.white),
           onPressed: _confirm,
-          child: Text(widget.administering ? 'Give Anyway & Record' : 'Prescribe Anyway & Record'),
+          child: Text(_acknowledged
+              ? 'Confirm & Give'
+              : widget.administering
+                  ? 'Give Anyway & Record'
+                  : 'Prescribe Anyway & Record'),
         ),
       ],
     );
