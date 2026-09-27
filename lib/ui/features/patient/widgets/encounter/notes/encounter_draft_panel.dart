@@ -8,6 +8,7 @@ import '../../../controllers/clinical_note_composer_controller.dart';
 import '../../../controllers/encounter_draft_workspace.dart';
 import '../../clinical_note_composer.dart';
 import '../../structured_note_body.dart';
+import 'draft_note_type_picker.dart';
 
 /// The composer for [ws]'s open draft, the same wherever it is mounted.
 ///
@@ -752,16 +753,25 @@ class _DraftPanelHeader extends StatelessWidget {
                       const SizedBox(width: 8),
                       Flexible(
                         child: Obx(
-                          () => Text(
-                            'Draft: ${draftNoteTitle(composer.noteRx.value)}',
-                            key: const Key('draft-panel-title'),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: fg,
-                            ),
+                          () => Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                'Draft:',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: fg,
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              DraftNoteTypePicker(
+                                note: composer.noteRx.value,
+                                workspace: workspace,
+                                isDark: isDark,
+                                canEdit: true,
+                              ),
+                            ],
                           ),
                         ),
                       ),

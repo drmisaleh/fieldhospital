@@ -4,9 +4,12 @@ import 'dart:ui' show Offset, Rect, Size;
 import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:get/get.dart';
 
+import '../../../../data/models/clinical_authorship.dart';
 import '../../../../data/models/clinical_entry.dart';
+import '../../../../data/models/clinical_note_type.dart';
 import '../../../../data/services/database_service.dart';
 import '../../../../data/services/device_settings.dart';
+import '../widgets/clinical_note_composer.dart' show blankNoteDraft;
 import '../widgets/composer_smart_link_source.dart';
 import 'clinical_note_composer_controller.dart';
 import 'encounter_draft_memory.dart';
@@ -279,6 +282,90 @@ class EncounterDraftWorkspace extends GetxController {
     _rememberDraft();
     _commitDock();
     _commitSize();
+  }
+
+  /// Change the note type of the currently active draft note to [newType].
+  ///
+  /// Preserves any written text and sections while adopting the new type's
+  /// shape and section template. If the draft has already reached the server,
+  /// its row is updated with the new type code.
+  Future<void> switchNoteType(
+    ClinicalNoteTypeDefinition newType, {
+    required ClinicalAuthor author,
+  }) async {
+    final current = composer.value;
+    if (current == null) return;
+    final currentNote = current.note;
+    if (currentNote.typeCode == newType.code) return;
+
+    // Checkpoint existing work if dirty
+    if (current.hasUnsavedWork) {
+      await current.checkpointNow();
+    }
+
+    final newEntryType = ClinicalEntryType.fromString(newType.code);
+    final blank = blankNoteDraft(
+      type: newEntryType,
+      typeCode: newType.code,
+      sections: newType.sections,
+      encounterId: currentNote.encounterId,
+      patientId: currentNote.patientId,
+      author: author,
+    );
+    if (blank == null) return;
+
+    // Preserve identity and existing written content
+    var updated = blank.copyWith(
+      id: currentNote.id,
+      status: currentNote.status,
+      createdAt: currentNote.createdAt,
+      document: currentNote.document,
+      authorId: currentNote.authorId,
+      authorName: currentNote.authorName,
+      authorRole: currentNote.authorRole,
+      authorProfileId: currentNote.authorProfileId,
+    );
+
+    // Carry over any matching payload text values
+    final mergedPayload = Map<String, dynamic>.from(updated.payload);
+    for (final entry in currentNote.payload.entries) {
+      if (entry.value is String && (entry.value as String).trim().isNotEmpty) {
+        mergedPayload[entry.key] = entry.value;
+      }
+    }
+    if (updated.hasCatalogueOnlyType || updated.type == ClinicalEntryType.genericNote) {
+      updated = updated.copyWith(freePayload: mergedPayload);
+    }
+
+    if (updated.id.isNotEmpty) {
+      try {
+        await db.updateClinicalEntry(updated);
+      } catch (_) {
+        // Local state is preserved even if offline
+      }
+    }
+
+    final currentDock = dock.value;
+    final currentSize = size.value;
+
+    _teardown();
+    final ctrl = ClinicalNoteComposerController(
+      database: db,
+      note: updated,
+      checkpointDelay: checkpointDelay,
+    );
+    ctrl.onInit();
+    _links = ComposerSmartLinkSource(
+      db: db,
+      patientId: updated.patientId,
+      onChanged: () => linksTick.value++,
+    );
+    dock.value = currentDock;
+    size.value = currentSize;
+    composer.value = ctrl;
+    _noteIdWorker = ever(ctrl.noteRx, (ClinicalEntry n) => _rememberDraft());
+    _rememberDraft();
+    _commitDock();
   }
 
   /// Stop writing. Checkpoints first unless [discard], which also deletes a

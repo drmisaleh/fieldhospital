@@ -22,6 +22,7 @@ import '../../clinical_note_composer_sheet.dart';
 import '../../../controllers/clinical_note_composer_controller.dart';
 import '../../../controllers/draft_persistence.dart';
 import '../../../controllers/encounter_draft_workspace.dart';
+import 'draft_note_type_picker.dart';
 import 'encounter_draft_panel.dart';
 import '../../smart_tools/clinical_copy_forward_dialog.dart';
 import '../../../controllers/patient_controller.dart';
@@ -425,6 +426,15 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
     final author = ClinicalAuthor.of(authCtrl.user.value);
     if (author == null) {
       AppToast.error('Cannot start a note', ClinicalAuthor.refusalMessage);
+      return;
+    }
+
+    if (workspace.hasDraft) {
+      if (workspace.dock.value == DraftDock.hidden) {
+        workspace.dockBack();
+      } else {
+        workspace.focusComposer();
+      }
       return;
     }
 
@@ -1029,92 +1039,6 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                         ),
                         const SizedBox(width: 6),
 
-                        // Structured Form Entry Menu
-                        PopupMenuButton<ClinicalNoteTypeDefinition>(
-                          tooltip: 'New Clinical Entry',
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 6,
-                            ),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF6366F1),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: const Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  LucideIcons.plus,
-                                  size: 13,
-                                  color: Colors.white,
-                                ),
-                                SizedBox(width: 4),
-                                Text(
-                                  'Entry',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                                SizedBox(width: 2),
-                                Icon(
-                                  LucideIcons.chevronDown,
-                                  size: 12,
-                                  color: Colors.white,
-                                ),
-                              ],
-                            ),
-                          ),
-                          onSelected: (noteType) {
-                            if (!canEdit) {
-                              showEncounterPermissionDenied();
-                              return;
-                            }
-                            _openNewSmartNote(
-                              context,
-                              ClinicalEntryType.fromString(noteType.code),
-                              typeCode: noteType.code,
-                              sections: noteType.sections,
-                            );
-                          },
-                          itemBuilder: (context) {
-                            final catalogue = patientCtrl.noteTypes.isEmpty
-                                ? ClinicalNoteTypeDefinition.seeded()
-                                : patientCtrl.noteTypes.toList();
-                            return [
-                              for (final t in offeredNoteTypes(
-                                catalogue,
-                                can: authCtrl.can,
-                              ))
-                                PopupMenuItem(
-                                  value: t,
-                                  child: Row(
-                                    children: [
-                                      Icon(
-                                        t.hasBespokeShape
-                                            ? ClinicalEntryType.fromString(
-                                                t.code,
-                                              ).icon
-                                            : LucideIcons.fileText,
-                                        size: 16,
-                                        color: t.hasBespokeShape
-                                            ? ClinicalEntryType.fromString(
-                                                t.code,
-                                              ).color
-                                            : const Color(0xFF64748B),
-                                      ),
-                                      const SizedBox(width: 10),
-                                      Text(t.name),
-                                    ],
-                                  ),
-                                ),
-                            ];
-                          },
-                        ),
-                        const SizedBox(width: 6),
-
                         // Generate Document
                         IconButton(
                           tooltip: 'Export Document',
@@ -1295,11 +1219,22 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                                 ),
                                 const Spacer(),
                                 Text(
-                                  'Draft: ${draftNoteTitle(workspace.note!)}',
-                                  style: const TextStyle(
+                                  'Draft:',
+                                  style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w600,
+                                    color: isDark
+                                        ? const Color(0xFFCBD5E1)
+                                        : const Color(0xFF334155),
                                   ),
+                                ),
+                                const SizedBox(width: 4),
+                                DraftNoteTypePicker(
+                                  note: workspace.note!,
+                                  workspace: workspace,
+                                  isDark: isDark,
+                                  canEdit: canEdit,
+                                  author: ClinicalAuthor.of(authCtrl.user.value),
                                 ),
                               ],
                             ),
@@ -1605,9 +1540,9 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                 size: 13,
                 color: Color(0xFF0D9488),
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 5),
               Text(
-                'Draft: ${draftNoteTitle(note)}',
+                'Draft:',
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: isActive ? FontWeight.w700 : FontWeight.w600,
@@ -1617,6 +1552,14 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                             ? const Color(0xFFCBD5E1)
                             : const Color(0xFF334155)),
                 ),
+              ),
+              const SizedBox(width: 4),
+              DraftNoteTypePicker(
+                note: note,
+                workspace: workspace,
+                isDark: isDark,
+                canEdit: canEdit,
+                author: ClinicalAuthor.of(authCtrl.user.value),
               ),
               const SizedBox(width: 6),
               // Reactive live status indicator
