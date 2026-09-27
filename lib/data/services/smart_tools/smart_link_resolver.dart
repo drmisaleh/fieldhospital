@@ -1,5 +1,6 @@
 import '../../models/lab_models.dart';
 import '../../models/patient.dart';
+import '../../models/patient_allergy.dart';
 import '../../models/vital_entry.dart';
 import 'smart_link_tables.dart';
 
@@ -20,6 +21,10 @@ class SmartLinkContext {
   final String? triageCategory;
   final String? chiefComplaint;
   final List<String> allergies;
+
+  /// The structured allergy record, when the host has it. What
+  /// @ALLERGIES@ says, ahead of [allergies] and the patient's summary text.
+  final PatientAllergyProfile? allergyProfile;
   final List<String> activeMedications;
   final String? clinicianName;
   final DateTime? now;
@@ -32,6 +37,7 @@ class SmartLinkContext {
     this.triageCategory,
     this.chiefComplaint,
     this.allergies = const [],
+    this.allergyProfile,
     this.activeMedications = const [],
     this.clinicianName,
     this.now,
@@ -119,6 +125,9 @@ abstract final class SmartLinkResolver {
           return (bg != null && bg.isNotEmpty) ? bg : 'Unknown';
 
         case 'ALLERGIES':
+          if (context.allergyProfile != null) {
+            return context.allergyProfile!.noteText;
+          }
           final pAllergies = context.patient?.allergies;
           if (context.allergies.isNotEmpty) {
             return context.allergies.join(', ');

@@ -16,6 +16,7 @@ import '../../../../app/routes/app_links.dart';
 import 'care_unit_config_panels.dart';
 import '../../patient/widgets/maternity/maternity_views.dart';
 import '../../mci/widgets/merge_mci_patient_dialog.dart';
+import '../../../widgets/allergy_banner_chip.dart';
 
 class ErVisitCard extends StatelessWidget {
   final ClinicalService visit;
@@ -904,36 +905,8 @@ class ErVisitCard extends StatelessWidget {
     );
   }
 
-  Widget _buildAllergiesBadge(BuildContext context, Patient patient) {
-    if (!patient.hasKnownAllergies) return const SizedBox.shrink();
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: const Color(0xFFEF4444).withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(
-          color: const Color(0xFFEF4444).withValues(alpha: 0.3),
-        ),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(
-            LucideIcons.alertTriangle,
-            size: 12,
-            color: Color(0xFFEF4444),
-          ),
-          const SizedBox(width: 4),
-          Text(
-            'Allergies: ${patient.allergies ?? ''}',
-            style: const TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.bold,
-              color: Color(0xFFEF4444),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  // Every patient, not only those with an allergy: in the ER "not asked
+  // yet" is the one to see before the first dose.
+  Widget _buildAllergiesBadge(BuildContext context, Patient patient) =>
+      AllergyBannerChip(patient: patient);
 }

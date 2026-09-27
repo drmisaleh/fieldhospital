@@ -3085,9 +3085,13 @@ class _ScheduleOpdVisitDialogState extends State<ScheduleOpdVisitDialog> {
                 labelText: 'Known Allergies (Global Patient Profile)',
                 hintText: 'e.g. Penicillin, Latex, NSAIDs, Peanuts (or NKDA)',
                 prefixIcon: const Icon(LucideIcons.shieldAlert, size: 18),
+                // Typed here for speed at intake; each new entry joins the
+                // structured allergy record as unverified, for a clinician
+                // to confirm (docs/allergy-design.md).
                 helperText: _allergiesCtrl.text.trim().isEmpty
-                    ? 'Currently Unknown. Entering allergies updates global patient profile.'
-                    : 'Global Patient Allergies: ${_allergiesCtrl.text.trim()}',
+                    ? 'Not recorded. Type what the patient reports, or NKDA.'
+                    : 'New entries join the allergy record as unverified, to be confirmed.',
+                helperMaxLines: 2,
                 helperStyle: TextStyle(
                   color: _allergiesCtrl.text.trim().isEmpty
                       ? Colors.grey

@@ -6,6 +6,7 @@ import '../../../../../data/models/clinical_service.dart';
 import '../../../../../data/models/patient.dart';
 import '../../../../../data/models/clinical_module.dart';
 import '../../../../widgets/edit_allergies_dialog.dart';
+import '../../../../widgets/allergy_banner_chip.dart';
 import '../../../../widgets/edit_triage_dialog.dart';
 import '../../../dashboard/widgets/care_unit_config_panels.dart';
 import '../../controllers/patient_controller.dart';
@@ -244,49 +245,9 @@ class EncounterHeroHeader extends StatelessWidget {
                             ),
                           ),
                         ],
-                        GestureDetector(
-                          onTap: () => showEditAllergiesDialog(
-                            context,
-                            patient,
-                            encounter: encounter,
-                          ),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: patient.hasKnownAllergies
-                                  ? const Color(
-                                      0xFFEF4444,
-                                    ).withValues(alpha: 0.15)
-                                  : (isDark
-                                        ? const Color(0xFF334155)
-                                        : const Color(0xFFF1F5F9)),
-                              borderRadius: BorderRadius.circular(4),
-                              border: Border.all(
-                                color: patient.hasKnownAllergies
-                                    ? const Color(
-                                        0xFFEF4444,
-                                      ).withValues(alpha: 0.3)
-                                    : (isDark
-                                          ? const Color(0xFF475569)
-                                          : const Color(0xFFCBD5E1)),
-                              ),
-                            ),
-                            child: Text(
-                              'Allergies: ${patient.allergiesDisplay}',
-                              style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
-                                color: patient.hasKnownAllergies
-                                    ? const Color(0xFFEF4444)
-                                    : (isDark
-                                          ? Colors.grey[300]
-                                          : const Color(0xFF475569)),
-                              ),
-                            ),
-                          ),
+                        AllergyBannerChip(
+                          patient: patient,
+                          onTap: () => showEditAllergiesDialog(context, patient, encounter: encounter),
                         ),
                       ],
                     ),
@@ -823,45 +784,9 @@ class EncounterAppBarTitle extends StatelessWidget {
                       ),
                     ],
                     const SizedBox(width: 6),
-                    GestureDetector(
-                      onTap: () => showEditAllergiesDialog(
-                        context,
-                        patient,
-                        encounter: encounter,
-                      ),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 5,
-                          vertical: 1.5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: patient.hasKnownAllergies
-                              ? const Color(0xFFEF4444).withValues(alpha: 0.15)
-                              : (isDark
-                                  ? const Color(0xFF334155)
-                                  : const Color(0xFFF1F5F9)),
-                          borderRadius: BorderRadius.circular(4),
-                          border: Border.all(
-                            color: patient.hasKnownAllergies
-                                ? const Color(0xFFEF4444).withValues(alpha: 0.3)
-                                : (isDark
-                                    ? const Color(0xFF475569)
-                                    : const Color(0xFFCBD5E1)),
-                          ),
-                        ),
-                        child: Text(
-                          'Allergies: ${patient.allergiesDisplay}',
-                          style: TextStyle(
-                            fontSize: 9.5,
-                            fontWeight: FontWeight.bold,
-                            color: patient.hasKnownAllergies
-                                ? const Color(0xFFEF4444)
-                                : (isDark
-                                    ? Colors.grey[300]
-                                    : const Color(0xFF475569)),
-                          ),
-                        ),
-                      ),
+                    AllergyBannerChip(
+                      patient: patient,
+                      onTap: () => showEditAllergiesDialog(context, patient, encounter: encounter),
                     ),
                     const SizedBox(width: 6),
                     _buildModuleBar(

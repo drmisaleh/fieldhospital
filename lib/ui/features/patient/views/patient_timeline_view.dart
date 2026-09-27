@@ -12,6 +12,7 @@ import '../../../../data/models/clinical_action_models.dart';
 import '../../../../app/routes/app_routes.dart';
 import '../../surgery/controllers/surgery_controller.dart';
 import '../../../widgets/edit_allergies_dialog.dart';
+import '../../../widgets/allergy_banner_chip.dart';
 import '../../../widgets/edit_triage_dialog.dart';
 import '../../../../data/models/user_profile.dart';
 import '../../auth/controllers/auth_controller.dart';
@@ -1308,39 +1309,11 @@ class PatientTimelineView extends StatelessWidget {
                                       ),
                                     ),
                                   ],
-                                  if (patient.hasKnownAllergies) ...[
+                                  ...[
                                     const SizedBox(width: 8),
-                                    MouseRegion(
-                                      cursor: SystemMouseCursors.click,
-                                      child: GestureDetector(
-                                        behavior: HitTestBehavior.opaque,
-                                        onTap: () => showEditAllergiesDialog(context, patient, encounter: enc),
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                          decoration: BoxDecoration(
-                                            color: const Color(0xFFEF4444).withValues(alpha: 0.15),
-                                            borderRadius: BorderRadius.circular(6),
-                                            border: Border.all(color: const Color(0xFFEF4444).withValues(alpha: 0.4)),
-                                          ),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              const Icon(LucideIcons.shieldAlert, size: 12, color: Color(0xFFEF4444)),
-                                              const SizedBox(width: 4),
-                                              Text(
-                                                'Allergies: ${patient.allergiesDisplay}',
-                                                style: const TextStyle(
-                                                  fontSize: 10,
-                                                  fontWeight: FontWeight.bold,
-                                                  color: Color(0xFFEF4444),
-                                                ),
-                                              ),
-                                              const SizedBox(width: 4),
-                                              const Icon(LucideIcons.pencil, size: 10, color: Color(0xFFEF4444)),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
+                                    AllergyBannerChip(
+                                      patient: patient,
+                                      onTap: () => showEditAllergiesDialog(context, patient, encounter: enc),
                                     ),
                                   ],
                                   if (isParentEncounter) ...[

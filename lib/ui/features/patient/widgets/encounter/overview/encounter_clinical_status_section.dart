@@ -14,6 +14,8 @@ import '../../../../../../data/models/diagnosis_model.dart';
 import '../../../controllers/diagnosis_controller.dart';
 import '../../../controllers/patient_controller.dart';
 import '../encounter_detail_shared.dart';
+import '../../../../../../data/models/patient_allergy.dart';
+import '../../allergies/patient_allergy_panel.dart';
 
 /// How sick the patient is right now, in one band across the top of the
 /// overview.
@@ -349,6 +351,7 @@ Widget buildEncounterClinicalStatusSection(
             ],
           ),
         ),
+        _allergyPrompt(context, patient, encounter),
         // Content 3-Column Grid
         Padding(
           padding: const EdgeInsets.all(16),
@@ -431,6 +434,49 @@ Widget buildEncounterClinicalStatusSection(
                     );
             },
           ),
+        ),
+      ],
+    ),
+  );
+}
+
+/// Asks for the allergy history when nobody has taken it, or when entries
+/// imported from the old free text are still waiting to be checked. Nothing
+/// otherwise: the header chip already says what is known.
+Widget _allergyPrompt(BuildContext context, Patient patient, ClinicalService encounter) {
+  final session = PatientScope.sessionOrFocused(context);
+  final profile = session.patientId == patient.id
+      ? session.allergyProfile
+      : PatientAllergyProfile(status: patient.allergyStatus, highRisk: patient.allergyHighRisk);
+  final String message;
+  if (profile.effectiveStatus == PatientAllergyStatus.unknown) {
+    message = 'Allergy status not recorded. Ask the patient, or a relative, before prescribing.';
+  } else if (profile.toReconcileCount > 0) {
+    final n = profile.toReconcileCount;
+    message = '$n allergy entr${n == 1 ? 'y' : 'ies'} imported from the old free-text record '
+        '${n == 1 ? 'needs' : 'need'} checking with the patient.';
+  } else {
+    return const SizedBox.shrink();
+  }
+  return Container(
+    key: const Key('allergy-overview-prompt'),
+    margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+    decoration: BoxDecoration(
+      color: const Color(0xFFFEF3C7),
+      borderRadius: BorderRadius.circular(10),
+      border: Border.all(color: const Color(0xFFF59E0B)),
+    ),
+    child: Row(
+      children: [
+        const Icon(LucideIcons.shieldAlert, size: 16, color: Color(0xFFB45309)),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(message, style: const TextStyle(fontSize: 12, color: Color(0xFF78350F))),
+        ),
+        TextButton(
+          onPressed: () => showAllergyRecord(context, patient, encounterId: encounter.id),
+          child: const Text('Open allergy record'),
         ),
       ],
     ),

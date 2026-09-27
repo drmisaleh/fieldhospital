@@ -20,6 +20,7 @@ import '../../../widgets/attachment_section.dart';
 import '../../../widgets/anthropometric_trend_chart.dart';
 import '../../../widgets/vitals_trend_chart.dart';
 import '../../../widgets/edit_allergies_dialog.dart';
+import '../../../widgets/allergy_banner_chip.dart';
 import '../../../widgets/edit_triage_dialog.dart';
 import '../../../widgets/edit_anthropometrics_dialog.dart';
 import 'clinical_plan_form_view.dart';
@@ -466,70 +467,9 @@ class PatientDetailView extends StatelessWidget {
                               ],
                             ),
                           ),
-                        MouseRegion(
-                          cursor: SystemMouseCursors.click,
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: () =>
-                                showEditAllergiesDialog(context, patient),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 4,
-                              ),
-                              decoration: BoxDecoration(
-                                color: patient.hasKnownAllergies
-                                    ? const Color(
-                                        0xFFEF4444,
-                                      ).withValues(alpha: 0.12)
-                                    : Colors.grey.withValues(alpha: 0.12),
-                                borderRadius: BorderRadius.circular(20),
-                                border: Border.all(
-                                  color: patient.hasKnownAllergies
-                                      ? const Color(
-                                          0xFFEF4444,
-                                        ).withValues(alpha: 0.3)
-                                      : Colors.grey.withValues(alpha: 0.3),
-                                ),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    patient.hasKnownAllergies
-                                        ? LucideIcons.shieldAlert
-                                        : LucideIcons.shield,
-                                    size: 12,
-                                    color: patient.hasKnownAllergies
-                                        ? const Color(0xFFEF4444)
-                                        : Colors.grey[600],
-                                  ),
-                                  const SizedBox(width: 4),
-                                  Flexible(
-                                    child: Text(
-                                      'Allergies: ${patient.allergiesDisplay}',
-                                      style: TextStyle(
-                                        color: patient.hasKnownAllergies
-                                            ? const Color(0xFFEF4444)
-                                            : Colors.grey[700],
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 12,
-                                      ),
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 4),
-                                  Icon(
-                                    LucideIcons.pencil,
-                                    size: 10,
-                                    color: patient.hasKnownAllergies
-                                        ? const Color(0xFFEF4444)
-                                        : Colors.grey[600],
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
+                        AllergyBannerChip(
+                          patient: patient,
+                          onTap: () => showEditAllergiesDialog(context, patient),
                         ),
                       ],
                     ),

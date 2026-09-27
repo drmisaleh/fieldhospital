@@ -6,6 +6,8 @@ import '../../../../../../data/models/clinical_service.dart';
 import '../../../../../../data/models/patient.dart';
 import '../encounter_detail_shared.dart';
 import '../encounter_arrival_info_dialog.dart';
+import '../../allergies/patient_allergy_panel.dart';
+import '../../../../../widgets/allergy_banner_chip.dart';
 
 /// The one-line strip of things that are true of the whole visit: when it
 /// started, what the patient is allergic to, how they arrived.
@@ -68,17 +70,9 @@ Widget buildEncounterVisitMetadataCard(
                   color: isDark ? Colors.grey[600] : Colors.grey[400],
                 ),
               ),
-              Text(
-                'Allergies: ${patient.allergiesDisplay}',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: patient.hasKnownAllergies
-                      ? FontWeight.bold
-                      : FontWeight.normal,
-                  color: patient.hasKnownAllergies
-                      ? const Color(0xFFEF4444)
-                      : (isDark ? Colors.grey[300] : Colors.grey[700]),
-                ),
+              AllergyBannerChip(
+                patient: patient,
+                onTap: () => showAllergyRecord(context, patient, encounterId: encounter.id),
               ),
               if (arrivalSummary.isNotEmpty) ...[
                 Text(

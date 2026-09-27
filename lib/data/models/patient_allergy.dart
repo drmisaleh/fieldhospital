@@ -436,6 +436,35 @@ class PatientAllergyProfile {
 
   bool get isHighRisk => active.any((a) => a.isSevereHistory) || (entries.isEmpty && highRisk);
 
+  /// The record as a note says it (@ALLERGIES@): each allergy with what it
+  /// did and how sure we are, NKDA with when it was checked, or that
+  /// nobody has recorded it - never NKDA by default.
+  String get noteText {
+    final rows = active;
+    final parts = <String>[
+      if (effectiveStatus == PatientAllergyStatus.nkda)
+        'NKDA${reviewedAt == null ? '' : ' (reviewed ${_noteDate(reviewedAt!)})'}',
+      for (final a in rows)
+        [
+          a.substance,
+          if (a.reactions.isNotEmpty) ' - ${a.reactions.map((r) => r.displayName.toLowerCase()).join(', ')}',
+          ' (${[
+            if (a.type == AllergyType.intolerance) 'intolerance',
+            if (a.isSevereHistory) 'high risk',
+            a.verificationStatus == AllergyVerificationStatus.confirmed ? 'confirmed' : 'unverified',
+          ].join(', ')})',
+        ].join(),
+    ];
+    if (parts.isEmpty) return 'Allergy status not recorded';
+    return parts.join('; ');
+  }
+
+  static String _noteDate(DateTime d) {
+    const m = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    final l = d.toLocal();
+    return '${l.day} ${m[l.month - 1]} ${l.year}';
+  }
+
   /// The text refresh_patient_allergy_summary keeps on patients.allergies:
   /// high criticality first, then drugs, then by name.
   String? get summaryText {

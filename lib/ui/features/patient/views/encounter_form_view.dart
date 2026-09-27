@@ -1664,9 +1664,13 @@ class _EncounterFormViewState extends State<EncounterFormView> {
                 hintText: 'e.g. Penicillin, Latex, NSAIDs, Peanuts (or NKDA)',
                 border: const OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(10))),
                 prefixIcon: const Icon(LucideIcons.shieldAlert, size: 18),
+                // Typed here for speed at intake; each new entry joins the
+                // structured allergy record as unverified, for a clinician
+                // to confirm (docs/allergy-design.md).
                 helperText: allergiesCtrl.text.trim().isEmpty
-                    ? 'Currently Unknown. Entering allergies updates patient record.'
-                    : 'Patient Allergies: ${allergiesCtrl.text.trim()}',
+                    ? 'Not recorded. Type what the patient reports, or NKDA.'
+                    : 'New entries join the allergy record as unverified, to be confirmed.',
+                helperMaxLines: 2,
                 helperStyle: TextStyle(
                   color: allergiesCtrl.text.trim().isEmpty ? Colors.grey : const Color(0xFFEF4444),
                   fontWeight: allergiesCtrl.text.trim().isEmpty ? FontWeight.normal : FontWeight.bold,

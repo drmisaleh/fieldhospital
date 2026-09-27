@@ -18,6 +18,7 @@ import '../../patient/widgets/maternity/maternity_views.dart';
 import '../../../../data/models/app_permissions.dart';
 import '../../roster/controllers/roster_controller.dart';
 import '../../common/widgets/app_tab_bar.dart';
+import '../../../widgets/allergy_banner_chip.dart';
 
 class InpatientPortalTab extends StatefulWidget {
   const InpatientPortalTab({super.key});
@@ -1498,6 +1499,10 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  if (patient != null) ...[
+                    AllergyBannerChip(patient: patient, compact: true),
+                    const SizedBox(width: 4),
+                  ],
                   Text(
                     stayDuration,
                     style: const TextStyle(
