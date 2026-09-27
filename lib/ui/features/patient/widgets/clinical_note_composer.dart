@@ -448,10 +448,6 @@ class ClinicalNoteComposer extends StatefulWidget {
     this.focusRequests,
   });
 
-  /// The width at which a side list earns its place. Below this it would eat
-  /// the writing area, which is the thing the clinician came for.
-  static const double _wideBreakpoint = 700;
-
   @override
   State<ClinicalNoteComposer> createState() => _ClinicalNoteComposerState();
 }
@@ -665,12 +661,13 @@ class _ComposerHeader extends StatelessWidget {
 /// §4: who documented this, and who signed it, are different questions.
 class _AttributionLine extends StatelessWidget {
   final ClinicalEntry note;
+  final TextStyle? style;
 
-  const _AttributionLine({required this.note});
+  const _AttributionLine({required this.note, this.style});
 
   @override
   Widget build(BuildContext context) {
-    final style = Theme.of(context).textTheme.bodySmall;
+    final style = this.style ?? Theme.of(context).textTheme.bodySmall;
     final parts = <String>[
       'Documented by ${note.authorName} — ${note.authorRole}',
       if (note.signedBy != null && note.signedBy!.isNotEmpty)
@@ -678,7 +675,12 @@ class _AttributionLine extends StatelessWidget {
       if (note.cosignedBy != null && note.cosignedBy!.isNotEmpty)
         'Cosigned by ${note.cosignedBy}',
     ];
-    return Text(parts.join(' · '), style: style);
+    return Text(
+      parts.join(' · '),
+      style: style,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
   }
 }
 
@@ -1102,7 +1104,10 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
         if (!node.hasPrimaryFocus) return KeyEventResult.ignored;
         if (event is KeyDownEvent) {
           if (event.logicalKey == LogicalKeyboardKey.f2) {
-            _jumpToNextSmartList();
+            // Shift walks back, as it does with Tab.
+            HardwareKeyboard.instance.isShiftPressed
+                ? _jumpToPrevSmartList()
+                : _jumpToNextSmartList();
             return KeyEventResult.handled;
           }
           final smartList = _activeSmartList;
@@ -3277,16 +3282,14 @@ class _ComposerStatusBar extends StatelessWidget {
         child: Row(
           children: [
             Expanded(
-              child: Text(
-                'Documented by ${note.authorName} (${note.authorRole})'
-                '${note.signedBy != null && note.signedBy!.isNotEmpty ? ' · Signed by ${note.signedBy}' : ''}',
+              child: _AttributionLine(
+                note: note,
                 style: TextStyle(
                   fontSize: 11,
                   color: isDark
                       ? const Color(0xFF94A3B8)
                       : const Color(0xFF64748B),
                 ),
-                overflow: TextOverflow.ellipsis,
               ),
             ),
             const SizedBox(width: 8),

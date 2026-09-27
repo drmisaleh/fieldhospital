@@ -395,6 +395,39 @@ void main() {
       expect(editable.focusNode.hasFocus, isTrue);
     });
 
+    testWidgets('F2 walks forward through the lists, and Shift-F2 back', (
+      tester,
+    ) async {
+      final text = await pumpNote(
+        tester,
+        'Pain {mild|severe}. Gait {normal|antalgic}. Skin {warm|cool}.',
+      );
+      final field = find.byKey(const Key('composer-field-note'));
+      final menu = find.byType(SmartAutocompleteOverlay);
+      // From inside the middle list, so neither way wraps round.
+      Future<void> fromGait() async {
+        await tester.showKeyboard(field);
+        text.selection = TextSelection.collapsed(
+          offset: text.text.indexOf('{normal') + 3,
+        );
+        await tester.pump();
+      }
+
+      await fromGait();
+      await tester.sendKeyEvent(LogicalKeyboardKey.f2);
+      await tester.pump();
+      expect(find.descendant(of: menu, matching: find.text('warm')), findsOne);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+
+      await fromGait();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.f2);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pump();
+      expect(find.descendant(of: menu, matching: find.text('mild')), findsOne);
+    });
+
     testWidgets('a digit picks that option', (tester) async {
       final text = await pumpNote(tester, 'Pain is {mild|severe} at rest.');
       await tester.tap(find.byKey(const Key('smart-tools-next-f2-btn-note')));

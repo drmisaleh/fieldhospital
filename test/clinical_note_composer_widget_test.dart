@@ -171,6 +171,23 @@ void main() {
       expect(find.textContaining('Addendum'), findsOneWidget);
       expect(find.textContaining('CT reported after signing'), findsOneWidget);
     });
+
+    testWidgets('the footer says who documented, signed and cosigned it', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        note(status: ClinicalNoteStatus.signed).copyWith(cosignedBy: 'Dr B'),
+      );
+
+      // Who wrote a note and who vouched for it are different questions.
+      expect(
+        find.text(
+          'Documented by Dr A — Resident · Signed by Dr A · Cosigned by Dr B',
+        ),
+        findsOneWidget,
+      );
+    });
   });
 
   group('1b. a note can be put on paper', () {
