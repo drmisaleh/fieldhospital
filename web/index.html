@@ -18,18 +18,18 @@
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="description" content="A new Flutter project.">
+  <meta name="description" content="ICRC Field Hospital patient management system.">
 
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <meta name="apple-mobile-web-app-title" content="icrc_fieldhospital">
+  <meta name="apple-mobile-web-app-title" content="ICRC Field Hospital">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
 
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
 
-  <title>icrc_fieldhospital</title>
+  <title>ICRC Field Hospital</title>
   <link rel="manifest" href="manifest.json">
   <style>
     html, body, flutter-view, flt-glass-pane {
@@ -37,9 +37,92 @@
       overscroll-behavior-x: none;
       overscroll-behavior-y: none;
     }
+
+    /* Splash shown while the app downloads, which on a slow link is most of
+       a minute. Plain CSS so it paints with the HTML; colours are AppTheme's
+       bgLight/bgDark and accentTeal, following the system theme as the login
+       screen does. Removed on Flutter's first frame. */
+    :root {
+      --splash-bg: #F8FAFC;
+      --splash-text: #1E293B;
+      --splash-muted: #64748B;
+      --splash-track: #E2E8F0;
+      --splash-accent: #0D9488;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --splash-bg: #020617;
+        --splash-text: #F1F5F9;
+        --splash-muted: #94A3B8;
+        --splash-track: #1E293B;
+        --splash-accent: #14B8A6;
+      }
+    }
+    body {
+      margin: 0;
+      background: var(--splash-bg);
+    }
+    #splash {
+      position: fixed;
+      inset: 0;
+      z-index: 10;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      padding: 0 16px;
+      background: var(--splash-bg);
+      color: var(--splash-text);
+      font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      text-align: center;
+    }
+    #splash .spinner {
+      width: 40px;
+      height: 40px;
+      margin-bottom: 8px;
+      border: 4px solid var(--splash-track);
+      border-top-color: var(--splash-accent);
+      border-radius: 50%;
+      animation: splash-spin 0.9s linear infinite;
+    }
+    #splash .name {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 600;
+    }
+    #splash .status {
+      margin: 0;
+      max-width: 360px;
+      color: var(--splash-muted);
+    }
+    @keyframes splash-spin {
+      to { transform: rotate(360deg); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #splash .spinner { animation-duration: 3s; }
+    }
   </style>
 </head>
 <body>
+  <div id="splash" role="status" aria-live="polite">
+    <div class="spinner" aria-hidden="true"></div>
+    <p class="name">ICRC Field Hospital</p>
+    <p class="status" id="splash-status">Loading…</p>
+  </div>
+  <script>
+    (function () {
+      var slow = setTimeout(function () {
+        document.getElementById('splash-status').textContent =
+          'Still loading. On a slow connection the first visit can take a minute or two.';
+      }, 15000);
+      window.addEventListener('flutter-first-frame', function () {
+        clearTimeout(slow);
+        document.getElementById('splash').remove();
+      }, { once: true });
+    })();
+  </script>
+
   <!--
     You can customize the "flutter_bootstrap.js" script.
     This is useful to provide a custom configuration to the Flutter loader
