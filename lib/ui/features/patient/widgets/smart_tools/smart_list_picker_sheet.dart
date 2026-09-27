@@ -137,7 +137,20 @@ class _SmartListPickerSheetState extends State<SmartListPickerSheet> {
                             ),
                           ),
                         ),
-                        label: Text(options[i]),
+                        label: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(options[i]),
+                            if (options[i].contains('{')) ...[
+                              const SizedBox(width: 4),
+                              Icon(
+                                LucideIcons.chevronRight,
+                                size: 13,
+                                color: theme.colorScheme.primary,
+                              ),
+                            ],
+                          ],
+                        ),
                         onPressed: () => Navigator.of(context).pop(options[i]),
                       ),
                   ],

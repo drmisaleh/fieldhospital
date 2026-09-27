@@ -204,6 +204,122 @@ void main() {
       );
       expect(SmartListParser.findAll(replaced).length, 2);
     });
+
+    test('supports nested { } with depth-aware option splitting', () {
+      const nestedSample =
+          'Abdomen is {soft|tender: {mild|moderate|severe}|rigid}. Pupils {equal|unequal: {left larger|right larger}}.';
+
+      final matches = SmartListParser.findAll(nestedSample);
+      expect(matches.length, 2);
+
+      // First match has nested options
+      expect(matches[0].raw, '{soft|tender: {mild|moderate|severe}|rigid}');
+      expect(matches[0].hasNested, isTrue);
+      expect(matches[0].options, [
+        'soft',
+        'tender: {mild|moderate|severe}',
+        'rigid',
+      ]);
+
+      // Second match has nested options
+      expect(matches[1].raw, '{equal|unequal: {left larger|right larger}}');
+      expect(matches[1].hasNested, isTrue);
+      expect(matches[1].options, ['equal', 'unequal: {left larger|right larger}']);
+    });
+
+    test('progressive cascading expansion works cleanly', () {
+      const text = 'Findings: {normal|abnormal: {mild|severe}}.';
+
+      // Step 1: Clinician chooses "abnormal: {mild|severe}"
+      final firstMatch = SmartListParser.findFirst(text);
+      expect(firstMatch, isNotNull);
+      expect(firstMatch!.hasNested, isTrue);
+
+      final step1 = SmartListParser.replaceMatch(
+        text,
+        firstMatch,
+        firstMatch.options[1],
+      );
+      expect(step1, 'Findings: abnormal: {mild|severe}.');
+
+      // Step 2: The remaining child SmartList is immediately active for the next F2 step
+      final secondMatch = SmartListParser.findFirst(step1);
+      expect(secondMatch, isNotNull);
+      expect(secondMatch!.raw, '{mild|severe}');
+      expect(secondMatch.hasNested, isFalse);
+      expect(secondMatch.options, ['mild', 'severe']);
+
+      final step2 = SmartListParser.replaceMatch(
+        step1,
+        secondMatch,
+        secondMatch.options[0],
+      );
+      expect(step2, 'Findings: abnormal: mild.');
+      expect(SmartListParser.hasUnresolved(step2), isFalse);
+    });
+
+    test('supports multi-select SmartLists with natural English joining', () {
+      const multiSample = 'Symptoms include {;fever|cough|chills|nausea}.';
+      final match = SmartListParser.findFirst(multiSample);
+
+      expect(match, isNotNull);
+      expect(match!.isMultiSelect, isTrue);
+      expect(match.options, ['fever', 'cough', 'chills', 'nausea']);
+
+      // 1 item
+      expect(SmartListParser.joinOptions(['fever']), 'fever');
+
+      // 2 items
+      expect(SmartListParser.joinOptions(['fever', 'cough']), 'fever and cough');
+
+      // 3 items (Oxford comma)
+      expect(
+        SmartListParser.joinOptions(['fever', 'cough', 'chills']),
+        'fever, cough, and chills',
+      );
+
+      // Replaces multi-select cleanly
+      final replaced = SmartListParser.replaceMatch(
+        multiSample,
+        match,
+        SmartListParser.joinOptions(['fever', 'cough']),
+      );
+      expect(replaced, 'Symptoms include fever and cough.');
+    });
+
+    test('supports defaults and resolveAllDefaults shortcut', () {
+      const doc =
+          'Abdomen {*Soft|Tender|Rigid}. Pupils {default:Equal|Unequal}. Lungs {*Clear|Wheezes}. Pain {None|Mild}.';
+
+      final matches = SmartListParser.findAll(doc);
+      expect(matches.length, 4);
+
+      // Starred default
+      expect(matches[0].hasDefault, isTrue);
+      expect(matches[0].defaultOption, 'Soft');
+      expect(matches[0].options, ['Soft', 'Tender', 'Rigid']);
+
+      // default: prefix
+      expect(matches[1].hasDefault, isTrue);
+      expect(matches[1].defaultOption, 'Equal');
+      expect(matches[1].options, ['Equal', 'Unequal']);
+
+      // Third has default
+      expect(matches[2].hasDefault, isTrue);
+      expect(matches[2].defaultOption, 'Clear');
+
+      // Fourth has no default
+      expect(matches[3].hasDefault, isFalse);
+      expect(matches[3].defaultOption, isNull);
+
+      // Accept All Defaults resolves all 3 with defaults, leaving the 4th untouched
+      final resolved = SmartListParser.resolveAllDefaults(doc);
+      expect(
+        resolved,
+        'Abdomen Soft. Pupils Equal. Lungs Clear. Pain {None|Mild}.',
+      );
+      expect(SmartListParser.findAll(resolved).length, 1);
+    });
   });
 
   group('SmartToolsGuard', () {

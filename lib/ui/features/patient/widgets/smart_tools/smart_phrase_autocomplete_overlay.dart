@@ -40,6 +40,21 @@ class SmartAutocompleteOverlay extends StatefulWidget {
   final int selectedIndex;
   final bool showUp;
 
+  /// Keys beyond the three every menu has, e.g. `1-9` to pick a choice.
+  final List<({String key, String action})> extraHints;
+
+  /// When set, a box under the rows takes a value none of them offers.
+  final ValueChanged<String>? onCustomValue;
+  final String customHint;
+
+  /// The focus node the box's own hangs under, so that typing in the box
+  /// still counts as being in the field the menu belongs to.
+  final FocusNode? customFocusParent;
+
+  /// A button in the header, where it is always in view however long the
+  /// list: e.g. applying what a multi-choice list has ticked.
+  final ({String label, VoidCallback onPressed})? headerAction;
+
   const SmartAutocompleteOverlay({
     super.key,
     required this.trigger,
@@ -48,6 +63,11 @@ class SmartAutocompleteOverlay extends StatefulWidget {
     required this.onDismiss,
     this.selectedIndex = 0,
     this.showUp = false,
+    this.extraHints = const [],
+    this.onCustomValue,
+    this.customHint = 'Custom value…',
+    this.customFocusParent,
+    this.headerAction,
   });
 
   @override
@@ -57,11 +77,18 @@ class SmartAutocompleteOverlay extends StatefulWidget {
 
 class _SmartAutocompleteOverlayState extends State<SmartAutocompleteOverlay> {
   late final ScrollController _scrollController;
+  final TextEditingController _custom = TextEditingController();
 
   @override
   void initState() {
     super.initState();
     _scrollController = ScrollController();
+  }
+
+  void _submitCustom() {
+    final value = _custom.text.trim();
+    if (value.isEmpty) return;
+    widget.onCustomValue?.call(value);
   }
 
   @override
@@ -85,7 +112,62 @@ class _SmartAutocompleteOverlayState extends State<SmartAutocompleteOverlay> {
   @override
   void dispose() {
     _scrollController.dispose();
+    _custom.dispose();
     super.dispose();
+  }
+
+  /// A value the rows do not offer, typed and applied.
+  Widget _customRow(bool isDark) {
+    final field = TextField(
+      key: const Key('smart-menu-custom-input'),
+      controller: _custom,
+      style: const TextStyle(fontSize: 12),
+      decoration: InputDecoration(
+        hintText: widget.customHint,
+        hintStyle: TextStyle(
+          fontSize: 12,
+          color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+        ),
+        isDense: true,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(6)),
+      ),
+      onSubmitted: (_) => _submitCustom(),
+    );
+    return Container(
+      padding: const EdgeInsets.fromLTRB(10, 6, 10, 8),
+      decoration: BoxDecoration(
+        border: Border(
+          top: BorderSide(
+            color: isDark
+                ? const Color(0xFF334155).withValues(alpha: 0.5)
+                : const Color(0xFFE2E8F0),
+          ),
+        ),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: SizedBox(
+              height: 32,
+              child: widget.customFocusParent == null
+                  ? field
+                  : Focus(parentNode: widget.customFocusParent, child: field),
+            ),
+          ),
+          const SizedBox(width: 6),
+          OutlinedButton(
+            key: const Key('smart-menu-custom-apply'),
+            style: OutlinedButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            ),
+            onPressed: _submitCustom,
+            child: const Text('Apply', style: TextStyle(fontSize: 11)),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _highlightMatch(
@@ -146,6 +228,7 @@ class _SmartAutocompleteOverlayState extends State<SmartAutocompleteOverlay> {
     }
     final isToken = widget.trigger.isToken;
     final isHeading = widget.trigger.isHeading;
+    final isSmartList = widget.trigger.isSmartList;
 
     final effectiveIndex = widget.selectedIndex.clamp(0, matches.length - 1);
     final surfaceColor = isDark ? const Color(0xFF1E293B) : Colors.white;
@@ -196,7 +279,9 @@ class _SmartAutocompleteOverlayState extends State<SmartAutocompleteOverlay> {
               child: Row(
                 children: [
                   Icon(
-                    isHeading
+                    isSmartList
+                        ? LucideIcons.listFilter
+                        : isHeading
                         ? LucideIcons.heading
                         : isToken
                         ? LucideIcons.database
@@ -205,16 +290,23 @@ class _SmartAutocompleteOverlayState extends State<SmartAutocompleteOverlay> {
                     color: accentColor,
                   ),
                   const SizedBox(width: 6),
-                  Text(
-                    isHeading
-                        ? 'Sections'
-                        : isToken
-                        ? 'SmartLinks'
-                        : 'SmartPhrases',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: isDark ? Colors.white : const Color(0xFF1E293B),
+                  // Gives way first when the header has a button to fit.
+                  Flexible(
+                    child: Text(
+                      isSmartList
+                          ? 'SmartList'
+                          : isHeading
+                          ? 'Sections'
+                          : isToken
+                          ? 'SmartLinks'
+                          : 'SmartPhrases',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: isDark ? Colors.white : const Color(0xFF1E293B),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -240,6 +332,8 @@ class _SmartAutocompleteOverlayState extends State<SmartAutocompleteOverlay> {
                   const SizedBox(width: 6),
                   Text(
                     '${matches.length} found',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 11,
                       color: isDark
@@ -248,6 +342,26 @@ class _SmartAutocompleteOverlayState extends State<SmartAutocompleteOverlay> {
                     ),
                   ),
                   const Spacer(),
+                  if (widget.headerAction case final action?) ...[
+                    FilledButton(
+                      key: const Key('smart-menu-header-action'),
+                      style: FilledButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        minimumSize: const Size(0, 26),
+                        textStyle: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      onPressed: action.onPressed,
+                      child: Text(action.label),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
                   Tooltip(
                     message: 'Dismiss (ESC)',
                     child: InkWell(
@@ -455,6 +569,7 @@ class _SmartAutocompleteOverlayState extends State<SmartAutocompleteOverlay> {
                 },
               ),
             ),
+            if (widget.onCustomValue != null) _customRow(isDark),
             // Keyboard hints footer
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
@@ -470,13 +585,16 @@ class _SmartAutocompleteOverlayState extends State<SmartAutocompleteOverlay> {
                   ),
                 ),
               ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
+              // Wraps rather than overflows when a menu adds hints of its own.
+              child: Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 10,
+                runSpacing: 4,
                 children: [
                   _hintTag(isDark, '↑↓', 'navigate'),
-                  const SizedBox(width: 10),
                   _hintTag(isDark, '↵', 'insert'),
-                  const SizedBox(width: 10),
+                  for (final h in widget.extraHints)
+                    _hintTag(isDark, h.key, h.action),
                   _hintTag(isDark, 'ESC', 'dismiss'),
                 ],
               ),

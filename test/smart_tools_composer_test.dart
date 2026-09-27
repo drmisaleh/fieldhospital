@@ -10,7 +10,6 @@ import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/data/services/smart_tools/smart_link_resolver.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/clinical_note_composer_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/clinical_note_composer.dart';
-import 'package:icrc_fieldhospital/ui/features/patient/widgets/smart_tools/smart_list_picker_sheet.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/smart_tools/smart_phrase_autocomplete_overlay.dart';
 
 void main() {
@@ -345,64 +344,121 @@ void main() {
     });
 
     testWidgets(
-      'tapping Next F2 button opens SmartListPickerSheet and replaces selection',
+      'the F2 button opens the SmartList menu, and a tap resolves the choice',
       (tester) async {
-        final entry = ClinicalEntry(
-          id: 'n3',
-          encounterId: 'e1',
-          patientId: 'pt-1',
-          type: ClinicalEntryType.genericNote,
-          authorId: 'u1',
-          authorName: 'Dr A',
-          authorRole: 'doctor',
-          status: ClinicalNoteStatus.draft,
-          createdAt: DateTime.now(),
-          genericNote: GenericNoteData(
-            title: 'Note',
-            content: 'Pain is {mild|severe} at rest.',
-          ),
-        );
-
-        final controller = ClinicalNoteComposerController(
-          database: db,
-          note: entry,
-          checkpointDelay: Duration.zero,
-        );
-        controller.onInit();
-
-        await tester.pumpWidget(
-          MaterialApp(
-            home: Scaffold(
-              body: ClinicalNoteComposer(
-                controller: controller,
-                sections: composerSectionsFor(entry),
-                smartLinkContext: context,
-              ),
-            ),
-          ),
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const Key('composer-field-note')));
+        final text = await pumpNote(tester, 'Pain is {mild|severe} at rest.');
+        await tester.tap(find.byKey(const Key('smart-tools-next-f2-btn-note')));
         await tester.pump();
 
-        // Tap Next { } (F2)
-        await tester.tap(find.byKey(const Key('smart-tools-next-f2-btn-note')));
-        await tester.pumpAndSettle();
+        // The same menu as the triggers, headed for what it is.
+        expect(find.text('SmartList'), findsOneWidget);
+        final menu = find.byType(SmartAutocompleteOverlay);
+        expect(
+          find.descendant(of: menu, matching: find.text('mild')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: menu, matching: find.text('severe')),
+          findsOneWidget,
+        );
 
-        // SmartListPickerSheet appears with options "mild" and "severe"
-        expect(find.byType(SmartListPickerSheet), findsOneWidget);
-        expect(find.text('mild'), findsOneWidget);
-        expect(find.text('severe'), findsOneWidget);
+        await tester.tap(
+          find.descendant(of: menu, matching: find.text('mild')),
+        );
+        await tester.pump();
 
-        // Select "mild"
-        await tester.tap(find.text('mild'));
-        await tester.pumpAndSettle();
-
-        // Text field has updated
-        expect(find.textContaining('Pain is mild at rest.'), findsOneWidget);
-        // No more unresolved placeholders
-        expect(controller.canSign, isTrue);
+        expect(text.text, contains('Pain is mild at rest.'));
+        expect(find.text('SmartList'), findsNothing);
       },
     );
+
+    testWidgets('the SmartList menu answers to the arrow keys and Enter', (
+      tester,
+    ) async {
+      final text = await pumpNote(tester, 'Pain is {mild|severe} at rest.');
+      await tester.tap(find.byKey(const Key('smart-tools-next-f2-btn-note')));
+      await tester.pump();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+
+      expect(text.text, contains('Pain is severe at rest.'));
+      // The field kept focus throughout: typing carries straight on.
+      final editable = tester.widget<EditableText>(
+        find.descendant(
+          of: find.byKey(const Key('composer-field-note')),
+          matching: find.byType(EditableText),
+        ),
+      );
+      expect(editable.focusNode.hasFocus, isTrue);
+    });
+
+    testWidgets('a digit picks that option', (tester) async {
+      final text = await pumpNote(tester, 'Pain is {mild|severe} at rest.');
+      await tester.tap(find.byKey(const Key('smart-tools-next-f2-btn-note')));
+      await tester.pump();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.digit2);
+      await tester.pump();
+
+      expect(text.text, contains('Pain is severe at rest.'));
+    });
+
+    testWidgets('a value none of the rows offer is typed in the menu\'s box', (
+      tester,
+    ) async {
+      final text = await pumpNote(tester, 'Pain is {mild|severe} at rest.');
+      await tester.tap(find.byKey(const Key('smart-tools-next-f2-btn-note')));
+      await tester.pump();
+
+      // Tapping the box moves focus into it, and the menu stays.
+      final box = find.byKey(const Key('smart-menu-custom-input'));
+      await tester.tap(box);
+      await tester.pump();
+      expect(find.text('SmartList'), findsOneWidget);
+
+      await tester.enterText(box, 'moderate');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+
+      expect(text.text, contains('Pain is moderate at rest.'));
+      expect(find.text('SmartList'), findsNothing);
+      // And the note has the cursor again.
+      final editable = tester.widget<EditableText>(
+        find.descendant(
+          of: find.byKey(const Key('composer-field-note')),
+          matching: find.byType(EditableText),
+        ),
+      );
+      expect(editable.focusNode.hasPrimaryFocus, isTrue);
+    });
+
+    testWidgets('a multi-choice list ticks with Space and applies with Enter', (
+      tester,
+    ) async {
+      final text = await pumpNote(tester, 'Sites: {;chest|abdomen|limbs}.');
+      await tester.tap(find.byKey(const Key('smart-tools-next-f2-btn-note')));
+      await tester.pump();
+
+      // Whatever the list ticks by default, tick the second and third too:
+      // Space on the highlighted row, then a digit for the other.
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.digit3);
+      await tester.pump();
+      expect(find.byKey(const Key('smart-menu-header-action')), findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+
+      // Joined as prose, in the list's order, the placeholder gone.
+      expect(text.text, contains('abdomen'));
+      expect(text.text, endsWith('and limbs.'));
+      expect(text.text, isNot(contains('{')));
+    });
   });
 }

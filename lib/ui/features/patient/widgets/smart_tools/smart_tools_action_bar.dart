@@ -45,6 +45,9 @@ class SmartToolsActionBar extends StatelessWidget {
   final ValueChanged<String>? onAddSection;
   final List<SectionHeadingOffer>? sectionOffers;
 
+  /// Optional callback to open the "What You Can Do" help guide.
+  final VoidCallback? onOpenHelp;
+
   const SmartToolsActionBar({
     super.key,
     required this.unresolvedCount,
@@ -57,6 +60,7 @@ class SmartToolsActionBar extends StatelessWidget {
     this.onManagePhrases,
     this.onAddSection,
     this.sectionOffers,
+    this.onOpenHelp,
   });
 
   @override
@@ -212,6 +216,46 @@ class SmartToolsActionBar extends StatelessWidget {
             ),
             // Insert Dynamic Token (@SmartLinks)
             _buildDataTokensButton(context, theme),
+            if (onOpenHelp != null) ...[
+              Container(
+                width: 1,
+                height: 16,
+                margin: const EdgeInsets.symmetric(horizontal: 2),
+                color: groupBorder,
+              ),
+              InkWell(
+                key: Key(
+                  sectionKey != null
+                      ? 'smart-tools-guide-btn-$sectionKey'
+                      : 'smart-tools-guide-btn',
+                ),
+                borderRadius: BorderRadius.circular(6),
+                onTap: onOpenHelp,
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        LucideIcons.helpCircle,
+                        size: 13,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        'Guide',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
       ),

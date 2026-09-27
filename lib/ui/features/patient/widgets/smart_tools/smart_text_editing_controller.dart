@@ -34,8 +34,14 @@ class DotTriggerMatch {
   bool get isToken => sigil == '@';
   bool get isHeading => sigil == '#';
 
+  /// A `{choice|choice}` placeholder the cursor is in. Not typed to find
+  /// anything, so [query] is empty; the menu offers its options.
+  bool get isSmartList => sigil == '{';
+
   /// What was typed, as a menu shows it back: `.so`, `@na`, `## ass`.
-  String get typed => isHeading
+  String get typed => isSmartList
+      ? '{…}'
+      : isHeading
       ? '${'#' * level}${query.isEmpty ? '' : ' $query'}'
       : '$sigil$query';
 
@@ -278,7 +284,7 @@ class SmartTextEditingController extends TextEditingController {
     text = newText;
 
     // Check if the expanded text contains a SmartList
-    final firstMatch = SmartListParser.regex.firstMatch(expansionText);
+    final firstMatch = SmartListParser.findFirst(expansionText);
     if (firstMatch != null) {
       // Highlight the first SmartList placeholder immediately
       final selStart = prefix.length + firstMatch.start;

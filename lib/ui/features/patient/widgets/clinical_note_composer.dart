@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:ui' show FontFeature;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -15,7 +14,8 @@ import '../../../../data/models/smart_tools/smart_phrase.dart';
 import '../../../../data/services/smart_tools/smart_link_resolver.dart';
 import '../../../../data/services/smart_tools/smart_list_parser.dart';
 import '../controllers/clinical_note_composer_controller.dart';
-import 'smart_tools/smart_list_picker_sheet.dart';
+import 'smart_tools/clinical_note_help_dialog.dart';
+import 'smart_tools/smart_list_progress_hud.dart';
 import 'smart_tools/smart_phrase_autocomplete_overlay.dart';
 import 'clinical_markdown_pdf.dart';
 import 'smart_tools/clinical_markdown_view.dart';
@@ -826,6 +826,10 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
   final GlobalKey _fieldKey = GlobalKey();
   final GlobalKey _targetKey = GlobalKey();
   DotTriggerMatch? _currentTrigger;
+  SmartListMatch? _activeSmartList;
+
+  /// In a multi-choice SmartList, the options ticked so far.
+  final Set<String> _smartListChecked = {};
 
   int _selectedPhraseIndex = 0;
   Worker? _sync;
@@ -934,7 +938,9 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
   void _onSelectEntry(SmartAutocompleteEntry entry) {
     final value = entry.value;
     final trigger = _currentTrigger;
-    if (value is SmartPhrase) {
+    if (value is _SmartListChoice) {
+      _chooseSmartListEntry(entry);
+    } else if (value is SmartPhrase) {
       _onSelectPhrase(value);
     } else if (value is SectionHeadingOffer && trigger != null) {
       _insertHeading(value.title, replacing: trigger);
@@ -972,7 +978,7 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
   /// up to it is known at layout time.
   ({double x, double y, bool showUp})? _menuPlacement(
     BuildContext context,
-    DotTriggerMatch trigger,
+    int anchorOffset,
     OverlayChildLayoutInfo info,
   ) {
     // The portal's child is not visible: draw nothing.
@@ -1000,7 +1006,7 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
     final Rect caretLocal;
     try {
       caretLocal = renderEditable.getLocalRectForCaret(
-        TextPosition(offset: trigger.start.clamp(0, _text.text.length)),
+        TextPosition(offset: anchorOffset.clamp(0, _text.text.length)),
       );
     } catch (_) {
       return null;
@@ -1091,10 +1097,63 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
     _text = SmartTextEditingController(text: initial);
     _focus = FocusNode(
       onKeyEvent: (node, event) {
+        // Keys typed in a box that hangs under this node — the menu's custom
+        // value — are that box's, not the field's.
+        if (!node.hasPrimaryFocus) return KeyEventResult.ignored;
         if (event is KeyDownEvent) {
           if (event.logicalKey == LogicalKeyboardKey.f2) {
             _jumpToNextSmartList();
             return KeyEventResult.handled;
+          }
+          final smartList = _activeSmartList;
+          if (_overlayController.isShowing &&
+              smartList != null &&
+              _currentTrigger == null) {
+            final rows = _smartListEntries(smartList);
+            final key = event.logicalKey;
+            final digit = int.tryParse(key.keyLabel);
+            if (key == LogicalKeyboardKey.arrowDown) {
+              setState(() {
+                _selectedPhraseIndex = (_selectedPhraseIndex + 1) % rows.length;
+              });
+              return KeyEventResult.handled;
+            } else if (key == LogicalKeyboardKey.arrowUp) {
+              setState(() {
+                _selectedPhraseIndex =
+                    (_selectedPhraseIndex - 1 + rows.length) % rows.length;
+              });
+              return KeyEventResult.handled;
+            } else if (key == LogicalKeyboardKey.enter ||
+                key == LogicalKeyboardKey.tab) {
+              // In a multi-choice list Enter applies what is ticked; with
+              // nothing ticked it takes the highlighted row alone.
+              if (smartList.isMultiSelect && _smartListChecked.isNotEmpty) {
+                _applySmartListChecked();
+              } else {
+                final row =
+                    rows[_selectedPhraseIndex.clamp(0, rows.length - 1)];
+                final value = row.value;
+                if (value is _SmartListChoice) {
+                  _onSelectSmartListOption(value.option);
+                }
+              }
+              return KeyEventResult.handled;
+            } else if (key == LogicalKeyboardKey.space &&
+                smartList.isMultiSelect) {
+              final row = rows[_selectedPhraseIndex.clamp(0, rows.length - 1)];
+              if (row.value is _SmartListChoice) {
+                _toggleSmartListChoice((row.value as _SmartListChoice).option);
+              }
+              return KeyEventResult.handled;
+            } else if (digit != null &&
+                digit >= 1 &&
+                digit <= smartList.options.length) {
+              _chooseSmartListEntry(rows[digit - 1]);
+              return KeyEventResult.handled;
+            } else if (key == LogicalKeyboardKey.escape) {
+              _closeSmartList();
+              return KeyEventResult.handled;
+            }
           }
           if (_overlayController.isShowing && _currentTrigger != null) {
             final matches = _menuEntries(_currentTrigger!);
@@ -1240,16 +1299,39 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
           _currentTrigger?.sigil != trigger.sigil;
       setState(() {
         _currentTrigger = trigger;
+        _activeSmartList = null;
         if (queryChanged) _selectedPhraseIndex = 0;
       });
       if (!_overlayController.isShowing) _overlayController.show();
     } else {
-      if (_overlayController.isShowing) _overlayController.hide();
-      if (_currentTrigger != null) {
-        setState(() {
-          _currentTrigger = null;
-          _selectedPhraseIndex = 0;
-        });
+      // Check if cursor or selection is positioned inside an unresolved SmartList
+      final sel = _text.selection;
+      SmartListMatch? tappedMatch;
+      if (sel.isValid) {
+        final all = SmartListParser.findAll(_text.text);
+        for (final m in all) {
+          if (sel.start >= m.start && sel.end <= m.end) {
+            tappedMatch = m;
+            break;
+          }
+        }
+      }
+
+      if (tappedMatch != null) {
+        if (_activeSmartList?.start != tappedMatch.start ||
+            _activeSmartList?.end != tappedMatch.end) {
+          setState(() => _activateSmartList(tappedMatch!));
+          if (!_overlayController.isShowing) _overlayController.show();
+        }
+      } else {
+        if (_currentTrigger != null || _activeSmartList != null) {
+          setState(() {
+            _currentTrigger = null;
+            _activeSmartList = null;
+            _selectedPhraseIndex = 0;
+          });
+        }
+        if (_overlayController.isShowing) _overlayController.hide();
       }
     }
     _syncSections();
@@ -1365,30 +1447,158 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
     return true;
   }
 
-  Future<void> _jumpToNextSmartList() async {
-    final from = _text.selection.baseOffset < 0
-        ? 0
-        : _text.selection.baseOffset;
-    // From the cursor, then from the top: the note is one page, and the
-    // next placeholder may be above.
+  void _jumpToNextSmartList({int? fromOffset}) {
+    final from =
+        fromOffset ??
+        (_text.selection.baseOffset < 0 ? 0 : _text.selection.baseOffset);
     final match =
         SmartListParser.findNext(_text.text, from) ??
         SmartListParser.findNext(_text.text, 0);
-    if (match == null) return;
+    if (match == null) {
+      _closeSmartList();
+      return;
+    }
+    _openSmartList(match);
+  }
 
+  void _jumpToPrevSmartList() {
+    final all = SmartListParser.findAll(_text.text);
+    if (all.isEmpty) return;
+    final cur = _text.selection.baseOffset < 0 ? 0 : _text.selection.baseOffset;
+    SmartListMatch? target;
+    for (var i = all.length - 1; i >= 0; i--) {
+      if (all[i].end < cur) {
+        target = all[i];
+        break;
+      }
+    }
+    target ??= all.last;
+    _openSmartList(target);
+  }
+
+  void _openSmartList(SmartListMatch match) {
     _text.selection = TextSelection(
       baseOffset: match.start,
       extentOffset: match.end,
     );
+    setState(() => _activateSmartList(match));
+    if (!_overlayController.isShowing) _overlayController.show();
+  }
 
-    final selected = await SmartListPickerSheet.show(context, match);
-    if (selected == null || !mounted) return;
+  /// Makes [match] the SmartList the menu is about. Inside a setState.
+  void _activateSmartList(SmartListMatch match) {
+    _activeSmartList = match;
+    _currentTrigger = null;
+    _selectedPhraseIndex = 0;
+    _smartListChecked.clear();
+    if (match.isMultiSelect && match.hasDefault) {
+      _smartListChecked.add(match.defaultOption!);
+    }
+  }
+
+  /// The menu for a `{choice|choice}`: one row per option, numbered as the
+  /// digit that picks it. In a multi-choice list a row ticks rather than
+  /// inserts; the header's button applies what is ticked, joined in order.
+  List<SmartAutocompleteEntry> _smartListEntries(SmartListMatch match) {
+    final multi = match.isMultiSelect;
+    return [
+      for (var i = 0; i < match.options.length; i++)
+        SmartAutocompleteEntry(
+          chip: _smartListChecked.contains(match.options[i]) ? '✓' : '${i + 1}',
+          title: match.options[i],
+          category: match.options[i] == match.defaultOption
+              ? 'Default'
+              : multi
+              ? 'Multi'
+              : 'Option',
+          detail: match.options[i].contains('{')
+              ? 'Opens further choices'
+              : multi
+              ? 'Space or tap to tick'
+              : 'Enter or tap to insert',
+          value: _SmartListChoice(match.options[i]),
+        ),
+    ];
+  }
+
+  void _toggleSmartListChoice(String option) {
+    setState(() {
+      if (!_smartListChecked.remove(option)) _smartListChecked.add(option);
+    });
+  }
+
+  /// Puts the ticked options in, joined as prose, in the list's own order.
+  void _applySmartListChecked() {
+    final match = _activeSmartList;
+    if (match == null) return;
+    final ordered = [
+      for (final o in match.options)
+        if (_smartListChecked.contains(o)) o,
+    ];
+    if (ordered.isEmpty) return;
+    _onSelectSmartListOption(SmartListParser.joinOptions(ordered));
+  }
+
+  /// The row chosen from a SmartList menu, by tap, Enter or digit.
+  void _chooseSmartListEntry(SmartAutocompleteEntry entry) {
+    final match = _activeSmartList;
+    final value = entry.value;
+    if (match == null) return;
+    if (value is _SmartListChoice) {
+      if (match.isMultiSelect) {
+        _toggleSmartListChoice(value.option);
+      } else {
+        _onSelectSmartListOption(value.option);
+      }
+    }
+  }
+
+  void _closeSmartList() {
+    if (_activeSmartList != null) {
+      setState(() => _activeSmartList = null);
+      if (_currentTrigger == null && _overlayController.isShowing) {
+        _overlayController.hide();
+      }
+    }
+  }
+
+  void _onSelectSmartListOption(String chosen) {
+    final match = _activeSmartList;
+    if (match == null) return;
     var applied = false;
-    _mutate(() => applied = _text.replaceSmartList(match, selected));
+    _mutate(() => applied = _text.replaceSmartList(match, chosen));
+    // Chosen from the menu, possibly typed in its box: writing carries on
+    // in the note.
+    if (!_focus.hasPrimaryFocus) _focus.requestFocus();
     if (!applied) {
-      AppToast.warning(
-        'Not applied',
-        'The text changed while the list was open and the placeholder is gone.',
+      _closeSmartList();
+      return;
+    }
+    // Auto-advance to next SmartList if one exists
+    final nextFrom = match.start + chosen.length;
+    final nextMatch = SmartListParser.findNext(_text.text, nextFrom);
+    if (nextMatch != null && nextMatch.start >= nextFrom) {
+      _openSmartList(nextMatch);
+    } else {
+      _closeSmartList();
+    }
+  }
+
+  void _acceptAllDefaults() {
+    final resolved = SmartListParser.resolveAllDefaults(_text.text);
+    if (resolved != _text.text) {
+      _mutate(() {
+        _text.value = TextEditingValue(
+          text: resolved,
+          selection: TextSelection.collapsed(
+            offset: _text.selection.baseOffset.clamp(0, resolved.length),
+          ),
+        );
+      });
+      _closeSmartList();
+      AppToast.success(
+        'Applied Defaults',
+        'All default template values accepted.',
       );
     }
   }
@@ -1480,7 +1690,7 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
       final sep = prefix.isEmpty || prefix.endsWith('\n') ? '' : '\n';
       _text.text = prefix + sep + resolved + suffix;
 
-      final firstMatch = SmartListParser.regex.firstMatch(resolved);
+      final firstMatch = SmartListParser.findFirst(resolved);
       if (firstMatch != null) {
         _text.selection = TextSelection(
           baseOffset: prefix.length + sep.length + firstMatch.start,
@@ -1498,6 +1708,44 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
       _currentTrigger = null;
       _selectedPhraseIndex = 0;
     });
+  }
+
+  void _insertSnippetAtCursor(String snippet) {
+    _mutate(() {
+      final cur = _text.selection.baseOffset < 0
+          ? _text.text.length
+          : _text.selection.baseOffset;
+      final end = _text.selection.extentOffset < 0
+          ? cur
+          : _text.selection.extentOffset;
+      final start = math.min(cur, end);
+      final stop = math.max(cur, end);
+
+      final prefix = _text.text.substring(0, start);
+      final suffix = _text.text.substring(stop);
+      final sep = prefix.isEmpty || prefix.endsWith('\n') ? '' : '\n';
+      _text.text = prefix + sep + snippet + suffix;
+
+      final firstMatch = SmartListParser.findFirst(snippet);
+      if (firstMatch != null) {
+        _text.selection = TextSelection(
+          baseOffset: prefix.length + sep.length + firstMatch.start,
+          extentOffset: prefix.length + sep.length + firstMatch.end,
+        );
+      } else {
+        _text.selection = TextSelection.collapsed(
+          offset: prefix.length + sep.length + snippet.length,
+        );
+      }
+    });
+    AppToast.success('Inserted', 'Inserted example into note');
+  }
+
+  void _openHelpGuide() {
+    ClinicalNoteHelpDialog.show(
+      context: context,
+      onInsertSnippet: _c.isEditable ? _insertSnippetAtCursor : null,
+    );
   }
 
   /// The editor, its rendering, or both side by side.
@@ -1616,15 +1864,60 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
           key: _targetKey,
           controller: _overlayController,
           overlayChildBuilder: (context, info) {
+            // A SmartList the cursor is in: the same menu as the triggers,
+            // anchored at the placeholder, its options as the rows.
+            final activeSmartList = _activeSmartList;
+            if (activeSmartList != null) {
+              final place = _menuPlacement(
+                context,
+                activeSmartList.start,
+                info,
+              );
+              if (place == null) return const SizedBox.shrink();
+              final menu = TextFieldTapRegion(
+                child: SmartAutocompleteOverlay(
+                  trigger: DotTriggerMatch(
+                    start: activeSmartList.start,
+                    end: activeSmartList.end,
+                    query: '',
+                    sigil: '{',
+                  ),
+                  entries: _smartListEntries(activeSmartList),
+                  onSelect: _onSelectEntry,
+                  onDismiss: _closeSmartList,
+                  selectedIndex: _selectedPhraseIndex,
+                  showUp: place.showUp,
+                  extraHints: [
+                    (key: '1-9', action: 'pick'),
+                    if (activeSmartList.isMultiSelect)
+                      (key: 'Space', action: 'tick'),
+                  ],
+                  // A value the list does not offer. The box's focus hangs
+                  // under the field's, so typing there is still being in
+                  // the note: the menu stays, and no checkpoint fires.
+                  onCustomValue: _onSelectSmartListOption,
+                  customFocusParent: _focus,
+                  headerAction:
+                      activeSmartList.isMultiSelect &&
+                          _smartListChecked.isNotEmpty
+                      ? (
+                          label: 'Apply ${_smartListChecked.length}',
+                          onPressed: _applySmartListChecked,
+                        )
+                      : null,
+                ),
+              );
+              return place.showUp
+                  ? Positioned(left: place.x, bottom: place.y, child: menu)
+                  : Positioned(left: place.x, top: place.y, child: menu);
+            }
+
+            // 2. Autocomplete Trigger Menu
             final trigger = _currentTrigger;
             if (trigger == null) return const SizedBox.shrink();
-            final place = _menuPlacement(context, trigger, info);
+            final place = _menuPlacement(context, trigger.start, info);
             if (place == null) return const SizedBox.shrink();
 
-            // Part of the field as far as tapping goes. Otherwise a tap on
-            // a row is a tap outside the field, which on the web and with a
-            // mouse takes focus away — and the menu with it — before the
-            // tap lands on the row.
             final menu = TextFieldTapRegion(
               child: SmartAutocompleteOverlay(
                 trigger: trigger,
@@ -1716,6 +2009,7 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
                                 val.text,
                                 _specs,
                               ),
+                              onOpenHelp: _openHelpGuide,
                             );
                           },
                         ),
@@ -1733,6 +2027,17 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
                         visualDensity: VisualDensity.compact,
                         onPressed: () =>
                             setState(() => _previewing = !_previewing),
+                      ),
+                      const SizedBox(width: 4),
+                      IconButton(
+                        key: Key('composer-guide-btn-$_key'),
+                        tooltip: 'What You Can Do (Guide & Cheatsheet)',
+                        icon: const Icon(
+                          LucideIcons.helpCircle,
+                          size: 15,
+                        ),
+                        visualDensity: VisualDensity.compact,
+                        onPressed: _openHelpGuide,
                       ),
                     ],
                   ),
@@ -1767,13 +2072,43 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
         });
 
         if (compactMode) {
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(16, 6, 16, 24),
-            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          return Stack(
             children: [
-              toolbar,
-              const SizedBox(height: 8),
-              _buildEditorBody(theme, editable, phrases),
+              ListView(
+                padding: const EdgeInsets.fromLTRB(16, 6, 16, 24),
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                children: [
+                  toolbar,
+                  const SizedBox(height: 8),
+                  _buildEditorBody(theme, editable, phrases),
+                ],
+              ),
+              if (editable && !_previewing)
+                Positioned(
+                  right: 16,
+                  bottom: 12,
+                  child: ValueListenableBuilder<TextEditingValue>(
+                    valueListenable: _text,
+                    builder: (context, val, _) {
+                      final all = SmartListParser.findAll(val.text);
+                      if (all.isEmpty) return const SizedBox.shrink();
+                      final defaultCount = all
+                          .where((m) => m.hasDefault)
+                          .length;
+                      return SmartListProgressHud(
+                        totalCount: all.length,
+                        currentIndex: 0,
+                        defaultCount: defaultCount,
+                        onPrev: _jumpToPrevSmartList,
+                        onNext: _jumpToNextSmartList,
+                        onAcceptNormals: defaultCount > 0
+                            ? _acceptAllDefaults
+                            : null,
+                      );
+                    },
+                  ),
+                ),
             ],
           );
         }
@@ -1783,31 +2118,60 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
           children: [
             toolbar,
             Expanded(
-              child: LayoutBuilder(
-                builder: (context, inner) {
-                  const padding = EdgeInsets.fromLTRB(20, 12, 20, 40);
-                  // What is left under the toolbar is the field's floor,
-                  // less the list's padding and the gap above the field.
-                  final fieldMinHeight = inner.maxHeight.isFinite
-                      ? inner.maxHeight - padding.vertical - _promptGap
-                      : null;
-                  return ListView(
-                    padding: padding,
-                    keyboardDismissBehavior:
-                        ScrollViewKeyboardDismissBehavior.onDrag,
-                    children: [
-                      _buildEditorBody(
-                        theme,
-                        editable,
-                        phrases,
-                        fieldMinHeight:
-                            fieldMinHeight != null && fieldMinHeight > 0
-                            ? fieldMinHeight
-                            : null,
+              child: Stack(
+                children: [
+                  LayoutBuilder(
+                    builder: (context, inner) {
+                      const padding = EdgeInsets.fromLTRB(20, 12, 20, 40);
+                      // What is left under the toolbar is the field's floor,
+                      // less the list's padding and the gap above the field.
+                      final fieldMinHeight = inner.maxHeight.isFinite
+                          ? inner.maxHeight - padding.vertical - _promptGap
+                          : null;
+                      return ListView(
+                        padding: padding,
+                        keyboardDismissBehavior:
+                            ScrollViewKeyboardDismissBehavior.onDrag,
+                        children: [
+                          _buildEditorBody(
+                            theme,
+                            editable,
+                            phrases,
+                            fieldMinHeight:
+                                fieldMinHeight != null && fieldMinHeight > 0
+                                ? fieldMinHeight
+                                : null,
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                  if (editable && !_previewing)
+                    Positioned(
+                      right: 20,
+                      bottom: 12,
+                      child: ValueListenableBuilder<TextEditingValue>(
+                        valueListenable: _text,
+                        builder: (context, val, _) {
+                          final all = SmartListParser.findAll(val.text);
+                          if (all.isEmpty) return const SizedBox.shrink();
+                          final defaultCount = all
+                              .where((m) => m.hasDefault)
+                              .length;
+                          return SmartListProgressHud(
+                            totalCount: all.length,
+                            currentIndex: 0,
+                            defaultCount: defaultCount,
+                            onPrev: _jumpToPrevSmartList,
+                            onNext: _jumpToNextSmartList,
+                            onAcceptNormals: defaultCount > 0
+                                ? _acceptAllDefaults
+                                : null,
+                          );
+                        },
                       ),
-                    ],
-                  );
-                },
+                    ),
+                ],
               ),
             ),
           ],
@@ -2964,4 +3328,10 @@ class _ComposerStatusBar extends StatelessWidget {
       );
     });
   }
+}
+
+/// One option of the SmartList the menu is about.
+class _SmartListChoice {
+  final String option;
+  const _SmartListChoice(this.option);
 }
