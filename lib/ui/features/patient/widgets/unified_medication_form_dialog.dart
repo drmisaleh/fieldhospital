@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import '../../../../data/models/drug_product.dart';
-import '../../../../data/services/allergy_check_service.dart';
+import '../../../../data/services/allergy_conflict_engine.dart';
+import '../../../../data/models/patient_allergy.dart';
+import 'allergies/patient_allergy_panel.dart';
 import 'allergy_override_dialog.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -930,12 +932,12 @@ class _UnifiedMedicationFormDialogState
     // The drug against the allergy record. The controller does the same
     // check again on save, so a path that skips this form is still caught;
     // asking here means the prescriber is told before the form closes.
-    final matches = _medications()?.allergyMatches(newOrder) ?? const <AllergyMatch>[];
-    if (matches.isNotEmpty) {
+    final conflicts = await _medications()?.checkAllergies(newOrder) ?? const <AllergyConflict>[];
+    if (!mounted) return;
+    if (AllergyOverrideDialog.needsAsking(conflicts)) {
       final overrideReason = await AllergyOverrideDialog.show(
         context,
-        medicationName: newOrder.medicationName,
-        matches: matches,
+        drugs: [DrugConflicts(newOrder.medicationName, conflicts)],
         administering: false,
       );
       if (!mounted) return;
@@ -1123,6 +1125,81 @@ class _UnifiedMedicationFormDialogState
   /// focused chart: that is another patient when the dialog was opened from
   /// a search result or a notification. Null when no session registry is
   /// running, as in a bare widget test.
+  /// What the allergy record says about the drug as it stands, as soon as
+  /// it is picked or typed; submitting still asks for a reason. Nothing
+  /// when the drug is clear, or while the chart's record is still loading.
+  Widget _allergyBanner() {
+    final name = _medNameController.text.trim();
+    final meds = _medications();
+    if (name.isEmpty || meds == null) return const SizedBox.shrink();
+    final conflicts = meds.allergyConflicts(MedicationOrder(
+      id: '',
+      patientId: widget.patientId,
+      encounterId: widget.encounterId,
+      planId: '',
+      medicationId: name,
+      medicationName: name,
+      genericName: _selectedDrug?.genericName,
+      drugProductId: _drugProductId,
+      dose: '',
+      unit: '',
+      route: '',
+      startAt: DateTime.now(),
+      createdAt: DateTime.now(),
+      updatedAt: DateTime.now(),
+    ));
+    PatientSessionController? session;
+    try {
+      session = PatientScope.sessionFor(widget.patientId);
+    } catch (_) {
+      session = null;
+    }
+    final unknown = session != null &&
+        session.allergiesLoaded.value &&
+        session.allergyProfile.effectiveStatus == PatientAllergyStatus.unknown;
+    if (conflicts.isEmpty && !unknown) return const SizedBox.shrink();
+
+    final worst = AllergyConflictEngine.worst(conflicts);
+    final color = switch (worst) {
+      AllergyConflictTier.hardStop => const Color(0xFFDC2626),
+      AllergyConflictTier.warning => const Color(0xFFD97706),
+      _ => const Color(0xFF64748B),
+    };
+    final text = conflicts.isEmpty
+        ? 'Allergy status not recorded for this patient. Ask before prescribing.'
+        : conflicts
+            .map((c) => '${c.tier.displayName}: ${c.substance}'
+                '${c.reactions.isEmpty ? '' : ' (${c.reactions.map((r) => r.displayName.toLowerCase()).join(', ')})'}'
+                '${c.unverified ? ', unverified' : ''}. ${c.explanation}')
+            .join('\n');
+    return Container(
+      key: const Key('prescribe-allergy-banner'),
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: color.withValues(alpha: 0.5)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(conflicts.isEmpty ? LucideIcons.circleHelp : LucideIcons.shieldAlert, size: 18, color: color),
+          const SizedBox(width: 8),
+          Expanded(child: Text(text, style: TextStyle(fontSize: 12, color: color))),
+          if (session?.selectedPatient.value != null)
+            TextButton(
+              onPressed: () async {
+                await showAllergyRecord(context, session!.selectedPatient.value!, encounterId: widget.encounterId);
+                if (mounted) setState(() {});
+              },
+              child: const Text('Allergy record'),
+            ),
+        ],
+      ),
+    );
+  }
+
   MedicationController? _medications() {
     try {
       return PatientScope.medicationsFor(widget.patientId);
@@ -1598,6 +1675,7 @@ class _UnifiedMedicationFormDialogState
                           ),
                         ],
                       ),
+                      if (!isAdjust) _allergyBanner(),
                       const SizedBox(height: 16),
 
                       // Route & Schedule Type

@@ -643,6 +643,40 @@ class MedicationActionOrder extends ClinicalAction {
 
   String? get planKind => planKindOf(orderType);
 
+  /// This change with the prescriber's reason for going ahead despite the
+  /// allergy record, carried on the order it writes.
+  MedicationActionOrder withAllergyOverride(String reason) => MedicationActionOrder(
+        id: id,
+        patientId: patientId,
+        encounterId: encounterId,
+        planId: planId,
+        diagnosisId: diagnosisId,
+        requestedBy: requestedBy,
+        requestedById: requestedById,
+        createdAt: createdAt,
+        updatedAt: updatedAt,
+        priority: priority,
+        status: status,
+        orderType: orderType,
+        medication: medication,
+        dose: dose,
+        route: route,
+        frequency: frequency,
+        duration: duration,
+        indication: indication,
+        actionLogId: actionLogId,
+        originPlanId: originPlanId,
+        originPlanTitle: originPlanTitle,
+        originStartedAt: originStartedAt,
+        originStartedBy: originStartedBy,
+        originStartedById: originStartedById,
+        actionReason: actionReason,
+        actionChanges: actionChanges,
+        therapyCategory: therapyCategory,
+        fluidProfile: fluidProfile,
+        underlyingOrder: toMedicationOrder().copyWith(allergyOverrideReason: reason),
+      );
+
   MedicationActionOrder({
     required super.id,
     required super.patientId,

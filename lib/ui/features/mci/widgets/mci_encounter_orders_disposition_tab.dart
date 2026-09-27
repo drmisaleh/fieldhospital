@@ -12,6 +12,7 @@ import '../../common/widgets/app_toast.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../../patient/views/clinical_plan_form_view.dart';
 import '../../patient/widgets/discharge_encounter_dialog.dart';
+import '../../patient/widgets/allergy_plan_gate.dart';
 
 class MciEncounterOrdersDispositionTab extends StatefulWidget {
   final ClinicalService encounter;
@@ -146,10 +147,15 @@ class _MciEncounterOrdersDispositionTabState
         );
       }
 
-      await db.createClinicalPlanWithActions(
+      // Checks every new drug against the allergy record first; null when
+      // the clinician chose not to go ahead, and nothing was saved.
+      final saved = await submitClinicalPlanWithAllergyGate(
+        context,
+        db: db,
         plan: plan,
         actions: [action],
       );
+      if (saved == null) return;
 
       AppToast.snackbar(
         'Order Placed',

@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:icrc_fieldhospital/data/models/medication_models.dart';
+import 'package:icrc_fieldhospital/data/models/patient_allergy.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/medication_controller.dart';
 
@@ -36,7 +37,20 @@ void main() {
     Get.reset();
     db = MockDatabaseService();
     Get.put<DatabaseService>(db);
-    ctrl = MedicationController(patientAllergies: () => 'Penicillin - anaphylaxis, Latex');
+    ctrl = MedicationController(
+      allergyProfile: () => PatientAllergyProfile(entries: [
+        PatientAllergy(
+          id: 'pa1',
+          patientId: 'p1',
+          allergenCode: 'penicillins',
+          substance: 'Penicillins',
+          reactions: const [AllergyReaction.anaphylaxis],
+          criticality: AllergyCriticality.high,
+          recordedAt: t0,
+        ),
+        PatientAllergy(id: 'pa2', patientId: 'p1', allergenCode: 'latex', substance: 'Latex', recordedAt: t0),
+      ]),
+    );
   });
 
   tearDown(() => ctrl.onClose());
@@ -57,13 +71,13 @@ void main() {
     final override = trail.where((a) => a.actionType == MedicationOrderActionType.allergyOverride);
     expect(override, hasLength(1));
     expect(override.single.reason, 'Tolerated on the last admission');
-    expect(override.single.notes, contains('Penicillin - anaphylaxis'));
+    expect(override.single.notes, contains('Penicillins (stop)'));
   });
 
   test('a controller with no patient behind it checks nothing', () async {
     final bare = MedicationController();
     addTearDown(bare.onClose);
-    expect(bare.allergyMatches(amoxicillin()), isEmpty);
+    expect(bare.allergyConflicts(amoxicillin()), isEmpty);
     await bare.prescribeMedication(amoxicillin());
   });
 

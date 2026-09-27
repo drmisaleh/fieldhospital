@@ -4,6 +4,7 @@ import 'package:get/get.dart';
 import 'package:icrc_fieldhospital/data/models/drug_product.dart';
 import 'package:icrc_fieldhospital/data/models/medication_models.dart';
 import 'package:icrc_fieldhospital/data/models/patient.dart';
+import 'package:icrc_fieldhospital/data/models/patient_allergy.dart';
 import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_session_registry.dart';
@@ -42,10 +43,24 @@ void main() {
   }
 
   late PatientSessionRegistry registry;
+  late MockDatabaseService db;
+
+  /// Penicillin anaphylaxis on [patientId]'s record, where the chart's
+  /// session will find it.
+  Future<void> penicillinAllergy(WidgetTester tester, String patientId) => tester.runAsync(
+        () => db.addPatientAllergy(PatientAllergy(
+          patientId: patientId,
+          allergenCode: 'penicillins',
+          substance: '',
+          reactions: const [AllergyReaction.anaphylaxis],
+          criticality: AllergyCriticality.high,
+          recordedAt: DateTime(2026, 9, 24),
+        )),
+      );
 
   setUp(() {
     Get.reset();
-    final db = MockDatabaseService();
+    db = MockDatabaseService();
     Get.put<DatabaseService>(db);
     Get.put<PatientRepository>(PatientRepository(db));
     registry = Get.put(PatientSessionRegistry());
@@ -79,9 +94,11 @@ void main() {
   }
 
   testWidgets('a drug on the allergy record is not prescribed without a reason', (tester) async {
-    PatientScope.sessionFor('pB').selectedPatient.value =
-        patient('pB', allergies: 'Penicillin - anaphylaxis');
+    PatientScope.sessionFor('pB').selectedPatient.value = patient('pB');
+    await penicillinAllergy(tester, 'pB');
     final submitted = await pumpForm(tester, patientId: 'pB');
+    expect(find.byKey(const Key('prescribe-allergy-banner')), findsOneWidget,
+        reason: 'the prescriber is told as the drug is picked');
 
     await tester.tap(find.text('Save Prescription'));
     await tester.pumpAndSettle();
@@ -98,6 +115,10 @@ void main() {
     await tester.tap(find.byKey(const Key('allergy-override-confirm')));
     await tester.pumpAndSettle();
     expect(submitted, isEmpty, reason: 'an empty reason is not a reason');
+    await tester.enterText(find.byKey(const Key('allergy-override-reason')), 'ok');
+    await tester.tap(find.byKey(const Key('allergy-override-confirm')));
+    await tester.pumpAndSettle();
+    expect(submitted, isEmpty, reason: 'a hard stop needs a reason that says something');
     await tester.enterText(find.byKey(const Key('allergy-override-reason')), 'Tolerated on the last admission');
     await tester.tap(find.byKey(const Key('allergy-override-confirm')));
     await tester.pumpAndSettle();
@@ -108,8 +129,8 @@ void main() {
 
   testWidgets('the record checked is the patient the form is for, not the focused chart', (tester) async {
     // Patient A has the allergy and is the focused chart; the form is for B.
-    PatientScope.sessionFor('pA').selectedPatient.value =
-        patient('pA', allergies: 'Penicillin');
+    PatientScope.sessionFor('pA').selectedPatient.value = patient('pA');
+    await penicillinAllergy(tester, 'pA');
     PatientScope.sessionFor('pB').selectedPatient.value = patient('pB');
     registry.focus('pA');
 

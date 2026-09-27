@@ -9,7 +9,10 @@ import '../../../../data/services/auth_service.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../common/widgets/app_toast.dart';
 import '../../../../data/services/database_service.dart';
-import '../../../../data/services/allergy_check_service.dart';
+import '../../../../data/models/allergen_catalog.dart';
+import '../../../../data/models/patient_allergy.dart';
+import '../../../../data/services/allergy_conflict_engine.dart';
+import 'patient_controller.dart';
 import '../../../../data/services/medication_scheduler_service.dart';
 import '../../../../data/services/clinical_plan_templates.dart';
 import '../../../../data/models/fluid_calculators.dart';
@@ -42,18 +45,23 @@ class MedicationOnHoldException implements Exception {
   String toString() => message;
 }
 
-/// Thrown when a drug about to be prescribed or given matches an allergy on
-/// the patient's record and nobody has said why to go ahead anyway.
+/// Thrown when a drug about to be prescribed or given runs into an allergy
+/// on the patient's record and nobody has said why to go ahead anyway
+/// (docs/allergy-design.md). [fromServer] when the database refused it,
+/// having checked the record itself.
 class AllergyConflictException implements Exception {
   final String medicationName;
-  final List<AllergyMatch> matches;
-  AllergyConflictException(this.medicationName, this.matches);
+  final List<AllergyConflict> conflicts;
+  final bool fromServer;
+  AllergyConflictException(this.medicationName, this.conflicts, {this.fromServer = false});
 
-  bool get documentedAnaphylaxis => matches.any((m) => m.documentedAnaphylaxis);
+  AllergyConflictTier? get worstTier => AllergyConflictEngine.worst(conflicts);
+
+  bool get documentedAnaphylaxis => conflicts.any((c) => c.reactions.contains(AllergyReaction.anaphylaxis));
 
   String get message =>
-      '$medicationName matches a documented allergy: '
-      '${matches.map((m) => m.toString()).join(', ')}.';
+      '$medicationName runs into the allergy record: '
+      '${conflicts.map((c) => c.substance).join(', ')}.';
 
   @override
   String toString() => message;
@@ -82,34 +90,62 @@ class MedicationController extends GetxController {
   final DatabaseService _db = Get.find<DatabaseService>();
 
   /// The patient's allergy record, read fresh at each check so an allergy
-  /// added after the chart opened still counts. Null when this controller
-  /// has no patient behind it, as in an unbound test.
-  final String? Function()? _patientAllergies;
+  /// added after the chart opened still counts; null while it has not
+  /// loaded, when the check fetches it. The callback itself is null when
+  /// this controller has no patient behind it, as in an unbound test.
+  final PatientAllergyProfile? Function()? _allergyProfile;
+  final AllergyCatalog Function() _allergyCatalog;
 
-  MedicationController({String? Function()? patientAllergies})
-      : _patientAllergies = patientAllergies;
+  MedicationController({
+    PatientAllergyProfile? Function()? allergyProfile,
+    AllergyCatalog Function()? allergyCatalog,
+  })  : _allergyProfile = allergyProfile,
+        _allergyCatalog = allergyCatalog ??
+            (() => Get.isRegistered<PatientController>()
+                ? Get.find<PatientController>().allergyCatalog
+                : AllergyCatalog.seeded);
 
-  /// Every allergy entry [order]'s drug matches; empty when there is no
-  /// record to check.
-  List<AllergyMatch> allergyMatches(MedicationOrder order) {
-    final lookup = _patientAllergies;
-    if (lookup == null) return const [];
-    return AllergyCheck.check(
-      allergies: lookup(),
-      medicationName: order.medicationName,
-      genericName: order.genericName,
+  static DrugUnderCheck drugOf(MedicationOrder order) => DrugUnderCheck(
+        drugProductId: order.drugProductId,
+        medicationName: order.medicationName,
+        genericName: order.genericName,
+      );
+
+  /// Every allergy [order]'s drug runs into, against the record as loaded;
+  /// empty when there is none to check. The form calls this as the drug is
+  /// picked.
+  List<AllergyConflict> allergyConflicts(MedicationOrder order) {
+    final profile = _allergyProfile?.call();
+    if (profile == null) return const [];
+    return AllergyConflictEngine.check(
+      catalog: _allergyCatalog(),
+      allergies: profile.entries,
+      drug: drugOf(order),
     );
   }
 
-  /// Refuses an order that matches the allergy record unless the prescriber
-  /// has given a reason to go ahead. The form asks for that reason before
-  /// it submits; this is the backstop for every other way an order reaches
-  /// the database through this controller.
-  void _guardAllergy(MedicationOrder order) {
-    final matches = allergyMatches(order);
-    if (matches.isEmpty) return;
-    if ((order.allergyOverrideReason ?? '').trim().isEmpty) {
-      throw AllergyConflictException(order.medicationName, matches);
+  /// [allergyConflicts], but never against a record that has not loaded:
+  /// a cold chart fetches it first. A check skipped because the cache was
+  /// empty is no check.
+  Future<List<AllergyConflict>> checkAllergies(MedicationOrder order) async {
+    final lookup = _allergyProfile;
+    if (lookup == null) return const [];
+    final entries = lookup()?.entries ?? await _db.getPatientAllergiesOnce(order.patientId);
+    return AllergyConflictEngine.check(
+      catalog: _allergyCatalog(),
+      allergies: entries,
+      drug: drugOf(order),
+    );
+  }
+
+  /// Refuses an order that runs into the allergy record unless the
+  /// prescriber has given a reason good enough for its tier. The form asks
+  /// for that reason before it submits; this is the backstop for every
+  /// other way an order reaches the database through this controller.
+  Future<void> _guardAllergy(MedicationOrder order) async {
+    final conflicts = await checkAllergies(order);
+    if (AllergyConflictEngine.overrideProblem(conflicts, order.allergyOverrideReason) != null) {
+      throw AllergyConflictException(order.medicationName, conflicts);
     }
   }
 
@@ -122,7 +158,7 @@ class MedicationController extends GetxController {
   }) async {
     final reason = (order.allergyOverrideReason ?? '').trim();
     if (reason.isEmpty) return;
-    final matches = allergyMatches(order);
+    final conflicts = (await checkAllergies(order)).where((c) => c.tier != AllergyConflictTier.info);
     await _db.logMedicationOrderAction(
       MedicationOrderActionLog(
         id: '',
@@ -132,9 +168,9 @@ class MedicationController extends GetxController {
         performedById: performedById,
         performedAt: DateTime.now(),
         reason: reason,
-        notes: matches.isEmpty
+        notes: conflicts.isEmpty
             ? 'Prescribed against the allergy record'
-            : 'Allergy record: ${matches.map((m) => m.toString()).join(', ')}',
+            : 'Allergy record: ${conflicts.map((c) => '${c.substance} (${c.tier.displayName.toLowerCase()})').join(', ')}',
         planId: planId,
       ),
     );
@@ -402,7 +438,7 @@ class MedicationController extends GetxController {
 
   /// Physician Action: Prescribe a new medication order (START).
   Future<String> prescribeMedication(MedicationOrder order) async {
-    _guardAllergy(order);
+    await _guardAllergy(order);
     try {
       isLoading.value = true;
 
@@ -746,7 +782,7 @@ class MedicationController extends GetxController {
     Map<String, Map<String, String>>? changes,
     String? adjustmentReason,
   }) async {
-    _guardAllergy(newOrder);
+    await _guardAllergy(newOrder);
     try {
       final origOrder = orders.firstWhereOrNull((o) => o.id == originalOrderId);
       final medName = origOrder?.medicationName ?? newOrder.medicationName;
@@ -887,7 +923,10 @@ class MedicationController extends GetxController {
     // may have overridden it; the nurse giving the dose still has to know,
     // and say so.
     if (targetOrder != null && status.countsAsAdministered) {
-      final matches = allergyMatches(targetOrder);
+      // An intolerance is shown, not asked about.
+      final matches = (await checkAllergies(targetOrder))
+          .where((c) => c.tier != AllergyConflictTier.info)
+          .toList();
       if (matches.isNotEmpty) {
         if (!overrideAllergy) {
           throw AllergyConflictException(targetOrder.medicationName, matches);
@@ -897,7 +936,7 @@ class MedicationController extends GetxController {
           throw ArgumentError('overrideAllergyReason is required when overrideAllergy is true.');
         }
         effectiveNotes = [
-          'ALLERGY OVERRIDDEN (${matches.map((m) => m.toString()).join(', ')}): $allergyReason',
+          'ALLERGY OVERRIDDEN (${matches.map((c) => c.substance).join(', ')}): $allergyReason',
           if (effectiveNotes != null && effectiveNotes.isNotEmpty) effectiveNotes,
         ].join(' • ');
         await _db.logMedicationOrderAction(
@@ -910,7 +949,7 @@ class MedicationController extends GetxController {
             performedAt: DateTime.now(),
             reason: allergyReason,
             notes: 'Administered although the allergy record matches: '
-                '${matches.map((m) => m.toString()).join(', ')}',
+                '${matches.map((c) => '${c.substance} (${c.tier.displayName.toLowerCase()})').join(', ')}',
           ),
         );
       }
@@ -2091,7 +2130,7 @@ class MedicationController extends GetxController {
         if (candidate != null &&
             (change.changeType == StagedMedicationChangeType.add ||
                 change.changeType == StagedMedicationChangeType.adjust)) {
-          _guardAllergy(candidate);
+          await _guardAllergy(candidate);
         }
       }
 

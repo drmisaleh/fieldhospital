@@ -10,6 +10,7 @@ import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/views/clinical_plan_form_view.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import '../allergy_plan_gate.dart';
 
 /// ER STAT Orders Panel: provides one-tap bedside emergency order presets
 /// (Fluids, Analgesia, Antibiotics, STAT Labs, Urgent Imaging) and displays
@@ -276,10 +277,15 @@ class _ErStatOrdersPanelState extends State<ErStatOrdersPanel> {
         );
       }
 
-      await db.createClinicalPlanWithActions(
+      // Checks every new drug against the allergy record first; null when
+      // the clinician chose not to go ahead, and nothing was saved.
+      final saved = await submitClinicalPlanWithAllergyGate(
+        context,
+        db: db,
         plan: plan,
         actions: [action],
       );
+      if (saved == null) return;
 
       if (mounted) {
         AppToast.snackbar(

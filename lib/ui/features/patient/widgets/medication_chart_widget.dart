@@ -456,8 +456,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
       if (!mounted) return;
       final reason = await AllergyOverrideDialog.show(
         context,
-        medicationName: e.medicationName,
-        matches: e.matches,
+        drugs: [DrugConflicts(e.medicationName, e.conflicts)],
         administering: true,
       );
       if (reason == null || reason.trim().isEmpty) {

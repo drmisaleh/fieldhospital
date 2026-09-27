@@ -38,6 +38,7 @@ import 'unified_medication_form_dialog.dart';
 import 'medication_action_trail_widget.dart';
 import '../../workspace/widgets/patient_scope.dart';
 import '../../../../data/models/clinical_module.dart';
+import 'allergy_plan_gate.dart';
 
 /// How the clinician left the plan form.
 enum PlanFormExit {
@@ -2812,10 +2813,15 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         status: PlanStatus.active,
       );
 
-      await db.createClinicalPlanWithActions(
+      // Checks every new drug against the allergy record first; null when
+      // the clinician chose not to go ahead, and nothing was saved.
+      final saved = await submitClinicalPlanWithAllergyGate(
+        context,
+        db: db,
         plan: plan,
         actions: _stagedActions,
       );
+      if (saved == null) return;
 
       // Discard even if the clinician navigated away mid-save: the plan
       // exists now, and restoring its draft would invite a duplicate.

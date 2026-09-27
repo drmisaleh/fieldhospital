@@ -82,7 +82,9 @@ class PatientSessionController extends GetxController {
   MedicationController? _medications;
 
   MedicationController get medications => _medications ??= MedicationController(
-    patientAllergies: () => selectedPatient.value?.allergies,
+    // Null until the record has loaded, so the check fetches it rather than
+    // clearing a drug against an empty list.
+    allergyProfile: () => allergiesLoaded.value ? allergyProfile : null,
   );
 
   /// The note being written on each of this patient's encounters, and where

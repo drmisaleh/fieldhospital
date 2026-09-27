@@ -1,0 +1,134 @@
+[
+  {
+    "name": "penicillin anaphylaxis, amoxicillin from the formulary: a hard stop",
+    "allergy": {"code": "penicillins", "reactions": ["anaphylaxis"], "criticality": "high"},
+    "drug": {"product": "amoxicillin"},
+    "expect": {"kind": "classMember", "tier": "hardStop"}
+  },
+  {
+    "name": "penicillin rash, ceftriaxone: a cross-reaction warning",
+    "allergy": {"code": "penicillins", "reactions": ["rash"]},
+    "drug": {"product": "ceftriaxone"},
+    "expect": {"kind": "crossReactive", "tier": "warning"}
+  },
+  {
+    "name": "penicillin anaphylaxis, ceftriaxone: still only a warning (cross-reaction)",
+    "allergy": {"code": "penicillins", "reactions": ["anaphylaxis"], "criticality": "high"},
+    "drug": {"product": "ceftriaxone"},
+    "expect": {"kind": "crossReactive", "tier": "warning"}
+  },
+  {
+    "name": "amoxicillin allergy, ampicillin: the whole class",
+    "allergy": {"code": "amoxicillin", "reactions": ["urticaria"]},
+    "drug": {"product": "ampicillin"},
+    "expect": {"kind": "classMember", "tier": "warning"}
+  },
+  {
+    "name": "ceftriaxone allergy, cefazolin: cephalosporins are not a whole class, so a cross-reaction",
+    "allergy": {"code": "ceftriaxone", "reactions": ["rash"]},
+    "drug": {"product": "cefazolin"},
+    "expect": {"kind": "crossReactive", "tier": "warning"}
+  },
+  {
+    "name": "codeine nausea, morphine: an intolerance is information",
+    "allergy": {"code": "codeine", "type": "intolerance", "reactions": ["giUpset"]},
+    "drug": {"product": "morphine"},
+    "expect": {"kind": "classMember", "tier": "info"}
+  },
+  {
+    "name": "morphine anaphylaxis, tramadol: across opioid groups, a low-risk warning",
+    "allergy": {"code": "morphine", "reactions": ["anaphylaxis"], "criticality": "high"},
+    "drug": {"product": "tramadol"},
+    "expect": {"kind": "crossReactive", "tier": "warning"}
+  },
+  {
+    "name": "opioid allergy with angioedema, morphine: the class, a hard stop",
+    "allergy": {"code": "opioids", "reactions": ["angioedema"]},
+    "drug": {"product": "morphine"},
+    "expect": {"kind": "classMember", "tier": "hardStop"}
+  },
+  {
+    "name": "clavulanate allergy, co-amoxiclav: exact on the second ingredient",
+    "allergy": {"code": "clavulanic_acid", "reactions": ["rash"]},
+    "drug": {"product": "amoxicillin + clavulanic acid"},
+    "expect": {"kind": "exact", "tier": "warning"}
+  },
+  {
+    "name": "penicillin allergy, off-formulary Augmentin by name",
+    "allergy": {"code": "penicillins", "reactions": ["anaphylaxis"]},
+    "drug": {"name": "Augmentin 625"},
+    "expect": {"kind": "classMember", "tier": "hardStop"}
+  },
+  {
+    "name": "an uncoded allergy whose words are in the drug name, with anaphylaxis",
+    "allergy": {"substance": "xyzcillin anaphylaxis", "reactions": ["anaphylaxis"]},
+    "drug": {"name": "Xyzcillin 500 mg"},
+    "expect": {"kind": "nameMatch", "tier": "hardStop"}
+  },
+  {
+    "name": "an uncoded allergy the catalog can read is matched by code",
+    "allergy": {"substance": "Sulfa drugs", "reactions": ["rash"]},
+    "drug": {"name": "Co-trimoxazole"},
+    "expect": {"kind": "classMember", "tier": "warning"}
+  },
+  {
+    "name": "sulfa antibiotic allergy, furosemide: deliberately no conflict",
+    "allergy": {"code": "sulfonamide_antibiotics", "reactions": ["anaphylaxis"]},
+    "drug": {"product": "furosemide"},
+    "expect": null
+  },
+  {
+    "name": "shellfish allergy, nothing about contrast or iodine in the formulary",
+    "allergy": {"code": "crustacean_shellfish", "reactions": ["anaphylaxis"]},
+    "drug": {"product": "paracetamol"},
+    "expect": null
+  },
+  {
+    "name": "NSAID allergy, metamizole off-formulary: a moderate cross-reaction",
+    "allergy": {"code": "nsaids", "reactions": ["bronchospasm"]},
+    "drug": {"name": "Metamizole"},
+    "expect": {"kind": "crossReactive", "tier": "warning"}
+  },
+  {
+    "name": "ibuprofen allergy, diclofenac: NSAIDs are a whole class",
+    "allergy": {"code": "ibuprofen", "reactions": ["bronchospasm"]},
+    "drug": {"product": "diclofenac"},
+    "expect": {"kind": "classMember", "tier": "hardStop"}
+  },
+  {
+    "name": "a refuted penicillin allergy does not count",
+    "allergy": {"code": "penicillins", "reactions": ["anaphylaxis"], "verification": "refuted"},
+    "drug": {"product": "amoxicillin"},
+    "expect": null
+  },
+  {
+    "name": "a resolved penicillin allergy does not count",
+    "allergy": {"code": "penicillins", "reactions": ["anaphylaxis"], "clinical": "resolved"},
+    "drug": {"product": "amoxicillin"},
+    "expect": null
+  },
+  {
+    "name": "an unverified allergy keeps its tier",
+    "allergy": {"code": "suxamethonium", "reactions": ["anaphylaxis"], "verification": "unverified"},
+    "drug": {"product": "suxamethonium"},
+    "expect": {"kind": "exact", "tier": "hardStop"}
+  },
+  {
+    "name": "severity severe alone is a severe history",
+    "allergy": {"code": "gentamicin", "severity": "severe"},
+    "drug": {"product": "gentamicin"},
+    "expect": {"kind": "exact", "tier": "hardStop"}
+  },
+  {
+    "name": "latex allergy, a drug: no conflict",
+    "allergy": {"code": "latex", "reactions": ["anaphylaxis"]},
+    "drug": {"product": "ketamine"},
+    "expect": null
+  },
+  {
+    "name": "lidocaine allergy, bupivacaine off-formulary: amides cross-react rarely",
+    "allergy": {"code": "lidocaine", "reactions": ["rash"]},
+    "drug": {"name": "Bupivacaine 0.5%"},
+    "expect": {"kind": "crossReactive", "tier": "warning"}
+  }
+]
