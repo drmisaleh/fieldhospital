@@ -66,6 +66,7 @@ import '../models/mci_incident.dart';
 import '../models/mci_intake.dart';
 import '../models/triage_event.dart';
 import '../models/smart_tools/smart_phrase.dart';
+import '../models/dictionary_word.dart';
 
 class ServiceProvider extends GetxController {
   final RxBool isMockMode = false.obs;
@@ -1953,6 +1954,24 @@ class DelegatingDatabaseService implements DatabaseService {
   @override
   Future<void> deleteSmartPhrase(String id) =>
       _sp.db.deleteSmartPhrase(id);
+
+  @override
+  Stream<List<DictionaryWord>> getDictionaryWordsStream() =>
+      _sp.db.getDictionaryWordsStream();
+
+  @override
+  Future<void> addDictionaryWord(
+    String word, {
+    DictionaryScope scope = DictionaryScope.personal,
+  }) => _sp.db.addDictionaryWord(word, scope: scope);
+
+  @override
+  Future<void> removeDictionaryWord(String id) =>
+      _sp.db.removeDictionaryWord(id);
+
+  @override
+  Future<List<PopularWord>> getPopularPersonalWords() =>
+      _sp.db.getPopularPersonalWords();
 }
 
 class DelegatingStorageService implements StorageService {

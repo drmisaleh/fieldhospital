@@ -95,6 +95,14 @@ class ClinicalNoteComposerController extends GetxController {
 
   void ignoreWord(String word) => ignoredWords.add(word.toLowerCase());
 
+  /// Adds [word] to the signed-in clinician's own spellcheck dictionary, so
+  /// no note of theirs flags it again. Ignored in this note at once, so the
+  /// underline goes whether or not the database answers.
+  Future<void> addToDictionary(String word) async {
+    ignoreWord(word);
+    await _db.addDictionaryWord(word);
+  }
+
   Timer? _checkpoint;
 
   ClinicalEntry get note => _note.value;

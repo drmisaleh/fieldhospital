@@ -1010,6 +1010,8 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
       _applySpellingFix(value.replacement);
     } else if (value is _SpellingIgnore) {
       _ignoreMisspelling();
+    } else if (value is _SpellingAddToDictionary) {
+      _addMisspellingToDictionary();
     }
   }
 
@@ -1046,7 +1048,32 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
       detail: 'Stop flagging "${m.word}" in this note',
       value: const _SpellingIgnore(),
     ),
+    SmartAutocompleteEntry(
+      chip: '+',
+      title: 'Add to my dictionary',
+      category: 'Dictionary',
+      detail: 'Never flag "${m.word}" in your notes again',
+      value: const _SpellingAddToDictionary(),
+    ),
   ];
+
+  /// The word goes into the clinician's own dictionary. The lexicon knows
+  /// it at once, and the note ignores it, so the underline goes now even
+  /// if the device is offline and the database answers later or not at all.
+  Future<void> _addMisspellingToDictionary() async {
+    final m = _activeMisspelling;
+    if (m == null) return;
+    _closeSpelling();
+    _lexicon?.learnWord(m.word);
+    try {
+      await _c.addToDictionary(m.word);
+    } catch (e) {
+      AppToast.error(
+        'Not saved to your dictionary',
+        '"${m.word}" is ignored in this note, but could not be saved: $e',
+      );
+    }
+  }
 
   /// Opens the spelling menu on the misspelling at [offset]. False when
   /// there is none there.
@@ -3804,6 +3831,11 @@ class _SpellingFix {
 /// A spelling menu row: stop flagging the word in this note.
 class _SpellingIgnore {
   const _SpellingIgnore();
+}
+
+/// A spelling menu row: add the word to the clinician's own dictionary.
+class _SpellingAddToDictionary {
+  const _SpellingAddToDictionary();
 }
 
 class _SmartListChoice {

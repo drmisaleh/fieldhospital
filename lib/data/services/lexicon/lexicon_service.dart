@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -5,7 +7,11 @@ import 'package:get/get.dart';
 
 import '../../models/allergen_catalog.dart';
 import '../../models/body_region.dart';
+import '../../models/dictionary_word.dart';
 import '../../models/lab_models.dart';
+import '../../models/user_profile.dart';
+import '../auth_service.dart';
+import '../database_service.dart';
 import '../diagnosis_dictionary_service.dart';
 import 'clinical_lexicon.dart';
 import 'clinical_spell_checker.dart';
@@ -36,6 +42,74 @@ class LexiconService extends GetxService {
   ClinicalSpellChecker? _checker;
 
   bool get isLoaded => !_base.isEmpty;
+
+  static const _personalKey = 'dictionary.personal';
+  static const _sharedKey = 'dictionary.shared';
+  static const _learnedKey = 'dictionary.learned';
+
+  StreamSubscription<UserProfile?>? _authSub;
+  StreamSubscription<List<DictionaryWord>>? _dictionarySub;
+  String? _dictionaryUser;
+  final Set<String> _learned = {};
+
+  @override
+  void onInit() {
+    super.onInit();
+    if (Get.isRegistered<AuthService>() && Get.isRegistered<DatabaseService>()) {
+      final auth = Get.find<AuthService>();
+      final db = Get.find<DatabaseService>();
+      followDictionary(db, auth.currentUser?.uid);
+      _authSub = auth.onAuthStateChanged.listen(
+        (user) => followDictionary(db, user?.uid),
+      );
+    }
+  }
+
+  @override
+  void onClose() {
+    _authSub?.cancel();
+    _dictionarySub?.cancel();
+    super.onClose();
+  }
+
+  /// Knows [userId]'s personal words and the hospital's shared ones, as the
+  /// database streams them. A different user — a badge switch on a shared
+  /// tablet — first drops the last one's words: one clinician's list is
+  /// nobody else's. Signed out, only the bundled lists and catalogs remain.
+  void followDictionary(DatabaseService db, String? userId) {
+    if (userId == _dictionaryUser && (userId == null || _dictionarySub != null)) {
+      return;
+    }
+    _dictionaryUser = userId;
+    _dictionarySub?.cancel();
+    _dictionarySub = null;
+    _learned.clear();
+    setLiveTerms(_learnedKey, const [], source: LexiconSource.personal);
+    setLiveTerms(_personalKey, const [], source: LexiconSource.personal);
+    setLiveTerms(_sharedKey, const [], source: LexiconSource.shared);
+    if (userId == null) return;
+    _dictionarySub = db.getDictionaryWordsStream().listen(
+      (words) {
+        setLiveTerms(_personalKey, [
+          for (final w in words)
+            if (w.scope == DictionaryScope.personal) w.word,
+        ], source: LexiconSource.personal);
+        setLiveTerms(_sharedKey, [
+          for (final w in words)
+            if (w.scope == DictionaryScope.shared) w.word,
+        ], source: LexiconSource.shared);
+      },
+      onError: (Object e) =>
+          debugPrint('LexiconService: dictionary not loaded: $e'),
+    );
+  }
+
+  /// A word just added to the user's dictionary, known now rather than when
+  /// the database echoes it back — or at all, if the device is offline.
+  void learnWord(String word) {
+    if (!_learned.add(word)) return;
+    setLiveTerms(_learnedKey, _learned, source: LexiconSource.personal);
+  }
 
   /// A checker for the current lexicon, made again when the lexicon changes
   /// so its line memo is never stale.

@@ -111,7 +111,7 @@ class ClinicalSpellChecker {
   /// The word to look up for [match] inside [chunk], or null when it is not
   /// a word this checker judges. A possessive is looked up without its 's.
   static String? _checkable(String chunk, Match match) {
-    var word = match.group(0)!.replaceAll('’', "'");
+    var word = match.group(0)!.replaceAll('\u2019', "'");
     final before = match.start > 0 ? chunk.codeUnitAt(match.start - 1) : null;
     final after = match.end < chunk.length ? chunk.codeUnitAt(match.end) : null;
     if (_isDigit(before) || _isDigit(after)) return null;
@@ -144,7 +144,7 @@ class ClinicalSpellChecker {
   }
 
   static final RegExp _chunk = RegExp(r'\S+');
-  static final RegExp _word = RegExp(r"[A-Za-z]+(?:['’][A-Za-z]+)*");
+  static final RegExp _word = RegExp(r"[A-Za-z]+(?:['\u2019][A-Za-z]+)*");
   static final RegExp _trigger = RegExp(r'^\.[A-Za-z]');
   static final RegExp _anyLetter = RegExp(r'\p{L}', unicode: true);
 }

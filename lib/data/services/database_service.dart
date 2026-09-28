@@ -64,6 +64,7 @@ import '../models/mci_incident.dart';
 import '../models/mci_intake.dart';
 import '../models/triage_event.dart';
 import '../models/smart_tools/smart_phrase.dart';
+import '../models/dictionary_word.dart';
 
 abstract class DatabaseService {
   Stream<List<Patient>> getPatientsStream();
@@ -159,6 +160,25 @@ abstract class DatabaseService {
   Future<String> addSmartPhrase(SmartPhrase phrase);
   Future<void> updateSmartPhrase(SmartPhrase phrase);
   Future<void> deleteSmartPhrase(String id);
+
+  /// The spellcheck words this user may see: their own personal ones and
+  /// the hospital's shared ones.
+  Stream<List<DictionaryWord>> getDictionaryWordsStream();
+
+  /// Adds [word] to the signed-in user's list, or with [scope] shared to
+  /// the hospital's (configure_facility). Adding a word already there is
+  /// not an error. Throws [ArgumentError] for anything that is not one word.
+  Future<void> addDictionaryWord(
+    String word, {
+    DictionaryScope scope = DictionaryScope.personal,
+  });
+
+  Future<void> removeDictionaryWord(String id);
+
+  /// Words at least two clinicians have each added to their own list and
+  /// the hospital does not know yet; empty for anyone who cannot configure
+  /// the facility.
+  Future<List<PopularWord>> getPopularPersonalWords();
 
   /// Closes a note and attests to it. The server stamps the signer and the
   /// time; nothing the client sends decides either.
@@ -2602,6 +2622,87 @@ class MockDatabaseService implements DatabaseService {
   Future<void> deleteSmartPhrase(String id) async {
     _smartPhrases.removeWhere((p) => p.id == id);
     _smartPhrases.refresh();
+  }
+
+  final RxList<DictionaryWord> _dictionaryWords = <DictionaryWord>[].obs;
+  int _dictionarySeq = 0;
+
+  /// What row-level security would let the signed-in user read: their own
+  /// personal words and every shared one.
+  List<DictionaryWord> _visibleDictionaryWords() {
+    final me = _mockUserId;
+    return List.unmodifiable(
+      _dictionaryWords.where(
+        (w) => w.scope == DictionaryScope.shared || w.createdBy == me,
+      ),
+    );
+  }
+
+  @override
+  Stream<List<DictionaryWord>> getDictionaryWordsStream() async* {
+    yield _visibleDictionaryWords();
+    await for (final _ in _dictionaryWords.stream) {
+      yield _visibleDictionaryWords();
+    }
+  }
+
+  @override
+  Future<void> addDictionaryWord(
+    String word, {
+    DictionaryScope scope = DictionaryScope.personal,
+  }) async {
+    final normalized = DictionaryWord.normalize(word);
+    if (normalized == null) {
+      throw ArgumentError.value(word, 'word', 'not one word');
+    }
+    final me = _mockUserId;
+    final lower = normalized.toLowerCase();
+    final already = _dictionaryWords.any(
+      (w) =>
+          w.scope == scope &&
+          w.word.toLowerCase() == lower &&
+          (scope == DictionaryScope.shared || w.createdBy == me),
+    );
+    if (already) return;
+    _dictionaryWords.add(
+      DictionaryWord(
+        id: 'word_${++_dictionarySeq}',
+        word: normalized,
+        scope: scope,
+        createdBy: me,
+        createdAt: DateTime.now(),
+      ),
+    );
+  }
+
+  @override
+  Future<void> removeDictionaryWord(String id) async {
+    _dictionaryWords.removeWhere((w) => w.id == id);
+  }
+
+  @override
+  Future<List<PopularWord>> getPopularPersonalWords() async {
+    final shared = {
+      for (final w in _dictionaryWords)
+        if (w.scope == DictionaryScope.shared) w.word.toLowerCase(),
+    };
+    final byWord = <String, ({String word, Set<String?> users})>{};
+    for (final w in _dictionaryWords) {
+      final lower = w.word.toLowerCase();
+      if (w.scope != DictionaryScope.personal || shared.contains(lower)) {
+        continue;
+      }
+      (byWord[lower] ??= (word: w.word, users: <String?>{})).users.add(
+        w.createdBy,
+      );
+    }
+    return [
+      for (final e in byWord.values)
+        if (e.users.length >= 2) PopularWord(e.word, e.users.length),
+    ]..sort((a, b) {
+      final byUsers = b.users.compareTo(a.users);
+      return byUsers != 0 ? byUsers : a.word.compareTo(b.word);
+    });
   }
 
   @override

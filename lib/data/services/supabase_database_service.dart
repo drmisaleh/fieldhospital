@@ -66,6 +66,7 @@ import '../models/mci_incident.dart';
 import '../models/mci_intake.dart';
 import '../models/triage_event.dart';
 import '../models/smart_tools/smart_phrase.dart';
+import '../models/dictionary_word.dart';
 
 /// Supabase/Postgres implementation of [DatabaseService].
 ///
@@ -6156,6 +6157,59 @@ class SupabaseDatabaseService implements DatabaseService {
   @override
   Future<void> deleteSmartPhrase(String id) async {
     await _db.from('smart_phrases').delete().eq('id', id);
+  }
+
+  // ===========================================================================
+  // Spellcheck dictionary (20261001100000_dictionary_words.sql)
+  // ===========================================================================
+
+  @override
+  Stream<List<DictionaryWord>> getDictionaryWordsStream() {
+    return _db
+        .from('dictionary_words')
+        .stream(primaryKey: ['id'])
+        .order('word')
+        .map(
+          (rows) => rows
+              .map((r) => DictionaryWord.fromMap(Map<String, dynamic>.from(r)))
+              .toList(),
+        );
+  }
+
+  @override
+  Future<void> addDictionaryWord(
+    String word, {
+    DictionaryScope scope = DictionaryScope.personal,
+  }) async {
+    final normalized = DictionaryWord.normalize(word);
+    if (normalized == null) {
+      throw ArgumentError.value(word, 'word', 'not one word');
+    }
+    try {
+      // created_by defaults to auth.uid() in the table.
+      await _db.from('dictionary_words').insert({
+        'word': normalized,
+        'scope': scope.name,
+      });
+    } on PostgrestException catch (e) {
+      // Already in the list: what was asked for is true.
+      if (e.code == '23505') return;
+      rethrow;
+    }
+  }
+
+  @override
+  Future<void> removeDictionaryWord(String id) async {
+    await _db.from('dictionary_words').delete().eq('id', id);
+  }
+
+  @override
+  Future<List<PopularWord>> getPopularPersonalWords() async {
+    final rows = await _db.rpc('popular_personal_words');
+    return [
+      for (final r in rows as List)
+        PopularWord.fromMap(Map<String, dynamic>.from(r as Map)),
+    ];
   }
 
   // --- CUSTOMISABLE WIDGET SURFACES ---
