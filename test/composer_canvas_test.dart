@@ -630,6 +630,50 @@ void main() {
     );
 
     testWidgets(
+      'closing the composer mid-typing still syncs what was typed, after dispose',
+      (tester) async {
+        tester.view.physicalSize = const Size(700, 1400);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final c = ClinicalNoteComposerController(
+          database: db,
+          note: progress(),
+          checkpointDelay: const Duration(seconds: 20),
+        )..onInit();
+        addTearDown(c.onClose);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ClinicalNoteComposer(
+                controller: c,
+                sections: composerSectionsFor(progress()),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        final before = field(tester).controller!.text;
+        final at = before.indexOf('## Objective\n') + '## Objective\n'.length;
+        await tester.enterText(
+          find.byKey(const Key('composer-field-note')),
+          '${before.substring(0, at)}Typed then closed.${before.substring(at)}',
+        );
+        await tester.pump();
+        expect(c.sections['objective']?.narrative, isNot('Typed then closed.'));
+
+        // Gone before the debounce fires: the sync runs just after dispose,
+        // from what was read before the field was disposed.
+        await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+        await tester.pump();
+
+        expect(tester.takeException(), isNull);
+        expect(c.sections['objective']?.narrative, 'Typed then closed.');
+        c.onClose();
+      },
+    );
+
+    testWidgets(
       'split preview throttles markdown rendering until debounce finishes',
       (tester) async {
         tester.view.physicalSize = const Size(1200, 1400);

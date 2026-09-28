@@ -1231,15 +1231,22 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
 
   @override
   void dispose() {
+    // Text typed since the last sync still has to reach the fields. Not
+    // inside dispose, where syncing notifies widgets being torn down: just
+    // after. What it needs - the text, its sections, the controller - is
+    // read now, while the field and the widget are still alive.
     final hadPendingSync = _syncDebounceTimer != null;
     _syncDebounceTimer?.cancel();
     _syncDebounceTimer = null;
     _previewDebounceTimer?.cancel();
     _previewDebounceTimer = null;
     if (hadPendingSync) {
-      scheduleMicrotask(() {
-        _syncSections();
-      });
+      final controller = _c;
+      final document = _text.text;
+      final parsed = _sectionsOf(document);
+      scheduleMicrotask(
+        () => _syncSections(controller: controller, document: document, parsed: parsed),
+      );
     }
     _missingHeadings.dispose();
     _previewText.dispose();
@@ -1442,18 +1449,26 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
   /// regions that moved since the last sync: a section changed from
   /// outside — a regeneration accepted, a dictation landing — is not
   /// overwritten by a document that has not caught up with it yet.
-  void _syncSections() {
-    if (!_c.isEditable) return;
+  ///
+  /// [controller], [document] and [parsed] are given when the sync runs after
+  /// the editor is gone, and must not reach for its field or widget.
+  void _syncSections({
+    ClinicalNoteComposerController? controller,
+    String? document,
+    Map<String, String>? parsed,
+  }) {
+    final c = controller ?? _c;
+    if (!c.isEditable) return;
     _isInternalSync = true;
     try {
-      final doc = _text.text;
+      final doc = document ?? _text.text;
       // The document is the truth; the fields follow from its headings.
-      _c.setDocument(doc);
-      final parsed = _sectionsOf(doc);
+      c.setDocument(doc);
+      parsed ??= _sectionsOf(doc);
       for (final entry in parsed.entries) {
         if (_lastSynced[entry.key] == entry.value) continue;
         _lastSynced[entry.key] = entry.value;
-        _c.onNarrativeTyped(entry.key, entry.value);
+        c.onNarrativeTyped(entry.key, entry.value);
       }
       // A heading renamed or removed takes its text with it: the key it had
       // is emptied, so a stale field is not saved under a heading the note
@@ -1463,7 +1478,7 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
           continue;
         }
         _lastSynced[key] = '';
-        _c.onNarrativeTyped(key, '');
+        c.onNarrativeTyped(key, '');
       }
     } finally {
       _isInternalSync = false;
