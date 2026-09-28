@@ -44,6 +44,11 @@ abstract final class MarkPriority {
   /// signing, so it has to stay visible even inside bold.
   static const int smartList = 50;
 
+  /// A misspelled word's wavy underline. Below composing, whose underline
+  /// replaces it while the keyboard still holds the word; it combines with
+  /// any decoration below it rather than replacing it.
+  static const int spelling = 55;
+
   /// The IME composing run. Outranks everything — transient feedback about
   /// what the keyboard is doing right now.
   static const int composing = 60;
@@ -147,6 +152,12 @@ abstract final class ClinicalMarkdownSpans {
   /// A backslash escape. Both characters are masked, so the escaped one
   /// cannot act as a delimiter.
   static final RegExp _escape = RegExp(r'\\[\\`*_{}\[\]()#+\-.!|=~^]');
+
+  /// Every inline `code` run in [text], backticks included: literal text
+  /// that the spellchecker leaves alone, as the scanner leaves it unstyled.
+  static List<(int, int)> inlineCodeRanges(String text) => [
+    for (final m in _code.allMatches(text)) (m.start, m.end),
+  ];
 
   /// Scans [text] for Markdown, treating [opaqueRanges] as unreadable.
   ///

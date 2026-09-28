@@ -28,7 +28,8 @@ class SmartAutocompleteEntry {
   });
 }
 
-/// Floating menu anchored to the `.phrase` or `@token` being typed.
+/// Floating menu anchored to the `.phrase` or `@token` being typed, the
+/// SmartList the cursor is in, or a misspelled word's corrections.
 ///
 /// [entries] are already narrowed to the query; the menu shows them, marks
 /// the selected one, and highlights where the query matched each title.
@@ -229,6 +230,7 @@ class _SmartAutocompleteOverlayState extends State<SmartAutocompleteOverlay> {
     final isToken = widget.trigger.isToken;
     final isHeading = widget.trigger.isHeading;
     final isSmartList = widget.trigger.isSmartList;
+    final isSpelling = widget.trigger.isSpelling;
 
     final effectiveIndex = widget.selectedIndex.clamp(0, matches.length - 1);
     final surfaceColor = isDark ? const Color(0xFF1E293B) : Colors.white;
@@ -279,7 +281,9 @@ class _SmartAutocompleteOverlayState extends State<SmartAutocompleteOverlay> {
               child: Row(
                 children: [
                   Icon(
-                    isSmartList
+                    isSpelling
+                        ? LucideIcons.spellCheck
+                        : isSmartList
                         ? LucideIcons.listFilter
                         : isHeading
                         ? LucideIcons.heading
@@ -293,7 +297,9 @@ class _SmartAutocompleteOverlayState extends State<SmartAutocompleteOverlay> {
                   // Gives way first when the header has a button to fit.
                   Flexible(
                     child: Text(
-                      isSmartList
+                      isSpelling
+                          ? 'Spelling'
+                          : isSmartList
                           ? 'SmartList'
                           : isHeading
                           ? 'Sections'
@@ -479,7 +485,8 @@ class _SmartAutocompleteOverlayState extends State<SmartAutocompleteOverlay> {
                                     Expanded(
                                       child: _highlightMatch(
                                         entry.title,
-                                        widget.trigger.query,
+                                        // The flagged word is not a search.
+                                        isSpelling ? '' : widget.trigger.query,
                                         normalTitleStyle,
                                         matchTitleStyle,
                                       ),

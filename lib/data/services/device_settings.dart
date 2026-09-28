@@ -24,6 +24,7 @@ class DeviceSettings extends GetxService {
   static const _kDraftSize = 'draft_panel.size';
   static const _kNotesDraftPaneWidth = 'notes_tab.draft_pane_width';
   static const _kSidebarCollapsed = 'dashboard.sidebar_collapsed';
+  static const _kSpellCheck = 'composer.spellcheck';
 
   /// Width of the note composer's side column when none has been saved.
   static const double defaultDraftSideWidth = 460;
@@ -79,6 +80,11 @@ class DeviceSettings extends GetxService {
   /// it has been toggled on this device, which keeps the default.
   final RxnBool sidebarCollapsed = RxnBool();
 
+  /// Whether the note composer underlines misspelled words. On by default;
+  /// a device setting, because whoever turns it off is usually the one at
+  /// the keyboard all shift.
+  final RxBool spellCheck = true.obs;
+
   final RxBool loaded = false.obs;
 
   SharedPreferences? _prefs;
@@ -113,6 +119,7 @@ class DeviceSettings extends GetxService {
       draftSize.value = prefs.getString(_kDraftSize);
       notesDraftPaneWidth.value = prefs.getDouble(_kNotesDraftPaneWidth);
       sidebarCollapsed.value = prefs.getBool(_kSidebarCollapsed);
+      spellCheck.value = prefs.getBool(_kSpellCheck) ?? true;
     } catch (e) {
       // Storage unavailable (private browsing, a test without mock prefs):
       // run with defaults rather than fail to start.
@@ -181,6 +188,11 @@ class DeviceSettings extends GetxService {
   Future<void> setSidebarCollapsed(bool value) async {
     sidebarCollapsed.value = value;
     await _prefs?.setBool(_kSidebarCollapsed, value);
+  }
+
+  Future<void> setSpellCheck(bool value) async {
+    spellCheck.value = value;
+    await _prefs?.setBool(_kSpellCheck, value);
   }
 
   /// `left,top,width,height`. A value that does not parse as four finite

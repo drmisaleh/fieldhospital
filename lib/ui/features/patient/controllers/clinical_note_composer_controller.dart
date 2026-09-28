@@ -88,6 +88,13 @@ class ClinicalNoteComposerController extends GetxController {
   final RxList<SmartPhrase> smartPhrases = <SmartPhrase>[].obs;
   StreamSubscription<List<SmartPhrase>>? _smartPhrasesSub;
 
+  /// Words the clinician told spellcheck to leave alone in this note, lower
+  /// case. Kept here rather than in the editor so they survive a tab switch
+  /// (the editor's state does not); never saved with the note.
+  final RxSet<String> ignoredWords = <String>{}.obs;
+
+  void ignoreWord(String word) => ignoredWords.add(word.toLowerCase());
+
   Timer? _checkpoint;
 
   ClinicalEntry get note => _note.value;

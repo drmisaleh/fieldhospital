@@ -20,6 +20,26 @@ enum SmartFormat {
   table,
 }
 
+/// What the bar's Spelling menu shows and does. Null on the bar when this
+/// device cannot spellcheck at all (the word lists never loaded).
+class SpellingToolState {
+  /// Whether misspelled words are being underlined.
+  final bool enabled;
+  final int misspelledCount;
+
+  /// Selects the next misspelled word and opens its corrections: F7 for a
+  /// keyboard, this for a finger.
+  final VoidCallback onNext;
+  final VoidCallback onToggle;
+
+  const SpellingToolState({
+    required this.enabled,
+    required this.misspelledCount,
+    required this.onNext,
+    required this.onToggle,
+  });
+}
+
 /// Compact quick-action toolbar displayed alongside or above the active section editor.
 ///
 /// Designed especially for tablets and mobile touchscreens in field hospitals
@@ -48,6 +68,9 @@ class SmartToolsActionBar extends StatelessWidget {
   /// Optional callback to open the "What You Can Do" help guide.
   final VoidCallback? onOpenHelp;
 
+  /// The Spelling menu; absent when there is no spellcheck to offer.
+  final SpellingToolState? spelling;
+
   const SmartToolsActionBar({
     super.key,
     required this.unresolvedCount,
@@ -61,6 +84,7 @@ class SmartToolsActionBar extends StatelessWidget {
     this.onAddSection,
     this.sectionOffers,
     this.onOpenHelp,
+    this.spelling,
   });
 
   @override
@@ -216,6 +240,15 @@ class SmartToolsActionBar extends StatelessWidget {
             ),
             // Insert Dynamic Token (@SmartLinks)
             _buildDataTokensButton(context, theme),
+            if (spelling case final spelling?) ...[
+              Container(
+                width: 1,
+                height: 16,
+                margin: const EdgeInsets.symmetric(horizontal: 2),
+                color: groupBorder,
+              ),
+              _buildSpellingButton(theme, spelling),
+            ],
             if (onOpenHelp != null) ...[
               Container(
                 width: 1,
@@ -269,6 +302,77 @@ class SmartToolsActionBar extends StatelessWidget {
         if (typographyGroup != null) typographyGroup,
         smartToolsGroup,
       ],
+    );
+  }
+
+  /// Spelling: the count of flagged words, the way to step through them
+  /// without a keyboard, and the switch.
+  Widget _buildSpellingButton(ThemeData theme, SpellingToolState spelling) {
+    final flagged = spelling.enabled && spelling.misspelledCount > 0;
+    final color =
+        flagged ? theme.colorScheme.error : theme.colorScheme.onSurfaceVariant;
+    return PopupMenuButton<String>(
+      key: Key(
+        sectionKey != null
+            ? 'smart-tools-spelling-menu-$sectionKey'
+            : 'smart-tools-spelling-menu',
+      ),
+      tooltip: 'Spelling (F7: next misspelled word)',
+      padding: EdgeInsets.zero,
+      onSelected: (choice) {
+        if (choice == 'next') spelling.onNext();
+        if (choice == 'toggle') spelling.onToggle();
+      },
+      itemBuilder: (context) => [
+        PopupMenuItem<String>(
+          key: const Key('smart-tools-spelling-next'),
+          value: 'next',
+          enabled: flagged,
+          child: const Text('Next misspelled word (F7)'),
+        ),
+        CheckedPopupMenuItem<String>(
+          key: const Key('smart-tools-spelling-toggle'),
+          value: 'toggle',
+          checked: spelling.enabled,
+          child: const Text('Check spelling'),
+        ),
+      ],
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(LucideIcons.spellCheck, size: 13, color: color),
+            const SizedBox(width: 4),
+            Text(
+              'Spelling',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: color,
+              ),
+            ),
+            if (flagged) ...[
+              const SizedBox(width: 4),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.error,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  '${spelling.misspelledCount}',
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.bold,
+                    color: theme.colorScheme.onError,
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 
