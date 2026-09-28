@@ -174,11 +174,21 @@ void main() {
     await tester.enterText(field, 'the patient has a fractur');
     await tester.pump();
     expect(underlined(tester), isEmpty);
+    // Nor counted: the toolbar agrees with what is drawn.
+    expect(text.shownMisspellings, isEmpty);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('smart-tools-spelling-menu-note')),
+        matching: find.text('1'),
+      ),
+      findsNothing,
+    );
 
     // Moving the caret away is leaving the word.
     text.selection = const TextSelection.collapsed(offset: 0);
     await tester.pump();
     expect(underlined(tester), ['fractur']);
+    expect(text.shownMisspellings.map((m) => m.word), ['fractur']);
   });
 
   testWidgets('tapping a flagged word offers corrections, cased like it', (

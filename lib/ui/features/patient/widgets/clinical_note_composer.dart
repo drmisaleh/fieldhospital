@@ -2663,7 +2663,7 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
                                   ? SpellingToolState(
                                       enabled: _text.spellCheckEnabled,
                                       misspelledCount:
-                                          _text.misspellings.length,
+                                          _text.shownMisspellings.length,
                                       onNext: _jumpToNextMisspelling,
                                       onToggle: _toggleSpellCheck,
                                       completionEnabled: _completionOn,

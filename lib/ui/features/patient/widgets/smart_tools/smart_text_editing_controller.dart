@@ -188,6 +188,18 @@ class SmartTextEditingController extends TextEditingController {
     return speller.check(raw, skip: _spellingSkips(raw), ignored: _ignored);
   }
 
+  /// The misspellings drawn: all of them but the word still being typed,
+  /// which is not underlined yet and so is not counted either.
+  List<Misspelling> get shownMisspellings {
+    final all = misspellings;
+    if (!_typing) return all;
+    final caret = selection.baseOffset;
+    return [
+      for (final m in all)
+        if (m.end != caret) m,
+    ];
+  }
+
   /// The misspelling [offset] is in or at either end of, if any.
   Misspelling? misspellingAt(int offset) {
     for (final m in misspellings) {
