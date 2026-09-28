@@ -4,6 +4,7 @@ import '../../data/services/auth_service.dart';
 import '../../data/services/badge_auth_client.dart';
 import '../../data/services/device_settings.dart';
 import '../../data/services/database_service.dart';
+import '../../data/services/lexicon/lexicon_service.dart';
 import '../../data/services/notification_service.dart';
 import '../../data/services/storage_service.dart';
 import '../../data/services/service_provider.dart';
@@ -72,6 +73,10 @@ class InitialBinding extends Bindings {
     SurfaceRegistries.register(EncounterOverviewWidgets.instance);
     SurfaceRegistries.register(DashboardHomeWidgets.instance);
     Get.put<SurfaceLayoutPrimer>(SurfaceLayoutPrimer(), permanent: true);
+    // The note composer's spellcheck lexicon. Loads in the background and
+    // flags nothing until it has; before PatientController, which feeds it
+    // the formulary and the allergen and lab catalogs as they load.
+    unawaited(Get.put<LexiconService>(LexiconService(), permanent: true).load());
     Get.put<PatientController>(PatientController(Get.find<PatientRepository>()), permanent: true);
     Get.put<SurgeryController>(SurgeryController(Get.find<SurgeryRepository>()), permanent: true);
     Get.put<DashboardController>(DashboardController(), permanent: true);

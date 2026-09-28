@@ -21,6 +21,7 @@ import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/fluid_record.dart';
 import '../../../../data/models/master_data_audit_event.dart';
 import '../../../../data/services/auth_service.dart';
+import '../../../../data/services/lexicon/lexicon_service.dart';
 import '../../dashboard/controllers/dashboard_controller.dart';
 import 'patient_session_controller.dart';
 import 'patient_session_registry.dart';
@@ -419,6 +420,32 @@ class PatientController extends GetxController {
     drugProductAllergens.bindStream(_patientRepo.getDrugProductAllergensStream());
     everAll([allergens, allergenCrossRules, drugProductAllergens], (_) => _allergyCatalog = null);
     labCatalog.bindStream(_patientRepo.getLabCatalogStream(activeOnly: false));
+    _feedLexicon();
+  }
+
+  /// Teaches the note composer's spellcheck the formulary and catalogs this
+  /// controller already streams, so a drug added to the formulary is never
+  /// underlined. An empty list leaves the built-in seed in place.
+  void _feedLexicon() {
+    if (!Get.isRegistered<LexiconService>()) return;
+    final lexicon = Get.find<LexiconService>();
+    ever(drugProducts, (List<DrugProduct> products) {
+      lexicon.setLiveTerms('drugs', [
+        for (final p in products) ...[p.genericName, if (p.brandName != null) p.brandName!],
+      ]);
+    });
+    ever(allergens, (List<Allergen> list) {
+      if (list.isEmpty) return;
+      lexicon.setLiveTerms('allergens', [
+        for (final a in list) ...[a.name, ...a.synonyms],
+      ]);
+    });
+    ever(labCatalog, (List<LabTest> tests) {
+      if (tests.isEmpty) return;
+      lexicon.setLiveTerms('labs', [
+        for (final t in tests) ...[t.name, for (final c in t.components) c.name],
+      ]);
+    });
   }
 
   /// Ensure an open chart exists for [patientId].
