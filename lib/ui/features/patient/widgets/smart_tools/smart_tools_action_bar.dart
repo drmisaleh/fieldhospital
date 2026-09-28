@@ -32,11 +32,17 @@ class SpellingToolState {
   final VoidCallback onNext;
   final VoidCallback onToggle;
 
+  /// Whether clinical words are offered to finish the one being typed.
+  final bool completionEnabled;
+  final VoidCallback? onToggleCompletion;
+
   const SpellingToolState({
     required this.enabled,
     required this.misspelledCount,
     required this.onNext,
     required this.onToggle,
+    this.completionEnabled = false,
+    this.onToggleCompletion,
   });
 }
 
@@ -322,6 +328,7 @@ class SmartToolsActionBar extends StatelessWidget {
       onSelected: (choice) {
         if (choice == 'next') spelling.onNext();
         if (choice == 'toggle') spelling.onToggle();
+        if (choice == 'completion') spelling.onToggleCompletion?.call();
       },
       itemBuilder: (context) => [
         PopupMenuItem<String>(
@@ -336,6 +343,13 @@ class SmartToolsActionBar extends StatelessWidget {
           checked: spelling.enabled,
           child: const Text('Check spelling'),
         ),
+        if (spelling.onToggleCompletion != null)
+          CheckedPopupMenuItem<String>(
+            key: const Key('smart-tools-completion-toggle'),
+            value: 'completion',
+            checked: spelling.completionEnabled,
+            child: const Text('Suggest clinical words (Tab)'),
+          ),
       ],
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),

@@ -25,6 +25,7 @@ class DeviceSettings extends GetxService {
   static const _kNotesDraftPaneWidth = 'notes_tab.draft_pane_width';
   static const _kSidebarCollapsed = 'dashboard.sidebar_collapsed';
   static const _kSpellCheck = 'composer.spellcheck';
+  static const _kWordCompletion = 'composer.word_completion';
 
   /// Width of the note composer's side column when none has been saved.
   static const double defaultDraftSideWidth = 460;
@@ -85,6 +86,10 @@ class DeviceSettings extends GetxService {
   /// the keyboard all shift.
   final RxBool spellCheck = true.obs;
 
+  /// Whether the note composer offers clinical words to finish the one
+  /// being typed. On by default, for the same reason.
+  final RxBool wordCompletion = true.obs;
+
   final RxBool loaded = false.obs;
 
   SharedPreferences? _prefs;
@@ -120,6 +125,7 @@ class DeviceSettings extends GetxService {
       notesDraftPaneWidth.value = prefs.getDouble(_kNotesDraftPaneWidth);
       sidebarCollapsed.value = prefs.getBool(_kSidebarCollapsed);
       spellCheck.value = prefs.getBool(_kSpellCheck) ?? true;
+      wordCompletion.value = prefs.getBool(_kWordCompletion) ?? true;
     } catch (e) {
       // Storage unavailable (private browsing, a test without mock prefs):
       // run with defaults rather than fail to start.
@@ -193,6 +199,11 @@ class DeviceSettings extends GetxService {
   Future<void> setSpellCheck(bool value) async {
     spellCheck.value = value;
     await _prefs?.setBool(_kSpellCheck, value);
+  }
+
+  Future<void> setWordCompletion(bool value) async {
+    wordCompletion.value = value;
+    await _prefs?.setBool(_kWordCompletion, value);
   }
 
   /// `left,top,width,height`. A value that does not parse as four finite

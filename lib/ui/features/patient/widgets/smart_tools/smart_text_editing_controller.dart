@@ -44,10 +44,14 @@ class DotTriggerMatch {
   /// anything either; [query] is the word as written.
   bool get isSpelling => sigil == '~';
 
+  /// A plain word being typed, which the menu offers clinical words to
+  /// finish. No sigil in the text; [query] is the word so far, as typed.
+  bool get isWord => sigil == '+';
+
   /// What was typed, as a menu shows it back: `.so`, `@na`, `## ass`.
   String get typed => isSmartList
       ? '{…}'
-      : isSpelling
+      : isSpelling || isWord
       ? query
       : isHeading
       ? '${'#' * level}${query.isEmpty ? '' : ' $query'}'
@@ -126,6 +130,55 @@ class SmartTextEditingController extends TextEditingController {
   }
 
   bool get spellCheckEnabled => _speller != null;
+
+  /// Whether the last change was typing rather than moving the cursor.
+  bool get isTyping => _typing;
+
+  /// The plain word of at least [minLength] letters that ends at the
+  /// cursor, as word completion sees it: null in the middle of a word, in a
+  /// number or an identifier (`spo2`, `max_dose`), after a trigger's sigil
+  /// (`.hpi`, `@na`, `##`), and inside a SmartList or inline code — each of
+  /// which has its own menu or none.
+  DotTriggerMatch? activeWordPrefix({int minLength = 3}) {
+    final sel = selection;
+    if (!sel.isValid || !sel.isCollapsed) return null;
+    final raw = text;
+    final cursor = sel.baseOffset;
+    if (cursor < minLength || cursor > raw.length) return null;
+    if (cursor < raw.length && _isWordChar(raw.codeUnitAt(cursor))) {
+      return null;
+    }
+    var start = cursor;
+    while (start > 0 && _isAsciiLetter(raw.codeUnitAt(start - 1))) {
+      start--;
+    }
+    if (cursor - start < minLength) return null;
+    if (start > 0) {
+      final before = raw.codeUnitAt(start - 1);
+      if (_isWordChar(before) || _notProseBefore.contains(before)) return null;
+    }
+    for (final r in _spellingSkips(raw)) {
+      if (cursor > r.start && cursor <= r.end) return null;
+    }
+    return DotTriggerMatch(
+      start: start,
+      end: cursor,
+      query: raw.substring(start, cursor),
+      sigil: '+',
+    );
+  }
+
+  /// Characters that, right before a run of letters, make it something
+  /// other than a word being written: a trigger, a token, a SmartList
+  /// option, an identifier, code, an escape.
+  static final Set<int> _notProseBefore = '.@#{|_`\\\''.codeUnits.toSet();
+
+  static bool _isAsciiLetter(int c) =>
+      (c >= 0x41 && c <= 0x5A) || (c >= 0x61 && c <= 0x7A);
+
+  /// Letters of any script and digits: whatever joins onto a word.
+  static bool _isWordChar(int c) =>
+      _isAsciiLetter(c) || (c >= 0x30 && c <= 0x39) || c >= 0x80;
 
   /// Every misspelling in the note, SmartLists and inline code excepted.
   List<Misspelling> get misspellings {
