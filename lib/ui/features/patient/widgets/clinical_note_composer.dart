@@ -1231,9 +1231,16 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
 
   @override
   void dispose() {
+    final hadPendingSync = _syncDebounceTimer != null;
     _syncDebounceTimer?.cancel();
+    _syncDebounceTimer = null;
     _previewDebounceTimer?.cancel();
-    _flushPendingSync();
+    _previewDebounceTimer = null;
+    if (hadPendingSync) {
+      scheduleMicrotask(() {
+        _syncSections();
+      });
+    }
     _missingHeadings.dispose();
     _previewText.dispose();
     _sync?.dispose();

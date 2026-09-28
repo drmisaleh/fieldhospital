@@ -753,25 +753,30 @@ class _DraftPanelHeader extends StatelessWidget {
                       const SizedBox(width: 8),
                       Flexible(
                         child: Obx(
-                          () => Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                'Draft:',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  color: fg,
+                          () => FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Row(
+                              key: const Key('draft-panel-title'),
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  'Draft:',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: fg,
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(width: 4),
-                              DraftNoteTypePicker(
-                                note: composer.noteRx.value,
-                                workspace: workspace,
-                                isDark: isDark,
-                                canEdit: true,
-                              ),
-                            ],
+                                const SizedBox(width: 4),
+                                DraftNoteTypePicker(
+                                  note: composer.noteRx.value,
+                                  workspace: workspace,
+                                  isDark: isDark,
+                                  canEdit: true,
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
