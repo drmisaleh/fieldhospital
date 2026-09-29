@@ -2,7 +2,23 @@
 ///
 /// Implements dot-phrase shortcuts (e.g. `.vitals`, `.soap`, `.trauma`)
 /// with embedded dynamic tokens `@TOKEN@` and picklist placeholders `{a|b|c}`.
+///
+/// A phrase is one of three kinds (20261003100000_smart_phrases_can_be_shared):
+/// the hospital's ([isSystem]), a clinician's own, or a clinician's own that
+/// they have [shared] with everyone.
 library;
+
+/// Whose a phrase is, from where the reader sits.
+enum SmartPhraseOwner {
+  /// The reader wrote it.
+  mine,
+
+  /// The hospital's, for everyone.
+  hospital,
+
+  /// A colleague wrote it and shared it.
+  colleague,
+}
 
 class SmartPhrase {
   final String id;
@@ -12,8 +28,15 @@ class SmartPhrase {
   final String category;
   final String? description;
   final bool isSystem;
+
+  /// Offered to every clinician; only its author may change it. Never set
+  /// on a hospital phrase, which everyone has already.
+  final bool shared;
   final String? department;
   final String? createdBy;
+
+  /// The author's name when the phrase was saved, set by the server.
+  final String? authorName;
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
@@ -25,14 +48,57 @@ class SmartPhrase {
     this.category = 'General',
     this.description,
     this.isSystem = true,
+    this.shared = false,
     this.department,
     this.createdBy,
+    this.authorName,
     this.createdAt,
     this.updatedAt,
   });
 
   /// The dot-triggered prefix, e.g. ".soap"
   String get trigger => '.$code';
+
+  /// Longest code a phrase may have.
+  static const int maxCodeLength = 40;
+
+  static final RegExp _codeShape = RegExp(r'^[a-z0-9_-]{1,40}$');
+
+  /// [raw] as a phrase code — lower case, without the leading dot — or null
+  /// when it is not one: letters, digits, `_` and `-` only, at most
+  /// [maxCodeLength]. The database checks the same shape
+  /// (`smart_phrases_code_shape`).
+  static String? normalizeCode(String raw) {
+    var code = raw.trim().toLowerCase();
+    while (code.startsWith('.')) {
+      code = code.substring(1);
+    }
+    return _codeShape.hasMatch(code) ? code : null;
+  }
+
+  /// Whose this phrase is to the clinician [userId]. A phrase with no
+  /// author, as in the offline catalog, is treated as the reader's when it
+  /// is not the hospital's.
+  SmartPhraseOwner ownerFor(String? userId) {
+    if (isSystem) return SmartPhraseOwner.hospital;
+    if (userId == null || createdBy == null || createdBy == userId) {
+      return SmartPhraseOwner.mine;
+    }
+    return SmartPhraseOwner.colleague;
+  }
+
+  /// The columns a client writes. Who wrote it and when are the server's
+  /// (`smart_phrases_stamp`), and whether it is the hospital's is fixed
+  /// once it exists, so an update leaves them out.
+  Map<String, dynamic> toWriteRow({bool inserting = false}) => {
+    'code': code,
+    'title': title,
+    'content': content,
+    'category': category,
+    'description': description,
+    'shared': isSystem ? false : shared,
+    if (inserting) 'is_system': isSystem,
+  };
 
   SmartPhrase copyWith({
     String? id,
@@ -42,8 +108,10 @@ class SmartPhrase {
     String? category,
     String? description,
     bool? isSystem,
+    bool? shared,
     String? department,
     String? createdBy,
+    String? authorName,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) {
@@ -55,26 +123,30 @@ class SmartPhrase {
       category: category ?? this.category,
       description: description ?? this.description,
       isSystem: isSystem ?? this.isSystem,
+      shared: shared ?? this.shared,
       department: department ?? this.department,
       createdBy: createdBy ?? this.createdBy,
+      authorName: authorName ?? this.authorName,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );
   }
 
   Map<String, dynamic> toMap() => {
-        'id': id,
-        'code': code,
-        'title': title,
-        'content': content,
-        'category': category,
-        'description': description,
-        'is_system': isSystem,
-        'department': department,
-        'created_by': createdBy,
-        'created_at': createdAt?.toIso8601String(),
-        'updated_at': updatedAt?.toIso8601String(),
-      };
+    'id': id,
+    'code': code,
+    'title': title,
+    'content': content,
+    'category': category,
+    'description': description,
+    'is_system': isSystem,
+    'shared': shared,
+    'department': department,
+    'created_by': createdBy,
+    'author_name': authorName,
+    'created_at': createdAt?.toIso8601String(),
+    'updated_at': updatedAt?.toIso8601String(),
+  };
 
   factory SmartPhrase.fromMap(Map<String, dynamic> map) {
     return SmartPhrase(
@@ -85,8 +157,10 @@ class SmartPhrase {
       category: (map['category'] as String?) ?? 'General',
       description: map['description'] as String?,
       isSystem: map['is_system'] == true,
+      shared: map['shared'] == true,
       department: map['department'] as String?,
       createdBy: map['created_by'] as String?,
+      authorName: map['author_name'] as String?,
       createdAt: map['created_at'] != null
           ? DateTime.tryParse(map['created_at'].toString())
           : null,
@@ -208,6 +282,34 @@ Follow-up: {Return to Outpatient Clinic in 3 days|Community health team follow-u
     burn,
     discharge,
   ];
+
+  /// The phrases [userId] can type, one per code, in the order a menu
+  /// lists them: their own, then the hospital's, then colleagues' shared
+  /// ones. A code means one phrase, so where two share a code the first of
+  /// those wins — a clinician's own `.soap` stands in for the hospital's,
+  /// and a colleague's `.soap` stays in the library to be copied under
+  /// another code. Within each group, by code.
+  static List<SmartPhrase> inUseBy(
+    Iterable<SmartPhrase> phrases,
+    String? userId,
+  ) {
+    final ranked = phrases.toList()
+      ..sort((a, b) {
+        final byOwner = a.ownerFor(userId).index - b.ownerFor(userId).index;
+        if (byOwner != 0) return byOwner;
+        final byCode = a.code.toLowerCase().compareTo(b.code.toLowerCase());
+        if (byCode != 0) return byCode;
+        // Two colleagues' phrases with one code: the newer one.
+        final at = a.updatedAt ?? DateTime(0);
+        final bt = b.updatedAt ?? DateTime(0);
+        return bt.compareTo(at);
+      });
+    final seen = <String>{};
+    return [
+      for (final p in ranked)
+        if (seen.add(p.code.toLowerCase())) p,
+    ];
+  }
 
   /// Find phrase by dot trigger (e.g. "soap" or ".soap")
   static SmartPhrase? find(String codeOrTrigger) {

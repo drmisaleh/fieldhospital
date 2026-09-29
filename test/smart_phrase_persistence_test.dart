@@ -129,8 +129,8 @@ void main() {
       expect(find.text('SmartPhrase Library'), findsOneWidget);
       expect(find.byKey(const Key('smart-phrase-search-input')), findsOneWidget);
       expect(find.byKey(const Key('smart-phrase-new-btn')), findsOneWidget);
-      expect(find.text('.vitals'), findsOneWidget);
-      expect(find.text('.soap'), findsOneWidget);
+      // In code order: the first of the hospital's phrases is on screen.
+      expect(find.text('.burn'), findsOneWidget);
 
       // Search for specific phrase
       await tester.enterText(

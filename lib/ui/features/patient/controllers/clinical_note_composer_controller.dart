@@ -4,6 +4,7 @@ import 'package:get/get.dart';
 
 import '../../../../data/models/clinical_entry.dart';
 import '../../../../data/models/clinical_narrative.dart';
+import '../../../../data/services/auth_service.dart';
 import '../../../../data/services/database_service.dart';
 import '../../../../data/services/smart_tools/smart_tools_guard.dart';
 import '../../../../data/models/smart_tools/smart_phrase.dart';
@@ -84,7 +85,8 @@ class ClinicalNoteComposerController extends GetxController {
   /// overwrite somebody's words.
   final RxMap<String, String> pendingNarrative = <String, String>{}.obs;
 
-  /// Reactive catalog of smart phrases combining defaults and database phrases.
+  /// The phrases this clinician can type, one per code: their own, then the
+  /// hospital's, then colleagues' shared ones ([SmartPhraseCatalog.inUseBy]).
   final RxList<SmartPhrase> smartPhrases = <SmartPhrase>[].obs;
   StreamSubscription<List<SmartPhrase>>? _smartPhrasesSub;
 
@@ -496,11 +498,11 @@ class ClinicalNoteComposerController extends GetxController {
     try {
       _smartPhrasesSub = _db.getSmartPhrasesStream().listen(
         (phrases) {
-          if (phrases.isNotEmpty) {
-            smartPhrases.assignAll(phrases);
-          } else {
-            smartPhrases.assignAll(SmartPhraseCatalog.defaults);
-          }
+          smartPhrases.assignAll(
+            phrases.isNotEmpty
+                ? SmartPhraseCatalog.inUseBy(phrases, currentUserId)
+                : SmartPhraseCatalog.defaults,
+          );
         },
         onError: (_) {
           smartPhrases.assignAll(SmartPhraseCatalog.defaults);
@@ -510,4 +512,10 @@ class ClinicalNoteComposerController extends GetxController {
       smartPhrases.assignAll(SmartPhraseCatalog.defaults);
     }
   }
+
+  /// The clinician writing, whose own phrases come first.
+  String? get currentUserId => Get.isRegistered<AuthService>()
+      ? Get.find<AuthService>().currentUser?.uid
+      : null;
+
 }

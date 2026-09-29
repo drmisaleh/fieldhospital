@@ -948,7 +948,11 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
         SmartAutocompleteEntry(
           chip: p.trigger,
           title: p.title,
-          category: p.category,
+          category:
+              p.ownerFor(_c.currentUserId) == SmartPhraseOwner.colleague &&
+                  p.authorName != null
+              ? '${p.category} · ${p.authorName}'
+              : p.category,
           detail: (p.description ?? p.content).replaceAll('\n', ' ').trim(),
           value: p,
         ),

@@ -6122,36 +6122,40 @@ class SupabaseDatabaseService implements DatabaseService {
         .toList();
   }
 
+  StateError _smartPhraseError(PostgrestException e, SmartPhrase phrase) =>
+      StateError(
+        e.code == '23505'
+            ? (phrase.isSystem
+                  ? 'The hospital already has a ${phrase.trigger} phrase.'
+                  : 'You already have a ${phrase.trigger} phrase.')
+            : e.message,
+      );
+
   @override
   Future<String> addSmartPhrase(SmartPhrase phrase) async {
-    final row = phrase.toMap();
-    if (phrase.id.isEmpty) {
-      row.remove('id');
+    // Who wrote it and when are stamped by smart_phrases_stamp().
+    try {
+      final res = await _db
+          .from('smart_phrases')
+          .insert(phrase.toWriteRow(inserting: true))
+          .select('id')
+          .single();
+      return res['id'] as String;
+    } on PostgrestException catch (e) {
+      throw _smartPhraseError(e, phrase);
     }
-    final nowIso = AppDateTimeUtils.toUtcIsoRequired(DateTime.now());
-    row['created_at'] = nowIso;
-    row['updated_at'] = nowIso;
-
-    final user = _db.auth.currentUser;
-    if (user != null &&
-        (phrase.createdBy == null || phrase.createdBy!.isEmpty)) {
-      row['created_by'] = user.id;
-    }
-
-    final res = await _db
-        .from('smart_phrases')
-        .insert(row)
-        .select('id')
-        .single();
-    return res['id'] as String;
   }
 
   @override
   Future<void> updateSmartPhrase(SmartPhrase phrase) async {
-    final row = phrase.toMap();
-    row.remove('id');
-    row['updated_at'] = AppDateTimeUtils.toUtcIsoRequired(DateTime.now());
-    await _db.from('smart_phrases').update(row).eq('id', phrase.id);
+    try {
+      await _db
+          .from('smart_phrases')
+          .update(phrase.toWriteRow())
+          .eq('id', phrase.id);
+    } on PostgrestException catch (e) {
+      throw _smartPhraseError(e, phrase);
+    }
   }
 
   @override

@@ -2594,16 +2594,45 @@ class MockDatabaseService implements DatabaseService {
   Future<List<SmartPhrase>> getSmartPhrasesOnce() async =>
       List.unmodifiable(_smartPhrases);
 
+  int _smartPhraseSeq = 0;
+
+  /// The unique indexes on smart_phrases: one hospital phrase per code, and
+  /// one per code for each author.
+  void _checkSmartPhraseCode(SmartPhrase phrase) {
+    final code = phrase.code.toLowerCase();
+    final clash = _smartPhrases.any(
+      (p) =>
+          p.id != phrase.id &&
+          p.code.toLowerCase() == code &&
+          p.isSystem == phrase.isSystem &&
+          (phrase.isSystem || p.createdBy == phrase.createdBy),
+    );
+    if (clash) {
+      throw StateError(
+        phrase.isSystem
+            ? 'The hospital already has a ${phrase.trigger} phrase.'
+            : 'You already have a ${phrase.trigger} phrase.',
+      );
+    }
+  }
+
   @override
   Future<String> addSmartPhrase(SmartPhrase phrase) async {
     final id = phrase.id.isNotEmpty
         ? phrase.id
-        : 'phrase_${DateTime.now().millisecondsSinceEpoch}';
+        : 'phrase_${DateTime.now().millisecondsSinceEpoch}_${_smartPhraseSeq++}';
+    final user = Get.isRegistered<AuthService>()
+        ? Get.find<AuthService>().currentUser
+        : null;
     final created = phrase.copyWith(
       id: id,
+      createdBy: phrase.createdBy ?? user?.uid,
+      authorName: user?.name,
+      shared: phrase.isSystem ? false : phrase.shared,
       createdAt: DateTime.now(),
       updatedAt: DateTime.now(),
     );
+    _checkSmartPhraseCode(created);
     _smartPhrases.add(created);
     _smartPhrases.refresh();
     return id;
@@ -2613,7 +2642,19 @@ class MockDatabaseService implements DatabaseService {
   Future<void> updateSmartPhrase(SmartPhrase phrase) async {
     final index = _smartPhrases.indexWhere((p) => p.id == phrase.id);
     if (index != -1) {
-      _smartPhrases[index] = phrase.copyWith(updatedAt: DateTime.now());
+      final old = _smartPhrases[index];
+      // As smart_phrases_stamp(): who wrote it, when, and whether it is the
+      // hospital's do not change.
+      final updated = phrase.copyWith(
+        createdBy: old.createdBy,
+        authorName: old.authorName,
+        isSystem: old.isSystem,
+        shared: old.isSystem ? false : phrase.shared,
+        createdAt: old.createdAt,
+        updatedAt: DateTime.now(),
+      );
+      _checkSmartPhraseCode(updated);
+      _smartPhrases[index] = updated;
       _smartPhrases.refresh();
     }
   }

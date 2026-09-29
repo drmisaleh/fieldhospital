@@ -4,8 +4,31 @@
     {
       "name": "web",
       "runtimeExecutable": "flutter",
-      "runtimeArgs": ["run", "-d", "web-server", "--web-port", "8095", "--web-hostname", "127.0.0.1"],
+      "runtimeArgs": [
+        "run",
+        "-d",
+        "web-server",
+        "--web-port",
+        "8095",
+        "--web-hostname",
+        "127.0.0.1"
+      ],
       "port": 8095
+    },
+    {
+      "name": "web-local",
+      "runtimeExecutable": "flutter",
+      "runtimeArgs": [
+        "run",
+        "-d",
+        "web-server",
+        "--web-port",
+        "8096",
+        "--web-hostname",
+        "127.0.0.1",
+        "--no-web-resources-cdn"
+      ],
+      "port": 8096
     }
   ]
 }

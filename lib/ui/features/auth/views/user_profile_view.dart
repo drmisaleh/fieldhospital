@@ -10,6 +10,7 @@ import '../../../../data/services/storage_service.dart';
 import '../../../widgets/attachment_section.dart';
 import '../controllers/auth_controller.dart';
 import '../widgets/badge_sign_in_card.dart';
+import '../../patient/widgets/smart_tools/smart_phrase_library.dart';
 
 class UserProfileView extends StatefulWidget {
   const UserProfileView({super.key});
@@ -493,6 +494,34 @@ class _UserProfileViewState extends State<UserProfileView> {
 
                         // Card 3: Interface & Theme Preference
                         const BadgeSignInCard(),
+                        const SizedBox(height: 28),
+
+                        _buildSectionHeader(
+                          context,
+                          title: 'My SmartPhrases',
+                          subtitle: 'Your .phrases for notes — write, edit, share with colleagues, or copy theirs',
+                          icon: LucideIcons.sparkles,
+                        ),
+                        const SizedBox(height: 12),
+                        Card(
+                          key: const Key('profile-smart-phrases'),
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                            side: BorderSide(
+                              color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                            ),
+                          ),
+                          child: const Padding(
+                            padding: EdgeInsets.all(16),
+                            child: SizedBox(
+                              height: 520,
+                              child: SmartPhraseLibrary(
+                                initialFilter: SmartPhraseFilter.mine,
+                              ),
+                            ),
+                          ),
+                        ),
                         const SizedBox(height: 28),
 
                         _buildSectionHeader(
