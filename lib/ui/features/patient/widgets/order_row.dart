@@ -450,11 +450,22 @@ class OrderRow extends StatelessWidget {
           runSpacing: 4,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Text(
-              category.displayName,
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: category.color),
+            // The category once, in words beside its icon. It used to be a
+            // large icon tile and the same name again.
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(category.icon, size: 14, color: category.color),
+                const SizedBox(width: 4),
+                Text(
+                  category.displayName,
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: category.color),
+                ),
+              ],
             ),
-            _Pill(label: action.priority.displayName, color: action.priority.color),
+            // Only what is not routine is flagged: most orders are.
+            if (action.priority != ActionPriority.routine)
+              _Pill(label: action.priority.displayName, color: action.priority.color),
             ActionStatusBadge(action: action),
             if (critical)
               _Pill(label: 'Critical result', color: LabResultFlag.criticalHigh.color),
@@ -635,15 +646,6 @@ class OrderRow extends StatelessWidget {
                     ),
                   ),
                 ),
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: category.color.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(category.icon, color: category.color, size: 20),
-              ),
-              const SizedBox(width: 12),
               Expanded(child: details),
               if (step != null && !isSelectable) ...[
                 const SizedBox(width: 8),

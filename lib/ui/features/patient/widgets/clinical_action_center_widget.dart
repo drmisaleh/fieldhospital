@@ -436,65 +436,60 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Level 1: Title + Action Trigger (anchored to far right)
+              // The title, and what may be started from here.
               Padding(
-                padding: const EdgeInsets.all(16),
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: AppTheme.action.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: const Icon(LucideIcons.clipboardCheck, color: AppTheme.action, size: 22),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: Wrap(
+                    spacing: 12,
+                    runSpacing: 8,
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      const Row(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Text(
-                            'Orders & Plan',
-                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
-                          ),
-                          const SizedBox(height: 2),
+                          Icon(LucideIcons.clipboardCheck, color: AppTheme.action, size: 20),
+                          SizedBox(width: 8),
                           Text(
-                            'Encounter worklist & structured clinical management plans',
-                            style: TextStyle(fontSize: 12, color: surfaces.mutedText),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                            'Orders & Plan',
+                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
                           ),
                         ],
                       ),
-                    ),
-                    if (_canCreatePlan) ...[
-                      const SizedBox(width: 16),
-                      _buildSplitButton(context),
-                    ],
-                    // The ward writes down what a doctor orders by voice or
-                    // telephone, for that doctor to cosign.
-                    if (_canAcknowledge) ...[
-                      const SizedBox(width: 12),
-                      OutlinedButton.icon(
-                        key: const Key('verbal-order-button'),
-                        onPressed: () => enterVerbalOrderDialog(
-                          context,
-                          encounterId: widget.encounterId,
-                          patientId: widget.patient?.id ?? widget.encounter?.patientId ?? '',
-                        ),
-                        icon: const Icon(LucideIcons.phoneCall, size: 16),
-                        label: const Text('Verbal order'),
-                        style: OutlinedButton.styleFrom(minimumSize: const Size(0, 42)),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          if (_canCreatePlan) _buildSplitButton(context),
+                          // The ward writes down what a doctor orders by voice
+                          // or telephone, for that doctor to cosign.
+                          if (_canAcknowledge)
+                            OutlinedButton.icon(
+                              key: const Key('verbal-order-button'),
+                              onPressed: () => enterVerbalOrderDialog(
+                                context,
+                                encounterId: widget.encounterId,
+                                patientId:
+                                    widget.patient?.id ?? widget.encounter?.patientId ?? '',
+                              ),
+                              icon: const Icon(LucideIcons.phoneCall, size: 16),
+                              label: const Text('Verbal order'),
+                              style: OutlinedButton.styleFrom(minimumSize: const Size(0, 42)),
+                            ),
+                        ],
                       ),
                     ],
-                  ],
+                  ),
                 ),
               ),
 
               const Divider(height: 1),
 
-              // Level 2: Status KPI Ribbon
+              // One toolbar: which orders, grouped how, of what kind, and a
+              // search. It wraps on a phone; it used to take three rows
+              // before the first order.
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                 child: SizedBox(
@@ -526,7 +521,8 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
                                 decoration: BoxDecoration(
-                                  color: (_statusFilter == f ? Colors.white : _statusColor(f)).withValues(alpha: 0.18),
+                                  color: (_statusFilter == f ? Colors.white : _statusColor(f))
+                                      .withValues(alpha: 0.18),
                                   borderRadius: BorderRadius.circular(10),
                                 ),
                                 child: Text(
@@ -550,191 +546,113 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
                             _clearSelection();
                           }),
                         ),
-                    ],
-                  ),
-                ),
-              ),
-
-              const Divider(height: 1),
-
-              // Level 3: Search & View Toolbar
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                child: SizedBox(
-                  width: double.infinity,
-                  child: Wrap(
-                    spacing: 12,
-                    runSpacing: 10,
-                    alignment: WrapAlignment.spaceBetween,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 280),
-                      child: AppTabBar<String>(
-                        selectedValue: _selectedViewMode,
-                        items: const [
-                          AppTabItem(
-                            value: 'actions',
-                            label: 'All orders',
-                            icon: LucideIcons.listCheck,
-                          ),
-                          AppTabItem(
-                            value: 'plans',
-                            label: 'By plan',
-                            icon: LucideIcons.gitCommit,
-                          ),
-                        ],
-                        onSelected: (val) {
-                          setState(() {
-                            _selectedViewMode = val;
-                            _batchMode = false;
-                            _selectedActionIds.clear();
-                          });
-                        },
-                      ),
-                    ),
-
-                    // Search field & Batch actions toggle
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        ConstrainedBox(
-                          constraints: const BoxConstraints(minWidth: 140, maxWidth: 240),
-                          child: Container(
-                            height: 38,
-                            decoration: BoxDecoration(
-                              color: surfaces.inset,
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(color: surfaces.border),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 240),
+                        child: AppTabBar<String>(
+                          selectedValue: _selectedViewMode,
+                          items: const [
+                            AppTabItem(
+                              value: 'actions',
+                              label: 'All orders',
+                              icon: LucideIcons.listCheck,
                             ),
-                            child: TextField(
-                              key: const Key('orders-search-field'),
-                              controller: _searchController,
-                              onChanged: (val) => setState(() {
-                                _searchQuery = val;
-                                _clearSelection();
-                              }),
-                              style: const TextStyle(fontSize: 13),
-                              decoration: InputDecoration(
-                                isDense: true,
-                                hintText: 'Search orders, plans...',
-                                hintStyle: TextStyle(fontSize: 13, color: surfaces.mutedText),
-                                prefixIcon: Icon(LucideIcons.search, size: 16, color: surfaces.mutedText),
-                                suffixIcon: _searchQuery.isNotEmpty
-                                    ? IconButton(
-                                        icon: const Icon(LucideIcons.x, size: 14),
-                                        onPressed: () {
-                                          _searchController.clear();
-                                          setState(() {
-                                            _searchQuery = '';
-                                            _clearSelection();
-                                          });
-                                        },
-                                      )
-                                    : null,
-                                border: InputBorder.none,
-                                contentPadding: const EdgeInsets.symmetric(vertical: 9, horizontal: 8),
-                              ),
+                            AppTabItem(
+                              value: 'plans',
+                              label: 'By plan',
+                              icon: LucideIcons.gitCommit,
                             ),
-                          ),
-                        ),
-                        if (_selectedViewMode == 'actions')
-                          OutlinedButton.icon(
-                            key: const Key('batch-mode-toggle'),
-                            onPressed: () {
-                              setState(() {
-                                _batchMode = !_batchMode;
-                                if (!_batchMode) {
-                                  _selectedActionIds.clear();
-                                }
-                              });
-                            },
-                            icon: Icon(
-                              _batchMode ? LucideIcons.x : LucideIcons.checkCheck,
-                              size: 16,
-                              color: _batchMode ? AppTheme.action : surfaces.mutedText,
-                            ),
-                            label: Text(
-                              _batchMode ? 'Done' : 'Batch actions',
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: _batchMode ? AppTheme.action : null,
-                              ),
-                            ),
-                            style: OutlinedButton.styleFrom(
-                              backgroundColor: _batchMode ? AppTheme.action.withValues(alpha: 0.08) : null,
-                              side: BorderSide(
-                                color: _batchMode ? AppTheme.action : surfaces.border,
-                              ),
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                              minimumSize: const Size(0, 38),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
-
-              // Level 4: Category chips (in All orders view)
-              if (_selectedViewMode == 'actions') ...[
-                Container(
-                  height: 48,
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: surfaces.inset.withValues(alpha: 0.4),
-                    border: Border(top: BorderSide(color: surfaces.border.withValues(alpha: 0.6))),
-                  ),
-                  child: ListView(
-                    scrollDirection: Axis.horizontal,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: ChoiceChip(
-                          key: const Key('category-chip-all'),
-                          label: Text(
-                            'All Categories · ${counts.values.fold(0, (a, b) => a + b)}',
-                            style: const TextStyle(fontSize: 13),
-                          ),
-                          selected: _selectedCategoryFilter == null,
-                          onSelected: (_) => setState(() {
-                            _selectedCategoryFilter = null;
-                            _clearSelection();
-                          }),
+                          ],
+                          onSelected: (val) {
+                            setState(() {
+                              _selectedViewMode = val;
+                              _batchMode = false;
+                              _selectedActionIds.clear();
+                            });
+                          },
                         ),
                       ),
-                      ...ActionCategory.values
-                          .where((cat) => cat != ActionCategory.referral)
-                          .where((cat) => counts.containsKey(cat) || _selectedCategoryFilter == cat)
-                          .map((cat) {
-                        final isSelected = _selectedCategoryFilter == cat;
-                        return Padding(
-                          padding: const EdgeInsets.only(right: 6),
-                          child: ChoiceChip(
-                            key: Key('category-chip-${cat.name}'),
-                            avatar: Icon(cat.icon, size: 14, color: isSelected ? Colors.white : cat.color),
-                            label: Text(
-                              '${cat.displayName} · ${counts[cat] ?? 0}',
-                              style: const TextStyle(fontSize: 13),
-                            ),
-                            selected: isSelected,
-                            selectedColor: cat.color,
-                            onSelected: (_) => setState(() {
-                              _selectedCategoryFilter = cat;
+                      if (_selectedViewMode == 'actions') _categoryFilter(surfaces, counts),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(minWidth: 140, maxWidth: 220),
+                        child: Container(
+                          height: 38,
+                          decoration: BoxDecoration(
+                            color: surfaces.inset,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: surfaces.border),
+                          ),
+                          child: TextField(
+                            key: const Key('orders-search-field'),
+                            controller: _searchController,
+                            onChanged: (val) => setState(() {
+                              _searchQuery = val;
                               _clearSelection();
                             }),
+                            style: const TextStyle(fontSize: 13),
+                            decoration: InputDecoration(
+                              isDense: true,
+                              hintText: 'Search orders, plans...',
+                              hintStyle: TextStyle(fontSize: 13, color: surfaces.mutedText),
+                              prefixIcon:
+                                  Icon(LucideIcons.search, size: 16, color: surfaces.mutedText),
+                              suffixIcon: _searchQuery.isNotEmpty
+                                  ? IconButton(
+                                      icon: const Icon(LucideIcons.x, size: 14),
+                                      onPressed: () {
+                                        _searchController.clear();
+                                        setState(() {
+                                          _searchQuery = '';
+                                          _clearSelection();
+                                        });
+                                      },
+                                    )
+                                  : null,
+                              border: InputBorder.none,
+                              contentPadding:
+                                  const EdgeInsets.symmetric(vertical: 9, horizontal: 8),
+                            ),
                           ),
-                        );
-                      }),
+                        ),
+                      ),
+                      if (_selectedViewMode == 'actions')
+                        OutlinedButton.icon(
+                          key: const Key('batch-mode-toggle'),
+                          onPressed: () {
+                            setState(() {
+                              _batchMode = !_batchMode;
+                              if (!_batchMode) {
+                                _selectedActionIds.clear();
+                              }
+                            });
+                          },
+                          icon: Icon(
+                            _batchMode ? LucideIcons.x : LucideIcons.checkCheck,
+                            size: 16,
+                            color: _batchMode ? AppTheme.action : surfaces.mutedText,
+                          ),
+                          label: Text(
+                            _batchMode ? 'Done' : 'Batch actions',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: _batchMode ? AppTheme.action : null,
+                            ),
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            backgroundColor:
+                                _batchMode ? AppTheme.action.withValues(alpha: 0.08) : null,
+                            side: BorderSide(
+                              color: _batchMode ? AppTheme.action : surfaces.border,
+                            ),
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                            minimumSize: const Size(0, 38),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                        ),
                     ],
                   ),
                 ),
-              ],
+              ),
             ],
           ),
         ),
@@ -763,6 +681,69 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
               ? _loading()
               : _buildActionList(context, surfaces, widget.actions!),
       ],
+    );
+  }
+
+  /// Which kind of order the list shows, each kind with how many the status
+  /// filter holds - a menu in the toolbar, where it used to be a row of its
+  /// own. A kind with none is left out unless it is the one chosen.
+  Widget _categoryFilter(AppSurfaces surfaces, Map<ActionCategory, int> counts) {
+    final total = counts.values.fold(0, (a, b) => a + b);
+    final chosen = _selectedCategoryFilter;
+    return PopupMenuButton<String>(
+      key: const Key('category-filter'),
+      tooltip: 'Order type',
+      onSelected: (v) => setState(() {
+        _selectedCategoryFilter =
+            v == 'all' ? null : ActionCategory.values.firstWhere((c) => c.name == v);
+        _clearSelection();
+      }),
+      itemBuilder: (_) => [
+        PopupMenuItem<String>(
+          key: const Key('category-chip-all'),
+          value: 'all',
+          child: Text('All types · $total'),
+        ),
+        for (final cat in ActionCategory.values
+            .where((c) => c != ActionCategory.referral)
+            .where((c) => counts.containsKey(c) || chosen == c))
+          PopupMenuItem<String>(
+            key: Key('category-chip-${cat.name}'),
+            value: cat.name,
+            child: Row(
+              children: [
+                Icon(cat.icon, size: 16, color: cat.color),
+                const SizedBox(width: 10),
+                Flexible(child: Text('${cat.displayName} · ${counts[cat] ?? 0}')),
+              ],
+            ),
+          ),
+      ],
+      child: Container(
+        height: 38,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: BoxDecoration(
+          color: chosen == null ? null : chosen.color.withValues(alpha: 0.1),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: chosen?.color ?? surfaces.border),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(chosen?.icon ?? LucideIcons.layers, size: 16, color: chosen?.color ?? surfaces.mutedText),
+            const SizedBox(width: 6),
+            Text(
+              chosen == null
+                  ? 'All types · $total'
+                  : '${chosen.displayName} · ${counts[chosen] ?? 0}',
+              key: const Key('category-filter-label'),
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(width: 4),
+            Icon(LucideIcons.chevronDown, size: 14, color: surfaces.mutedText),
+          ],
+        ),
+      ),
     );
   }
 

@@ -846,7 +846,7 @@ void main() {
     });
   });
 
-  testWidgets('each category chip counts what the status filter shows', (tester) async {
+  testWidgets('each order type counts what the status filter shows', (tester) async {
     await pumpCentre(
       tester,
       role: 'doctor',
@@ -856,25 +856,41 @@ void main() {
         procedure('proc1', 'plan1', 'Wound wash', status: 'performed'),
       ]),
     );
-    String label(String key) => tester
+    String shown() => tester.widget<Text>(find.byKey(const Key('category-filter-label'))).data!;
+    Future<void> open() async {
+      await tester.tap(find.byKey(const Key('category-filter')));
+      await tester.pumpAndSettle();
+    }
+
+    String item(String key) => tester
         .widget<Text>(find.descendant(of: find.byKey(Key('category-chip-$key')), matching: find.byType(Text)).last)
         .data!;
+    Future<void> close() async {
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
+    }
 
-    // Pending, where it opens: two labs; the done procedure has no chip.
-    expect(label('all'), 'All Categories · 2');
-    expect(label('laboratory'), 'Laboratory · 2');
+    // Pending, where it opens: two labs; the done procedure is not listed.
+    expect(shown(), 'All types · 2');
+    await open();
+    expect(item('laboratory'), 'Laboratory · 2');
     expect(find.byKey(const Key('category-chip-procedure')), findsNothing);
     expect(find.byKey(const Key('category-chip-surgery')), findsNothing);
+    await close();
 
     await chooseFilter(tester, 'All');
-    expect(label('all'), 'All Categories · 3');
-    expect(label('procedure'), 'Procedure · 1');
+    expect(shown(), 'All types · 3');
+    await open();
+    expect(item('procedure'), 'Procedure · 1');
 
-    // The chosen category stays, at nought, so it can be unchosen.
+    // The chosen type stays, at nought, so it can be unchosen.
     await tester.tap(find.byKey(const Key('category-chip-procedure')));
     await tester.pumpAndSettle();
     await chooseFilter(tester, 'Pending');
-    expect(label('procedure'), 'Procedure · 0');
+    expect(shown(), 'Procedure · 0');
+    await open();
+    expect(item('procedure'), 'Procedure · 0');
+    await close();
   });
 
   group('the filters choose orders by where they stand', () {
