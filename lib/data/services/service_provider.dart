@@ -1378,6 +1378,12 @@ class DelegatingDatabaseService implements DatabaseService {
       _sp.db.getPlansForPatientStream(patientId);
 
   @override
+  Future<String> addToClinicalPlan({
+    required ClinicalPlan plan,
+    required List<ClinicalAction> actions,
+  }) => _sp.db.addToClinicalPlan(plan: plan, actions: actions);
+
+  @override
   Future<String> createClinicalPlanWithActions({
     required ClinicalPlan plan,
     required List<ClinicalAction> actions,

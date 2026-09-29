@@ -24,16 +24,23 @@ import 'allergy_override_dialog.dart';
 /// carries the reason onto its order. The server checks again; if it
 /// refuses what the client let through (a record changed meanwhile), this
 /// asks once more with what the server found.
+///
+/// With [intoExistingPlan], [actions] are added to [plan], which already
+/// exists (add_to_clinical_plan), and are checked the same way.
 Future<String?> submitClinicalPlanWithAllergyGate(
   BuildContext context, {
   required DatabaseService db,
   required ClinicalPlan plan,
   required List<ClinicalAction> actions,
+  bool intoExistingPlan = false,
 }) async {
+  Future<String> save(List<ClinicalAction> items) => intoExistingPlan
+      ? db.addToClinicalPlan(plan: plan, actions: items)
+      : db.createClinicalPlanWithActions(plan: plan, actions: items);
   bool checked(ClinicalAction a) =>
       a is MedicationActionOrder && (a.planKind == 'start' || a.planKind == 'adjust');
   if (!actions.any(checked)) {
-    return db.createClinicalPlanWithActions(plan: plan, actions: actions);
+    return save(actions);
   }
 
   final allergies = await _allergiesFor(db, plan.patientId);
@@ -70,7 +77,7 @@ Future<String?> submitClinicalPlanWithAllergyGate(
   }
 
   try {
-    return await db.createClinicalPlanWithActions(plan: plan, actions: toSave);
+    return await save(toSave);
   } on AllergyConflictException catch (e) {
     // The server found what the client did not: ask once, with its list.
     if (!e.fromServer || !context.mounted) rethrow;
@@ -80,7 +87,7 @@ Future<String?> submitClinicalPlanWithAllergyGate(
       administering: false,
     );
     if (reason == null) return null;
-    return db.createClinicalPlanWithActions(plan: plan, actions: [
+    return save([
       for (final a in toSave)
         a is MedicationActionOrder && checked(a) ? a.withAllergyOverride(reason) : a,
     ]);

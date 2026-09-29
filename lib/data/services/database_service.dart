@@ -856,6 +856,14 @@ abstract class DatabaseService {
     required ClinicalPlan plan,
     required List<ClinicalAction> actions,
   });
+
+  /// Adds [actions] to [plan], which already exists, all of them or none
+  /// (add_to_clinical_plan). A completed or cancelled plan is refused: it is
+  /// reopened first. Returns the plan's id.
+  Future<String> addToClinicalPlan({
+    required ClinicalPlan plan,
+    required List<ClinicalAction> actions,
+  });
   /// Throws a [StateError] carrying [kPlanNotUpdatedMessage] when no plan was
   /// changed, rather than returning as if it had.
   Future<void> updateClinicalPlan(ClinicalPlan plan);
@@ -6373,22 +6381,7 @@ class MockDatabaseService implements DatabaseService {
     required List<ClinicalAction> actions,
   }) async {
     await Future.delayed(const Duration(milliseconds: 300));
-    _checkOneOpenDisposition(plan.encounterId, actions);
-    // As the real service does, refuse the whole plan before writing any
-    // of it if one medication change is not one create_clinical_plan knows.
-    for (final act in actions.whereType<MedicationActionOrder>()) {
-      if (act.planKind == null) {
-        throw ArgumentError(
-          'Unknown medication change "${act.orderType}" for '
-          '${act.medication}.',
-        );
-      }
-      // The allergy gate refuses the whole plan, not the drugs after the
-      // first one it saves.
-      if (act.planKind == 'start' || act.planKind == 'adjust') {
-        _allergyGate(act.toMedicationOrder());
-      }
-    }
+    _checkPlanItems(plan.encounterId, actions);
     final planId = plan.id.isEmpty
         ? 'plan_${DateTime.now().millisecondsSinceEpoch}'
         : plan.id;
@@ -6404,7 +6397,61 @@ class MockDatabaseService implements DatabaseService {
       updatedAt: now,
     );
     _clinicalPlans.add(createdPlan);
+    await _addPlanItems(planId, actions, user);
+    return planId;
+  }
 
+  @override
+  Future<String> addToClinicalPlan({
+    required ClinicalPlan plan,
+    required List<ClinicalAction> actions,
+  }) async {
+    await Future.delayed(const Duration(milliseconds: 300));
+    // As add_to_clinical_plan: an open plan only, and all or nothing.
+    final idx = _clinicalPlans.indexWhere((p) => p.id == plan.id);
+    if (idx == -1) throw StateError('That plan no longer exists.');
+    final current = _clinicalPlans[idx];
+    if (current.status != PlanStatus.active && current.status != PlanStatus.draft) {
+      throw StateError(
+        'This plan is ${current.status.name}. Reopen it to add orders to it.',
+      );
+    }
+    _checkPlanItems(current.encounterId, actions);
+    final user = Get.isRegistered<AuthService>()
+        ? Get.find<AuthService>().currentUser
+        : null;
+    await _addPlanItems(current.id, actions, user);
+    _clinicalPlans[idx] = current.copyWith(updatedAt: DateTime.now());
+    return current.id;
+  }
+
+  /// What create_clinical_plan and add_to_clinical_plan refuse before writing
+  /// anything: a second open disposition order, a medication change they do
+  /// not know, a drug the allergy record forbids.
+  void _checkPlanItems(String encounterId, List<ClinicalAction> actions) {
+    _checkOneOpenDisposition(encounterId, actions);
+    for (final act in actions.whereType<MedicationActionOrder>()) {
+      if (act.planKind == null) {
+        throw ArgumentError(
+          'Unknown medication change "${act.orderType}" for '
+          '${act.medication}.',
+        );
+      }
+      // The allergy gate refuses the whole plan, not the drugs after the
+      // first one it saves.
+      if (act.planKind == 'start' || act.planKind == 'adjust') {
+        _allergyGate(act.toMedicationOrder());
+      }
+    }
+  }
+
+  /// Writes a plan's orders and medication changes into [planId].
+  Future<void> _addPlanItems(
+    String planId,
+    List<ClinicalAction> actions,
+    UserProfile? user,
+  ) async {
+    final now = DateTime.now();
     for (int i = 0; i < actions.length; i++) {
       final act = actions[i];
       if (act is MedicationActionOrder) {
@@ -6431,8 +6478,6 @@ class MockDatabaseService implements DatabaseService {
       final parsedAction = parseClinicalActionFromMap(map);
       _clinicalActions.add(parsedAction);
     }
-
-    return planId;
   }
 
   Future<void> _processMockMedicationAction(

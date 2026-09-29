@@ -670,14 +670,17 @@ class AppRouter {
           path: '/encounters/:encounterId/plan',
           pageBuilder: (context, state) {
             final encounterId = state.pathParameters['encounterId'];
+            final planId = _named(state, 'plan');
             return NoTransitionPage<void>(
-              // Per encounter, not per section: moving between sections
-              // rewrites the URL and must not rebuild the form.
-              key: ValueKey('encounter_plan_$encounterId'),
+              // Per encounter and plan, not per section: moving between
+              // sections rewrites the URL and must not rebuild the form, but
+              // adding to a plan is not the same form as starting one.
+              key: ValueKey('encounter_plan_${encounterId}_${planId ?? 'new'}'),
               child: _guard(
                 AppPermissions.createClinicalPlan,
                 ClinicalPlanFormView(
                   encounterId: encounterId,
+                  planId: planId,
                   section: ActionCategory.values
                           .asNameMap()[_named(state, 'section')] ??
                       ActionCategory.laboratory,

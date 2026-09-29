@@ -1,0 +1,181 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart';
+import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
+import 'package:icrc_fieldhospital/data/models/clinical_plan_model.dart';
+import 'package:icrc_fieldhospital/data/models/user_profile.dart';
+import 'package:icrc_fieldhospital/data/repositories/auth_repository.dart';
+import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
+import 'package:icrc_fieldhospital/data/services/auth_service.dart';
+import 'package:icrc_fieldhospital/data/services/database_service.dart';
+import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_session_registry.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/widgets/clinical_plan_form.dart';
+import 'package:icrc_fieldhospital/ui/features/workspace/widgets/patient_scope.dart';
+
+/// One more lab meant a whole new plan: nothing could add to a plan once it
+/// was made. Orders now go into an existing plan through
+/// add_to_clinical_plan (20261006100000), from the plan's own menu.
+final _now = DateTime(2026, 9, 29, 8);
+
+ClinicalPlan _plan({String id = '', PlanStatus status = PlanStatus.active}) => ClinicalPlan(
+      id: id,
+      patientId: 'p1',
+      encounterId: 'e1',
+      title: 'Ward round',
+      planType: PlanType.wardRoundPlan,
+      summary: 'Day 2',
+      createdAt: _now,
+      updatedAt: _now,
+      status: status,
+    );
+
+ClinicalAction _procedure(String name) => ProcedureActionOrder(
+      id: '',
+      patientId: 'p1',
+      encounterId: 'e1',
+      planId: '',
+      createdAt: _now,
+      updatedAt: _now,
+      procedureName: name,
+    );
+
+/// Records whether the form made a plan or added to one.
+class _PlansDb extends MockDatabaseService {
+  final added = <(String, List<ClinicalAction>)>[];
+  final created = <ClinicalPlan>[];
+
+  @override
+  Future<String> addToClinicalPlan({
+    required ClinicalPlan plan,
+    required List<ClinicalAction> actions,
+  }) async {
+    added.add((plan.id, actions));
+    return plan.id;
+  }
+
+  @override
+  Future<String> createClinicalPlanWithActions({
+    required ClinicalPlan plan,
+    required List<ClinicalAction> actions,
+  }) async {
+    created.add(plan);
+    return 'new-plan';
+  }
+}
+
+void main() {
+  group('the mock adds to a plan as add_to_clinical_plan does', () {
+    test('into the plan, which keeps its own title and narrative', () async {
+      final db = MockDatabaseService();
+      final id = await db.createClinicalPlanWithActions(plan: _plan(), actions: [_procedure('Wound wash')]);
+      final plan = (await db.getClinicalPlan(id))!;
+
+      await db.addToClinicalPlan(plan: plan, actions: [_procedure('Chest drain')]);
+
+      final orders = await db.getActionsForEncounterStream('e1').first;
+      expect(orders.map((o) => o.planId).toSet(), {id});
+      expect(orders.map((o) => o.title), containsAll(['Wound wash', 'Chest drain']));
+      expect(await db.getPlansForEncounterStream('e1').first, hasLength(1));
+      final after = (await db.getClinicalPlan(id))!;
+      expect(after.summary, 'Day 2');
+    });
+
+    test('a closed plan is reopened first', () async {
+      final db = MockDatabaseService();
+      final id = await db.createClinicalPlanWithActions(plan: _plan(), actions: const []);
+      await db.updateClinicalPlan((await db.getClinicalPlan(id))!.copyWith(status: PlanStatus.completed));
+
+      await expectLater(
+        db.addToClinicalPlan(plan: (await db.getClinicalPlan(id))!, actions: [_procedure('Chest drain')]),
+        throwsA(isA<StateError>().having((e) => e.message, 'message', contains('Reopen'))),
+      );
+      expect(await db.getActionsForEncounterStream('e1').first, isEmpty);
+    });
+
+    test('nor is a plan that no longer exists added to', () async {
+      await expectLater(
+        MockDatabaseService().addToClinicalPlan(plan: _plan(id: 'gone'), actions: const []),
+        throwsA(isA<StateError>()),
+      );
+    });
+  });
+
+  group('the plan form, adding to a plan', () {
+    setUp(() {
+      Get.put<PatientRepository>(PatientRepository(MockDatabaseService()));
+      Get.put(PatientSessionRegistry());
+    });
+    tearDown(Get.reset);
+
+    Future<(_PlansDb, List<PlanFormExit>)> openAdding(WidgetTester tester) async {
+      final db = _PlansDb();
+      Get.put<DatabaseService>(db);
+      final auth = Get.put(AuthController(AuthRepository(MockAuthService())));
+      auth.user.value = UserProfile(uid: 'u1', name: 'Dr. Haddad', email: 'd@x.org', role: 'doctor');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      tester.view.physicalSize = const Size(1400, 1100);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final exits = <PlanFormExit>[];
+      await tester.pumpWidget(GetMaterialApp(
+        home: Scaffold(
+          body: ClinicalPlanForm(
+            patientId: 'p1',
+            encounterId: 'e1',
+            // Disposition stages an order with nothing filled in: the
+            // shortest way to something to add.
+            initialCategory: ActionCategory.disposition,
+            addingTo: _plan(id: 'plan1'),
+            onExit: exits.add,
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      return (db, exits);
+    }
+
+    Future<void> settle(WidgetTester tester) async {
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('asks only for orders: the plan has its own type, title and narrative', (tester) async {
+      await openAdding(tester);
+      expect(find.text('Add orders to Ward round'), findsOneWidget);
+      expect(find.text('Add to plan'), findsOneWidget);
+      expect(find.text('Save & Dispatch Plan'), findsNothing);
+      expect(find.text('Plan Type'), findsNothing);
+      expect(find.text('Plan Title'), findsNothing);
+      expect(find.text('Narrative Plan Summary'), findsNothing);
+      await settle(tester);
+    });
+
+    testWidgets('saves into the plan, not a new one', (tester) async {
+      final (db, exits) = await openAdding(tester);
+      await tester.tap(find.text('Add to plan'));
+      await settle(tester);
+
+      expect(db.created, isEmpty);
+      expect(db.added.single.$1, 'plan1');
+      expect(db.added.single.$2.single, isA<DispositionActionOrder>());
+      expect(exits, [PlanFormExit.saved]);
+    });
+
+    testWidgets('keeps its draft apart from a new plan\'s', (tester) async {
+      await openAdding(tester);
+      await tester.enterText(find.byType(TextField).first, 'For the ward round plan');
+      await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+      await tester.pump();
+
+      final drafts = PatientScope.sessionFor('p1').drafts;
+      expect(drafts.form('plan:e1:add:plan1').value<Map<String, Object?>>('state'), isNotNull);
+      expect(drafts.form('plan:e1').value<Map<String, Object?>>('state'), isNull,
+          reason: 'a new plan must not open with orders meant for another');
+    });
+  });
+}

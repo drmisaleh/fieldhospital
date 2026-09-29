@@ -89,6 +89,10 @@ class ClinicalPlanForm extends StatefulWidget {
   final bool? hasInitialManagementPlan;
   final List<ClinicalPlan>? existingPlans;
 
+  /// A plan to add orders to, instead of making a new one. The plan's own
+  /// type, title and narrative are not asked for again; only its orders.
+  final ClinicalPlan? addingTo;
+
   const ClinicalPlanForm({
     super.key,
     required this.patientId,
@@ -101,6 +105,7 @@ class ClinicalPlanForm extends StatefulWidget {
     this.initialPlanType,
     this.hasInitialManagementPlan,
     this.existingPlans,
+    this.addingTo,
     this.onSectionChanged,
     this.onExit,
   });
@@ -498,10 +503,16 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
   // so a clinician's edits to those would never come back.
 
   /// This form's slice of the chart's drafts - one per encounter, so two
-  /// encounters open in one chart do not share a plan.
+  /// encounters open in one chart do not share a plan, and one per plan
+  /// being added to, so orders half-added to one plan are not taken for a
+  /// new plan's, or another's.
   late final FormDraft _draft = PatientScope.sessionFor(
     widget.patientId,
-  ).drafts.form('plan:${widget.encounterId}');
+  ).drafts.form(
+        widget.addingTo == null
+            ? 'plan:${widget.encounterId}'
+            : 'plan:${widget.encounterId}:add:${widget.addingTo!.id}',
+      );
 
   /// The form as it stood before the clinician touched it. Only a difference
   /// from this is kept as a draft, so opening the form and leaving does not
@@ -2798,6 +2809,24 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
       final user = authCtrl.user.value;
       final now = DateTime.now();
 
+      if (widget.addingTo case final existing?) {
+        // Into the plan as it stands: its type, title and narrative are its
+        // own, and are not rewritten by what is added.
+        if (!mounted) return;
+        final saved = await submitClinicalPlanWithAllergyGate(
+          context,
+          db: db,
+          plan: existing,
+          actions: _stagedActions,
+          intoExistingPlan: true,
+        );
+        if (saved == null) return;
+        _finished = true;
+        _draft.discard();
+        if (mounted) widget.onExit?.call(PlanFormExit.saved);
+        return;
+      }
+
       final plan = ClinicalPlan(
         id: '',
         patientId: widget.patientId,
@@ -2831,7 +2860,9 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     } catch (e) {
       AppToast.snackbar(
         'Error',
-        'Failed to save clinical plan: $e',
+        widget.addingTo == null
+            ? 'Failed to save clinical plan: $e'
+            : 'Nothing was added to the plan: ${'$e'.replaceFirst('Bad state: ', '')}',
         backgroundColor: Colors.red,
         colorText: Colors.white,
       );
@@ -3838,11 +3869,16 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                   children: [
                     Row(
                       children: [
-                        const Text(
-                          'New Clinical Management Plan',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 18,
+                        Flexible(
+                          child: Text(
+                            widget.addingTo == null
+                                ? 'New Clinical Management Plan'
+                                : 'Add orders to ${widget.addingTo!.title}',
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 18,
+                            ),
                           ),
                         ),
                         if (widget.patient != null) ...[
@@ -3944,8 +3980,10 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      metadataCard,
-                      const SizedBox(height: 20),
+                      if (widget.addingTo == null) ...[
+                        metadataCard,
+                        const SizedBox(height: 20),
+                      ],
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -3969,8 +4007,10 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 stagedList,
-                                const SizedBox(height: 16),
-                                narrativeCard,
+                                if (widget.addingTo == null) ...[
+                                  const SizedBox(height: 16),
+                                  narrativeCard,
+                                ],
                               ],
                             ),
                           ),
@@ -3987,15 +4027,19 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    metadataCard,
-                    const SizedBox(height: 16),
+                    if (widget.addingTo == null) ...[
+                      metadataCard,
+                      const SizedBox(height: 16),
+                    ],
                     actionSelector,
                     const SizedBox(height: 14),
                     categoryForm,
                     const SizedBox(height: 20),
                     stagedList,
-                    const SizedBox(height: 16),
-                    narrativeCard,
+                    if (widget.addingTo == null) ...[
+                      const SizedBox(height: 16),
+                      narrativeCard,
+                    ],
                   ],
                 ),
               );
@@ -4096,7 +4140,9 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                       )
                     : const Icon(LucideIcons.check, size: 18),
                 label: Text(
-                  _isSaving ? 'Dispatching Plan...' : 'Save & Dispatch Plan',
+                  widget.addingTo == null
+                      ? (_isSaving ? 'Dispatching Plan...' : 'Save & Dispatch Plan')
+                      : (_isSaving ? 'Adding...' : 'Add to plan'),
                 ),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: _selectedPlanType.color,

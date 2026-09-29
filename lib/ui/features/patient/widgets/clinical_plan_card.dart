@@ -15,6 +15,7 @@ import '../../../../data/models/user_profile.dart';
 import '../../../../data/services/database_service.dart';
 import '../../auth/controllers/auth_controller.dart';
 
+import '../views/clinical_plan_form_view.dart';
 import 'order_row.dart';
 
 class ClinicalPlanCard extends StatefulWidget {
@@ -81,6 +82,20 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
   bool _can(String permission) =>
       Get.isRegistered<AuthController>() &&
       Get.find<AuthController>().can(permission);
+
+  static const _addOrdersChoice = 'add-orders';
+
+  bool get _isOpen =>
+      widget.plan.status == PlanStatus.active || widget.plan.status == PlanStatus.draft;
+
+  /// The plan form, adding to this plan rather than starting another.
+  void _addOrders() => ClinicalPlanFormView.open(
+        context,
+        encounterId: widget.plan.encounterId,
+        encounter: widget.encounter,
+        patient: widget.patient,
+        addingTo: widget.plan,
+      );
 
   /// Where this plan may go from its current status. Plans are written by
   /// whoever may create them (plans_update), so that is who may move them.
@@ -330,19 +345,36 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
                     ),
                   ),
                   if (_can(AppPermissions.createClinicalPlan) &&
-                      _planMoves.isNotEmpty)
-                    PopupMenuButton<PlanStatus>(
+                      (_isOpen || _planMoves.isNotEmpty))
+                    PopupMenuButton<Object>(
                       key: Key('plan-menu-${plan.id}'),
-                      tooltip: 'Plan status',
+                      tooltip: 'Plan',
                       icon: Icon(
                         LucideIcons.ellipsisVertical,
                         size: 20,
                         color: isDark ? Colors.grey[400] : Colors.grey[600],
                       ),
-                      onSelected: _changePlanStatus,
+                      onSelected: (choice) => choice is PlanStatus
+                          ? _changePlanStatus(choice)
+                          : _addOrders(),
                       itemBuilder: (_) => [
+                        // More orders into this plan, rather than a new plan
+                        // for each one. Open plans only: a closed one is
+                        // reopened first.
+                        if (_isOpen)
+                          PopupMenuItem<Object>(
+                            key: Key('plan-add-orders-${plan.id}'),
+                            value: _addOrdersChoice,
+                            child: const Row(
+                              children: [
+                                Icon(LucideIcons.plus, size: 16),
+                                SizedBox(width: 10),
+                                Flexible(child: Text('Add orders')),
+                              ],
+                            ),
+                          ),
                         for (final to in _planMoves)
-                          PopupMenuItem(
+                          PopupMenuItem<Object>(
                             value: to,
                             child: Row(
                               children: [

@@ -125,6 +125,10 @@ void main() {
           ),
         ),
         GoRoute(
+          path: '/encounters/:id/plan',
+          builder: (_, state) => Text('adding to ${state.uri.queryParameters['plan']}'),
+        ),
+        GoRoute(
           path: '/dossier/:id',
           builder: (_, state) =>
               Text('dossier ${state.pathParameters['id']}'),
@@ -339,6 +343,12 @@ void main() {
       expect(AppToast.toasts.single.title, 'Plan still has open orders');
     });
 
+    testWidgets('an open plan takes more orders, from its menu', (tester) async {
+      await pumpCard(tester, role: 'doctor', orders: [order('proc1', ActionCategory.procedure)]);
+      await choose(tester, 'Add orders');
+      expect(find.text('adding to plan1'), findsOneWidget);
+    });
+
     testWidgets('a completed plan can only be reopened', (tester) async {
       final db = await pumpCard(
         tester,
@@ -351,6 +361,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Mark plan complete'), findsNothing);
       expect(find.text('Cancel plan'), findsNothing);
+      expect(find.text('Add orders'), findsNothing, reason: 'reopened first');
 
       await tester.tap(find.text('Reopen plan'));
       await tester.pumpAndSettle();

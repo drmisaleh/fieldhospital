@@ -32,11 +32,15 @@ class ClinicalPlanFormView extends StatefulWidget {
   /// The plan type a new plan starts as, from `?type=`.
   final PlanType? type;
 
+  /// An existing plan to add orders to, from `?plan=`; none for a new plan.
+  final String? planId;
+
   const ClinicalPlanFormView({
     super.key,
     required this.encounterId,
     this.section = ActionCategory.laboratory,
     this.type,
+    this.planId,
   });
 
   /// Open the form for an encounter.
@@ -52,6 +56,7 @@ class ClinicalPlanFormView extends StatefulWidget {
     Patient? patient,
     ActionCategory section = ActionCategory.laboratory,
     PlanType? type,
+    ClinicalPlan? addingTo,
   }) {
     // From the router rather than GoRouterState.of: some callers sit in menus
     // and dialogs, whose context is not under a route.
@@ -59,8 +64,18 @@ class ClinicalPlanFormView extends StatefulWidget {
       context,
     ).routerDelegate.currentConfiguration.uri.toString();
     context.go(
-      AppLinks.encounterPlan(encounterId, section: section, type: type),
-      extra: {'encounter': encounter, 'patient': patient, 'returnTo': here},
+      AppLinks.encounterPlan(
+        encounterId,
+        section: section,
+        type: type,
+        plan: addingTo?.id,
+      ),
+      extra: {
+        'encounter': encounter,
+        'patient': patient,
+        'plan': addingTo,
+        'returnTo': here,
+      },
     );
   }
 
@@ -70,6 +85,10 @@ class ClinicalPlanFormView extends StatefulWidget {
 
 class _ClinicalPlanFormViewState extends State<ClinicalPlanFormView> {
   String? _diagnosesBoundTo;
+
+  /// The plan being added to, looked up once when the page was reached by a
+  /// link or a refresh rather than from its card.
+  Future<ClinicalPlan?>? _planLookup;
 
   Map<Object?, Object?> _extra(BuildContext context) {
     final extra = GoRouterState.of(context).extra;
@@ -145,6 +164,7 @@ class _ClinicalPlanFormViewState extends State<ClinicalPlanFormView> {
           widget.encounterId,
           section: section,
           type: widget.type,
+          plan: widget.planId,
         ),
         extra: state.extra,
       ),
@@ -154,8 +174,10 @@ class _ClinicalPlanFormViewState extends State<ClinicalPlanFormView> {
   void _exit(BuildContext context, PlanFormExit exit, String encounterId) {
     if (exit == PlanFormExit.saved) {
       AppToast.snackbar(
-        'Plan Created',
-        'Clinical Management Plan and actions successfully saved',
+        widget.planId == null ? 'Plan Created' : 'Orders Added',
+        widget.planId == null
+            ? 'Clinical Management Plan and actions successfully saved'
+            : 'The orders were added to the plan',
         snackPosition: SnackPosition.BOTTOM,
         backgroundColor: const Color(0xFF10B981),
         colorText: Colors.white,
@@ -206,7 +228,7 @@ class _ClinicalPlanFormViewState extends State<ClinicalPlanFormView> {
           ) ??
           handedPatient;
 
-      return Scaffold(
+      Widget form(ClinicalPlan? addingTo) => Scaffold(
         backgroundColor: isDark
             ? const Color(0xFF0F172A)
             : const Color(0xFFF8FAFC),
@@ -220,11 +242,45 @@ class _ClinicalPlanFormViewState extends State<ClinicalPlanFormView> {
             isErEncounter: encounter.type == ServiceType.er,
             initialCategory: widget.section,
             initialPlanType: widget.type,
+            addingTo: addingTo,
             onSectionChanged: (section) =>
                 _showSection(context, section),
             onExit: (exit) => _exit(context, exit, encounter.id),
           ),
         ),
+      );
+
+      final planId = widget.planId;
+      if (planId == null) return form(null);
+      final handedPlan = extra['plan'];
+      if (handedPlan is ClinicalPlan && handedPlan.id == planId) {
+        return form(handedPlan);
+      }
+      return FutureBuilder<ClinicalPlan?>(
+        future: _planLookup ??=
+            patientCtrl.patientRepo.db.getClinicalPlan(planId),
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const Scaffold(
+              body: Center(child: CircularProgressIndicator()),
+            );
+          }
+          final plan = snapshot.data;
+          if (plan == null) {
+            return Scaffold(
+              appBar: AppBar(
+                title: const Text('Add orders'),
+                leading: IconButton(
+                  icon: const Icon(LucideIcons.arrowLeft),
+                  onPressed: () =>
+                      context.go(_returnTo(context, encounter.id)),
+                ),
+              ),
+              body: const Center(child: Text('That plan no longer exists.')),
+            );
+          }
+          return form(plan);
+        },
       );
     });
   }

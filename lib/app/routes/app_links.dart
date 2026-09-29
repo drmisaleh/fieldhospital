@@ -128,15 +128,17 @@ abstract class AppLinks {
   /// [section] is the order section on screen (labs, imaging, surgery...). The
   /// form keeps it in the URL as the clinician moves between sections, the way
   /// the chart keeps its tab. [type] only seeds a new plan: once the clinician
-  /// has a draft, the draft's plan type wins.
+  /// has a draft, the draft's plan type wins. [plan] names an existing plan
+  /// to add orders to instead of starting a new one.
   static String encounterPlan(
     String? encounterId, {
     ActionCategory? section,
     PlanType? type,
+    String? plan,
   }) => _encounter(
     encounterId,
     suffix: '/plan',
-    query: {'section': section?.name, 'type': type?.name},
+    query: {'section': section?.name, 'type': type?.name, 'plan': plan},
   );
 
   /// Vitals entry for an encounter.

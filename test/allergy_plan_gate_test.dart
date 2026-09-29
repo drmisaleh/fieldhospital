@@ -61,7 +61,12 @@ void main() {
   Future<List<MedicationOrder>> orders(WidgetTester tester) async =>
       (await tester.runAsync(() => db.getActiveMedicationOrdersStream().first))!;
 
-  Future<void> pumpButton(WidgetTester tester, List<ClinicalAction> actions, List<String?> results) async {
+  Future<void> pumpButton(
+    WidgetTester tester,
+    List<ClinicalAction> actions,
+    List<String?> results, {
+    ClinicalPlan? into,
+  }) async {
     tester.view.physicalSize = const Size(1200, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -70,7 +75,13 @@ void main() {
         builder: (context) => Scaffold(
           body: TextButton(
             onPressed: () async {
-              results.add(await submitClinicalPlanWithAllergyGate(context, db: db, plan: plan(), actions: actions));
+              results.add(await submitClinicalPlanWithAllergyGate(
+                context,
+                db: db,
+                plan: into ?? plan(),
+                actions: actions,
+                intoExistingPlan: into != null,
+              ));
             },
             child: const Text('save'),
           ),
@@ -120,6 +131,30 @@ void main() {
     expect(find.text('Morphine runs into the allergy record:'), findsOneWidget);
     expect(find.text('Fentanyl runs into the allergy record:'), findsOneWidget);
     expect(find.textContaining('Paracetamol runs into'), findsNothing);
+  });
+
+  testWidgets('a drug added to an existing plan asks the same way, and lands there', (tester) async {
+    await opioidAllergy(tester);
+    final existingId = (await tester.runAsync(
+      () => db.createClinicalPlanWithActions(plan: plan(), actions: const []),
+    ))!;
+    final existing = (await tester.runAsync(() => db.getClinicalPlan(existingId)))!;
+    final results = <String?>[];
+    await pumpButton(tester, [stat('Morphine', '5 mg')], results, into: existing);
+
+    expect(find.byKey(const Key('allergy-override-dialog')), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('allergy-override-reason')), 'Monitored in resus');
+    await tester.tap(find.byKey(const Key('allergy-override-confirm')));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+
+    expect(results.single, existingId);
+    final morphine = (await orders(tester)).singleWhere((o) => o.medicationName == 'Morphine');
+    expect(morphine.planId, existingId, reason: 'into the plan, not a new one');
+    expect(
+      (await tester.runAsync(() => db.getPlansForEncounterStream('e1').first))!,
+      hasLength(1),
+    );
   });
 
   testWidgets('a plan with nothing on the record saves without asking', (tester) async {

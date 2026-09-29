@@ -4058,22 +4058,7 @@ class SupabaseDatabaseService implements DatabaseService {
       drop: {'id'},
     );
 
-    final actionRows = <Map<String, dynamic>>[];
-    final medicationOps = <Map<String, dynamic>>[];
-    for (final action in actions) {
-      if (action is MedicationActionOrder) {
-        final op = _medicationPlanOp(
-          action,
-          clinicianName: user?.name ?? 'Clinician',
-        );
-        if (op != null) medicationOps.add(op);
-        continue;
-      }
-      final row = _actionToRow(action);
-      row['requested_by_id'] =
-          action.requestedById ?? user?.uid ?? _currentUserId;
-      actionRows.add(row);
-    }
+    final (actionRows, medicationOps) = _planItemRows(actions, user);
 
     try {
       final planId = await _db.rpc(
@@ -4092,6 +4077,60 @@ class SupabaseDatabaseService implements DatabaseService {
       if (refusal != null) throw refusal;
       throw StateError('${e.message} The plan was not saved.');
     }
+  }
+
+  @override
+  Future<String> addToClinicalPlan({
+    required ClinicalPlan plan,
+    required List<ClinicalAction> actions,
+  }) async {
+    // add_to_clinical_plan: the same rows, in one transaction, into a plan
+    // that is still open. Everything or nothing, as a new plan is.
+    final user = Get.isRegistered<AuthService>()
+        ? Get.find<AuthService>().currentUser
+        : null;
+    final (actionRows, medicationOps) = _planItemRows(actions, user);
+    try {
+      await _db.rpc(
+        'add_to_clinical_plan',
+        params: {
+          'p_plan_id': plan.id,
+          'p_actions': actionRows,
+          'p_medication_ops': medicationOps,
+        },
+      );
+      return plan.id;
+    } on PostgrestException catch (e) {
+      final refusal = _allergyRefusal(e);
+      if (refusal != null) throw refusal;
+      throw StateError('${e.message} Nothing was added to the plan.');
+    }
+  }
+
+  /// A plan's orders as create_clinical_plan and add_to_clinical_plan take
+  /// them: the non-medication actions as rows, and each medication change as
+  /// an op.
+  (List<Map<String, dynamic>>, List<Map<String, dynamic>>) _planItemRows(
+    List<ClinicalAction> actions,
+    UserProfile? user,
+  ) {
+    final actionRows = <Map<String, dynamic>>[];
+    final medicationOps = <Map<String, dynamic>>[];
+    for (final action in actions) {
+      if (action is MedicationActionOrder) {
+        final op = _medicationPlanOp(
+          action,
+          clinicianName: user?.name ?? 'Clinician',
+        );
+        if (op != null) medicationOps.add(op);
+        continue;
+      }
+      final row = _actionToRow(action);
+      row['requested_by_id'] =
+          action.requestedById ?? user?.uid ?? _currentUserId;
+      actionRows.add(row);
+    }
+    return (actionRows, medicationOps);
   }
 
   /// One medication change in a plan, as create_clinical_plan applies it -
