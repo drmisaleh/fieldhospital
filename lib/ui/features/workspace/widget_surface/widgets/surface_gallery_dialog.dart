@@ -4,6 +4,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../controllers/surface_layout_controller.dart';
 import '../models/surface_widget.dart';
 import 'surface_grid.dart' show surfaceWidgetIsPermitted;
+import '../../../../../app/theme/app_theme.dart';
 
 /// Where a clinician gets a card back, or finds one they have never used.
 ///
@@ -143,7 +144,7 @@ class _SurfaceGalleryDialogState<A> extends State<_SurfaceGalleryDialog<A>> {
   }
 
   Widget _row(SurfaceWidget<A> w, {required bool isDark}) {
-    const accent = Color(0xFF2563EB);
+    const accent = AppTheme.action;
     final placed = widget.controller.isPlaced(w.id);
     // A repeatable widget can always be added again, however many are already
     // there; a singleton cannot.

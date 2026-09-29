@@ -14,6 +14,16 @@ class AppTheme {
   static const Color cardLight = Colors.white;
   static const Color cardDark = Color(0xFF1E293B);
 
+  /// The app's accent for what can be pressed or is picked: filled buttons,
+  /// a selected chip or date, a focused border, the icon beside a heading.
+  /// The same in light and dark.
+  ///
+  /// A blue that means something - an order under way, a requisition
+  /// approved, a triage level, a line on a chart - is one of a set of hues
+  /// and keeps its own literal, so that changing the accent does not change
+  /// what those colours say.
+  static const Color action = Color(0xFF2563EB);
+
   static ThemeData get lightTheme {
     return ThemeData(
       useMaterial3: true,

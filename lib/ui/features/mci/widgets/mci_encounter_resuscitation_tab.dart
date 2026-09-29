@@ -19,6 +19,7 @@ import 'detailed_injury_map.dart';
 import 'mci_theme.dart';
 import 'merge_mci_patient_dialog.dart';
 import '../../patient/widgets/embedded_clinical_note_composer.dart';
+import '../../../../app/theme/app_theme.dart';
 
 class MciEncounterResuscitationTab extends StatefulWidget {
   final ClinicalService encounter;
@@ -699,7 +700,7 @@ class _MciEncounterResuscitationTabState
                               icon: const Icon(LucideIcons.link, size: 14),
                               label: const Text('Merge / Identify'),
                               style: ElevatedButton.styleFrom(
-                                backgroundColor: const Color(0xFF2563EB),
+                                backgroundColor: AppTheme.action,
                                 foregroundColor: Colors.white,
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 12,
@@ -1164,12 +1165,12 @@ class _MciEncounterResuscitationTabState
               Container(
                 padding: const EdgeInsets.all(6),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF2563EB).withValues(alpha: 0.1),
+                  color: AppTheme.action.withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: const Icon(
                   LucideIcons.fileText,
-                  color: Color(0xFF2563EB),
+                  color: AppTheme.action,
                   size: 18,
                 ),
               ),

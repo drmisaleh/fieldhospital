@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../common/widgets/app_toast.dart';
+import '../../../../../app/theme/app_theme.dart';
 
 /// Categories of clinical note capabilities.
 enum HelpCategory {
@@ -418,12 +419,12 @@ class _ClinicalNoteHelpDialogState extends State<ClinicalNoteHelpDialog> {
                     Container(
                       padding: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF2563EB).withValues(alpha: 0.12),
+                        color: AppTheme.action.withValues(alpha: 0.12),
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: const Icon(
                         LucideIcons.bookOpen,
-                        color: Color(0xFF2563EB),
+                        color: AppTheme.action,
                         size: 20,
                       ),
                     ),
@@ -498,7 +499,7 @@ class _ClinicalNoteHelpDialogState extends State<ClinicalNoteHelpDialog> {
                     focusedBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(8),
                       borderSide: const BorderSide(
-                        color: Color(0xFF2563EB),
+                        color: AppTheme.action,
                         width: 1.5,
                       ),
                     ),
@@ -535,13 +536,13 @@ class _ClinicalNoteHelpDialogState extends State<ClinicalNoteHelpDialog> {
                             ),
                           ),
                           selected: isSelected,
-                          selectedColor: const Color(0xFF2563EB),
+                          selectedColor: AppTheme.action,
                           backgroundColor: isDark
                               ? const Color(0xFF0F172A)
                               : Colors.white,
                           side: BorderSide(
                             color: isSelected
-                                ? const Color(0xFF2563EB)
+                                ? AppTheme.action
                                 : borderColor,
                           ),
                           visualDensity: VisualDensity.compact,
@@ -787,7 +788,7 @@ class _ClinicalNoteHelpDialogState extends State<ClinicalNoteHelpDialog> {
                       style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
                     ),
                     style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFF2563EB),
+                      backgroundColor: AppTheme.action,
                       visualDensity: VisualDensity.compact,
                       padding: const EdgeInsets.symmetric(
                         horizontal: 10,
@@ -827,7 +828,7 @@ class _ClinicalNoteHelpDialogState extends State<ClinicalNoteHelpDialog> {
                   const Icon(
                     LucideIcons.keyboard,
                     size: 18,
-                    color: Color(0xFF2563EB),
+                    color: AppTheme.action,
                   ),
                   const SizedBox(width: 8),
                   Text(

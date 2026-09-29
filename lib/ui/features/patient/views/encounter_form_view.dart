@@ -15,6 +15,7 @@ import '../../../../data/models/user_profile.dart';
 import '../../../widgets/attachment_section.dart';
 import '../../workspace/widgets/patient_scope.dart';
 import '../../../../app/routes/app_links.dart';
+import '../../../../app/theme/app_theme.dart';
 
 class EncounterFormView extends StatefulWidget {
   final String? patientIdParam;
@@ -1406,7 +1407,7 @@ class _EncounterFormViewState extends State<EncounterFormView> {
                   backgroundColor: isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
                   side: BorderSide(
                     color: isSelected
-                        ? const Color(0xFF2563EB)
+                        ? AppTheme.action
                         : (isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1)),
                   ),
                   onSelected: (selected) {

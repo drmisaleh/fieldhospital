@@ -6,6 +6,7 @@ import 'package:icrc_fieldhospital/data/models/patient.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/diagnosis_form_dialog.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../embedded_clinical_note_composer.dart';
+import '../../../../../app/theme/app_theme.dart';
 
 /// OPD SOAP note: the visit's progress note, written in the composer with
 /// Subjective, Objective, Assessment and Plan as its sections.
@@ -52,7 +53,7 @@ class _OpdSoapNoteSectionState extends State<OpdSoapNoteSection> {
                 Icon(
                   LucideIcons.fileSpreadsheet,
                   size: 18,
-                  color: Color(0xFF2563EB),
+                  color: AppTheme.action,
                 ),
                 SizedBox(width: 8),
                 Text(

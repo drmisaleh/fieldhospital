@@ -6,6 +6,7 @@ import '../../../../data/models/medication_models.dart';
 import '../../../../data/services/database_service.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../workspace/widgets/patient_scope.dart';
+import '../../../../app/theme/app_theme.dart';
 
 /// Shows a compact indicator badge when a medication order has version history:
 /// - If a newer version has superseded this order: indicates `v{curr} → v{newer}` with alert styling.
@@ -82,7 +83,7 @@ class _MedicationVersionBadgeState extends State<MedicationVersionBadge> {
                         child: const Icon(
                           LucideIcons.history,
                           size: 18,
-                          color: Color(0xFF2563EB),
+                          color: AppTheme.action,
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -396,7 +397,7 @@ class _MedicationVersionBadgeState extends State<MedicationVersionBadge> {
                                   style: TextStyle(
                                     fontSize: 11,
                                     fontStyle: FontStyle.italic,
-                                    color: isDark ? Colors.grey[300] : const Color(0xFF2563EB),
+                                    color: isDark ? Colors.grey[300] : AppTheme.action,
                                   ),
                                 ),
                               ],

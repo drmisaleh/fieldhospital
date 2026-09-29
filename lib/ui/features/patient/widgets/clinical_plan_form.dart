@@ -39,6 +39,7 @@ import 'medication_action_trail_widget.dart';
 import '../../workspace/widgets/patient_scope.dart';
 import '../../../../data/models/clinical_module.dart';
 import 'allergy_plan_gate.dart';
+import '../../../../app/theme/app_theme.dart';
 
 /// How the clinician left the plan form.
 enum PlanFormExit {
@@ -3773,7 +3774,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                   Icon(
                     LucideIcons.sparkles,
                     size: 15,
-                    color: Color(0xFF2563EB),
+                    color: AppTheme.action,
                   ),
                   SizedBox(width: 6),
                   Text(
@@ -3781,7 +3782,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                     style: TextStyle(
                       fontWeight: FontWeight.bold,
                       fontSize: 13,
-                      color: Color(0xFF2563EB),
+                      color: AppTheme.action,
                     ),
                   ),
                 ],
@@ -5657,7 +5658,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                         avatar: const Icon(
                           LucideIcons.userCheck,
                           size: 12,
-                          color: Color(0xFF2563EB),
+                          color: AppTheme.action,
                         ),
                         label: const Text(
                           '⚡ On-Duty Surgeon',
@@ -5674,7 +5675,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                           color:
                               _surgerySurgeonController.text ==
                                   'On-Duty Surgeon'
-                              ? const Color(0xFF2563EB)
+                              ? AppTheme.action
                               : Colors.grey.shade300,
                         ),
                         onPressed: () => setState(() {

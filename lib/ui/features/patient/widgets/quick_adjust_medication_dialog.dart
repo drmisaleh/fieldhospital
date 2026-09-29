@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../data/models/clinical_action_models.dart';
+import '../../../../app/theme/app_theme.dart';
 
 /// Compact adjustment dialog for dose, route, frequency, and duration
 /// changes on an already-active order.
@@ -147,7 +148,7 @@ class _QuickAdjustMedicationDialogState extends State<QuickAdjustMedicationDialo
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
         decoration: BoxDecoration(
-          color: isSelected ? const Color(0xFF2563EB) : const Color(0xFFF1F5F9),
+          color: isSelected ? AppTheme.action : const Color(0xFFF1F5F9),
           borderRadius: BorderRadius.circular(14),
           border: Border.all(
             color: isSelected ? const Color(0xFF1D4ED8) : const Color(0xFFCBD5E1),
@@ -246,7 +247,7 @@ class _QuickAdjustMedicationDialogState extends State<QuickAdjustMedicationDialo
                     color: const Color(0xFFEFF6FF),
                     borderRadius: BorderRadius.circular(8),
                   ),
-                  child: const Icon(LucideIcons.pencilLine, color: Color(0xFF2563EB), size: 20),
+                  child: const Icon(LucideIcons.pencilLine, color: AppTheme.action, size: 20),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -430,7 +431,7 @@ class _QuickAdjustMedicationDialogState extends State<QuickAdjustMedicationDialo
                 const SizedBox(width: 10),
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF2563EB),
+                    backgroundColor: AppTheme.action,
                     foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                   ),

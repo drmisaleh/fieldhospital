@@ -99,10 +99,10 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
                       Container(
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
-                          color: const Color(0xFF2563EB).withValues(alpha: 0.1),
+                          color: AppTheme.action.withValues(alpha: 0.1),
                           borderRadius: BorderRadius.circular(12),
                         ),
-                        child: const Icon(LucideIcons.clipboardCheck, color: Color(0xFF2563EB), size: 22),
+                        child: const Icon(LucideIcons.clipboardCheck, color: AppTheme.action, size: 22),
                       ),
                       const SizedBox(width: 12),
                       // The tab's own name. The header said "Clinical Plan &
@@ -157,7 +157,7 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
                         constraints: const BoxConstraints(minHeight: 48),
                         padding: const EdgeInsets.symmetric(horizontal: 16),
                         decoration: BoxDecoration(
-                          color: const Color(0xFF2563EB),
+                          color: AppTheme.action,
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: const Row(
@@ -346,7 +346,7 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
             icon: const Icon(LucideIcons.plus, size: 16),
             label: const Text('Create Initial Plan'),
             style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF2563EB),
+              backgroundColor: AppTheme.action,
               foregroundColor: Colors.white,
               minimumSize: const Size(0, 48),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),

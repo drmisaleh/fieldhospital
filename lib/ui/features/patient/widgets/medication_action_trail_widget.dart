@@ -5,6 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/services/database_service.dart';
 import '../../auth/controllers/auth_controller.dart';
+import '../../../../app/theme/app_theme.dart';
 
 /// Renders the provenance and lifecycle history trail for a [MedicationActionOrder]
 /// in clinical plans (e.g. when an order is paused/held, resumed, adjusted, or stopped).
@@ -270,7 +271,7 @@ class _MedicationActionTrailWidgetState extends State<MedicationActionTrailWidge
                                           Container(
                                             padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                                             decoration: BoxDecoration(
-                                              color: const Color(0xFF2563EB),
+                                              color: AppTheme.action,
                                               borderRadius: BorderRadius.circular(4),
                                             ),
                                             child: const Row(

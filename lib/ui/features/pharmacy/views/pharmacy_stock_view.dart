@@ -11,6 +11,7 @@ import '../../../../data/models/pharmacy_stock.dart';
 import '../../../../data/models/stock_requisition.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../controllers/pharmacy_controller.dart';
+import '../../../../app/theme/app_theme.dart';
 
 String _qty(double v) => v == v.roundToDouble() ? v.toInt().toString() : v.toString();
 String _day(DateTime d) => DateFormat('d MMM yyyy').format(d);
@@ -248,7 +249,7 @@ class _PharmacyStockViewState extends State<PharmacyStockView> {
                         backgroundColor: isDark ? const Color(0xFF1E293B) : const Color(0xFFF8FAFC),
                         side: BorderSide(
                           color: _filter == f
-                              ? (isDark ? const Color(0xFF3B82F6) : const Color(0xFF2563EB))
+                              ? (isDark ? const Color(0xFF3B82F6) : AppTheme.action)
                               : border,
                         ),
                         onSelected: (_) => setState(() => _filter = f),

@@ -6,6 +6,7 @@ import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.
 import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import '../../../../../app/theme/app_theme.dart';
 
 /// OPD Vitals Intake Bar: Displays outpatient triage measurements (BP, Pulse,
 /// Temp, Resp, SpO2, Weight, calculated BMI, and Urinalysis) with a rapid-entry dialog.
@@ -87,7 +88,7 @@ class _OpdVitalsIntakeBarState extends State<OpdVitalsIntakeBar> {
       builder: (ctx) => AlertDialog(
         title: const Row(
           children: [
-            Icon(LucideIcons.heartPulse, color: Color(0xFF2563EB), size: 20),
+            Icon(LucideIcons.heartPulse, color: AppTheme.action, size: 20),
             SizedBox(width: 8),
             Text('Record Outpatient Triage Vitals', style: TextStyle(fontSize: 16)),
           ],
@@ -280,16 +281,16 @@ class _OpdVitalsIntakeBarState extends State<OpdVitalsIntakeBar> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: (color ?? const Color(0xFF2563EB)).withValues(alpha: 0.08),
+        color: (color ?? AppTheme.action).withValues(alpha: 0.08),
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
-          color: (color ?? const Color(0xFF2563EB)).withValues(alpha: 0.25),
+          color: (color ?? AppTheme.action).withValues(alpha: 0.25),
         ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 14, color: color ?? const Color(0xFF2563EB)),
+          Icon(icon, size: 14, color: color ?? AppTheme.action),
           const SizedBox(width: 6),
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -333,7 +334,7 @@ class _OpdVitalsIntakeBarState extends State<OpdVitalsIntakeBar> {
             children: [
               Row(
                 children: [
-                  const Icon(LucideIcons.clipboardCheck, size: 16, color: Color(0xFF2563EB)),
+                  const Icon(LucideIcons.clipboardCheck, size: 16, color: AppTheme.action),
                   const SizedBox(width: 8),
                   const Text(
                     'OPD Triage & Anthropometrics',
@@ -355,17 +356,17 @@ class _OpdVitalsIntakeBarState extends State<OpdVitalsIntakeBar> {
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF2563EB).withValues(alpha: 0.1),
+                      color: AppTheme.action.withValues(alpha: 0.1),
                       borderRadius: BorderRadius.circular(6),
                     ),
                     child: const Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(LucideIcons.plusCircle, size: 13, color: Color(0xFF2563EB)),
+                        Icon(LucideIcons.plusCircle, size: 13, color: AppTheme.action),
                         SizedBox(width: 4),
                         Text(
                           'Update Vitals',
-                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF2563EB)),
+                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.action),
                         ),
                       ],
                     ),

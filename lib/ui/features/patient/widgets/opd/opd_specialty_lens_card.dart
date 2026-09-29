@@ -10,6 +10,7 @@ import 'package:icrc_fieldhospital/data/models/mhpss_catalog.dart';
 import 'package:icrc_fieldhospital/data/models/mhpss_episode.dart';
 import 'package:icrc_fieldhospital/data/models/mhpss_session.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import '../../../../../app/theme/app_theme.dart';
 
 /// OPD Specialty Lens Card: Dynamically surfaces clinic-specific structured
 /// assessment tools for Antenatal (ANC), Stoma Follow-up, Stump & Rehab,
@@ -760,7 +761,7 @@ class _OpdSpecialtyLensCardState extends State<OpdSpecialtyLensCard> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(entry.key, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF2563EB))),
+                  Text(entry.key, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.action)),
                   const SizedBox(height: 2),
                   Text(entry.value, style: const TextStyle(fontSize: 12)),
                 ],

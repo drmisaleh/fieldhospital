@@ -14,6 +14,7 @@ import '../../../../data/models/prescription_sheet.dart';
 import 'prescription_print.dart';
 import '../../common/widgets/app_tab_bar.dart';
 import '../../workspace/widgets/patient_scope.dart';
+import '../../../../app/theme/app_theme.dart';
 
 /// The visit's prescriptions: medicines taken at home, from an OPD visit or
 /// to take away at discharge ([MedicationOrderKind.prescription]). They sit
@@ -64,7 +65,7 @@ class PrescriptionListWidget extends StatelessWidget {
           children: [
             Row(
               children: [
-                const Icon(LucideIcons.fileText, size: 18, color: Color(0xFF2563EB)),
+                const Icon(LucideIcons.fileText, size: 18, color: AppTheme.action),
                 const SizedBox(width: 8),
                 Text('Prescriptions', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
                 const SizedBox(width: 8),

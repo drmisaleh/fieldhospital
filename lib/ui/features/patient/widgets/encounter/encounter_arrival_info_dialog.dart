@@ -5,6 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../../data/models/clinical_service.dart';
 import '../../../common/widgets/app_toast.dart';
 import '../../controllers/patient_controller.dart';
+import '../../../../../app/theme/app_theme.dart';
 
 /// How the patient reached the hospital: who sent them, what they arrived in,
 /// how they were moving, and who came with them.
@@ -195,7 +196,7 @@ void showEncounterEditArrivalInfoDialog(
                               : const Color(0xFFF1F5F9),
                           side: BorderSide(
                             color: isSelected
-                                ? const Color(0xFF2563EB)
+                                ? AppTheme.action
                                 : (isDark
                                       ? const Color(0xFF334155)
                                       : const Color(0xFFCBD5E1)),

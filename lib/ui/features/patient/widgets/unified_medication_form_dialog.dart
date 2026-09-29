@@ -22,6 +22,7 @@ import '../controllers/patient_controller.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/prescription.dart';
 import '../../common/widgets/app_tab_bar.dart';
+import '../../../../app/theme/app_theme.dart';
 
 enum UnifiedMedicationFormMode {
   start,
@@ -1327,7 +1328,7 @@ class _UnifiedMedicationFormDialogState
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
         decoration: BoxDecoration(
-          color: isSelected ? const Color(0xFF2563EB) : const Color(0xFFF1F5F9),
+          color: isSelected ? AppTheme.action : const Color(0xFFF1F5F9),
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
             color: isSelected ? const Color(0xFF1D4ED8) : const Color(0xFFCBD5E1),
@@ -1991,7 +1992,7 @@ class _UnifiedMedicationFormDialogState
                                     icon: const Icon(LucideIcons.calendar, size: 14),
                                     label: const Text('Set First Dose Time', style: TextStyle(fontSize: 12)),
                                     style: OutlinedButton.styleFrom(
-                                      foregroundColor: const Color(0xFF2563EB),
+                                      foregroundColor: AppTheme.action,
                                       side: const BorderSide(color: Color(0xFF93C5FD)),
                                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                                     ),
@@ -2009,7 +2010,7 @@ class _UnifiedMedicationFormDialogState
                                   ),
                                   child: Row(
                                     children: [
-                                      const Icon(LucideIcons.zap, size: 14, color: Color(0xFF2563EB)),
+                                      const Icon(LucideIcons.zap, size: 14, color: AppTheme.action),
                                       const SizedBox(width: 8),
                                       Expanded(
                                         child: Text(
@@ -2027,7 +2028,7 @@ class _UnifiedMedicationFormDialogState
                                         child: Container(
                                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                                           decoration: BoxDecoration(
-                                            color: const Color(0xFF2563EB),
+                                            color: AppTheme.action,
                                             borderRadius: BorderRadius.circular(4),
                                           ),
                                           child: const Text(
@@ -2142,7 +2143,7 @@ class _UnifiedMedicationFormDialogState
                             children: [
                               const Row(
                                 children: [
-                                  Icon(LucideIcons.activity, size: 16, color: Color(0xFF2563EB)),
+                                  Icon(LucideIcons.activity, size: 16, color: AppTheme.action),
                                   SizedBox(width: 8),
                                   Text(
                                     'Continuous Infusion & Titration Parameters',
@@ -2258,7 +2259,7 @@ class _UnifiedMedicationFormDialogState
                                 decoration: const InputDecoration(
                                   labelText: 'Titration Target / Clinical Goal',
                                   hintText: 'e.g. Maintain MAP > 65 mmHg, Blood Glucose 140–180 mg/dL',
-                                  prefixIcon: Icon(LucideIcons.target, size: 16, color: Color(0xFF2563EB)),
+                                  prefixIcon: Icon(LucideIcons.target, size: 16, color: AppTheme.action),
                                   border: OutlineInputBorder(),
                                   isDense: true,
                                   fillColor: Colors.white,

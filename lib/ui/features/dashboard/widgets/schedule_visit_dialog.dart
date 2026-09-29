@@ -16,6 +16,7 @@ import 'care_unit_pickers.dart';
 import '../../../../data/models/anthropometric_measurement.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
+import '../../../../app/theme/app_theme.dart';
 
 /// Shows a modal dialog to start an active ER Visit immediately with ICRC ID input.
 /// Shows a modal dialog to start an active ER Visit immediately with ICRC ID input.
@@ -1753,7 +1754,7 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
                   backgroundColor: isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
                   side: BorderSide(
                     color: isSelected
-                        ? const Color(0xFF2563EB)
+                        ? AppTheme.action
                         : (isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1)),
                   ),
                   onSelected: (selected) {

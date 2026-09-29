@@ -7,6 +7,7 @@ import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:icrc_fieldhospital/ui/features/mci/widgets/anatomical_injury_selector.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import '../../../../../app/theme/app_theme.dart';
 
 /// The ER Trauma section: handles ATLS `<C>ABCDE` primary resuscitation survey
 /// and anatomical injury localization for acute trauma patients.
@@ -326,7 +327,7 @@ class _ErTraumaSectionState extends State<ErTraumaSection> {
                   label: 'B Breathing',
                   value: _breathing,
                   options: _breathingOptions,
-                  activeColor: const Color(0xFF2563EB),
+                  activeColor: AppTheme.action,
                   icon: LucideIcons.activity,
                   onChanged: (val) => setState(() => _breathing = val),
                 ),

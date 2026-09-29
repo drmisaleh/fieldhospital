@@ -26,6 +26,7 @@ import '../../dashboard/widgets/fluid_formulary_panel.dart';
 import '../../dashboard/widgets/allergen_catalog_panel.dart';
 import '../../../../data/models/prescription.dart';
 import 'pharmacy_prescriptions_view.dart';
+import '../../../../app/theme/app_theme.dart';
 
 String _qty(double v) => v == v.roundToDouble() ? v.toInt().toString() : v.toString();
 
@@ -616,7 +617,7 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> with TickerProvid
               backgroundColor: isDark ? const Color(0xFF1E293B) : const Color(0xFFF8FAFC),
               side: BorderSide(
                 color: _filter == f
-                    ? (isDark ? const Color(0xFF3B82F6) : const Color(0xFF2563EB))
+                    ? (isDark ? const Color(0xFF3B82F6) : AppTheme.action)
                     : border,
               ),
               onSelected: (_) => setState(() => _filter = f),

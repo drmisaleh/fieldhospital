@@ -23,6 +23,7 @@ import '../../../../data/models/transfusion.dart';
 import '../../../../data/models/vital_entry.dart';
 import '../../../../data/models/drug_product.dart';
 import '../../../../data/models/prescription.dart';
+import '../../../../app/theme/app_theme.dart';
 
 /// Thrown by [MedicationController.recordAdministration] when a PRN dose
 /// would exceed its configured interval/dose-count/cumulative-amount
@@ -774,7 +775,7 @@ class MedicationController extends GetxController {
       _showSnackbar(
         'Action Plan Synchronized',
         'ADJUST: $medName regimen MODIFIED (v${newOrder.version}) in Action Center',
-        backgroundColor: const Color(0xFF2563EB),
+        backgroundColor: AppTheme.action,
         colorText: Colors.white,
         duration: const Duration(seconds: 3),
       );

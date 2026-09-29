@@ -18,6 +18,7 @@ import '../controllers/patient_controller.dart';
 import 'diagnosis_form_dialog.dart';
 import 'exam_normal_by_default_widget.dart';
 import 'ros_normal_by_default_widget.dart';
+import '../../../../app/theme/app_theme.dart';
 
 /// The structured editor for the note [controller] holds, or null when its
 /// type is narrative only.
@@ -649,7 +650,7 @@ class _FullHxExStructuredBodyState extends State<FullHxExStructuredBody> {
       subtitle:
           'One tap for normal; abnormal reveals structured findings. '
           'The sentence lands in the section above.',
-      color: const Color(0xFF2563EB),
+      color: AppTheme.action,
       child: ExamNormalByDefaultWidget(
         chiefComplaint: _chiefComplaint,
         initialStructuredData: _map('physicalExamStructuredData'),
@@ -673,7 +674,7 @@ class _FullHxExStructuredBodyState extends State<FullHxExStructuredBody> {
           ? 'Chips build the History of Present Illness above'
           : 'Chips build the History of Present Illness above · '
                 'template: ${template.label}',
-      color: const Color(0xFF2563EB),
+      color: AppTheme.action,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -813,7 +814,7 @@ class _FullHxExStructuredBodyState extends State<FullHxExStructuredBody> {
                     size: 10,
                     color: isSelected
                         ? Colors.white70
-                        : const Color(0xFF2563EB),
+                        : AppTheme.action,
                   ),
                 ),
               Text(
@@ -837,13 +838,13 @@ class _FullHxExStructuredBodyState extends State<FullHxExStructuredBody> {
             ],
           ),
           selected: isSelected,
-          selectedColor: const Color(0xFF2563EB),
+          selectedColor: AppTheme.action,
           backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
           side: BorderSide(
             color: isSelected
-                ? const Color(0xFF2563EB)
+                ? AppTheme.action
                 : isSuggested
-                ? const Color(0xFF2563EB).withValues(alpha: 0.4)
+                ? AppTheme.action.withValues(alpha: 0.4)
                 : (isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1)),
           ),
           visualDensity: VisualDensity.compact,
@@ -1465,13 +1466,13 @@ class _HpiMultiChipRow extends StatelessWidget {
                   ),
                 ),
                 selected: selectedIds.contains(opt.id),
-                selectedColor: const Color(0xFF2563EB),
+                selectedColor: AppTheme.action,
                 backgroundColor: isDark
                     ? const Color(0xFF1E293B)
                     : Colors.white,
                 side: BorderSide(
                   color: selectedIds.contains(opt.id)
-                      ? const Color(0xFF2563EB)
+                      ? AppTheme.action
                       : (isDark
                             ? const Color(0xFF334155)
                             : const Color(0xFFCBD5E1)),
@@ -1502,11 +1503,11 @@ Widget _choiceChip(
       ),
     ),
     selected: selected,
-    selectedColor: const Color(0xFF2563EB),
+    selectedColor: AppTheme.action,
     backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
     side: BorderSide(
       color: selected
-          ? const Color(0xFF2563EB)
+          ? AppTheme.action
           : (isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1)),
     ),
     visualDensity: VisualDensity.compact,

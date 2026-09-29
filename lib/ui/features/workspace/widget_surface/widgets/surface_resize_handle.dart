@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../../../app/theme/app_theme.dart';
 
 /// A grab bar on the edge of a card that changes its span.
 ///
@@ -76,7 +77,7 @@ class _SurfaceResizeHandleState extends State<SurfaceResizeHandle> {
 
   @override
   Widget build(BuildContext context) {
-    const accent = Color(0xFF2563EB);
+    const accent = AppTheme.action;
     final horizontal = widget.axis == Axis.horizontal;
     final atLimit = _dragging &&
         (_preview == widget.minSpan || _preview == widget.maxSpan);

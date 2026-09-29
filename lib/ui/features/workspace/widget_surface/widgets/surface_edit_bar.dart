@@ -4,6 +4,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../auth/controllers/auth_controller.dart';
 import '../controllers/surface_layout_controller.dart';
+import '../../../../../app/theme/app_theme.dart';
 
 /// The strip along the top of a surface being rearranged.
 ///
@@ -28,7 +29,7 @@ class SurfaceEditBar extends StatelessWidget {
       if (!controller.editMode.value) return const SizedBox.shrink();
 
       final isDark = Theme.of(context).brightness == Brightness.dark;
-      const accent = Color(0xFF2563EB);
+      const accent = AppTheme.action;
       final removed = controller.lastRemoved.value;
       final roleName = Get.isRegistered<AuthController>()
           ? Get.find<AuthController>()
@@ -152,7 +153,7 @@ class SurfaceEditDonePill extends StatelessWidget {
         bottom: 20,
         child: FloatingActionButton.extended(
           key: const ValueKey('surface_done_editing_pill'),
-          backgroundColor: const Color(0xFF2563EB),
+          backgroundColor: AppTheme.action,
           foregroundColor: Colors.white,
           onPressed: controller.exitEdit,
           icon: const Icon(LucideIcons.check, size: 18),

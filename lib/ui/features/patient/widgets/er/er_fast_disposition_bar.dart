@@ -6,6 +6,7 @@ import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/discharge_encounter_dialog.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import '../../../../../app/theme/app_theme.dart';
 
 /// ER Fast Disposition Action Bar: provides immediate, high-contrast disposition
 /// routing for emergency patients: Ward Admission, Emergency OR, Transfer,
@@ -155,7 +156,7 @@ class _ErFastDispositionBarState extends State<ErFastDispositionBar> {
             children: [
               Row(
                 children: [
-                  const Icon(LucideIcons.arrowRightCircle, size: 16, color: Color(0xFF2563EB)),
+                  const Icon(LucideIcons.arrowRightCircle, size: 16, color: AppTheme.action),
                   const SizedBox(width: 8),
                   const Text(
                     'ER Disposition Station',
@@ -166,7 +167,7 @@ class _ErFastDispositionBarState extends State<ErFastDispositionBar> {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF2563EB).withValues(alpha: 0.1),
+                        color: AppTheme.action.withValues(alpha: 0.1),
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: Text(
@@ -174,7 +175,7 @@ class _ErFastDispositionBarState extends State<ErFastDispositionBar> {
                         style: const TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.bold,
-                          color: Color(0xFF2563EB),
+                          color: AppTheme.action,
                         ),
                       ),
                     ),

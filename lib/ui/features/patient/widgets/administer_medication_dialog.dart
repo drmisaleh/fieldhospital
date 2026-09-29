@@ -9,6 +9,7 @@ import '../../../../data/models/user_profile.dart';
 import '../../../../data/services/database_service.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../controllers/patient_controller.dart';
+import '../../../../app/theme/app_theme.dart';
 
 class AdministerMedicationDialog extends StatefulWidget {
   final MedicationOrder order;
@@ -288,7 +289,7 @@ class _AdministerMedicationDialogState
                       ),
                       child: const Icon(
                         LucideIcons.clipboardCheck,
-                        color: Color(0xFF2563EB),
+                        color: AppTheme.action,
                         size: 22,
                       ),
                     ),
@@ -1534,7 +1535,7 @@ class _AdministerMedicationDialogState
                   const Icon(
                     LucideIcons.info,
                     size: 16,
-                    color: Color(0xFF2563EB),
+                    color: AppTheme.action,
                   ),
                   const SizedBox(width: 8),
                   Expanded(
@@ -1574,7 +1575,7 @@ class _AdministerMedicationDialogState
                   const Icon(
                     LucideIcons.clock,
                     size: 16,
-                    color: Color(0xFF2563EB),
+                    color: AppTheme.action,
                   ),
                   const SizedBox(width: 8),
                   Expanded(

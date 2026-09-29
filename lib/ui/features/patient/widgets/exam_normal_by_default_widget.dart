@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../data/models/exam_models.dart';
+import '../../../../app/theme/app_theme.dart';
 
 /// Physical Examination widget with Normal-by-Default workflow.
 /// Mirrors [RosNormalByDefaultWidget] design for physical exam systems.
@@ -206,11 +207,11 @@ class _ExamNormalByDefaultWidgetState
               Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF2563EB).withValues(alpha: 0.15),
+                  color: AppTheme.action.withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: const Icon(LucideIcons.stethoscope,
-                    color: Color(0xFF2563EB), size: 20),
+                    color: AppTheme.action, size: 20),
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -264,17 +265,17 @@ class _ExamNormalByDefaultWidgetState
             Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: const Color(0xFF2563EB)
+                color: AppTheme.action
                     .withValues(alpha: isDark ? 0.2 : 0.08),
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(
-                  color: const Color(0xFF2563EB).withValues(alpha: 0.25),
+                  color: AppTheme.action.withValues(alpha: 0.25),
                 ),
               ),
               child: Row(
                 children: [
                   const Icon(LucideIcons.sparkles,
-                      color: Color(0xFF2563EB), size: 16),
+                      color: AppTheme.action, size: 16),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -301,7 +302,7 @@ class _ExamNormalByDefaultWidgetState
                       padding: const EdgeInsets.symmetric(
                           horizontal: 10, vertical: 4),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF2563EB),
+                        color: AppTheme.action,
                         borderRadius: BorderRadius.circular(6),
                       ),
                       child: const Text('Mark Suggested Normal',
@@ -379,7 +380,7 @@ class _ExamNormalByDefaultWidgetState
               color: isDark ? const Color(0xFF1E293B) : Colors.white,
               borderRadius: BorderRadius.circular(12),
               border: Border.all(
-                color: const Color(0xFF2563EB).withValues(alpha: 0.3),
+                color: AppTheme.action.withValues(alpha: 0.3),
               ),
             ),
             child: Column(
@@ -388,14 +389,14 @@ class _ExamNormalByDefaultWidgetState
                 Row(
                   children: [
                     const Icon(LucideIcons.fileText,
-                        color: Color(0xFF2563EB), size: 16),
+                        color: AppTheme.action, size: 16),
                     const SizedBox(width: 8),
                     const Text(
                       'Auto-Generated Examination Narrative',
                       style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.bold,
-                          color: Color(0xFF2563EB)),
+                          color: AppTheme.action),
                     ),
                     const Spacer(),
                     IconButton(
@@ -773,14 +774,14 @@ class _SuggestedBadge extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
-        color: const Color(0xFF2563EB).withValues(alpha: 0.15),
+        color: AppTheme.action.withValues(alpha: 0.15),
         borderRadius: BorderRadius.circular(4),
       ),
       child: const Text(
         'Suggested',
         style: TextStyle(
             fontSize: 10,
-            color: Color(0xFF2563EB),
+            color: AppTheme.action,
             fontWeight: FontWeight.bold),
       ),
     );

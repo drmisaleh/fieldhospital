@@ -13,6 +13,7 @@ import '../../patient/controllers/patient_controller.dart';
 import '../../patient/views/clinical_plan_form_view.dart';
 import '../../patient/widgets/discharge_encounter_dialog.dart';
 import '../../patient/widgets/allergy_plan_gate.dart';
+import '../../../../app/theme/app_theme.dart';
 
 class MciEncounterOrdersDispositionTab extends StatefulWidget {
   final ClinicalService encounter;
@@ -183,7 +184,7 @@ class _MciEncounterOrdersDispositionTabState
       builder: (ctx) => AlertDialog(
         title: Row(
           children: [
-            const Icon(LucideIcons.arrowRightCircle, color: Color(0xFF2563EB)),
+            const Icon(LucideIcons.arrowRightCircle, color: AppTheme.action),
             const SizedBox(width: 8),
             Text('Set Disposition: $label'),
           ],
@@ -198,7 +199,7 @@ class _MciEncounterOrdersDispositionTabState
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF2563EB),
+              backgroundColor: AppTheme.action,
               foregroundColor: Colors.white,
             ),
             onPressed: () => Navigator.of(ctx).pop(true),
@@ -293,10 +294,10 @@ class _MciEncounterOrdersDispositionTabState
                   Container(
                     padding: const EdgeInsets.all(6),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF2563EB).withValues(alpha: 0.1),
+                      color: AppTheme.action.withValues(alpha: 0.1),
                       borderRadius: BorderRadius.circular(6),
                     ),
-                    child: const Icon(LucideIcons.doorOpen, color: Color(0xFF2563EB), size: 18),
+                    child: const Icon(LucideIcons.doorOpen, color: AppTheme.action, size: 18),
                   ),
                   const SizedBox(width: 8),
                   Text(
@@ -520,7 +521,7 @@ class _MciEncounterOrdersDispositionTabState
                 icon: const Icon(LucideIcons.plus, size: 14),
                 label: const Text('Custom Order Form'),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF2563EB),
+                  backgroundColor: AppTheme.action,
                   foregroundColor: Colors.white,
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 ),

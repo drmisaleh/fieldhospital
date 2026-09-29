@@ -10,6 +10,7 @@ import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/views/clinical_plan_form_view.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../allergy_plan_gate.dart';
+import '../../../../../app/theme/app_theme.dart';
 
 class OpdOrderPreset {
   final String title;
@@ -436,7 +437,7 @@ class _OpdPrescriptionsOrdersPanelState extends State<OpdPrescriptionsOrdersPane
                   children: [
                     Row(
                       children: [
-                        const Icon(LucideIcons.listOrdered, size: 16, color: Color(0xFF2563EB)),
+                        const Icon(LucideIcons.listOrdered, size: 16, color: AppTheme.action),
                         const SizedBox(width: 8),
                         Text(
                           'Clinic Orders & Prescriptions (${widget.actions.length})',

@@ -5,6 +5,7 @@ import '../../../../data/models/clinical_plan_model.dart';
 import '../../../../data/models/staged_medication_change.dart';
 import '../../../../data/services/clinical_plan_templates.dart';
 import '../controllers/medication_controller.dart';
+import '../../../../app/theme/app_theme.dart';
 
 class StagedMedicationPlanDialog extends StatefulWidget {
   final MedicationController medicationController;
@@ -511,7 +512,7 @@ class _StagedMedicationPlanDialogState extends State<StagedMedicationPlanDialog>
                     style: TextStyle(
                       fontSize: 11,
                       fontStyle: FontStyle.italic,
-                      color: isDark ? Colors.grey[400] : const Color(0xFF2563EB),
+                      color: isDark ? Colors.grey[400] : AppTheme.action,
                     ),
                   ),
                 ],

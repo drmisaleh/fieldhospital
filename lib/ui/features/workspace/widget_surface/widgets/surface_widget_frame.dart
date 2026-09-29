@@ -4,6 +4,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../../data/models/surface_layout.dart';
 import '../models/surface_widget.dart';
 import 'surface_resize_handle.dart';
+import '../../../../../app/theme/app_theme.dart';
 
 /// A card in edit mode: pick it up, drop it somewhere else, take it off.
 ///
@@ -77,14 +78,14 @@ class SurfaceWidgetFrame extends StatelessWidget {
           decoration: BoxDecoration(
             color: isDark ? const Color(0xFF334155) : Colors.white,
             borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: const Color(0xFF2563EB), width: 1.5),
+            border: Border.all(color: AppTheme.action, width: 1.5),
             boxShadow: const [
               BoxShadow(color: Color(0x33000000), blurRadius: 12, offset: Offset(0, 4)),
             ],
           ),
           child: Row(
             children: [
-              Icon(meta.icon, size: 16, color: const Color(0xFF2563EB)),
+              Icon(meta.icon, size: 16, color: AppTheme.action),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -103,7 +104,7 @@ class SurfaceWidgetFrame extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    const accent = Color(0xFF2563EB);
+    const accent = AppTheme.action;
     // A pinned card cannot be moved and cannot be taken off, so it gets no
     // handle at all rather than a handle that refuses.
     final movable = !meta.pinnedFirst;

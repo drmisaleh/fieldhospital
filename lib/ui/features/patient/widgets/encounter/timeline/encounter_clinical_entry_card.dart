@@ -14,6 +14,7 @@ import '../../../../../widgets/attachment_section.dart';
 import '../../smart_tools/clinical_markdown_view.dart';
 import '../../../../workspace/widgets/patient_scope.dart';
 import '../encounter_detail_shared.dart';
+import '../../../../../../app/theme/app_theme.dart';
 
 /// One clinical note on the timeline - an initial assessment, a consultation,
 /// a ward round - as a card that opens.
@@ -368,7 +369,7 @@ Widget _buildEntryCardMinimalSummary(
           extraBadge = Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
             decoration: BoxDecoration(
-              color: const Color(0xFF2563EB).withValues(alpha: 0.15),
+              color: AppTheme.action.withValues(alpha: 0.15),
               borderRadius: BorderRadius.circular(6),
             ),
             child: Text(
@@ -376,7 +377,7 @@ Widget _buildEntryCardMinimalSummary(
               style: const TextStyle(
                 fontSize: 11,
                 fontWeight: FontWeight.w600,
-                color: Color(0xFF2563EB),
+                color: AppTheme.action,
               ),
             ),
           );
@@ -941,7 +942,7 @@ Widget buildClinicalEntryCardBodyContent(
                     : const Color(0xFFF1F5F9),
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(
-                  color: const Color(0xFF2563EB).withValues(alpha: 0.25),
+                  color: AppTheme.action.withValues(alpha: 0.25),
                 ),
               ),
               child: Text(
@@ -989,7 +990,7 @@ Widget buildClinicalEntryCardBodyContent(
               style: const TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.bold,
-                color: Color(0xFF2563EB),
+                color: AppTheme.action,
               ),
             ),
           ],

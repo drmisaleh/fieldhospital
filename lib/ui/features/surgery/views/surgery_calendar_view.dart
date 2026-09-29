@@ -14,6 +14,7 @@ import '../../../../data/models/clinical_action_models.dart';
 import '../../../../app/routes/app_routes.dart';
 import '../../dashboard/controllers/dashboard_controller.dart';
 import '../../common/widgets/app_tab_bar.dart';
+import '../../../../app/theme/app_theme.dart';
 
 class SurgeryCalendarView extends StatefulWidget {
   const SurgeryCalendarView({super.key});
@@ -953,13 +954,11 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
                               : Colors.white,
                           view: DateRangePickerView.month,
                           selectionMode: mode,
-                          selectionColor: const Color(0xFF2563EB),
-                          startRangeSelectionColor: const Color(0xFF2563EB),
-                          endRangeSelectionColor: const Color(0xFF2563EB),
-                          rangeSelectionColor: const Color(
-                            0xFF2563EB,
-                          ).withValues(alpha: 0.15),
-                          todayHighlightColor: const Color(0xFF2563EB),
+                          selectionColor: AppTheme.action,
+                          startRangeSelectionColor: AppTheme.action,
+                          endRangeSelectionColor: AppTheme.action,
+                          rangeSelectionColor: AppTheme.action.withValues(alpha: 0.15),
+                          todayHighlightColor: AppTheme.action,
                           selectionTextStyle: const TextStyle(
                             color: Colors.white,
                             fontWeight: FontWeight.bold,
@@ -1006,7 +1005,7 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
                               fontSize: 13,
                             ),
                             todayTextStyle: const TextStyle(
-                              color: Color(0xFF2563EB),
+                              color: AppTheme.action,
                               fontWeight: FontWeight.bold,
                               fontSize: 13,
                             ),
@@ -3938,7 +3937,7 @@ class _SurgeryQueueCardState extends State<_SurgeryQueueCard> {
                                   style: TextStyle(fontSize: 11),
                                 ),
                                 style: ElevatedButton.styleFrom(
-                                  backgroundColor: const Color(0xFF2563EB),
+                                  backgroundColor: AppTheme.action,
                                   foregroundColor: Colors.white,
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 10,
@@ -4270,12 +4269,12 @@ void _showQuickReassignDialog(
                 Container(
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF2563EB).withValues(alpha: 0.1),
+                    color: AppTheme.action.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: const Icon(
                     LucideIcons.arrowUpDown,
-                    color: Color(0xFF2563EB),
+                    color: AppTheme.action,
                     size: 20,
                   ),
                 ),
@@ -4380,7 +4379,7 @@ void _showQuickReassignDialog(
                         style: const TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w800,
-                          color: Color(0xFF2563EB),
+                          color: AppTheme.action,
                         ),
                       ),
                     ],
@@ -4407,14 +4406,10 @@ void _showQuickReassignDialog(
                         child: Container(
                           padding: const EdgeInsets.symmetric(vertical: 8),
                           decoration: BoxDecoration(
-                            color: const Color(
-                              0xFF2563EB,
-                            ).withValues(alpha: 0.1),
+                            color: AppTheme.action.withValues(alpha: 0.1),
                             borderRadius: BorderRadius.circular(10),
                             border: Border.all(
-                              color: const Color(
-                                0xFF2563EB,
-                              ).withValues(alpha: 0.3),
+                              color: AppTheme.action.withValues(alpha: 0.3),
                             ),
                           ),
                           child: Text(
@@ -4423,7 +4418,7 @@ void _showQuickReassignDialog(
                             style: const TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.bold,
-                              color: Color(0xFF2563EB),
+                              color: AppTheme.action,
                             ),
                           ),
                         ),
@@ -4448,7 +4443,7 @@ void _showQuickReassignDialog(
               ),
               ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF2563EB),
+                  backgroundColor: AppTheme.action,
                   foregroundColor: Colors.white,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(10),
@@ -4764,7 +4759,7 @@ void _showOTOccupiedInfoDialog(
           ),
           ElevatedButton.icon(
             style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF2563EB),
+              backgroundColor: AppTheme.action,
               foregroundColor: Colors.white,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(10),
@@ -4920,7 +4915,7 @@ void _showChooseOTAndTransferDialog(
                           const Icon(
                             LucideIcons.userCheck,
                             size: 16,
-                            color: Color(0xFF2563EB),
+                            color: AppTheme.action,
                           ),
                           const SizedBox(width: 8),
                           Expanded(
@@ -4981,9 +4976,7 @@ void _showChooseOTAndTransferDialog(
                           margin: const EdgeInsets.only(bottom: 8),
                           decoration: BoxDecoration(
                             color: isSelected
-                                ? const Color(
-                                    0xFF2563EB,
-                                  ).withValues(alpha: isDark ? 0.2 : 0.08)
+                                ? AppTheme.action.withValues(alpha: isDark ? 0.2 : 0.08)
                                 : (isDark
                                       ? const Color(
                                           0xFF0F172A,
@@ -4992,7 +4985,7 @@ void _showChooseOTAndTransferDialog(
                             borderRadius: BorderRadius.circular(10),
                             border: Border.all(
                               color: isSelected
-                                  ? const Color(0xFF2563EB)
+                                  ? AppTheme.action
                                   : (isDark
                                         ? const Color(0xFF334155)
                                         : const Color(0xFFE2E8F0)),
@@ -5020,7 +5013,7 @@ void _showChooseOTAndTransferDialog(
                                         : LucideIcons.circle,
                                     size: 18,
                                     color: isSelected
-                                        ? const Color(0xFF2563EB)
+                                        ? AppTheme.action
                                         : (isDark
                                               ? Colors.grey[600]
                                               : Colors.grey[400]),
@@ -5303,7 +5296,7 @@ Widget _buildCardActionMenu(
         value: 'reassign',
         child: Row(
           children: [
-            Icon(LucideIcons.doorClosed, size: 14, color: Color(0xFF2563EB)),
+            Icon(LucideIcons.doorClosed, size: 14, color: AppTheme.action),
             SizedBox(width: 8),
             Expanded(
               child: Text(

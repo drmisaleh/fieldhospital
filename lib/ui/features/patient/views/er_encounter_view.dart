@@ -28,6 +28,7 @@ import 'package:icrc_fieldhospital/ui/widgets/edit_triage_dialog.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../controllers/patient_session_controller.dart';
 import '../widgets/embedded_clinical_note_composer.dart';
+import '../../../../app/theme/app_theme.dart';
 
 /// ER Action Canvas: The dedicated, rapid-action encounter workstation for
 /// Emergency Department visits. Replaces the monolithic multi-day inpatient
@@ -681,7 +682,7 @@ class _ErEncounterViewState extends State<ErEncounterView> {
                     Icon(
                       LucideIcons.activity,
                       size: 18,
-                      color: Color(0xFF2563EB),
+                      color: AppTheme.action,
                     ),
                     SizedBox(width: 8),
                     Text(
@@ -700,7 +701,7 @@ class _ErEncounterViewState extends State<ErEncounterView> {
                   icon: const Icon(LucideIcons.plus, size: 14),
                   label: const Text('Record Vitals'),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF2563EB),
+                    backgroundColor: AppTheme.action,
                     foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(
                       horizontal: 10,
@@ -805,16 +806,16 @@ class _ErEncounterViewState extends State<ErEncounterView> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: const Color(0xFF2563EB).withValues(alpha: 0.08),
+        color: AppTheme.action.withValues(alpha: 0.08),
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
-          color: const Color(0xFF2563EB).withValues(alpha: 0.2),
+          color: AppTheme.action.withValues(alpha: 0.2),
         ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 14, color: const Color(0xFF2563EB)),
+          Icon(icon, size: 14, color: AppTheme.action),
           const SizedBox(width: 6),
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,

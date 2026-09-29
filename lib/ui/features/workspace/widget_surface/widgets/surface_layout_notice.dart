@@ -4,6 +4,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../auth/controllers/auth_controller.dart';
 import '../controllers/surface_layout_controller.dart';
+import '../../../../../app/theme/app_theme.dart';
 
 /// Says so when a surface is not showing what the clinician arranged.
 ///
@@ -122,7 +123,7 @@ class SurfaceNewWidgetNotice extends StatelessWidget {
           : '${titles.take(titles.length - 1).join(', ')} and ${titles.last} '
               'are new';
 
-      const accent = Color(0xFF2563EB);
+      const accent = AppTheme.action;
 
       return Container(
         margin: const EdgeInsets.only(bottom: 16),

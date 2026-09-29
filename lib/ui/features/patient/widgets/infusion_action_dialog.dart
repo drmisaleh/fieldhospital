@@ -6,6 +6,7 @@ import '../../../../data/models/fluid_therapy.dart';
 import '../../../../data/models/medication_models.dart';
 import '../../../../data/models/user_profile.dart';
 import '../../auth/controllers/auth_controller.dart';
+import '../../../../app/theme/app_theme.dart';
 
 enum InfusionActionMode {
   start,
@@ -280,7 +281,7 @@ class _InfusionActionDialogState extends State<InfusionActionDialog> {
                           ),
                           child: Row(
                             children: [
-                              const Icon(LucideIcons.target, size: 16, color: Color(0xFF2563EB)),
+                              const Icon(LucideIcons.target, size: 16, color: AppTheme.action),
                               const SizedBox(width: 8),
                               Expanded(
                                 child: Text(
@@ -552,7 +553,7 @@ class _InfusionActionDialogState extends State<InfusionActionDialog> {
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
                 decoration: InputDecoration(
                   labelText: 'New Titrated Rate ($dosingUnit) *',
-                  prefixIcon: const Icon(LucideIcons.sliders, size: 16, color: const Color(0xFF2563EB)),
+                  prefixIcon: const Icon(LucideIcons.sliders, size: 16, color: AppTheme.action),
                   border: const OutlineInputBorder(),
                   isDense: true,
                 ),

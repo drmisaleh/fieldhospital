@@ -21,6 +21,7 @@ import '../encounter_order_dialogs.dart';
 import 'encounter_clinical_entry_card.dart';
 import 'encounter_order_timeline_cards.dart';
 import 'encounter_surgical_card.dart';
+import '../../../../../../app/theme/app_theme.dart';
 
 /// The whole encounter in one chronological column: notes, orders, results,
 /// drugs given, vitals taken.
@@ -413,7 +414,7 @@ class _EncounterTimelineTabState extends State<EncounterTimelineTab> {
                                         Icon(
                                           LucideIcons.clipboardCheck,
                                           size: 16,
-                                          color: Color(0xFF2563EB),
+                                          color: AppTheme.action,
                                         ),
                                         SizedBox(width: 8),
                                         Text('Clinical Plan & Orders'),

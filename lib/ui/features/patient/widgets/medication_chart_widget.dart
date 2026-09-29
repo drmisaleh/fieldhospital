@@ -23,6 +23,7 @@ import 'fluid_mar_section.dart';
 import '../../../../data/models/fluid_mar.dart';
 import '../../../../data/models/transfusion.dart';
 import '../../workspace/widgets/patient_scope.dart';
+import '../../../../app/theme/app_theme.dart';
 
 class MedicationChartWidget extends StatefulWidget {
   final String patientId;
@@ -757,7 +758,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                     ),
                     ElevatedButton.icon(
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF2563EB),
+                        backgroundColor: AppTheme.action,
                         foregroundColor: Colors.white,
                         padding: const EdgeInsets.symmetric(
                           horizontal: 12,
@@ -1385,7 +1386,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                                       'Adjust',
                                       style: TextStyle(
                                         fontSize: 10,
-                                        color: Color(0xFF2563EB),
+                                        color: AppTheme.action,
                                         fontWeight: FontWeight.bold,
                                       ),
                                     ),
@@ -1442,7 +1443,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                                       'Adjust',
                                       style: TextStyle(
                                         fontSize: 10,
-                                        color: Color(0xFF2563EB),
+                                        color: AppTheme.action,
                                         fontWeight: FontWeight.bold,
                                       ),
                                     ),
@@ -2109,7 +2110,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                                           'Adjust',
                                           style: TextStyle(
                                             fontSize: 10,
-                                            color: Color(0xFF2563EB),
+                                            color: AppTheme.action,
                                             fontWeight: FontWeight.bold,
                                           ),
                                         ),
@@ -2687,7 +2688,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
           children: [
             const Icon(
               LucideIcons.activity,
-              color: Color(0xFF2563EB),
+              color: AppTheme.action,
               size: 18,
             ),
             const SizedBox(width: 6),
@@ -2935,7 +2936,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                                   const Icon(
                                     LucideIcons.activity,
                                     size: 20,
-                                    color: Color(0xFF2563EB),
+                                    color: AppTheme.action,
                                   ),
                                   const SizedBox(width: 8),
                                   Column(
@@ -3140,7 +3141,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                               ),
                             ElevatedButton.icon(
                               style: ElevatedButton.styleFrom(
-                                backgroundColor: const Color(0xFF2563EB),
+                                backgroundColor: AppTheme.action,
                                 foregroundColor: Colors.white,
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 12,

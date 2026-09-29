@@ -8,6 +8,7 @@ import '../controllers/surface_layout_controller.dart';
 import '../models/surface_grid_packing.dart';
 import '../models/surface_widget.dart';
 import 'surface_widget_frame.dart';
+import '../../../../../app/theme/app_theme.dart';
 
 /// Whether the signed-in user may see [meta].
 ///
@@ -389,7 +390,7 @@ class _SlackDropZone extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const accent = Color(0xFF2563EB);
+    const accent = AppTheme.action;
     return DragTarget<String>(
       onAcceptWithDetails: (d) => onDropped(d.data),
       builder: (context, candidate, rejected) {
@@ -453,7 +454,7 @@ class _HighlightedCardState extends State<_HighlightedCard> {
     return Container(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFF2563EB), width: 2),
+        border: Border.all(color: AppTheme.action, width: 2),
       ),
       child: widget.child,
     );
