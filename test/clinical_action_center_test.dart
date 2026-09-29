@@ -406,6 +406,23 @@ void main() {
       expect(find.text('Critical result'), findsNothing);
     });
 
+    testWidgets('a critical one nobody has read goes to the top', (tester) async {
+      await pumpCentre(
+        tester,
+        role: 'doctor',
+        db: _EncounterDb(
+          orders: [
+            procedure('stat', 'plan1', 'Chest drain',
+                priority: ActionPriority.emergency, ago: const Duration(minutes: 10)),
+            resultedLab('lab1'),
+          ],
+          labResults: [value('k', 'Potassium', '6.8', 'mmol/L', LabResultFlag.criticalHigh)],
+        ),
+      );
+      // A routine lab, ordered an hour ago, above an emergency ordered since.
+      expect(top(tester, 'lab1'), lessThan(top(tester, 'stat')));
+    });
+
     testWidgets('and a result saved before them still shows as text', (tester) async {
       await pumpCentre(tester, role: 'doctor', db: _EncounterDb(orders: [resultedLab('lab1')]));
       expect(find.text('Hb 9.2 g/dL'), findsOneWidget);

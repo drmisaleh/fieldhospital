@@ -2,6 +2,7 @@ import 'package:flutter/painting.dart';
 
 import 'app_permissions.dart';
 import 'clinical_action_models.dart';
+import 'lab_models.dart';
 import 'lab_worklist.dart';
 
 // The one step the action centre offers on an order, and who may take it.
@@ -312,6 +313,33 @@ int compareForWorklist(ClinicalAction a, ClinicalAction b) {
   final byPriority = b.priority.level.compareTo(a.priority.level);
   if (byPriority != 0) return byPriority;
   return a.createdAt.compareTo(b.createdAt);
+}
+
+/// The worklist's order given the encounter's lab results: a result nobody
+/// has read with a critical value in its latest entry comes first of all,
+/// whatever its order's priority or age - it is the thing to act on now.
+/// Within those, and for everything else, [compareForWorklist].
+///
+/// Only the latest entry counts, and only while unread: once a clinician
+/// signs it off, or the value is entered again and is no longer critical,
+/// the order goes back to its usual place.
+Comparator<ClinicalAction> worklistOrder(Iterable<LabResult> labResults) {
+  final entries = <String, List<LabResult>>{};
+  for (final r in labResults) {
+    (entries[r.actionId] ??= []).add(r);
+  }
+  final criticalLatest = {
+    for (final e in entries.entries)
+      if (LabResult.latestFor(e.key, e.value).any((r) => r.isCritical)) e.key,
+  };
+  bool first(ClinicalAction a) =>
+      a is LabActionOrder && criticalLatest.contains(a.id) && awaitsResultReview(a);
+
+  return (a, b) {
+    final fa = first(a), fb = first(b);
+    if (fa != fb) return fa ? -1 : 1;
+    return compareForWorklist(a, b);
+  };
 }
 
 /// The action centre's filter chips. Each chooses orders by where they stand,

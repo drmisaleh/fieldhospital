@@ -378,8 +378,10 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
                   a.actionCategory == ActionCategory.referral))
           .toList();
     }
-    // Most urgent first, then longest waiting: a worklist, not an archive.
-    actions = actions.where(_statusFilter.admits).toList()..sort(compareForWorklist);
+    // A critical result nobody has read first; then most urgent, then
+    // longest waiting: a worklist, not an archive.
+    actions = actions.where(_statusFilter.admits).toList()
+      ..sort(worklistOrder(widget.labResults));
 
     if (actions.isEmpty) {
       return _nothingMatches(

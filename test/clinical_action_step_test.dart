@@ -3,6 +3,7 @@ import 'package:icrc_fieldhospital/data/models/app_permissions.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_step.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_plan_model.dart';
+import 'package:icrc_fieldhospital/data/models/lab_models.dart';
 import 'package:icrc_fieldhospital/data/models/lab_worklist.dart';
 import 'package:icrc_fieldhospital/data/services/auth_service.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
@@ -558,6 +559,95 @@ void main() {
         db.reviewResult('lab-waiting'),
         throwsA(isA<StateError>().having((e) => e.message, 'message', 'There is no result to review yet.')),
       );
+    });
+  });
+
+  group('a critical result nobody has read comes first', () {
+    ClinicalAction lab(String id, {Map<String, dynamic> review = const {}}) =>
+        parseClinicalActionFromMap({
+          'id': id,
+          'patientId': 'p1',
+          'encounterId': 'e1',
+          'planId': 'plan1',
+          'actionCategory': ActionCategory.laboratory.name,
+          'tests': ['U&E'],
+          'status': 'completed',
+          'completedAt': '2026-09-29T10:00:00.000Z',
+          'createdAt': '2026-09-29T06:00:00.000Z',
+          'updatedAt': '2026-09-29T10:00:00.000Z',
+          ...review,
+        });
+    ClinicalAction emergency() => parseClinicalActionFromMap({
+          'id': 'stat',
+          'patientId': 'p1',
+          'encounterId': 'e1',
+          'planId': 'plan1',
+          'actionCategory': ActionCategory.procedure.name,
+          'procedureName': 'Chest drain',
+          'priority': ActionPriority.emergency.name,
+          'createdAt': '2026-09-29T05:00:00.000Z',
+          'updatedAt': '2026-09-29T05:00:00.000Z',
+        });
+    LabResult potassium(String actionId, LabResultFlag flag, {int hour = 10}) {
+      final at = DateTime.utc(2026, 9, 29, hour);
+      return LabResult(
+        id: '$actionId-$hour',
+        actionId: actionId,
+        patientId: 'p1',
+        encounterId: 'e1',
+        componentCode: 'k',
+        componentName: 'Potassium',
+        textValue: '6.8',
+        flag: flag,
+        reportedAt: at,
+        createdAt: at,
+      );
+    }
+
+    List<String> ordered(List<ClinicalAction> orders, List<LabResult> results) =>
+        (orders..sort(worklistOrder(results))).map((o) => o.id).toList();
+
+    test('above even an emergency order', () {
+      expect(
+        ordered(
+          [emergency(), lab('normal'), lab('critical')],
+          [
+            potassium('critical', LabResultFlag.criticalHigh),
+            potassium('normal', LabResultFlag.normal),
+          ],
+        ),
+        ['critical', 'stat', 'normal'],
+      );
+    });
+
+    test('but not once a clinician has read it', () {
+      final read = lab('critical', review: {
+        'resultReviewedAt': '2026-09-29T10:30:00.000Z',
+        'resultReviewedFor': '2026-09-29T10:00:00.000Z',
+      });
+      expect(
+        ordered([emergency(), read], [potassium('critical', LabResultFlag.criticalHigh)]),
+        ['stat', 'critical'],
+      );
+    });
+
+    test('and not when only an earlier entry was critical', () {
+      expect(
+        ordered(
+          [emergency(), lab('amended')],
+          [
+            potassium('amended', LabResultFlag.criticalHigh, hour: 8),
+            potassium('amended', LabResultFlag.normal, hour: 10),
+          ],
+        ),
+        ['stat', 'amended'],
+      );
+    });
+
+    test('with no results, the worklist order is unchanged', () {
+      final orders = [emergency(), lab('a'), lab('b')];
+      final byDefault = [...orders]..sort(compareForWorklist);
+      expect(ordered(orders, const []), byDefault.map((o) => o.id).toList());
     });
   });
 

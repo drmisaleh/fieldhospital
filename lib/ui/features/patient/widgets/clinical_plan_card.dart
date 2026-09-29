@@ -373,7 +373,7 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
                   logs: snapshot.data ?? const [],
                   plans: widget.plans,
                 ).where(widget.filter.admits).toList()
-                  ..sort(compareForWorklist);
+                  ..sort(worklistOrder(widget.labResults));
                 if (actions.isEmpty) {
                   return Padding(
                     padding: const EdgeInsets.all(16),
