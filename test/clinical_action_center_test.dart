@@ -1364,7 +1364,7 @@ void main() {
       expect(find.text('Needs Attention'), findsOneWidget);
       expect(find.text('Overdue'), findsOneWidget);
       expect(dueText(tester), startsWith('Overdue by 3h'));
-      expect(dueText(tester), endsWith('every hour · not yet done'));
+      expect(dueText(tester), endsWith('every hour · not yet recorded'));
 
       final step = find.byKey(const Key('action-step-mon1'));
       expect(find.descendant(of: step, matching: find.text('Record done')), findsOneWidget);

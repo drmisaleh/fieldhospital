@@ -121,6 +121,21 @@ void main() {
       expect(s.stateOf(obs), DueState.due);
     });
 
+    test('written before due times were kept, it is due from when they began', () {
+      // Neuro obs ordered six days ago, carried out all week unrecorded.
+      final old = _order('mon1', ActionCategory.monitoring, ago: const Duration(days: 6), fields: {
+        'parameter': 'Neuro obs',
+        'frequency': 'q4h',
+        'acknowledgedAt': _now.subtract(const Duration(days: 6)).toUtc().toIso8601String(),
+        'acknowledgedById': 'n1',
+        'dueFrom': _now.subtract(const Duration(minutes: 10)).toUtc().toIso8601String(),
+      });
+      final s = StandingSchedule.of(actions: [old], now: _now);
+      expect(s.stateOf(old), DueState.upcoming, reason: 'not "overdue by 6d" on day one');
+      expect(s.dueOf(old)!.dueAt, _now.add(const Duration(hours: 3, minutes: 50)),
+          reason: 'one interval after due times began');
+    });
+
     test('overdue once past its grace: a quarter of the interval, 5 to 30 minutes', () {
       expect(StandingOrderDue(interval: const Duration(minutes: 15), dueAt: _now).grace,
           const Duration(minutes: 5));

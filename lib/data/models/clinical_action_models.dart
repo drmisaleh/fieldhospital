@@ -292,6 +292,12 @@ abstract class ClinicalAction {
   DateTime? get releasedAt => _releasedAt;
   DateTime? _releasedAt;
 
+  /// For a standing order open when due times began to be kept
+  /// (20261015100000): when its timing starts - its first round falls due
+  /// one interval later, not "overdue" since it was written.
+  DateTime? get dueFrom => _dueFrom;
+  DateTime? _dueFrom;
+
   bool get isCompleted => [
     'completed',
     'reviewed',
@@ -2948,5 +2954,6 @@ ClinicalAction parseClinicalActionFromMap(
   action._holdUntil = map['holdUntil']?.toString();
   action._releaseStatus = map['releaseStatus']?.toString();
   action._releasedAt = AppDateTimeUtils.parseToLocal(map['releasedAt']);
+  action._dueFrom = AppDateTimeUtils.parseToLocal(map['dueFrom']);
   return action;
 }

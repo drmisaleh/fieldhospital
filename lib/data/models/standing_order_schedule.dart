@@ -208,7 +208,14 @@ class StandingSchedule {
       }
       dues[a.id] = StandingOrderDue(
         interval: interval,
-        dueAt: lastDone == null ? (a.releasedAt ?? a.createdAt) : lastDone.add(interval),
+        // Never recorded: due on release, or when written - the first round
+        // is owed at once. An order written before due times were kept was
+        // carried out all along unrecorded; its timing starts when they
+        // began, one interval on.
+        dueAt: lastDone != null
+            ? lastDone.add(interval)
+            : a.releasedAt ??
+                (a.dueFrom != null ? a.dueFrom!.add(interval) : a.createdAt),
         lastDoneAt: lastDone,
         lastDoneBy: by,
       );

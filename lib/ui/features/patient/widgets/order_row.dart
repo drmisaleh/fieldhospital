@@ -350,7 +350,7 @@ class OrderRow extends StatelessWidget {
     };
     final last = due.lastDoneAt;
     final done = last == null
-        ? 'not yet done'
+        ? 'not yet recorded'
         : due.lastDoneBy == 'vitals'
             ? 'last vitals ${clock(last)}'
             : 'last done ${clock(last)}${due.lastDoneBy == null ? '' : ' by ${due.lastDoneBy}'}';
