@@ -9,7 +9,12 @@ import 'package:icrc_fieldhospital/ui/features/patient/controllers/medication_co
 /// never charted against an order the controller could not find.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  final t0 = DateTime(2026, 9, 24, 8);
+  // Two hours ago, on the hour. A bound controller completes a course once it
+  // has run out, so a fixed date here left these doses charted against a
+  // finished course three days after it; relative to now, it is running.
+  final now = DateTime.now();
+  final t0 = DateTime(now.year, now.month, now.day, now.hour)
+      .subtract(const Duration(hours: 2));
 
   MedicationOrder order() => MedicationOrder(
     id: '',
@@ -56,6 +61,8 @@ void main() {
   test('a slot that is already charted refuses a second record', () async {
     final id = await ctrl.prescribeMedication(order());
     await Future<void>.delayed(const Duration(milliseconds: 400));
+    expect(ctrl.orders.firstWhere((o) => o.id == id).status, MedicationOrderStatus.active,
+        reason: 'charted against a running course, not one already finished');
     final occId = MedicationSchedulerService.generateOccurrenceId(id, t0);
 
     await give(id, slot: t0, occurrenceId: occId);

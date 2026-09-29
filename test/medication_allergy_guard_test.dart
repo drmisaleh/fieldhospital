@@ -10,7 +10,12 @@ import 'package:icrc_fieldhospital/ui/features/patient/controllers/medication_co
 /// written to the order's trail, and the nurse is told again at the bedside.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  final t0 = DateTime(2026, 9, 24, 8);
+  // Two hours ago, on the hour. A bound controller completes a course once it
+  // has run out, so a fixed date here stopped these orders being active five
+  // days after it; relative to now, the course is running whenever this runs.
+  final now = DateTime.now();
+  final t0 = DateTime(now.year, now.month, now.day, now.hour)
+      .subtract(const Duration(hours: 2));
 
   MedicationOrder amoxicillin({String? allergyOverrideReason}) => MedicationOrder(
     id: '',
