@@ -1263,12 +1263,7 @@ class DelegatingDatabaseService implements DatabaseService {
   Future<void> saveLabResults({
     required String actionId,
     required List<LabResult> results,
-    String? technicianNotes,
-  }) => _sp.db.saveLabResults(
-        actionId: actionId,
-        results: results,
-        technicianNotes: technicianNotes,
-      );
+  }) => _sp.db.saveLabResults(actionId: actionId, results: results);
 
   // Radiology Requests
   @override

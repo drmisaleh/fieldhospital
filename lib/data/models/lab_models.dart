@@ -207,6 +207,21 @@ class LabTest {
   final String? instructions;
   final List<LabTestComponent> components;
 
+  /// The catalog test [orderedTest] refers to: by code or name, or a name
+  /// that contains its code ("CBC with differential"). The lab form's rule,
+  /// shared with batch entry so a value is saved against the same test
+  /// whichever way it was entered.
+  static LabTest? forOrderedTest(String orderedTest, Iterable<LabTest> catalog) {
+    final name = orderedTest.trim().toLowerCase();
+    for (final test in catalog) {
+      final code = test.code.toLowerCase();
+      if (code == name || test.name.toLowerCase() == name || name.contains(code)) {
+        return test;
+      }
+    }
+    return null;
+  }
+
   const LabTest({
     required this.id,
     required this.code,
@@ -348,16 +363,23 @@ class LabResult {
   bool get isAbnormal => flag.isAbnormal;
   bool get isCritical => flag.isCritical;
 
-  /// The results of [actionId]'s latest entry, in the order they were saved.
-  /// Entering a result again adds a new set rather than replacing the last
-  /// one, and every result of one entry shares its reportedAt.
+  /// [actionId]'s latest value of each component, in the order they were
+  /// saved. Entering a result again adds new rows rather than replacing the
+  /// old, and batch entry records one test of a request at a time, so the
+  /// latest value of a component may come from a different entry than
+  /// another's.
   static List<LabResult> latestFor(String actionId, Iterable<LabResult> results) {
-    final mine = results.where((r) => r.actionId == actionId).toList();
-    if (mine.isEmpty) return const [];
-    final latest = mine
-        .map((r) => r.reportedAt)
-        .reduce((a, b) => a.isAfter(b) ? a : b);
-    return mine.where((r) => r.reportedAt.isAtSameMomentAs(latest)).toList();
+    final latest = <String, LabResult>{};
+    for (final r in results) {
+      if (r.actionId != actionId) continue;
+      final code = r.componentCode.toLowerCase();
+      final held = latest[code];
+      if (held == null || r.reportedAt.isAfter(held.reportedAt)) latest[code] = r;
+    }
+    return [
+      for (final r in results)
+        if (r.actionId == actionId && identical(latest[r.componentCode.toLowerCase()], r)) r,
+    ];
   }
 
   factory LabResult.fromMap(Map<String, dynamic> map) {

@@ -3586,30 +3586,12 @@ class SupabaseDatabaseService implements DatabaseService {
   Future<void> saveLabResults({
     required String actionId,
     required List<LabResult> results,
-    String? technicianNotes,
   }) async {
     if (results.isEmpty) return;
     final rows = [
       for (final r in results) labResultRow(r, reportedBy: _currentUserId),
     ];
     await _db.from('lab_results').insert(rows);
-
-    final updatePayload = <String, dynamic>{
-      'status': 'completed',
-      'updated_at': DateTime.now().toUtc().toIso8601String(),
-    };
-    if (technicianNotes != null) {
-      final existing = await _db
-          .from('actions')
-          .select('details')
-          .eq('id', actionId)
-          .maybeSingle();
-      final details = Map<String, dynamic>.from(existing?['details'] ?? {});
-      details['technicianNotes'] = technicianNotes;
-      details['completedAt'] = DateTime.now().toUtc().toIso8601String();
-      updatePayload['details'] = details;
-    }
-    await _db.from('actions').update(updatePayload).eq('id', actionId);
   }
 
   // ===========================================================================

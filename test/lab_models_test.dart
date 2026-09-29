@@ -170,7 +170,6 @@ void main() {
       await db.saveLabResults(
         actionId: 'action_test_1',
         results: [testResult],
-        technicianNotes: 'Critical low sample confirmed',
       );
 
       final saved = await db.getLabResultsForActionStream('action_test_1').first;

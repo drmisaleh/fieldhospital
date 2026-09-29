@@ -515,12 +515,7 @@ class _LabFormViewState extends State<LabFormView> {
         final saveTime = DateTime.now();
 
         for (final orderedTest in existingRequest!.tests) {
-          final catalogMatch = _catalog.firstWhereOrNull(
-            (c) =>
-                c.code.toLowerCase() == orderedTest.toLowerCase() ||
-                c.name.toLowerCase() == orderedTest.toLowerCase() ||
-                orderedTest.toLowerCase().contains(c.code.toLowerCase()),
-          );
+          final catalogMatch = LabTest.forOrderedTest(orderedTest, _catalog);
           if (catalogMatch != null && catalogMatch.components.isNotEmpty) {
             for (final comp in catalogMatch.components) {
               final val = labComponentValue(
@@ -581,7 +576,6 @@ class _LabFormViewState extends State<LabFormView> {
             await ServiceProvider.to.db.saveLabResults(
               actionId: existingRequest!.id,
               results: structuredResults,
-              technicianNotes: notes.isNotEmpty ? notes : null,
             );
           } catch (e) {
             // The values still reach the order below, as text; what is lost

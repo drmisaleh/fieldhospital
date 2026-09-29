@@ -789,10 +789,14 @@ abstract class DatabaseService {
   /// Every structured result on [encounterId]'s lab orders, for the chart to
   /// show beside the orders they answer, flags and all.
   Stream<List<LabResult>> getLabResultsForEncounterStream(String encounterId);
+  /// Saves one entry's structured results for [actionId]'s request, as new
+  /// rows beside any earlier entry's. The request itself - its values, status
+  /// and completion - is its caller's to save: batch entry fills one test of
+  /// a request at a time, and completing the request here closed it with
+  /// tests still outstanding.
   Future<void> saveLabResults({
     required String actionId,
     required List<LabResult> results,
-    String? technicianNotes,
   });
 
   // Radiology Requests
@@ -5183,22 +5187,11 @@ class MockDatabaseService implements DatabaseService {
   Future<void> saveLabResults({
     required String actionId,
     required List<LabResult> results,
-    String? technicianNotes,
   }) async {
     await Future.delayed(const Duration(milliseconds: 200));
-    _labResults.removeWhere((r) => r.actionId == actionId);
+    // Beside the earlier entries, as lab_results keeps them.
     _labResults.addAll(results);
     _labResults.refresh();
-
-    final idx = _labRequests.indexWhere((r) => r.id == actionId);
-    if (idx != -1) {
-      _labRequests[idx] = _labRequests[idx].copyWith(
-        status: 'completed',
-        completedAt: DateTime.now(),
-        technicianNotes: technicianNotes,
-      );
-      _labRequests.refresh();
-    }
   }
 
   // Radiology Requests

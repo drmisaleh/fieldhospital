@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
 import 'package:icrc_fieldhospital/data/models/lab_batch.dart';
+import 'package:icrc_fieldhospital/data/models/lab_models.dart';
 import 'package:icrc_fieldhospital/data/models/lab_worklist.dart';
 
 // A bench runs twenty of one test at once. The care here is that filling one
@@ -173,6 +174,90 @@ void main() {
     test('an empty batch writes nothing at all', () {
       final byTest = LabBatch.pendingByTest(worklist([request('a')]));
       expect(LabBatch.apply(entriesFor(byTest, 'CBC', const {})), isEmpty);
+    });
+  });
+
+  group('each value is saved on its own, flagged against its test', () {
+    // Batch entry saved only the request's text, so nothing it entered was
+    // ever flagged.
+    const potassium = LabTest(
+      id: 't-k',
+      code: 'K',
+      name: 'Potassium',
+      category: 'Chemistry',
+      components: [
+        LabTestComponent(
+          id: 'c-k',
+          labTestId: 't-k',
+          code: 'k',
+          name: 'Potassium (K+)',
+          unit: 'mmol/L',
+          refRangeLow: 3.5,
+          refRangeHigh: 5.0,
+          criticalLow: 2.8,
+          criticalHigh: 6.2,
+        ),
+      ],
+    );
+    const bloodCount = LabTest(
+      id: 't-cbc',
+      code: 'CBC',
+      name: 'Complete Blood Count',
+      category: 'Hematology',
+      components: [
+        LabTestComponent(id: 'c-hb', labTestId: 't-cbc', code: 'hb', name: 'Hb'),
+        LabTestComponent(id: 'c-wbc', labTestId: 't-cbc', code: 'wbc', name: 'WBC'),
+      ],
+    );
+
+    Map<LabBatchRow, String> entered(Map<String, String> byRequest, String test) {
+      final rows = LabBatch.pendingByTest(worklist([
+        for (final id in byRequest.keys) request(id, tests: [test]),
+      ]))[test]!;
+      return {for (final row in rows) row: byRequest[row.item.request.id]!};
+    }
+
+    test('a test with one component is saved as it, and flagged', () {
+      final results = LabBatch.structuredResults(
+        entered({'r1': '6.8', 'r2': '4.1'}, 'K'),
+        const [potassium, bloodCount],
+        now: now,
+      );
+      final byRequest = {for (final r in results) r.actionId: r};
+      expect(byRequest['r1']!.flag, LabResultFlag.criticalHigh);
+      expect(byRequest['r1']!.componentId, 'c-k');
+      expect(byRequest['r1']!.unit, 'mmol/L');
+      expect(byRequest['r1']!.numericValue, 6.8);
+      expect(byRequest['r1']!.patientId, 'p_r1');
+      expect(byRequest['r2']!.flag, LabResultFlag.normal);
+      expect(results.every((r) => r.reportedAt == now), isTrue, reason: 'one entry');
+    });
+
+    test('a test the catalog does not know is saved as itself, unflagged', () {
+      final result = LabBatch.structuredResults(
+        entered({'r1': 'Negative'}, 'Malaria RDT'),
+        const [potassium],
+        now: now,
+      ).single;
+      expect(result.componentId, isNull);
+      expect(result.componentCode, 'malaria_rdt');
+      expect(result.componentName, 'Malaria RDT');
+      expect(result.textValue, 'Negative');
+      expect(result.flag, LabResultFlag.normal);
+    });
+
+    test('a panel\'s one value cannot be split, and is left as text', () {
+      expect(
+        LabBatch.structuredResults(entered({'r1': 'Hb 9 WBC 12'}, 'CBC'), const [bloodCount]),
+        isEmpty,
+      );
+    });
+
+    test('nothing for a blank or not-applicable value', () {
+      expect(
+        LabBatch.structuredResults(entered({'r1': ' ', 'r2': 'N/A'}, 'K'), const [potassium]),
+        isEmpty,
+      );
     });
   });
 }

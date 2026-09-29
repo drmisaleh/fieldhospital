@@ -3,6 +3,7 @@ import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../data/models/lab_batch.dart';
+import '../../../../data/models/lab_models.dart';
 import '../../../../data/models/lab_worklist.dart';
 import '../../../../data/services/database_service.dart';
 
@@ -37,11 +38,22 @@ class _LabBatchEntryState extends State<LabBatchEntry> {
         () => TextEditingController(text: row.existing ?? ''),
       );
 
+  /// The lab catalog, to flag each value against its test. None - and so no
+  /// flag, as before - if it cannot be had; the run is saved regardless.
+  Future<List<LabTest>> _catalog(DatabaseService db) async {
+    try {
+      return await db.getLabCatalog();
+    } catch (_) {
+      return const [];
+    }
+  }
+
   Future<void> _save(List<LabBatchRow> rows) async {
     final entries = <LabBatchRow, String>{
       for (final row in rows) row: _controllerFor(row).text,
     };
-    final updates = LabBatch.apply(entries);
+    final now = DateTime.now();
+    final updates = LabBatch.apply(entries, now: now);
     if (updates.isEmpty) {
       widget.onSaid('Nothing was entered.', isError: true);
       return;
@@ -49,10 +61,26 @@ class _LabBatchEntryState extends State<LabBatchEntry> {
     setState(() => _saving = true);
     final db = Get.find<DatabaseService>();
     var written = 0;
+    // The values one by one, each flagged, as the lab form saves them. A
+    // failure here loses no result - each is on its request already - so it
+    // is reported, not allowed to stop the run.
+    final structured = LabBatch.structuredResults(
+      entries,
+      await _catalog(db),
+      now: now,
+    );
+    Object? unflagged;
     try {
       for (final order in updates) {
         await db.updateLabRequest(order);
         written++;
+        final results = structured.where((r) => r.actionId == order.id).toList();
+        if (results.isEmpty) continue;
+        try {
+          await db.saveLabResults(actionId: order.id, results: results);
+        } catch (e) {
+          unflagged ??= e;
+        }
       }
       if (!mounted) return;
       setState(() {
@@ -62,7 +90,10 @@ class _LabBatchEntryState extends State<LabBatchEntry> {
       final closed = updates.where((o) => o.isCompleted).length;
       widget.onSaid(
         '$written request(s) updated'
-        '${closed == 0 ? '' : ', $closed completed'}.',
+        '${closed == 0 ? '' : ', $closed completed'}'
+        '${unflagged == null ? '.' : ', but not as individual results, so no value is flagged: '
+            '${'$unflagged'.replaceFirst('Bad state: ', '')}'}',
+        isError: unflagged != null,
       );
     } catch (e) {
       if (!mounted) return;

@@ -1,4 +1,5 @@
 import 'clinical_action_models.dart';
+import 'lab_models.dart';
 import 'lab_worklist.dart';
 
 // Entering a run of results at once.
@@ -123,5 +124,57 @@ class LabBatch {
       );
     }
     return byRequest.values.toList();
+  }
+
+  /// [entries] as structured results, one per value, each flagged against its
+  /// test - what the lab form saves for a value entered on its own. Batch
+  /// entry used to save only the request's text, so nothing it entered was
+  /// ever flagged.
+  ///
+  /// A test the catalog gives a single component is saved as that component,
+  /// flagged by its ranges; a test the catalog does not know is saved as
+  /// itself, unflagged. A panel - a blood count, electrolytes - has one value
+  /// here for several components and cannot be split, so it is left to the
+  /// request's text as before.
+  ///
+  /// The patient's sex is not known here, so the flag is worked out on the
+  /// standard range; the server works it out again, sex and all, and keeps
+  /// its own (20261005100000).
+  static List<LabResult> structuredResults(
+    Map<LabBatchRow, String> entries,
+    Iterable<LabTest> catalog, {
+    DateTime? now,
+  }) {
+    final at = now ?? DateTime.now();
+    final results = <LabResult>[];
+    for (final entry in entries.entries) {
+      final value = entry.value.trim();
+      if (value.isEmpty || value == 'N/A' || value == 'NA') continue;
+      final test = entry.key.test;
+      final components = LabTest.forOrderedTest(test, catalog)?.components ?? const [];
+      if (components.length > 1) continue;
+      final component = components.isEmpty ? null : components.single;
+      final number = double.tryParse(value);
+      final request = entry.key.item.request;
+      results.add(LabResult(
+        id: '',
+        actionId: request.id,
+        patientId: request.patientId,
+        encounterId: request.encounterId,
+        componentId: component?.id,
+        componentCode: component?.code ?? test.toLowerCase().replaceAll(' ', '_'),
+        componentName: component?.name ?? test,
+        unit: component?.unit,
+        numericValue: number,
+        textValue: value,
+        refRangeLow: component?.refRangeLow,
+        refRangeHigh: component?.refRangeHigh,
+        refRangeText: component?.displayRefRange,
+        flag: component?.evaluateFlag(number) ?? LabResultFlag.normal,
+        reportedAt: at,
+        createdAt: at,
+      ));
+    }
+    return results;
   }
 }

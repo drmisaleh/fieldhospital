@@ -1,6 +1,8 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
 import 'package:icrc_fieldhospital/data/models/lab_models.dart';
+import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/data/services/supabase_database_service.dart';
 import 'package:icrc_fieldhospital/ui/features/lab/views/lab_form_view.dart';
 
@@ -105,6 +107,38 @@ void main() {
       expect(valueOf('LFT', 'LFT', 'alt', values: {'LFT_alt': '88'}), '88');
       expect(valueOf('LFT', 'LFT', 'ast'), isNull);
     });
+  });
+
+  test('batch entry\'s separate entries each show their latest value', () {
+    // One test of a request at a time: the potassium entered at 10:00 does
+    // not hide the haemoglobin entered at 08:00.
+    final results = [
+      result('hb', reportedAt: DateTime.utc(2026, 9, 29, 8)),
+      result('k', reportedAt: DateTime.utc(2026, 9, 29, 10)),
+    ];
+    expect(LabResult.latestFor('act1', results).map((r) => r.componentCode), ['hb', 'k']);
+  });
+
+  test('the mock keeps each entry and leaves the request to its caller', () async {
+    final db = MockDatabaseService();
+    final id = await db.addLabRequest(LabActionOrder(
+      id: '',
+      patientId: 'p1',
+      encounterId: 'e1',
+      planId: 'plan1',
+      createdAt: DateTime.utc(2026, 9, 29, 7),
+      updatedAt: DateTime.utc(2026, 9, 29, 7),
+      status: 'received',
+      tests: const ['K', 'Na'],
+    ));
+    await db.saveLabResults(actionId: id, results: [result('k', actionId: id)]);
+    await db.saveLabResults(actionId: id, results: [
+      result('na', actionId: id, reportedAt: DateTime.utc(2026, 9, 29, 11)),
+    ]);
+
+    final request = (await db.getLabRequestsForPatientStream('p1').first).single;
+    expect(request.status, 'received', reason: 'Na was entered, K is outstanding elsewhere');
+    expect(await db.getLabResultsForActionStream(id).first, hasLength(2));
   });
 
   test('a lab shows its latest entry, not every one before it', () {
