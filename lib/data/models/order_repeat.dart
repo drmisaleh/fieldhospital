@@ -1,0 +1,81 @@
+import '../../app/utils/app_datetime_utils.dart';
+import 'clinical_action_models.dart';
+
+// Repeating and modifying an order.
+//
+// A repeat is a new order for the same thing - another FBC, the dressing
+// again - so it carries over what was asked for and nothing of what came of
+// it: no result, no specimen times, no sign-off, no findings. What each
+// category asks for is listed rather than what it gathers struck out, so a
+// field added to an order's outcome is never copied onto a new one.
+
+/// What each category asks for, by its map's keys.
+const _orderedFields = <ActionCategory, Set<String>>{
+  ActionCategory.laboratory: {'tests', 'specimenSource', 'clinicalNotes'},
+  ActionCategory.radiology: {'modality', 'bodySite', 'clinicalIndication', 'contrast', 'tests'},
+  ActionCategory.procedure: {'procedureName', 'indication'},
+  ActionCategory.bedsideIntervention: {'interventionName', 'instructions'},
+  ActionCategory.consultation: {'specialty', 'reason', 'urgency'},
+  ActionCategory.monitoring: {'parameter', 'frequency', 'instructions'},
+  ActionCategory.nursingInstruction: {'instruction', 'notes', 'frequency'},
+  ActionCategory.followUp: {'followUpTitle', 'reminderNotes'},
+};
+
+/// Whether [action] can be ordered again from its own row. A surgery is
+/// booked through theatre, a medication through its chart, a disposition
+/// through the Disposition tab.
+bool isRepeatable(ClinicalAction action) =>
+    action is! MedicationActionOrder && _orderedFields.containsKey(action.actionCategory);
+
+/// A new order for what [action] asked for, into [planId], ordered now by
+/// [requestedById]: written as a new order is, waiting to be done. Null when
+/// [action] is not repeatable.
+ClinicalAction? repeatOf(
+  ClinicalAction action, {
+  required String planId,
+  required DateTime now,
+  String? requestedById,
+  String? requestedBy,
+}) {
+  final fields = _orderedFields[action.actionCategory];
+  if (fields == null || action is MedicationActionOrder) return null;
+  final source = action.toMap();
+  final at = AppDateTimeUtils.toUtcIsoRequired(now);
+  return parseClinicalActionFromMap({
+    'id': '',
+    'patientId': action.patientId,
+    'encounterId': action.encounterId,
+    'planId': planId,
+    'diagnosisId': action.diagnosisId,
+    'priority': action.priority.name,
+    'actionCategory': action.actionCategory.name,
+    'requestedById': requestedById,
+    'requestedBy': requestedBy,
+    'createdAt': at,
+    'updatedAt': at,
+    for (final key in fields)
+      if (source[key] != null) key: source[key],
+  });
+}
+
+/// The order that replaces standing order [action] with [changes] - its
+/// fields by key ("frequency": "q4h") - ordered now by [requestedById].
+ClinicalAction modifiedStandingOrder(
+  ClinicalAction action,
+  Map<String, String?> changes, {
+  required DateTime now,
+  String? requestedById,
+  String? requestedBy,
+}) {
+  final repeated = repeatOf(
+    action,
+    planId: action.planId,
+    now: now,
+    requestedById: requestedById,
+    requestedBy: requestedBy,
+  )!;
+  return parseClinicalActionFromMap({
+    ...repeated.toMap(),
+    for (final e in changes.entries) e.key: (e.value?.trim().isEmpty ?? true) ? null : e.value!.trim(),
+  });
+}

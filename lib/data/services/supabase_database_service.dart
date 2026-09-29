@@ -2221,6 +2221,24 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
+  Future<String> replaceOrder(
+    String actionId,
+    String reason,
+    ClinicalAction replacement,
+  ) async {
+    try {
+      final id = await _db.rpc('replace_order', params: {
+        'p_action_id': actionId,
+        'p_reason': reason,
+        'p_replacement': _actionToRow(replacement),
+      });
+      return id as String;
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
+    }
+  }
+
+  @override
   Future<int> acknowledgeOrders(List<String> actionIds) async {
     if (actionIds.isEmpty) return 0;
     final count = await _db.rpc('acknowledge_orders', params: {'p_action_ids': actionIds});

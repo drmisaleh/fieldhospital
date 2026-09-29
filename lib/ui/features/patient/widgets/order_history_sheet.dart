@@ -4,12 +4,15 @@ import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../app/theme/app_theme.dart';
+import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/clinical_action_step.dart';
 import '../../../../data/models/order_history.dart';
+import '../../../../data/models/order_repeat.dart';
 import '../../../../data/models/standing_order_schedule.dart';
 import '../../../../data/services/database_service.dart';
 import '../../auth/controllers/auth_controller.dart';
+import 'order_change_dialogs.dart';
 import 'order_row.dart';
 
 /// An order's history, oldest first: who ordered it, took it on, carried it
@@ -34,6 +37,16 @@ class OrderHistorySheet extends StatelessWidget {
     final surfaces = AppSurfaces.of(context);
     final auth = Get.isRegistered<AuthController>() ? Get.find<AuthController>() : null;
     String? name(String? by) => by == null ? null : auth?.getUserName(by, fallback: by) ?? by;
+    // Whoever may place orders repeats one, or changes a standing order still
+    // in force.
+    final mayOrder = auth?.can(AppPermissions.createClinicalPlan) ?? false;
+    final canRepeat = mayOrder && isRepeatable(action);
+    final canModify = mayOrder && isStandingOrder(action) && isActionOpen(action);
+    Future<void> then(Future<bool> Function(BuildContext, ClinicalAction) change) async {
+      final navigator = Navigator.of(context);
+      if (await change(context, action)) navigator.pop();
+    }
+
     final checks = isStandingOrder(action)
         ? db.getStandingOrderChecksForEncounterStream(action.encounterId)
         : Stream<List<StandingOrderCheck>>.value(const []);
@@ -109,6 +122,32 @@ class OrderHistorySheet extends StatelessWidget {
                   ),
                 ),
               ),
+              if (canRepeat || canModify) ...[
+                const Divider(height: 24),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.end,
+                  children: [
+                    if (canModify)
+                      OutlinedButton.icon(
+                        key: const Key('order-modify'),
+                        onPressed: () => then(modifyStandingOrder),
+                        icon: const Icon(LucideIcons.pencil, size: 16),
+                        label: const Text('Modify'),
+                        style: OutlinedButton.styleFrom(minimumSize: const Size(0, 44)),
+                      ),
+                    if (canRepeat)
+                      FilledButton.icon(
+                        key: const Key('order-repeat'),
+                        onPressed: () => then(repeatOrder),
+                        icon: const Icon(LucideIcons.repeat, size: 16),
+                        label: const Text('Repeat'),
+                        style: FilledButton.styleFrom(minimumSize: const Size(0, 44)),
+                      ),
+                  ],
+                ),
+              ],
             ],
           ),
         ),

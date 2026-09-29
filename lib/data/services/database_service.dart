@@ -1088,6 +1088,11 @@ abstract class DatabaseService {
   /// place orders. Throws without a reason, or on an order already closed.
   Future<void> discontinueOrder(String actionId, String reason);
 
+  /// Discontinues standing order [actionId] with [reason] and writes
+  /// [replacement] into its plan, in one step (replace_order). Returns the
+  /// replacement's id.
+  Future<String> replaceOrder(String actionId, String reason, ClinicalAction replacement);
+
   /// The orders (not medications) of [encounterIds], for the ward list to
   /// count what waits on each patient. Empty ids, an empty list.
   Stream<List<ClinicalAction>> getActionsForEncountersStream(List<String> encounterIds);
@@ -5432,6 +5437,27 @@ class MockDatabaseService implements DatabaseService {
       byName: user?.name ?? 'Staff',
       note: why,
     ));
+  }
+
+  @override
+  Future<String> replaceOrder(
+    String actionId,
+    String reason,
+    ClinicalAction replacement,
+  ) async {
+    final old = _clinicalActions.firstWhereOrNull((a) => a.id == actionId);
+    if (old != null && !isStandingOrder(old)) {
+      throw StateError('Only a standing order is modified; repeat any other.');
+    }
+    await discontinueOrder(actionId, reason);
+    final id = 'action_${DateTime.now().microsecondsSinceEpoch}';
+    _clinicalActions.add(parseClinicalActionFromMap({
+      ...replacement.toMap(),
+      'id': id,
+      'planId': old?.planId ?? replacement.planId,
+      'replacesId': actionId,
+    }));
+    return id;
   }
 
   @override

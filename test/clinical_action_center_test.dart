@@ -53,6 +53,28 @@ class _EncounterDb extends MockDatabaseService {
   /// What action_events holds, by order.
   final events = <ActionEvent>[];
 
+  /// Orders added to a plan from the tab (Repeat), and standing orders
+  /// replaced (Modify), with the reason.
+  final added = <(String planId, ClinicalAction order)>[];
+  final replaced = <(String id, String reason, ClinicalAction replacement)>[];
+
+  @override
+  Future<String> addToClinicalPlan({
+    required ClinicalPlan plan,
+    required List<ClinicalAction> actions,
+  }) async {
+    for (final a in actions) {
+      added.add((plan.id, a));
+    }
+    return plan.id;
+  }
+
+  @override
+  Future<String> replaceOrder(String actionId, String reason, ClinicalAction replacement) async {
+    replaced.add((actionId, reason, replacement));
+    return 'new';
+  }
+
   @override
   Future<List<ActionEvent>> getActionEvents(String actionId) async =>
       [for (final e in events) if (e.actionId == actionId) e];
@@ -103,7 +125,7 @@ class _EncounterDb extends MockDatabaseService {
   @override
   Stream<List<ClinicalPlan>> getPlansForEncounterStream(String encounterId) {
     opened.add('plans of the encounter');
-    return super.getPlansForEncounterStream(encounterId);
+    return Stream.value(chart.value.$1 ?? const []);
   }
 
   @override
@@ -1510,6 +1532,83 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Ordered'), findsOneWidget);
       expect(find.text('Specimen drawn'), findsOneWidget);
+    });
+  });
+
+  group('an order is repeated, or a standing order modified, from its history', () {
+    testWidgets('Repeat orders it again into its plan, with nothing of the first result',
+        (tester) async {
+      final db = _EncounterDb(
+        plans: [plan('plan1', 'Ward round')],
+        orders: [resultedLab('lab1', review: signedOffBy('Dr. Haddad', const Duration(hours: 1)))],
+      );
+      await pumpCentre(tester, role: 'doctor', db: db);
+      await chooseFilter(tester, 'Completed');
+      await tester.tap(row('lab1'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('order-repeat')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('confirm-repeat')));
+      await tester.pumpAndSettle();
+
+      expect(db.added, hasLength(1));
+      final (planId, copy) = db.added.single;
+      expect(planId, 'plan1');
+      expect(copy.title, 'FBC');
+      expect(copy.status, 'requested');
+      expect((copy as LabActionOrder).testResults, isEmpty);
+      expect(copy.resultReview, isNull);
+      expect(find.byKey(const Key('order-history-lab1')), findsNothing, reason: 'the sheet closes');
+    });
+
+    testWidgets('Modify stops a standing order with a reason and writes the change',
+        (tester) async {
+      final db = _EncounterDb(
+        plans: [plan('plan1', 'Ward round')],
+        orders: [
+          order('mon1', 'plan1', ActionCategory.monitoring,
+              fields: {'parameter': 'Neuro obs', 'frequency': 'q1h', ...seenByNursing}),
+        ],
+      );
+      await pumpCentre(tester, role: 'doctor', db: db);
+      await chooseFilter(tester, 'All');
+      await tester.tap(row('mon1'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('order-modify')));
+      await tester.pumpAndSettle();
+
+      bool canConfirm() =>
+          tester.widget<FilledButton>(find.byKey(const Key('confirm-modify'))).onPressed != null;
+      await tester.enterText(find.byKey(const Key('modify-frequency-field')), 'q4h');
+      await tester.pump();
+      expect(find.text('Due every 4 h'), findsOneWidget);
+      expect(canConfirm(), isFalse, reason: 'not without a reason');
+      await tester.enterText(find.byKey(const Key('modify-reason-field')), 'GCS 15, stable');
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('confirm-modify')));
+      await tester.pumpAndSettle();
+
+      final (id, reason, replacement) = db.replaced.single;
+      expect(id, 'mon1');
+      expect(reason, 'GCS 15, stable');
+      expect(replacement.title, 'Neuro obs (q4h)');
+    });
+
+    testWidgets('the ward sees the history, but neither Repeat nor Modify', (tester) async {
+      await pumpCentre(
+        tester,
+        role: 'nurse',
+        db: _EncounterDb(orders: [
+          order('mon1', 'plan1', ActionCategory.monitoring,
+              fields: {'parameter': 'Neuro obs', 'frequency': 'q1h', ...seenByNursing}),
+        ]),
+      );
+      await chooseFilter(tester, 'All');
+      await tester.tap(row('mon1'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('order-history-mon1')), findsOneWidget);
+      expect(find.byKey(const Key('order-repeat')), findsNothing);
+      expect(find.byKey(const Key('order-modify')), findsNothing);
     });
   });
 }

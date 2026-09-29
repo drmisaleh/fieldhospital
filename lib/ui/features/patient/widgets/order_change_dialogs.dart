@@ -1,0 +1,275 @@
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+
+import '../../../../data/models/clinical_action_models.dart';
+import '../../../../data/models/clinical_plan_model.dart';
+import '../../../../data/models/order_repeat.dart';
+import '../../../../data/services/database_service.dart';
+import '../../auth/controllers/auth_controller.dart';
+import '../../common/widgets/app_toast.dart';
+import 'standing_frequency_hint.dart';
+
+// Repeat and Modify, offered on an order's history to whoever may place
+// orders. Each returns whether the order was changed, so the sheet it was
+// opened from can close.
+
+bool _isOpen(ClinicalPlan p) => p.status == PlanStatus.active || p.status == PlanStatus.draft;
+
+/// Orders [action] again, into its own plan while that is open, or another
+/// open plan of the encounter's the clinician chooses.
+Future<bool> repeatOrder(BuildContext context, ClinicalAction action) async {
+  final db = Get.find<DatabaseService>();
+  final plans = (await db.getPlansForEncounterStream(action.encounterId).first)
+      .where(_isOpen)
+      .toList();
+  if (!context.mounted) return false;
+  if (plans.isEmpty) {
+    AppToast.warning(
+      'No open plan',
+      'Every plan on this encounter is closed. Reopen one, or start a new plan, to repeat this order.',
+    );
+    return false;
+  }
+  final plan = await showDialog<ClinicalPlan>(
+    context: context,
+    builder: (_) => _RepeatDialog(action: action, plans: plans),
+  );
+  if (plan == null) return false;
+
+  final user = Get.isRegistered<AuthController>() ? Get.find<AuthController>().user.value : null;
+  final copy = repeatOf(
+    action,
+    planId: plan.id,
+    now: DateTime.now(),
+    requestedById: user?.uid,
+    requestedBy: user?.name,
+  );
+  if (copy == null) return false;
+  try {
+    await db.addToClinicalPlan(plan: plan, actions: [copy]);
+    AppToast.success('Order repeated', '${copy.title} added to ${plan.title}.',
+        duration: const Duration(seconds: 2));
+    return true;
+  } catch (e) {
+    AppToast.error('Order not repeated', '$e'.replaceFirst('Bad state: ', ''));
+    return false;
+  }
+}
+
+class _RepeatDialog extends StatefulWidget {
+  final ClinicalAction action;
+  final List<ClinicalPlan> plans;
+
+  const _RepeatDialog({required this.action, required this.plans});
+
+  @override
+  State<_RepeatDialog> createState() => _RepeatDialogState();
+}
+
+class _RepeatDialogState extends State<_RepeatDialog> {
+  late ClinicalPlan _plan = widget.plans.firstWhere(
+    (p) => p.id == widget.action.planId,
+    orElse: () => widget.plans.first,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text('Repeat ${widget.action.title}?'),
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('A new order, as this one was written, waiting to be done.'),
+            if (widget.plans.length > 1) ...[
+              const SizedBox(height: 12),
+              const Text('Add it to', style: TextStyle(fontWeight: FontWeight.w600)),
+              for (final p in widget.plans)
+                ListTile(
+                  key: Key('repeat-into-${p.id}'),
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(
+                    p.id == _plan.id ? Icons.radio_button_checked : Icons.radio_button_unchecked,
+                  ),
+                  title: Text(p.title),
+                  onTap: () => setState(() => _plan = p),
+                ),
+            ] else ...[
+              const SizedBox(height: 8),
+              Text('Into ${_plan.title}.'),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
+        FilledButton(
+          key: const Key('confirm-repeat'),
+          onPressed: () => Navigator.of(context).pop(_plan),
+          child: const Text('Repeat'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Changes standing order [action] - its frequency, its wording - by
+/// stopping it with a reason and writing the changed order in its place, in
+/// one step.
+Future<bool> modifyStandingOrder(BuildContext context, ClinicalAction action) async {
+  final changes = await showDialog<(Map<String, String?>, String)>(
+    context: context,
+    builder: (_) => _ModifyDialog(action: action),
+  );
+  if (changes == null) return false;
+  final (fields, reason) = changes;
+  final user = Get.isRegistered<AuthController>() ? Get.find<AuthController>().user.value : null;
+  final replacement = modifiedStandingOrder(
+    action,
+    fields,
+    now: DateTime.now(),
+    requestedById: user?.uid,
+    requestedBy: user?.name,
+  );
+  try {
+    await Get.find<DatabaseService>().replaceOrder(action.id, reason, replacement);
+    AppToast.success('Order modified', '${replacement.title} replaces ${action.title}.',
+        duration: const Duration(seconds: 2));
+    return true;
+  } catch (e) {
+    AppToast.error('Order not modified', '$e'.replaceFirst('Bad state: ', ''));
+    return false;
+  }
+}
+
+class _ModifyDialog extends StatefulWidget {
+  final ClinicalAction action;
+
+  const _ModifyDialog({required this.action});
+
+  @override
+  State<_ModifyDialog> createState() => _ModifyDialogState();
+}
+
+class _ModifyDialogState extends State<_ModifyDialog> {
+  late final bool _monitoring = widget.action is MonitoringActionOrder;
+  late final _what = TextEditingController(
+    text: switch (widget.action) {
+      MonitoringActionOrder a => a.parameter,
+      NursingInstructionActionOrder a => a.instruction,
+      _ => widget.action.title,
+    },
+  );
+  late final _frequency = TextEditingController(
+    text: switch (widget.action) {
+      MonitoringActionOrder a => a.frequency,
+      NursingInstructionActionOrder a => a.frequency ?? '',
+      _ => '',
+    },
+  );
+  late final _notes = TextEditingController(
+    text: switch (widget.action) {
+      MonitoringActionOrder a => a.instructions ?? '',
+      NursingInstructionActionOrder a => a.notes ?? '',
+      _ => '',
+    },
+  );
+  final _reason = TextEditingController();
+
+  @override
+  void dispose() {
+    for (final c in [_what, _frequency, _notes, _reason]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ready = _what.text.trim().isNotEmpty && _reason.text.trim().isNotEmpty;
+    void changed(_) => setState(() {});
+    return AlertDialog(
+      title: const Text('Modify this order'),
+      content: SizedBox(
+        width: 460,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '"${widget.action.title}" is discontinued and the changed order written in its '
+                'place. Nursing acknowledges it again.',
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                key: const Key('modify-what-field'),
+                controller: _what,
+                onChanged: changed,
+                decoration: InputDecoration(
+                  labelText: _monitoring ? 'Monitoring parameter' : 'Instruction',
+                  border: const OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                key: const Key('modify-frequency-field'),
+                controller: _frequency,
+                onChanged: changed,
+                decoration: const InputDecoration(
+                  labelText: 'Frequency (e.g. q1h, q4h, BD)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              StandingFrequencyHint(controller: _frequency, fallback: _monitoring ? null : _what),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _notes,
+                decoration: InputDecoration(
+                  labelText: _monitoring ? 'Instructions' : 'Notes',
+                  border: const OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                key: const Key('modify-reason-field'),
+                controller: _reason,
+                onChanged: changed,
+                decoration: const InputDecoration(
+                  labelText: 'Reason for the change',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
+        FilledButton(
+          key: const Key('confirm-modify'),
+          onPressed: !ready
+              ? null
+              : () => Navigator.of(context).pop((
+                    _monitoring
+                        ? <String, String?>{
+                            'parameter': _what.text,
+                            'frequency': _frequency.text,
+                            'instructions': _notes.text,
+                          }
+                        : <String, String?>{
+                            'instruction': _what.text,
+                            'frequency': _frequency.text,
+                            'notes': _notes.text,
+                          },
+                    _reason.text.trim(),
+                  )),
+          child: const Text('Modify'),
+        ),
+      ],
+    );
+  }
+}
