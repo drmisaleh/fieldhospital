@@ -5,6 +5,8 @@ import 'package:go_router/go_router.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_step.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_plan_model.dart';
+import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
+import 'package:icrc_fieldhospital/data/models/patient.dart';
 import 'package:icrc_fieldhospital/data/models/user_profile.dart';
 import 'package:icrc_fieldhospital/data/repositories/auth_repository.dart';
 import 'package:icrc_fieldhospital/data/services/auth_service.dart';
@@ -54,28 +56,65 @@ class _EncounterDb extends MockDatabaseService {
   }
 }
 
-/// An order in [planId], as a row brings it back.
+final _patient = Patient(
+  id: 'p1',
+  name: 'Test Patient',
+  dateOfBirth: DateTime(1990, 1, 1),
+  nationalId: 'p1',
+  gender: Gender.female,
+  phoneNumbers: const [],
+  createdAt: DateTime(2026, 1, 1),
+  updatedAt: DateTime(2026, 1, 1),
+);
+
+final _encounter = ClinicalService(
+  id: 'e1',
+  patientId: 'p1',
+  type: ServiceType.admission,
+  timestamp: DateTime(2026, 9, 29),
+);
+
+/// An order in [planId], as a row brings it back, placed [ago] before now.
 ClinicalAction order(
   String id,
   String planId,
   ActionCategory category, {
   String? status,
+  ActionPriority? priority,
+  Duration ago = const Duration(hours: 1),
   Map<String, dynamic> fields = const {},
-}) => parseClinicalActionFromMap({
-  'id': id,
-  'patientId': 'p1',
-  'encounterId': 'e1',
-  'planId': planId,
-  'actionCategory': category.name,
-  'createdAt': '2026-09-29T08:00:00.000Z',
-  'updatedAt': '2026-09-29T08:00:00.000Z',
-  'status': ?status,
-  ...fields,
-});
+}) {
+  final at = DateTime.now().subtract(ago).toUtc().toIso8601String();
+  return parseClinicalActionFromMap({
+    'id': id,
+    'patientId': 'p1',
+    'encounterId': 'e1',
+    'planId': planId,
+    'actionCategory': category.name,
+    'createdAt': at,
+    'updatedAt': at,
+    'requestedBy': 'Dr. Haddad',
+    'priority': ?priority?.name,
+    'status': ?status,
+    ...fields,
+  });
+}
 
 ClinicalAction surgery(String id, {String planId = 'plan1', String? status}) =>
     order(id, planId, ActionCategory.surgery,
         status: status, fields: {'procedureName': 'Laparotomy'});
+
+ClinicalAction procedure(String id, String planId, String name,
+        {String? status, ActionPriority? priority, Duration ago = const Duration(hours: 1)}) =>
+    order(id, planId, ActionCategory.procedure,
+        status: status, priority: priority, ago: ago, fields: {'procedureName': name});
+
+ClinicalAction lab(String id, String planId, String test,
+        {String status = 'requested', Map<String, String>? results}) =>
+    order(id, planId, ActionCategory.laboratory, status: status, fields: {
+      'tests': [test],
+      'testResults': ?results,
+    });
 
 ClinicalPlan plan(String id, String title, {PlanStatus status = PlanStatus.active}) =>
     ClinicalPlan(
@@ -97,6 +136,7 @@ void main() {
     required String role,
     required _EncounterDb db,
     bool settle = true,
+    double width = 1400,
   }) async {
     Get.put<DatabaseService>(db);
     final auth = Get.put(AuthController(AuthRepository(MockAuthService())));
@@ -111,7 +151,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     expect(auth.permissionsReady, isTrue, reason: 'roles did not load');
 
-    tester.view.physicalSize = const Size(1400, 2000);
+    tester.view.physicalSize = Size(width, 2400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
@@ -125,6 +165,8 @@ void main() {
                 valueListenable: db.chart,
                 builder: (_, chart, _) => ClinicalActionCenterWidget(
                   encounterId: 'e1',
+                  patient: _patient,
+                  encounter: _encounter,
                   plans: chart.$1,
                   actions: chart.$2,
                 ),
@@ -134,8 +176,15 @@ void main() {
         ),
         GoRoute(
           path: '/dossier/:id',
-          builder: (_, state) =>
-              Text('dossier ${state.pathParameters['id']}'),
+          builder: (_, state) => Text('dossier ${state.pathParameters['id']}'),
+        ),
+        GoRoute(
+          path: '/lab-portal/:id',
+          builder: (_, state) => Text('lab record ${state.pathParameters['id']}'),
+        ),
+        GoRoute(
+          path: '/encounters/:id/:tab',
+          builder: (_, state) => Text('chart ${state.pathParameters['tab']}'),
         ),
       ],
     );
@@ -149,35 +198,186 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  group('a surgery in All Actions opens its dossier', () {
-    testWidgets('rather than a blank new plan', (tester) async {
-      await pumpCentre(
-        tester,
-        role: 'doctor',
-        db: _EncounterDb(orders: [surgery('surg1')]),
-      );
-      await tester.tap(find.text('All Actions'));
-      await tester.pumpAndSettle();
+  Future<void> chooseView(WidgetTester tester, String label) async {
+    await tester.tap(find.text(label));
+    await tester.pumpAndSettle();
+  }
 
-      expect(find.text('Manage'), findsNothing);
-      await tester.tap(find.byKey(const Key('open-dossier-surg1')));
-      await tester.pumpAndSettle();
+  Finder row(String id) => find.byKey(Key('order-row-$id'));
+  double top(WidgetTester tester, String id) => tester.getTopLeft(row(id)).dy;
 
-      expect(find.text('dossier surg1'), findsOneWidget);
+  group('it opens as a worklist', () {
+    testWidgets('under its own name', (tester) async {
+      await pumpCentre(tester, role: 'doctor', db: _EncounterDb());
+      expect(find.text('Orders & Plan'), findsOneWidget);
+      expect(find.text('Clinical Plan & Action Center'), findsNothing);
     });
 
-    testWidgets('and only for someone the dossier would let in', (
+    testWidgets('on what is still to do: most urgent first, then longest waiting', (
       tester,
     ) async {
       await pumpCentre(
         tester,
-        role: 'labTech',
-        db: _EncounterDb(orders: [surgery('surg1')]),
+        role: 'doctor',
+        db: _EncounterDb(
+          plans: [plan('plan1', 'Admission plan')],
+          orders: [
+            procedure('newer', 'plan1', 'Dressing change', ago: const Duration(hours: 1)),
+            procedure('older', 'plan1', 'Wound wash', ago: const Duration(hours: 6)),
+            procedure('stat', 'plan1', 'Chest drain',
+                priority: ActionPriority.emergency, ago: const Duration(minutes: 10)),
+            procedure('done', 'plan1', 'Suture removal', status: 'performed'),
+          ],
+        ),
       );
-      await tester.tap(find.text('All Actions'));
-      await tester.pumpAndSettle();
 
-      expect(find.byKey(const Key('open-dossier-surg1')), findsNothing);
+      expect(row('done'), findsNothing, reason: 'Pending is where it opens');
+      expect(top(tester, 'stat'), lessThan(top(tester, 'older')));
+      expect(top(tester, 'older'), lessThan(top(tester, 'newer')));
+    });
+
+    testWidgets('each row says who ordered it and how long ago', (tester) async {
+      await pumpCentre(
+        tester,
+        role: 'doctor',
+        db: _EncounterDb(
+          orders: [
+            procedure('proc1', 'plan1', 'Wound wash',
+                ago: const Duration(hours: 3, minutes: 5)),
+          ],
+        ),
+      );
+      expect(find.text('Ordered 3h ago by Dr. Haddad'), findsOneWidget);
+    });
+
+    testWidgets('a status reads as words, not a code', (tester) async {
+      await pumpCentre(
+        tester,
+        role: 'doctor',
+        db: _EncounterDb(orders: [lab('lab1', 'plan1', 'FBC', status: 'collected')]),
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('status-badge-lab1')),
+          matching: find.text('Drawn'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('COLLECTED'), findsNothing);
+    });
+
+    testWidgets('a result shows on its own row', (tester) async {
+      await pumpCentre(
+        tester,
+        role: 'doctor',
+        db: _EncounterDb(
+          orders: [
+            lab('lab1', 'plan1', 'FBC', status: 'completed', results: {'Hb': '9.2 g/dL'}),
+            order('rad1', 'plan1', ActionCategory.radiology, status: 'completed', fields: {
+              'modality': 'X-ray',
+              'bodySite': 'Chest',
+              'reportSummary': 'No pneumothorax.',
+            }),
+          ],
+        ),
+      );
+      await chooseFilter(tester, 'Completed');
+
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('order-result-lab1')),
+          matching: find.text('Hb 9.2 g/dL'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('No pneumothorax.'), findsOneWidget);
+    });
+  });
+
+  group('a row opens its order where it is worked on', () {
+    testWidgets('a surgery, its dossier', (tester) async {
+      await pumpCentre(tester, role: 'doctor', db: _EncounterDb(orders: [surgery('surg1')]));
+      expect(find.text('Manage'), findsNothing);
+
+      await tester.tap(row('surg1'));
+      await tester.pumpAndSettle();
+      expect(find.text('dossier surg1'), findsOneWidget);
+    });
+
+    testWidgets('but only for someone the dossier would let in', (tester) async {
+      await pumpCentre(tester, role: 'labTech', db: _EncounterDb(orders: [surgery('surg1')]));
+      expect(find.byKey(const Key('action-step-surg1')), findsNothing);
+
+      await tester.tap(row('surg1'));
+      await tester.pumpAndSettle();
+      expect(find.text('dossier surg1'), findsNothing);
+    });
+
+    testWidgets('a lab, the record page, for the laboratory', (tester) async {
+      await pumpCentre(
+        tester,
+        role: 'labTech',
+        db: _EncounterDb(orders: [lab('lab1', 'plan1', 'FBC', status: 'received')]),
+      );
+      await tester.tap(row('lab1'));
+      await tester.pumpAndSettle();
+      expect(find.text('lab record lab1'), findsOneWidget);
+    });
+
+    testWidgets('not for a clinician, whom that page would turn away', (tester) async {
+      await pumpCentre(
+        tester,
+        role: 'doctor',
+        db: _EncounterDb(orders: [lab('lab1', 'plan1', 'FBC', status: 'received')]),
+      );
+      await tester.tap(row('lab1'));
+      await tester.pumpAndSettle();
+      expect(find.text('lab record lab1'), findsNothing);
+      expect(row('lab1'), findsOneWidget);
+    });
+
+    testWidgets('a disposition order, the chart\'s Disposition tab', (tester) async {
+      await pumpCentre(
+        tester,
+        role: 'doctor',
+        db: _EncounterDb(orders: [order('disp1', 'plan1', ActionCategory.disposition)]),
+      );
+      await tester.tap(row('disp1'));
+      await tester.pumpAndSettle();
+      expect(find.text('chart disposition'), findsOneWidget);
+    });
+  });
+
+  group('it is usable on a ward tablet', () {
+    testWidgets('a step is at least a 48dp target', (tester) async {
+      await pumpCentre(
+        tester,
+        role: 'doctor',
+        db: _EncounterDb(orders: [lab('lab1', 'plan1', 'FBC')]),
+      );
+      final size = tester.getSize(find.byKey(const Key('action-step-lab1')));
+      expect(size.height, greaterThanOrEqualTo(48));
+      expect(size.width, greaterThanOrEqualTo(48));
+    });
+
+    testWidgets('nothing runs off a phone-width screen', (tester) async {
+      await pumpCentre(
+        tester,
+        role: 'doctor',
+        width: 400,
+        db: _EncounterDb(
+          plans: [plan('plan1', 'Admission plan')],
+          orders: [
+            lab('lab1', 'plan1', 'Full blood count'),
+            procedure('proc1', 'plan1', 'Wound wash'),
+          ],
+        ),
+      );
+      expect(tester.takeException(), isNull);
+      expect(find.text('Orders & Plan'), findsOneWidget);
+
+      await chooseView(tester, 'By plan');
+      expect(tester.takeException(), isNull);
     });
   });
 
@@ -194,15 +394,11 @@ void main() {
         plan('plan4', 'Observation plan'),
       ],
       orders: [
-        order('lab1', 'plan1', ActionCategory.laboratory,
-            status: 'requested', fields: {'tests': ['FBC']}),
-        order('proc1', 'plan1', ActionCategory.procedure,
-            status: 'performed', fields: {'procedureName': 'Wound wash'}),
-        order('proc2', 'plan2', ActionCategory.procedure,
-            status: 'performed', fields: {'procedureName': 'Chest drain'}),
+        lab('lab1', 'plan1', 'FBC'),
+        procedure('proc1', 'plan1', 'Wound wash', status: 'performed'),
+        procedure('proc2', 'plan2', 'Chest drain', status: 'performed'),
         surgery('surg1', planId: 'plan3', status: 'cancelled'),
-        order('mon1', 'plan4', ActionCategory.monitoring,
-            fields: {'parameter': 'Neuro obs'}),
+        order('mon1', 'plan4', ActionCategory.monitoring, fields: {'parameter': 'Neuro obs'}),
       ],
     );
 
@@ -210,7 +406,7 @@ void main() {
       tester,
     ) async {
       await pumpCentre(tester, role: 'doctor', db: encounter());
-      await chooseFilter(tester, 'Pending');
+      await chooseView(tester, 'By plan');
 
       expect(find.text('Admission plan'), findsOneWidget);
       expect(find.text('FBC'), findsOneWidget);
@@ -227,6 +423,7 @@ void main() {
       tester,
     ) async {
       await pumpCentre(tester, role: 'doctor', db: encounter());
+      await chooseView(tester, 'By plan');
       await chooseFilter(tester, 'Completed');
 
       expect(find.text('Admission plan'), findsOneWidget);
@@ -239,6 +436,7 @@ void main() {
 
     testWidgets('Ongoing shows what is under way', (tester) async {
       await pumpCentre(tester, role: 'doctor', db: encounter());
+      await chooseView(tester, 'By plan');
       await chooseFilter(tester, 'Ongoing');
 
       expect(find.text('Observation plan'), findsOneWidget);
@@ -246,12 +444,9 @@ void main() {
       expect(find.text('Admission plan'), findsNothing);
     });
 
-    testWidgets('All shows every plan, a cancelled order in grey', (
-      tester,
-    ) async {
+    testWidgets('All shows every order, a cancelled one in grey', (tester) async {
       await pumpCentre(tester, role: 'doctor', db: encounter());
-      await tester.tap(find.text('All Actions'));
-      await tester.pumpAndSettle();
+      await chooseFilter(tester, 'All');
 
       Color badgeColour(String id) => tester
           .widget<Text>(find.descendant(
@@ -278,17 +473,13 @@ void main() {
       final db = _EncounterDb(
         plans: [plan('plan1', 'Admission plan'), plan('plan2', 'Ward round')],
         orders: [
-          order('proc1', 'plan1', ActionCategory.procedure,
-              fields: {'procedureName': 'Wound wash'}),
-          order('proc2', 'plan2', ActionCategory.procedure,
-              fields: {'procedureName': 'Chest drain'}),
+          procedure('proc1', 'plan1', 'Wound wash'),
+          procedure('proc2', 'plan2', 'Chest drain'),
         ],
       );
       await pumpCentre(tester, role: 'doctor', db: db);
-      await tester.tap(find.text('All Actions'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Plan Milestones'));
-      await tester.pumpAndSettle();
+      await chooseFilter(tester, 'All');
+      await chooseView(tester, 'By plan');
 
       // It used to open the encounter's plans and orders again, and each
       // open card three queries of its own.
@@ -315,13 +506,14 @@ void main() {
     final db = _EncounterDb(
       plans: [plan('plan1', 'Admission plan')],
       orders: [
-        order('proc1', 'plan1', ActionCategory.procedure,
-            fields: {'procedureName': 'Wound wash'}),
+        procedure('proc1', 'plan1', 'Wound wash'),
         order('rad1', 'plan2', ActionCategory.radiology,
             fields: {'bodySite': 'Chest', 'modality': 'X-ray'}),
       ],
     );
     await pumpCentre(tester, role: 'doctor', db: db);
+    await chooseFilter(tester, 'All');
+    await chooseView(tester, 'By plan');
 
     // The only plan opens; the clinician closes it.
     expect(find.text('Wound wash'), findsOneWidget);

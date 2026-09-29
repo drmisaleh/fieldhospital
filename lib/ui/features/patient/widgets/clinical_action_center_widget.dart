@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import '../../../../app/routes/app_links.dart';
 import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/clinical_plan_model.dart';
 import '../../../../data/models/clinical_action_models.dart';
@@ -12,6 +10,7 @@ import '../../../../data/models/clinical_service.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../views/clinical_plan_form_view.dart';
 import 'clinical_plan_card.dart';
+import 'order_row.dart';
 import '../../common/widgets/app_tab_bar.dart';
 
 class ClinicalActionCenterWidget extends StatefulWidget {
@@ -39,9 +38,11 @@ class ClinicalActionCenterWidget extends StatefulWidget {
 }
 
 class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget> {
-  String _selectedViewMode = 'plans'; // 'plans' or 'actions'
+  // It opens on what is still to do: every order, pending ones only, the
+  // most urgent first. It used to open on every plan with everything in it.
+  String _selectedViewMode = 'actions'; // 'actions' or 'plans'
   ActionCategory? _selectedCategoryFilter;
-  ActionFilter _statusFilter = ActionFilter.all;
+  ActionFilter _statusFilter = ActionFilter.pending;
 
   /// Every create button here opens the plan form, which is gated on this
   /// permission - so the buttons are hidden without it.
@@ -59,19 +60,6 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
     );
   }
 
-  /// A surgery is scheduled and managed in its dossier, whose id is the
-  /// request's. This used to open a blank new-plan form instead.
-  void _openDossier(BuildContext context, ClinicalAction surgery) {
-    context.push(
-      AppLinks.surgicalDossier(surgery.id),
-      extra: surgery is SurgeryActionOrder ? surgery : null,
-    );
-  }
-
-  bool get _canOpenDossier =>
-      Get.isRegistered<AuthController>() &&
-      Get.find<AuthController>().can(AppPermissions.accessOtPortal);
-
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -79,7 +67,8 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Action Center Top Header & Controls
+        // Header and controls. They wrap rather than overflow on a narrow
+        // screen: a Row here ran off the edge of a portrait tablet.
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
@@ -88,11 +77,16 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
             border: Border.all(color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0)),
           ),
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              Wrap(
+                spacing: 16,
+                runSpacing: 12,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
                       Container(
                         padding: const EdgeInsets.all(10),
@@ -103,85 +97,96 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
                         child: const Icon(LucideIcons.clipboardCheck, color: Color(0xFF2563EB), size: 22),
                       ),
                       const SizedBox(width: 12),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Clinical Plan & Action Center',
-                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
-                          ),
-                          Text(
-                            'Executable management workflows & clinical decisions',
-                            style: TextStyle(fontSize: 12, color: isDark ? Colors.grey[400] : Colors.grey[600]),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      if (_canCreatePlan)
-                      ElevatedButton.icon(
-                        onPressed: () => _openCreatePlanDialog(context, initialCategory: ActionCategory.surgery),
-                        icon: const Icon(LucideIcons.scissors, size: 16),
-                        label: const Text('Schedule Surgery'),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF7C3AED),
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        ),
-                      ),
-                      if (_canCreatePlan)
-                      ElevatedButton.icon(
-                        onPressed: () => _openCreatePlanDialog(context),
-                        icon: const Icon(LucideIcons.plus, size: 18),
-                        label: const Text('Create New Plan'),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF2563EB),
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      // The tab's own name. The header said "Clinical Plan &
+                      // Action Center" under a tab called Orders & Plan.
+                      Flexible(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Orders & Plan',
+                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+                            ),
+                            Text(
+                              'What has been ordered for this encounter, and what is still to do',
+                              style: TextStyle(fontSize: 13, color: isDark ? Colors.grey[400] : Colors.grey[600]),
+                            ),
+                          ],
                         ),
                       ),
                     ],
                   ),
+                  if (_canCreatePlan)
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        ElevatedButton.icon(
+                          onPressed: () => _openCreatePlanDialog(context, initialCategory: ActionCategory.surgery),
+                          icon: const Icon(LucideIcons.scissors, size: 16),
+                          label: const Text('Schedule Surgery'),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF7C3AED),
+                            foregroundColor: Colors.white,
+                            minimumSize: const Size(0, 48),
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                        ),
+                        ElevatedButton.icon(
+                          onPressed: () => _openCreatePlanDialog(context),
+                          icon: const Icon(LucideIcons.plus, size: 18),
+                          label: const Text('Create New Plan'),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF2563EB),
+                            foregroundColor: Colors.white,
+                            minimumSize: const Size(0, 48),
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                        ),
+                      ],
+                    ),
                 ],
               ),
 
               const SizedBox(height: 16),
 
-              // View Mode Tabs & Quick Filters
-              Row(
+              // View and filters.
+              Wrap(
+                spacing: 12,
+                runSpacing: 8,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  AppTabBar<String>(
-                    selectedValue: _selectedViewMode,
-                    items: const [
-                      AppTabItem(
-                        value: 'plans',
-                        label: 'Plan Milestones',
-                        icon: LucideIcons.gitCommit,
-                      ),
-                      AppTabItem(
-                        value: 'actions',
-                        label: 'All Actions',
-                        icon: LucideIcons.listCheck,
-                      ),
-                    ],
-                    onSelected: (val) {
-                      setState(() => _selectedViewMode = val);
-                    },
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 320),
+                    child: AppTabBar<String>(
+                      selectedValue: _selectedViewMode,
+                      items: const [
+                        AppTabItem(
+                          value: 'actions',
+                          label: 'All orders',
+                          icon: LucideIcons.listCheck,
+                        ),
+                        AppTabItem(
+                          value: 'plans',
+                          label: 'By plan',
+                          icon: LucideIcons.gitCommit,
+                        ),
+                      ],
+                      onSelected: (val) {
+                        setState(() => _selectedViewMode = val);
+                      },
+                    ),
                   ),
-                  const Spacer(),
-                  // Status Filter Chips
                   Wrap(
                     spacing: 6,
+                    runSpacing: 6,
                     children: [
                       for (final f in ActionFilter.values)
                         ChoiceChip(
-                          label: Text(f.label, style: const TextStyle(fontSize: 11)),
+                          label: Text(f.label, style: const TextStyle(fontSize: 13)),
                           selected: _statusFilter == f,
                           onSelected: (_) => setState(() => _statusFilter = f),
                         ),
@@ -190,18 +195,18 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
                 ],
               ),
 
-              // Category Filter Bar (Visible in 'actions' mode)
+              // Category chips, in the list of every order.
               if (_selectedViewMode == 'actions') ...[
                 const SizedBox(height: 12),
                 SizedBox(
-                  height: 36,
+                  height: 48,
                   child: ListView(
                     scrollDirection: Axis.horizontal,
                     children: [
                       Padding(
                         padding: const EdgeInsets.only(right: 6),
                         child: ChoiceChip(
-                          label: const Text('All Categories', style: TextStyle(fontSize: 11)),
+                          label: const Text('All Categories', style: TextStyle(fontSize: 13)),
                           selected: _selectedCategoryFilter == null,
                           onSelected: (_) => setState(() => _selectedCategoryFilter = null),
                         ),
@@ -216,7 +221,7 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
                           padding: const EdgeInsets.only(right: 6),
                           child: ChoiceChip(
                             avatar: Icon(cat.icon, size: 14, color: isSelected ? Colors.white : cat.color),
-                            label: Text(cat.displayName, style: const TextStyle(fontSize: 11)),
+                            label: Text(cat.displayName, style: const TextStyle(fontSize: 13)),
                             selected: isSelected,
                             selectedColor: cat.color,
                             onSelected: (_) => setState(() => _selectedCategoryFilter = cat),
@@ -269,50 +274,54 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
         ),
       );
 
+  /// Nothing has been ordered on this encounter yet, in either view.
+  Widget _noOrdersYet(BuildContext context, bool isDark) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(40),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF1E293B) : Colors.white,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        children: [
+          Icon(LucideIcons.clipboardList, size: 48, color: isDark ? Colors.grey[600] : Colors.grey[400]),
+          const SizedBox(height: 12),
+          const Text(
+            'No Clinical Management Plans Yet',
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Create a structured Plan to group laboratory, radiology, medications, and clinical interventions.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: isDark ? Colors.grey[400] : Colors.grey[600], fontSize: 13),
+          ),
+          if (_canCreatePlan) const SizedBox(height: 16),
+          if (_canCreatePlan)
+          ElevatedButton.icon(
+            onPressed: () => _openCreatePlanDialog(context),
+            icon: const Icon(LucideIcons.plus, size: 16),
+            label: const Text('Create Initial Plan'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF2563EB),
+              foregroundColor: Colors.white,
+              minimumSize: const Size(0, 48),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildPlanList(
     BuildContext context,
     bool isDark,
     List<ClinicalPlan> allPlans,
     List<ClinicalAction> actions,
   ) {
-    if (allPlans.isEmpty) {
-      return Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(40),
-        decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF1E293B) : Colors.white,
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: Column(
-          children: [
-            Icon(LucideIcons.clipboardList, size: 48, color: isDark ? Colors.grey[600] : Colors.grey[400]),
-            const SizedBox(height: 12),
-            const Text(
-              'No Clinical Management Plans Yet',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              'Create a structured Plan to group laboratory, radiology, medications, and clinical interventions.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: isDark ? Colors.grey[400] : Colors.grey[600], fontSize: 13),
-            ),
-            if (_canCreatePlan) const SizedBox(height: 16),
-            if (_canCreatePlan)
-            ElevatedButton.icon(
-              onPressed: () => _openCreatePlanDialog(context),
-              icon: const Icon(LucideIcons.plus, size: 16),
-              label: const Text('Create Initial Plan'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF2563EB),
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
+    if (allPlans.isEmpty && actions.isEmpty) return _noOrdersYet(context, isDark);
 
     // A filter chooses orders, not plans: a plan shows when some order in it
     // matches, and its card then lists only those. Choosing plans by their
@@ -342,12 +351,16 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
             filter: _statusFilter,
             encounterActions: actions,
             plans: allPlans,
+            patient: widget.patient,
+            encounter: widget.encounter,
           ),
       ],
     );
   }
 
   Widget _buildActionList(BuildContext context, bool isDark, List<ClinicalAction> actions) {
+    if (actions.isEmpty && (widget.plans?.isEmpty ?? true)) return _noOrdersYet(context, isDark);
+
     if (_selectedCategoryFilter != null) {
       // Older referral orders keep their own category; they belong
       // under Disposition / Referral with the rest.
@@ -358,10 +371,16 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
                   a.actionCategory == ActionCategory.referral))
           .toList();
     }
-    actions = actions.where(_statusFilter.admits).toList();
+    // Most urgent first, then longest waiting: a worklist, not an archive.
+    actions = actions.where(_statusFilter.admits).toList()..sort(compareForWorklist);
 
     if (actions.isEmpty) {
-      return _nothingMatches(isDark, 'No matching clinical actions found.');
+      return _nothingMatches(
+        isDark,
+        _statusFilter == ActionFilter.pending && _selectedCategoryFilter == null
+            ? 'Nothing is waiting to be done.'
+            : 'No matching orders.',
+      );
     }
 
     return Container(
@@ -375,77 +394,11 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
         physics: const NeverScrollableScrollPhysics(),
         itemCount: actions.length,
         separatorBuilder: (_, _) => const Divider(height: 1),
-        itemBuilder: (context, idx) {
-        final act = actions[idx];
-        return Padding(
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: act.actionCategory.color.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(act.actionCategory.icon, color: act.actionCategory.color, size: 20),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Text(
-                          act.actionCategory.displayName,
-                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: act.actionCategory.color),
-                        ),
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                          decoration: BoxDecoration(
-                            color: act.priority.color.withValues(alpha: 0.15),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Text(act.priority.displayName, style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: act.priority.color)),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      act.title,
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 14,
-                        decoration: actionStanding(act).isClosed ? TextDecoration.lineThrough : null,
-                      ),
-                    ),
-                    if (act.description != null)
-                      Text(act.description!, style: TextStyle(fontSize: 11, color: isDark ? Colors.grey[400] : Colors.grey[600])),
-                  ],
-                ),
-              ),
-              ActionStatusBadge(action: act),
-              if (act.actionCategory == ActionCategory.surgery && _canOpenDossier) ...[
-                const SizedBox(width: 8),
-                OutlinedButton.icon(
-                  key: Key('open-dossier-${act.id}'),
-                  onPressed: () => _openDossier(context, act),
-                  icon: const Icon(LucideIcons.pencil, size: 12),
-                  label: const Text('Open dossier', style: TextStyle(fontSize: 11)),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: const Color(0xFF7C3AED),
-                    side: const BorderSide(color: Color(0xFF7C3AED)),
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    minimumSize: Size.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                ),
-              ],
-            ],
-          ),
-        );
-        },
+        itemBuilder: (context, idx) => OrderRow(
+          action: actions[idx],
+          patient: widget.patient,
+          encounter: widget.encounter,
+        ),
       ),
     );
   }

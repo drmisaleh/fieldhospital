@@ -1,0 +1,364 @@
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+import 'package:go_router/go_router.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+
+import '../../../../app/routes/app_links.dart';
+import '../../../../app/routes/app_routes.dart';
+import '../../../../data/models/app_permissions.dart';
+import '../../../../data/models/clinical_action_models.dart';
+import '../../../../data/models/clinical_action_step.dart';
+import '../../../../data/models/clinical_service.dart';
+import '../../../../data/models/patient.dart';
+import '../../../../data/services/database_service.dart';
+import '../../auth/controllers/auth_controller.dart';
+import '../../common/widgets/app_toast.dart';
+import '../../dashboard/controllers/dashboard_controller.dart';
+import 'discharge_encounter_dialog.dart';
+import 'medication_action_trail_widget.dart';
+
+/// One order in the Orders & Plan tab, the same in the list of every order
+/// and inside a plan: what it is and how urgent, where it stands, who ordered
+/// it and how long ago, its result once there is one, and the next step on it
+/// when the viewer may take that step. Tapping it opens the order where it is
+/// worked on, when there is such a place the viewer may open.
+class OrderRow extends StatelessWidget {
+  final ClinicalAction action;
+
+  /// The chart's patient and encounter, which the lab and imaging record
+  /// pages open with.
+  final Patient? patient;
+  final ClinicalService? encounter;
+
+  /// Lists a medication's changes under it, as the plan view does.
+  final bool showMedicationTrail;
+
+  /// When "ago" is measured from. The clock, unless a test fixes it.
+  final DateTime? now;
+
+  const OrderRow({
+    super.key,
+    required this.action,
+    this.patient,
+    this.encounter,
+    this.showMedicationTrail = false,
+    this.now,
+  });
+
+  static AuthController? get _auth =>
+      Get.isRegistered<AuthController>() ? Get.find<AuthController>() : null;
+
+  static bool _can(String permission) => _auth?.can(permission) ?? false;
+
+  /// The step this viewer is offered: none when there is nothing left to do
+  /// from here, or when the server would refuse them.
+  static ActionStep? stepFor(ClinicalAction action) {
+    final step = nextActionStep(action);
+    if (step == null) return null;
+    return mayTakeActionStep(step, action.actionCategory, _can) ? step : null;
+  }
+
+  /// Where tapping opens the order, or null when there is nowhere this viewer
+  /// may go. The lab and imaging record pages are where technicians enter
+  /// results, so a clinician reads a result on the row itself.
+  VoidCallback? _opener(BuildContext context) {
+    final encounterId = encounter?.id ?? action.encounterId;
+    void toChartTab(EncounterTab tab) =>
+        context.go(AppLinks.encounter(encounterId, tab: tab));
+    Map<String, dynamic> recordExtra() => {
+          'patient': patient,
+          'encounter': encounter,
+          'existingRequest': action,
+          'isRequestingMode': false,
+        };
+
+    switch (action.actionCategory) {
+      case ActionCategory.surgery:
+        if (!_can(AppPermissions.accessOtPortal)) return null;
+        return () => context.push(
+              AppLinks.surgicalDossier(action.id),
+              extra: action is SurgeryActionOrder ? action : null,
+            );
+      case ActionCategory.laboratory:
+        if (!_can(AppPermissions.enterLabResults) || patient == null || encounter == null) {
+          return null;
+        }
+        return () => context.push('${Routes.LAB_PORTAL}/${action.id}', extra: recordExtra());
+      case ActionCategory.radiology:
+        if (!_can(AppPermissions.uploadImaging) || patient == null || encounter == null) {
+          return null;
+        }
+        return () =>
+            context.push('${Routes.RADIOLOGY_PORTAL}/${action.id}', extra: recordExtra());
+      case ActionCategory.medication:
+        if (encounterId.isEmpty) return null;
+        return () => toChartTab(EncounterTab.medications);
+      case ActionCategory.disposition:
+      case ActionCategory.referral:
+        if (encounterId.isEmpty) return null;
+        return () => toChartTab(EncounterTab.disposition);
+      default:
+        return null;
+    }
+  }
+
+  Future<void> _takeStep(BuildContext context, ActionStep step) async {
+    switch (step.kind) {
+      case ActionStepKind.dossier:
+        context.push(
+          AppLinks.surgicalDossier(action.id),
+          extra: action is SurgeryActionOrder ? action : null,
+        );
+        return;
+      case ActionStepKind.discharge:
+        if (action case final DispositionActionOrder order) {
+          await _executeDisposition(context, order);
+        }
+        return;
+      case ActionStepKind.specimen:
+      case ActionStepKind.status:
+        break;
+    }
+    final db = Get.find<DatabaseService>();
+    try {
+      if (step.kind == ActionStepKind.specimen) {
+        await db.advanceLabSpecimen(labRequestId: action.id, to: step.toStage!);
+      } else {
+        await db.updateActionStatus(
+          collectionName: action.actionCategory.collectionName,
+          actionId: action.id,
+          newStatus: step.toStatus!,
+        );
+      }
+      AppToast.success(
+        'Order updated',
+        step.kind == ActionStepKind.specimen
+            ? '${action.title}: specimen ${step.toStage!.label.toLowerCase()}.'
+            : '${action.title} marked ${step.toStatus!.replaceAll('_', ' ')}.',
+        duration: const Duration(seconds: 2),
+      );
+    } catch (e) {
+      // The server's words: it knows whose step this was.
+      AppToast.error('Order not updated', '$e'.replaceFirst('Bad state: ', ''));
+    }
+  }
+
+  /// A disposition order is carried out through the discharge dialog - the
+  /// one path that runs the bedside checklist, creates the follow-up and
+  /// records the discharge with it.
+  Future<void> _executeDisposition(
+    BuildContext context,
+    DispositionActionOrder order,
+  ) async {
+    final chartEncounter = encounter ??
+        (Get.isRegistered<DashboardController>()
+            ? Get.find<DashboardController>()
+                .allEncounters
+                .firstWhereOrNull((e) => e.id == order.encounterId)
+            : null);
+    if (chartEncounter == null) {
+      AppToast.snackbar(
+        'Disposition order',
+        "Open the patient's chart to carry this order out.",
+      );
+      return;
+    }
+    await DischargeEncounterDialog.show(
+      context,
+      encounter: chartEncounter,
+      patientId: order.patientId,
+      pendingDispositionOrder: order,
+    );
+  }
+
+  /// "Ordered 3h ago by Dr Haddad".
+  String _orderedLine() {
+    final waited = (now ?? DateTime.now()).difference(action.createdAt);
+    final ago = waited.inMinutes < 1
+        ? 'just now'
+        : waited.inHours < 1
+            ? '${waited.inMinutes}m ago'
+            : waited.inDays < 1
+                ? '${waited.inHours}h ago'
+                : '${waited.inDays}d ago';
+    final by = _auth?.getUserName(action.requestedById, fallback: action.requestedBy) ??
+        action.requestedBy;
+    return 'Ordered $ago by $by';
+  }
+
+  /// The result, once the laboratory or radiology has entered one.
+  String? _result() {
+    final order = action;
+    if (order is LabActionOrder) {
+      if (order.testResults.isNotEmpty) {
+        return order.testResults.entries
+            .where((e) => e.value.trim().isNotEmpty)
+            .map((e) => '${e.key} ${e.value.trim()}')
+            .join(' · ');
+      }
+      final text = order.result?.trim();
+      return text == null || text.isEmpty ? null : text;
+    }
+    if (order is RadiologyActionOrder) {
+      final text = order.reportSummary?.trim();
+      return text == null || text.isEmpty ? null : text;
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final muted = isDark ? Colors.grey[400] : Colors.grey[700];
+    final category = action.actionCategory;
+    final step = stepFor(action);
+    final onOpen = _opener(context);
+    final result = _result();
+    final description = action.description?.trim();
+
+    final details = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(
+              category.displayName,
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: category.color),
+            ),
+            _Pill(label: action.priority.displayName, color: action.priority.color),
+            ActionStatusBadge(action: action),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Text(
+          action.title,
+          style: TextStyle(
+            fontWeight: FontWeight.bold,
+            fontSize: 15,
+            decoration: actionStanding(action).isClosed ? TextDecoration.lineThrough : null,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(_orderedLine(), style: TextStyle(fontSize: 12, color: muted)),
+        if (description != null && description.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(description, style: TextStyle(fontSize: 13, color: muted)),
+          ),
+        if (result != null)
+          Container(
+            key: Key('order-result-${action.id}'),
+            margin: const EdgeInsets.only(top: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: ActionStanding.done.color.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(LucideIcons.fileCheck, size: 15, color: ActionStanding.done.color),
+                const SizedBox(width: 6),
+                Expanded(child: Text(result, style: const TextStyle(fontSize: 13))),
+              ],
+            ),
+          ),
+        if (showMedicationTrail && action is MedicationActionOrder)
+          MedicationActionTrailWidget(action: action as MedicationActionOrder),
+      ],
+    );
+
+    return InkWell(
+      key: Key('order-row-${action.id}'),
+      onTap: onOpen,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: category.color.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(category.icon, color: category.color, size: 20),
+            ),
+            const SizedBox(width: 12),
+            Expanded(child: details),
+            if (step != null) ...[
+              const SizedBox(width: 8),
+              OutlinedButton(
+                key: Key('action-step-${action.id}'),
+                onPressed: () => _takeStep(context, step),
+                style: OutlinedButton.styleFrom(
+                  // A 48dp target: pressed on a ward, often gloved.
+                  minimumSize: const Size(64, 40),
+                  tapTargetSize: MaterialTapTargetSize.padded,
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                ),
+                child: Text(step.label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+              ),
+            ],
+            if (onOpen != null)
+              Padding(
+                padding: const EdgeInsets.only(left: 4, top: 12),
+                child: Icon(LucideIcons.chevronRight, size: 18, color: muted),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Pill extends StatelessWidget {
+  final String label;
+  final Color color;
+
+  const _Pill({required this.label, required this.color});
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.15),
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: color),
+        ),
+      );
+}
+
+/// An order's status in words, coloured by where it stands: amber waiting,
+/// blue under way, green done, grey cancelled. It used to be green for
+/// completed and amber for everything else, so a cancelled surgery looked
+/// outstanding.
+class ActionStatusBadge extends StatelessWidget {
+  final ClinicalAction action;
+
+  const ActionStatusBadge({super.key, required this.action});
+
+  @override
+  Widget build(BuildContext context) {
+    final color = actionStanding(action).color;
+    return Container(
+      key: Key('status-badge-${action.id}'),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.15),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(
+        statusLabel(action),
+        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: color),
+      ),
+    );
+  }
+}

@@ -1,22 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:get/get.dart';
-import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import '../../../../app/routes/app_links.dart';
 import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/clinical_plan_model.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/clinical_action_step.dart';
+import '../../../../data/models/clinical_service.dart';
+import '../../../../data/models/patient.dart';
 import '../../../../data/models/plan_orders.dart';
 import '../../../../data/models/user_profile.dart';
 import '../../../../data/services/database_service.dart';
 import '../../auth/controllers/auth_controller.dart';
-import '../../dashboard/controllers/dashboard_controller.dart';
 
-import 'discharge_encounter_dialog.dart';
-import 'medication_action_trail_widget.dart';
+import 'order_row.dart';
 
 class ClinicalPlanCard extends StatefulWidget {
   final ClinicalPlan plan;
@@ -33,11 +31,17 @@ class ClinicalPlanCard extends StatefulWidget {
   /// inside a plan as well as to which plans are shown.
   final ActionFilter filter;
 
+  /// The chart's patient and encounter, which an order opens with.
+  final Patient? patient;
+  final ClinicalService? encounter;
+
   const ClinicalPlanCard({
     super.key,
     required this.plan,
     required this.encounterActions,
     this.plans = const [],
+    this.patient,
+    this.encounter,
     this.initiallyExpanded = true,
     this.filter = ActionFilter.all,
   });
@@ -72,76 +76,6 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
   bool _can(String permission) =>
       Get.isRegistered<AuthController>() &&
       Get.find<AuthController>().can(permission);
-
-  /// The step [action] offers this user: none when there is nothing left to
-  /// do from here, or when the server would refuse them.
-  ActionStep? _stepFor(ClinicalAction action) {
-    final step = nextActionStep(action);
-    if (step == null) return null;
-    return mayTakeActionStep(step, action.actionCategory, _can) ? step : null;
-  }
-
-  Future<void> _takeStep(ClinicalAction action, ActionStep step) async {
-    switch (step.kind) {
-      case ActionStepKind.dossier:
-        context.push(
-          AppLinks.surgicalDossier(action.id),
-          extra: action is SurgeryActionOrder ? action : null,
-        );
-        return;
-      case ActionStepKind.discharge:
-        if (action is DispositionActionOrder) await _executeDisposition(action);
-        return;
-      case ActionStepKind.specimen:
-      case ActionStepKind.status:
-        break;
-    }
-    final db = Get.find<DatabaseService>();
-    try {
-      if (step.kind == ActionStepKind.specimen) {
-        await db.advanceLabSpecimen(labRequestId: action.id, to: step.toStage!);
-      } else {
-        await db.updateActionStatus(
-          collectionName: action.actionCategory.collectionName,
-          actionId: action.id,
-          newStatus: step.toStatus!,
-        );
-      }
-      AppToast.success(
-        'Order updated',
-        step.kind == ActionStepKind.specimen
-            ? '${action.title}: specimen ${step.toStage!.label.toLowerCase()}.'
-            : '${action.title} marked ${step.toStatus!.replaceAll('_', ' ')}.',
-        duration: const Duration(seconds: 2),
-      );
-    } catch (e) {
-      // The server's words: it knows whose step this was.
-      AppToast.error('Order not updated', '$e'.replaceFirst('Bad state: ', ''));
-    }
-  }
-
-  /// A disposition order is carried out through the discharge dialog - the
-  /// one path that runs the bedside checklist, creates the follow-up and
-  /// records the discharge with it.
-  Future<void> _executeDisposition(DispositionActionOrder action) async {
-    final encounter = Get.isRegistered<DashboardController>()
-        ? Get.find<DashboardController>().allEncounters
-            .firstWhereOrNull((e) => e.id == action.encounterId)
-        : null;
-    if (encounter == null) {
-      AppToast.snackbar(
-        'Disposition order',
-        "Open the patient's chart to carry this order out.",
-      );
-      return;
-    }
-    await DischargeEncounterDialog.show(
-      context,
-      encounter: encounter,
-      patientId: action.patientId,
-      pendingDispositionOrder: action,
-    );
-  }
 
   /// Where this plan may go from its current status. Plans are written by
   /// whoever may create them (plans_update), so that is who may move them.
@@ -281,7 +215,10 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
+                        // Wraps: in a Row these ran off a phone-width screen.
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
                           children: [
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
@@ -293,12 +230,11 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
                                 plan.planType.displayName,
                                 style: TextStyle(
                                   color: plan.planType.color,
-                                  fontSize: 11,
+                                  fontSize: 12,
                                   fontWeight: FontWeight.bold,
                                 ),
                               ),
                             ),
-                            const SizedBox(width: 8),
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                               decoration: BoxDecoration(
@@ -309,7 +245,7 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
                                 plan.status.displayName,
                                 style: TextStyle(
                                   color: plan.status.color,
-                                  fontSize: 11,
+                                  fontSize: 12,
                                   fontWeight: FontWeight.bold,
                                 ),
                               ),
@@ -322,20 +258,35 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
                           style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
                         ),
                         const SizedBox(height: 4),
-                        Row(
+                        Wrap(
+                          spacing: 12,
+                          runSpacing: 2,
                           children: [
-                            Icon(LucideIcons.user, size: 12, color: isDark ? Colors.grey[400] : Colors.grey[600]),
-                            const SizedBox(width: 4),
-                            Text(
-                              '${Get.find<AuthController>().getUserName(plan.createdById)}${Get.find<AuthController>().userById(plan.createdById)?.role.displayName != null ? " (${Get.find<AuthController>().userById(plan.createdById)?.role.displayName})" : ""}',
-                              style: TextStyle(fontSize: 12, color: isDark ? Colors.grey[400] : Colors.grey[600]),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(LucideIcons.user, size: 13, color: isDark ? Colors.grey[400] : Colors.grey[600]),
+                                const SizedBox(width: 4),
+                                Flexible(
+                                  child: Text(
+                                    '${Get.find<AuthController>().getUserName(plan.createdById)}${Get.find<AuthController>().userById(plan.createdById)?.role.displayName != null ? " (${Get.find<AuthController>().userById(plan.createdById)?.role.displayName})" : ""}',
+                                    style: TextStyle(fontSize: 12, color: isDark ? Colors.grey[400] : Colors.grey[600]),
+                                  ),
+                                ),
+                              ],
                             ),
-                            const SizedBox(width: 12),
-                            Icon(LucideIcons.clock, size: 12, color: isDark ? Colors.grey[400] : Colors.grey[600]),
-                            const SizedBox(width: 4),
-                            Text(
-                              DateFormat('MMM d, yyyy • HH:mm').format(plan.createdAt),
-                              style: TextStyle(fontSize: 12, color: isDark ? Colors.grey[400] : Colors.grey[600]),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(LucideIcons.clock, size: 13, color: isDark ? Colors.grey[400] : Colors.grey[600]),
+                                const SizedBox(width: 4),
+                                Flexible(
+                                  child: Text(
+                                    DateFormat('MMM d, yyyy • HH:mm').format(plan.createdAt),
+                                    style: TextStyle(fontSize: 12, color: isDark ? Colors.grey[400] : Colors.grey[600]),
+                                  ),
+                                ),
+                              ],
                             ),
                           ],
                         ),
@@ -416,7 +367,8 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
                   encounterActions: widget.encounterActions,
                   logs: snapshot.data ?? const [],
                   plans: widget.plans,
-                ).where(widget.filter.admits).toList();
+                ).where(widget.filter.admits).toList()
+                  ..sort(compareForWorklist);
                 if (actions.isEmpty) {
                   return Padding(
                     padding: const EdgeInsets.all(16),
@@ -442,8 +394,12 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
                         color: isDark ? const Color(0xFF334155) : const Color(0xFFF1F5F9),
                       ),
                       itemBuilder: (context, idx) {
-                        final act = actions[idx];
-                        return _buildActionRow(act, isDark);
+                        return OrderRow(
+                          action: actions[idx],
+                          patient: widget.patient,
+                          encounter: widget.encounter,
+                          showMedicationTrail: true,
+                        );
                       },
                     ),
                   ],
@@ -451,142 +407,6 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
               },
             ),
         ],
-      ),
-    );
-  }
-
-  Widget _buildActionRow(ClinicalAction action, bool isDark) {
-    final isMedAction = action is MedicationActionOrder;
-    final step = _stepFor(action);
-
-    return Padding(
-      padding: const EdgeInsets.all(12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: action.actionCategory.color.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Icon(action.actionCategory.icon, color: action.actionCategory.color, size: 18),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Text(
-                          action.actionCategory.displayName.toUpperCase(),
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
-                            color: action.actionCategory.color,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                          decoration: BoxDecoration(
-                            color: action.priority.color.withValues(alpha: 0.15),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Text(
-                            action.priority.displayName,
-                            style: TextStyle(
-                              fontSize: 9,
-                              fontWeight: FontWeight.bold,
-                              color: action.priority.color,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      action.title,
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 13,
-                        decoration: actionStanding(action).isClosed ? TextDecoration.lineThrough : null,
-                      ),
-                    ),
-                    if (action.description != null && action.description!.isNotEmpty)
-                      Text(
-                        action.description!,
-                        style: TextStyle(fontSize: 11, color: isDark ? Colors.grey[400] : Colors.grey[600]),
-                      ),
-                  ],
-                ),
-              ),
-
-              // Status Badge and Lifecycle Quick Actions
-              Row(
-                children: [
-                  ActionStatusBadge(action: action, fontSize: 10),
-                  if (action.isCompleted && !isMedAction) ...[
-                    const SizedBox(width: 6),
-                    const Icon(LucideIcons.circleCheck, color: Color(0xFF10B981), size: 18),
-                  ] else if (step != null) ...[
-                    const SizedBox(width: 6),
-                    _buildStepButton(action, step),
-                  ],
-                ],
-              ),
-            ],
-          ),
-          if (isMedAction)
-            Padding(
-              padding: const EdgeInsets.only(left: 44),
-              child: MedicationActionTrailWidget(action: action),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildStepButton(ClinicalAction action, ActionStep step) {
-    return OutlinedButton(
-      key: Key('action-step-${action.id}'),
-      onPressed: () => _takeStep(action, step),
-      style: OutlinedButton.styleFrom(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        minimumSize: Size.zero,
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-      ),
-      child: Text(step.label, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold)),
-    );
-  }
-}
-
-/// An order's status, coloured by where it stands: amber waiting, blue under
-/// way, green done, grey cancelled. It used to be green for completed and
-/// amber for everything else, so a cancelled surgery looked outstanding.
-class ActionStatusBadge extends StatelessWidget {
-  final ClinicalAction action;
-  final double fontSize;
-
-  const ActionStatusBadge({super.key, required this.action, this.fontSize = 11});
-
-  @override
-  Widget build(BuildContext context) {
-    final color = actionStanding(action).color;
-    return Container(
-      key: Key('status-badge-${action.id}'),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.15),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Text(
-        action.status.toUpperCase(),
-        style: TextStyle(fontSize: fontSize, fontWeight: FontWeight.bold, color: color),
       ),
     );
   }

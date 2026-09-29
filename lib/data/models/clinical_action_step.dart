@@ -230,6 +230,38 @@ ActionStanding actionStanding(ClinicalAction action) {
 /// medication is open - it is still being given.
 bool isActionOpen(ClinicalAction action) => !actionStanding(action).isClosed;
 
+/// An order's status in words, for its badge. Badges used to show the raw
+/// code in capitals: ON_HOLD, PREOPCHECKEDIN.
+String statusLabel(ClinicalAction action) {
+  if (action is LabActionOrder) {
+    // The lab portal's words for where the specimen is.
+    return LabSpecimenStage.of(action).label;
+  }
+  if (action is SurgeryActionOrder) {
+    return SurgeryStatus.fromString(action.status).displayName;
+  }
+  // "on_hold", "onHold", "in_transit" -> "On hold", "In transit".
+  final words = action.status
+      .replaceAllMapped(RegExp(r'(?<=[a-z])(?=[A-Z])'), (_) => ' ')
+      .replaceAll('_', ' ')
+      .trim()
+      .toLowerCase();
+  return words.isEmpty ? '' : words[0].toUpperCase() + words.substring(1);
+}
+
+/// The order a worklist reads in: what is still to do before what is under
+/// way, then what is finished. Open orders run most urgent first, and within
+/// the same urgency the one waiting longest first. Finished ones run most
+/// recent first.
+int compareForWorklist(ClinicalAction a, ClinicalAction b) {
+  final sa = actionStanding(a), sb = actionStanding(b);
+  if (sa != sb) return sa.index.compareTo(sb.index);
+  if (sa.isClosed) return b.updatedAt.compareTo(a.updatedAt);
+  final byPriority = b.priority.level.compareTo(a.priority.level);
+  if (byPriority != 0) return byPriority;
+  return a.createdAt.compareTo(b.createdAt);
+}
+
 /// The action centre's filter chips. Each chooses orders by where they stand,
 /// in the list of every order and inside each plan alike.
 enum ActionFilter {

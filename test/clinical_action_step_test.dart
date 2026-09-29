@@ -28,6 +28,18 @@ ClinicalAction order(
   });
 }
 
+/// A medication's entry in a plan's log of changes, as a card lists it.
+ClinicalAction heldLogEntry() => MedicationActionOrder.fromOrderActionLog(
+      MedicationOrderActionLog(
+        id: 'log1',
+        medicationOrderId: 'med1',
+        medicationName: 'Ceftriaxone',
+        actionType: MedicationOrderActionType.hold,
+        performedAt: DateTime(2026, 9, 29, 8),
+        planId: 'plan1',
+      ),
+    );
+
 /// What a role from the offline matrix - the one widget tests sign in with,
 /// kept in step with the seeded roles - may do.
 bool Function(String) roleCan(String roleId) {
@@ -315,8 +327,9 @@ void main() {
     test('a medication being given, or held, is under way, not pending', () {
       expect(medication('active'), ActionStanding.ongoing);
       expect(medication('onHold'), ActionStanding.ongoing);
-      expect(of(ActionCategory.medication, 'on_hold'), ActionStanding.ongoing,
-          reason: 'the spelling an order-action log row carries');
+      expect(heldLogEntry().status, 'on_hold');
+      expect(actionStanding(heldLogEntry()), ActionStanding.ongoing,
+          reason: 'the spelling a log entry carries');
       expect(medication('draft'), ActionStanding.pending);
     });
 
@@ -367,6 +380,66 @@ void main() {
         expect(ActionFilter.done.admits(sample), standing == ActionStanding.done);
       }
     });
+  });
+
+  group('a status in words', () {
+    test('a lab says where its specimen is, as the lab portal does', () {
+      expect(statusLabel(order(ActionCategory.laboratory, status: 'requested')), 'Not drawn');
+      expect(statusLabel(order(ActionCategory.laboratory, status: 'collected')), 'Drawn');
+      expect(statusLabel(order(ActionCategory.laboratory, status: 'received')), 'On the bench');
+      expect(statusLabel(order(ActionCategory.laboratory, status: 'completed')), 'Resulted');
+    });
+
+    test('a surgery uses the theatre\'s own names', () {
+      expect(statusLabel(order(ActionCategory.surgery, status: 'preOpCheckedIn')), 'Pre-Op Holding');
+    });
+
+    test('anything else is its code, spelled out', () {
+      expect(statusLabel(heldLogEntry()), 'On hold');
+      expect(statusLabel(order(ActionCategory.medication, status: 'onHold',
+          extra: {'medicationName': 'Ceftriaxone'})), 'On hold');
+      expect(statusLabel(order(ActionCategory.disposition, status: 'in_transit')), 'In transit');
+      expect(statusLabel(order(ActionCategory.procedure, status: 'performed')), 'Performed');
+    });
+  });
+
+  test('a worklist runs pending, then under way, then finished', () {
+    ClinicalAction at(
+      String id, {
+      String? status,
+      ActionPriority priority = ActionPriority.routine,
+      required String created,
+      String? updated,
+    }) =>
+        parseClinicalActionFromMap({
+          'id': id,
+          'patientId': 'p1',
+          'encounterId': 'e1',
+          'planId': 'plan1',
+          'actionCategory': ActionCategory.procedure.name,
+          'procedureName': id,
+          'priority': priority.name,
+          'createdAt': created,
+          'updatedAt': updated ?? created,
+          'status': ?status,
+        });
+
+    final orders = [
+      at('doneEarlier', status: 'performed', created: '2026-09-29T06:00:00Z', updated: '2026-09-29T07:00:00Z'),
+      at('routineNew', created: '2026-09-29T09:00:00Z'),
+      at('cancelled', status: 'cancelled', created: '2026-09-29T05:00:00Z'),
+      at('urgentNew', priority: ActionPriority.urgent, created: '2026-09-29T09:30:00Z'),
+      at('doneLater', status: 'performed', created: '2026-09-29T06:00:00Z', updated: '2026-09-29T08:00:00Z'),
+      at('routineOld', created: '2026-09-29T04:00:00Z'),
+      at('statOld', priority: ActionPriority.stat, created: '2026-09-29T03:00:00Z'),
+    ]..sort(compareForWorklist);
+
+    expect(orders.map((o) => o.id), [
+      // Waiting: most urgent first, then longest waiting.
+      'statOld', 'urgentNew', 'routineOld', 'routineNew',
+      // Finished: most recent first; cancelled last.
+      'doneLater', 'doneEarlier', 'cancelled',
+    ]);
   });
 
   test('done and withdrawn orders are closed; the rest are open', () {
