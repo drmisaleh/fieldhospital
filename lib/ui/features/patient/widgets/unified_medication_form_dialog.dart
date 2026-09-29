@@ -68,6 +68,10 @@ class UnifiedMedicationFormDialog extends StatefulWidget {
   /// Given here or a prescription, for a new order; an order being changed
   /// keeps its own. Defaults by the visit: a prescription on an OPD visit.
   final MedicationOrderKind? initialOrderKind;
+
+  /// A fluid or blood order to start a new one from: the ER and MCI
+  /// shortcuts open the form on one, so it is checked like any other.
+  final FluidOrderDraft? initialFluidDraft;
   final Function(
     MedicationOrder order, {
     Map<String, Map<String, String>>? changes,
@@ -87,6 +91,7 @@ class UnifiedMedicationFormDialog extends StatefulWidget {
     this.originalOrder,
     this.drugProducts,
     this.initialOrderKind,
+    this.initialFluidDraft,
     required this.onSubmit,
   });
 
@@ -356,6 +361,14 @@ class _UnifiedMedicationFormDialogState
     _fluidDraft = orig != null && _prescribingMode != PrescribingMode.medication
         ? FluidOrderDraft.fromOrder(orig, products: _offeredFluidProducts())
         : null;
+    final startFrom = orig == null ? widget.initialFluidDraft : null;
+    if (startFrom != null) {
+      _prescribingMode = PrescribingMode.values.firstWhere(
+        (m) => m.purposes.contains(startFrom.purpose),
+        orElse: () => PrescribingMode.ivFluid,
+      );
+      _fluidDraft = startFrom;
+    }
 
     _customIntervalController = TextEditingController(text: '36');
     _dosingUnitController = TextEditingController(text: 'mL/hr');

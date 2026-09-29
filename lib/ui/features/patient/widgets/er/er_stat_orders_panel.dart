@@ -11,7 +11,11 @@ import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/views/clinical_plan_form_view.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import '../../../../../data/models/fluid_calculators.dart';
+import '../../../../../data/models/stat_fluid_orders.dart';
+import '../../controllers/patient_controller.dart';
 import '../allergy_plan_gate.dart';
+import '../stat_fluid_order.dart';
 
 /// ER STAT Orders Panel: provides one-tap bedside emergency order presets
 /// (Fluids, Analgesia, Antibiotics, STAT Labs, Urgent Imaging) and displays
@@ -49,6 +53,7 @@ class _ErStatOrdersPanelState extends State<ErStatOrdersPanel> {
       instruction: '1000 mL Ringer\'s Lactate IV rapid bolus',
       icon: LucideIcons.droplets,
       color: Color(0xFF2563EB),
+      fluid: StatFluid.ringersBolus,
     ),
     _StatPresetItem(
       title: 'NS 0.9% 1000mL IV STAT',
@@ -57,6 +62,7 @@ class _ErStatOrdersPanelState extends State<ErStatOrdersPanel> {
       instruction: '1000 mL Normal Saline 0.9% IV rapid infusion',
       icon: LucideIcons.droplets,
       color: Color(0xFF2563EB),
+      fluid: StatFluid.salineBolus,
     ),
     _StatPresetItem(
       title: 'Emergency Uncrossed Blood (2U O-neg)',
@@ -65,6 +71,7 @@ class _ErStatOrdersPanelState extends State<ErStatOrdersPanel> {
       instruction: 'Transfuse 2 units uncrossed O-Negative packed RBCs STAT',
       icon: LucideIcons.heartHandshake,
       color: Color(0xFFDC2626),
+      fluid: StatFluid.emergencyONeg,
     ),
 
     // Analgesia & Sedation
@@ -174,6 +181,8 @@ class _ErStatOrdersPanelState extends State<ErStatOrdersPanel> {
 
   Future<void> _orderPreset(_StatPresetItem preset) async {
     if (_isOrdering) return;
+    final fluid = preset.fluid;
+    if (fluid != null) return _orderFluid(preset, fluid);
 
     final confirm = await showDialog<bool>(
       context: context,
@@ -289,6 +298,44 @@ class _ErStatOrdersPanelState extends State<ErStatOrdersPanel> {
       if (saved == null) return;
 
       if (mounted) {
+        AppToast.snackbar(
+          'Order Placed',
+          'STAT order "${preset.title}" placed successfully',
+          backgroundColor: const Color(0xFF10B981),
+          colorText: Colors.white,
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        AppToast.snackbar(
+          'Order Error',
+          'Failed to place STAT order: $e',
+          backgroundColor: Colors.red,
+          colorText: Colors.white,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isOrdering = false);
+    }
+  }
+
+  /// The formulary's active fluids, or the built-in list until it loads.
+  List<FluidProduct> _offeredFluidProducts() => Get.isRegistered<PatientController>()
+      ? Get.find<PatientController>().offeredFluidProducts
+      : FluidFormulary.builtIn;
+
+  /// A fluid or blood shortcut: the fluid form, opened on it.
+  Future<void> _orderFluid(_StatPresetItem preset, StatFluid fluid) async {
+    setState(() => _isOrdering = true);
+    try {
+      final placed = await placeStatFluidOrder(
+        context,
+        patient: widget.patient,
+        encounter: widget.encounter,
+        draft: fluid.draft(_offeredFluidProducts()),
+        planTitle: 'ER STAT: ${preset.title}',
+      );
+      if (placed && mounted) {
         AppToast.snackbar(
           'Order Placed',
           'STAT order "${preset.title}" placed successfully',
@@ -681,6 +728,10 @@ class _StatPresetItem {
   final IconData icon;
   final Color color;
 
+  /// A fluid or blood shortcut, which opens the fluid form rather than
+  /// writing an order of its own.
+  final StatFluid? fluid;
+
   const _StatPresetItem({
     required this.title,
     required this.category,
@@ -688,5 +739,6 @@ class _StatPresetItem {
     required this.instruction,
     required this.icon,
     required this.color,
+    this.fluid,
   });
 }

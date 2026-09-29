@@ -170,6 +170,11 @@ class _FluidOrderPanelState extends State<FluidOrderPanel> {
     _repeats.text = d.maxRepeats?.toString() ?? '';
     _reassess.text = d.reassessCriteria ?? '';
     _justification.text = d.justification ?? '';
+    // A burn order's extent and time. Without them a reopened Parkland
+    // order came back blank and refused to save until they were retyped.
+    _tbsa.text = _text(d.tbsaPercent ?? widget.initialTbsaPercent);
+    _burnTime = d.burnTime;
+    _burnGiven.text = _text(d.burnFluidGivenMl);
     final b = d.blood;
     if (b != null) {
       _product = FluidFormulary.forComponent(b.component, widget.products);
@@ -183,7 +188,13 @@ class _FluidOrderPanelState extends State<FluidOrderPanel> {
       _indication.text = b.indication ?? '';
       _consent = b.consentRecorded;
       _emergencyReason.text = b.emergencyReason ?? '';
-      _mtpPack = b.mtpPack;
+      // A new order drafted as a pack opens with the pack switched on; an
+      // existing order just says which pack it belongs to.
+      if (b.mtpPack != null && widget.allowMassiveTransfusion) {
+        _mtp = true;
+      } else {
+        _mtpPack = b.mtpPack;
+      }
     }
   }
 

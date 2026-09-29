@@ -5,6 +5,8 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/clinical_plan_model.dart';
 import '../../../../data/models/clinical_service.dart';
+import '../../../../data/models/fluid_calculators.dart';
+import '../../../../data/models/stat_fluid_orders.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/services/auth_service.dart';
 import '../../../../data/services/database_service.dart';
@@ -13,6 +15,7 @@ import '../../patient/controllers/patient_controller.dart';
 import '../../patient/views/clinical_plan_form_view.dart';
 import '../../patient/widgets/discharge_encounter_dialog.dart';
 import '../../patient/widgets/allergy_plan_gate.dart';
+import '../../patient/widgets/stat_fluid_order.dart';
 import '../../../../app/theme/app_theme.dart';
 
 class MciEncounterOrdersDispositionTab extends StatefulWidget {
@@ -40,6 +43,44 @@ class _MciEncounterOrdersDispositionTabState
     extends State<MciEncounterOrdersDispositionTab> {
   bool _isOrderingPreset = false;
   bool _isUpdatingDisposition = false;
+
+  /// A transfusion or fluid shortcut: the fluid form, opened on it, so the
+  /// blood bank sees a blood order and the fluid balance counts the bolus.
+  Future<void> _orderFluid(String title, StatFluid fluid) async {
+    if (_isOrderingPreset) return;
+    setState(() => _isOrderingPreset = true);
+    try {
+      final products = Get.isRegistered<PatientController>()
+          ? Get.find<PatientController>().offeredFluidProducts
+          : FluidFormulary.builtIn;
+      final placed = await placeStatFluidOrder(
+        context,
+        patient: widget.patient,
+        encounter: widget.encounter,
+        draft: fluid.draft(products),
+        planTitle: 'MCI Stat: $title',
+      );
+      if (placed && mounted) {
+        AppToast.snackbar(
+          'Order Placed',
+          'Stat order "$title" placed',
+          backgroundColor: const Color(0xFF10B981),
+          colorText: Colors.white,
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        AppToast.snackbar(
+          'Order Failed',
+          'Failed to place stat order: $e',
+          backgroundColor: Colors.red,
+          colorText: Colors.white,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isOrderingPreset = false);
+    }
+  }
 
   Future<void> _orderPreset({
     required String title,
@@ -549,29 +590,17 @@ class _MciEncounterOrdersDispositionTabState
               _presetChip(
                 label: 'MTP Protocol (1:1:1)',
                 color: const Color(0xFFDC2626),
-                onTap: () => _orderPreset(
-                  title: 'Massive Transfusion Protocol',
-                  category: ActionCategory.laboratory,
-                  instruction: 'Activate Massive Transfusion Protocol (4u PRBC, 4u FFP, 1u Platelets)',
-                ),
+                onTap: () => _orderFluid('Massive Transfusion Protocol', StatFluid.massiveTransfusion),
               ),
               _presetChip(
                 label: '2 Units O-Negative PRBCs',
                 color: const Color(0xFFDC2626),
-                onTap: () => _orderPreset(
-                  title: 'Emergency Blood (2u O-Neg)',
-                  category: ActionCategory.laboratory,
-                  instruction: 'Issue 2 units uncrossmatched O-negative PRBCs stat',
-                ),
+                onTap: () => _orderFluid('Emergency Blood (2u O-Neg)', StatFluid.emergencyONeg),
               ),
               _presetChip(
                 label: '1L Warm Normal Saline / Plasmalyte',
                 color: const Color(0xFF2563EB),
-                onTap: () => _orderPreset(
-                  title: 'IV Resuscitation Fluids',
-                  category: ActionCategory.medication,
-                  instruction: '1000ml Normal Saline 0.9% IV bolus via pressure bag',
-                ),
+                onTap: () => _orderFluid('IV Resuscitation Fluids', StatFluid.salineBolus),
               ),
             ],
           ),

@@ -1,17 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:icrc_fieldhospital/data/models/burn_tbsa.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
-import 'package:icrc_fieldhospital/data/models/clinical_plan_model.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
 import 'package:icrc_fieldhospital/data/models/mci_intake.dart';
 import 'package:icrc_fieldhospital/data/models/patient.dart';
-import 'package:icrc_fieldhospital/data/services/auth_service.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:icrc_fieldhospital/ui/features/mci/widgets/detailed_injury_map.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import '../allergy_plan_gate.dart';
+import 'package:icrc_fieldhospital/data/models/fluid_calculators.dart';
+import 'package:icrc_fieldhospital/data/models/stat_fluid_orders.dart';
+import '../../controllers/patient_controller.dart';
+import '../stat_fluid_order.dart';
 
 /// The ER Burns section: provides rapid %TBSA assessment and the Parkland
 /// resuscitation formula calculator for acute emergency burn management.
@@ -78,96 +78,30 @@ class _ErBurnsSectionState extends State<ErBurnsSection> {
     }
   }
 
-  Future<void> _orderParklandFluids(double total24h, double first8hRate) async {
+  /// Opens the fluid form on Parkland for this burn. It used to place a
+  /// medication with the formula in its dose, which the MAR could not run
+  /// as a burn infusion and nothing checked; the form asks for the burn's
+  /// time, which the first eight hours run from, and saves it as a burn
+  /// resuscitation the MAR steps through.
+  Future<void> _orderParklandFluids(double tbsa) async {
     if (_orderingFluids) return;
-
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Row(
-          children: [
-            Icon(LucideIcons.flame, color: Color(0xFFEA580C)),
-            SizedBox(width: 8),
-            Text('Confirm Parkland Resuscitation'),
-          ],
-        ),
-        content: Text(
-          'Place STAT fluid resuscitation order:\n\n'
-          '• Ringer\'s Lactate IV Infusion\n'
-          '• 24-Hour Total: ${total24h.toStringAsFixed(0)} mL\n'
-          '• Initial 8 Hours: ${(total24h / 2).toStringAsFixed(0)} mL @ ${first8hRate.toStringAsFixed(0)} mL/hr STAT\n'
-          '• Next 16 Hours: ${(total24h / 2).toStringAsFixed(0)} mL @ ${(first8hRate / 2).toStringAsFixed(0)} mL/hr\n\n'
-          'Patient: ${widget.patient.name} (${_patientWeightKg.toStringAsFixed(0)} kg)',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFEA580C),
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Place Fluid Order'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirm != true) return;
-
     setState(() => _orderingFluids = true);
     try {
-      final db = Get.find<DatabaseService>();
-      final auth = Get.isRegistered<AuthService>() ? Get.find<AuthService>() : null;
-      final currentUserId = auth?.currentUser?.uid;
-      final now = DateTime.now();
-
-      final plan = ClinicalPlan(
-        id: '',
-        patientId: widget.patient.id,
-        encounterId: widget.encounter.id,
-        title: 'Parkland Burn Resuscitation Order',
-        planType: PlanType.initialManagement,
-        summary: 'Parkland formula fluid resuscitation: Total 24h ${total24h.toStringAsFixed(0)} mL Ringer\'s Lactate.',
-        createdById: currentUserId,
-        createdAt: now,
-        updatedAt: now,
-        status: PlanStatus.active,
-      );
-
-      final action = MedicationActionOrder(
-        id: '',
-        patientId: widget.patient.id,
-        encounterId: widget.encounter.id,
-        planId: '',
-        orderType: 'start',
-        medication: 'Ringer\'s Lactate (Parkland Resuscitation)',
-        dose: '${total24h.toStringAsFixed(0)} mL (1st 8h: ${(total24h / 2).toStringAsFixed(0)} mL @ ${first8hRate.toStringAsFixed(0)} mL/hr IV STAT)',
-        route: 'Intravenous',
-        frequency: 'Continuous Infusion',
-        indication: 'Severe Burn Resuscitation (Parkland Formula)',
-        therapyCategory: TherapyCategory.medication,
-        requestedById: currentUserId,
-        createdAt: now,
-        updatedAt: now,
-        priority: ActionPriority.stat,
-        status: 'active',
-      );
-
-      // Checks every new drug against the allergy record first; null when
-      // the clinician chose not to go ahead, and nothing was saved.
-      final saved = await submitClinicalPlanWithAllergyGate(
+      final products = Get.isRegistered<PatientController>()
+          ? Get.find<PatientController>().offeredFluidProducts
+          : FluidFormulary.builtIn;
+      final placed = await placeStatFluidOrder(
         context,
-        db: db,
-        plan: plan,
-        actions: [action],
+        patient: widget.patient,
+        encounter: widget.encounter,
+        draft: parklandDraft(
+          tbsaPercent: tbsa,
+          weightKg: _patientWeightKg,
+          products: products,
+        ),
+        planTitle: 'Parkland Burn Resuscitation Order',
       );
-      if (saved == null) return;
-
-      if (mounted) {
+      if (placed && mounted) {
         AppToast.snackbar(
           'Order Placed',
           'Parkland resuscitation order issued successfully',
@@ -406,7 +340,7 @@ class _ErBurnsSectionState extends State<ErBurnsSection> {
                         ElevatedButton.icon(
                           onPressed: _orderingFluids
                               ? null
-                              : () => _orderParklandFluids(total24h, first8hRate),
+                              : () => _orderParklandFluids(tbsa),
                           icon: const Icon(LucideIcons.droplet, size: 14),
                           label: const Text('Order IV RL'),
                           style: ElevatedButton.styleFrom(
