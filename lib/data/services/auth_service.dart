@@ -139,6 +139,7 @@ class MockAuthService implements AuthService {
         AppPermissions.editSurgicalChecklist,
         AppPermissions.editOperativeNote,
         AppPermissions.managePacu,
+        AppPermissions.collectSpecimen,
       ],
     ),
     const RoleDefinition(
@@ -163,6 +164,7 @@ class MockAuthService implements AuthService {
         AppPermissions.editSurgicalChecklist,
         AppPermissions.editOperativeNote,
         AppPermissions.managePacu,
+        AppPermissions.collectSpecimen,
       ],
     ),
     const RoleDefinition(
@@ -209,6 +211,9 @@ class MockAuthService implements AuthService {
         AppPermissions.accessOtPortal,
         AppPermissions.editSurgicalChecklist,
         AppPermissions.editPerioperativeNursing,
+        // Granted with the specimen states (20260917300000): the ward draws
+        // and sends, the laboratory receives.
+        AppPermissions.collectSpecimen,
       ],
     ),
     const RoleDefinition(
@@ -235,6 +240,7 @@ class MockAuthService implements AuthService {
       permissions: [
         AppPermissions.accessLabPortal,
         AppPermissions.enterLabResults,
+        AppPermissions.collectSpecimen,
       ],
     ),
     const RoleDefinition(

@@ -191,6 +191,11 @@ abstract class AppLinks {
   static String clinicalEntry({String? encounterId}) =>
       encounter(encounterId, tab: EncounterTab.notes);
 
+  /// A surgery request's dossier, where it is scheduled and carried through
+  /// theatre. The request's id is the dossier's id.
+  static String surgicalDossier(String? surgeryId) =>
+      _isEmpty(surgeryId) ? dashboard : '${Routes.DOSSIER}/$surgeryId';
+
   static String _encounter(
     String? encounterId, {
     String suffix = '',

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import '../../../../app/routes/app_links.dart';
 import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/clinical_plan_model.dart';
 import '../../../../data/models/clinical_action_models.dart';
@@ -43,8 +45,8 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
   Stream<List<ClinicalAction>>? _actionsStream;
   String? _encounterId;
 
-  /// Every create and manage button here opens the plan form, which is
-  /// gated on this permission - so the buttons are hidden without it.
+  /// Every create button here opens the plan form, which is gated on this
+  /// permission - so the buttons are hidden without it.
   bool get _canCreatePlan =>
       Get.isRegistered<AuthController>() &&
       Get.find<AuthController>().can(AppPermissions.createClinicalPlan);
@@ -68,9 +70,18 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
     );
   }
 
-  void _openScheduleSurgery(BuildContext context, {SurgeryActionOrder? existingSurgery}) {
-    _openCreatePlanDialog(context, initialCategory: ActionCategory.surgery);
+  /// A surgery is scheduled and managed in its dossier, whose id is the
+  /// request's. This used to open a blank new-plan form instead.
+  void _openDossier(BuildContext context, ClinicalAction surgery) {
+    context.push(
+      AppLinks.surgicalDossier(surgery.id),
+      extra: surgery is SurgeryActionOrder ? surgery : null,
+    );
   }
+
+  bool get _canOpenDossier =>
+      Get.isRegistered<AuthController>() &&
+      Get.find<AuthController>().can(AppPermissions.accessOtPortal);
 
   @override
   Widget build(BuildContext context) {
@@ -446,15 +457,13 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
                               ),
                             ),
                           ),
-                          if (act.actionCategory == ActionCategory.surgery && _canCreatePlan) ...[
+                          if (act.actionCategory == ActionCategory.surgery && _canOpenDossier) ...[
                             const SizedBox(width: 8),
                             OutlinedButton.icon(
-                              onPressed: () => _openScheduleSurgery(
-                                context,
-                                existingSurgery: act is SurgeryActionOrder ? act : null,
-                              ),
+                              key: Key('open-dossier-${act.id}'),
+                              onPressed: () => _openDossier(context, act),
                               icon: const Icon(LucideIcons.pencil, size: 12),
-                              label: const Text('Manage', style: TextStyle(fontSize: 11)),
+                              label: const Text('Open dossier', style: TextStyle(fontSize: 11)),
                               style: OutlinedButton.styleFrom(
                                 foregroundColor: const Color(0xFF7C3AED),
                                 side: const BorderSide(color: Color(0xFF7C3AED)),

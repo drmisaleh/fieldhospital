@@ -8,8 +8,8 @@ import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/clinical_action_center_widget.dart';
 
-/// Every create/manage button in the action centre opens the plan form, and
-/// the form's route is gated on createClinicalPlan. Showing those buttons to a
+/// Every create button in the action centre opens the plan form, and the
+/// form's route is gated on createClinicalPlan. Showing those buttons to a
 /// role without it would only lead to the not-authorized screen, so they are
 /// hidden instead.
 void main() {

@@ -2641,14 +2641,12 @@ class PatientDetailView extends StatelessWidget {
                       onTap: () {
                         final p = session.selectedPatient.value!;
                         if (ev.surgery != null) {
-                          // Opens the plan form, which needs the permission.
-                          if (!authCtrl.can(AppPermissions.createClinicalPlan)) return;
-                          ClinicalPlanFormView.open(
-                            context,
-                            encounterId: enc.id,
-                            patient: p,
-                            encounter: enc,
-                            section: ActionCategory.surgery,
+                          // The surgery's own dossier - this used to open a
+                          // blank new-plan form. The route needs the portal.
+                          if (!authCtrl.can(AppPermissions.accessOtPortal)) return;
+                          context.push(
+                            AppLinks.surgicalDossier(ev.surgery!.id),
+                            extra: ev.surgery,
                           );
                         } else if (ev.labRequest != null) {
                           context.push(

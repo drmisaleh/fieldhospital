@@ -1,0 +1,318 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:icrc_fieldhospital/data/models/app_permissions.dart';
+import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
+import 'package:icrc_fieldhospital/data/models/clinical_action_step.dart';
+import 'package:icrc_fieldhospital/data/models/clinical_plan_model.dart';
+import 'package:icrc_fieldhospital/data/models/lab_worklist.dart';
+import 'package:icrc_fieldhospital/data/services/auth_service.dart';
+import 'package:icrc_fieldhospital/data/services/database_service.dart';
+
+/// An order of [category] as a row brings it back. A null [status] leaves the
+/// row without one, so the order starts where a new one of its kind does.
+ClinicalAction order(
+  ActionCategory category, {
+  String? status,
+  Map<String, dynamic> extra = const {},
+}) {
+  return parseClinicalActionFromMap({
+    'id': 'act_${category.name}',
+    'patientId': 'p1',
+    'encounterId': 'e1',
+    'planId': 'plan1',
+    'actionCategory': category.name,
+    'createdAt': '2026-09-29T08:00:00.000Z',
+    'updatedAt': '2026-09-29T08:00:00.000Z',
+    'tests': ['FBC'],
+    'status': ?status,
+    ...extra,
+  });
+}
+
+/// What a role from the offline matrix - the one widget tests sign in with,
+/// kept in step with the seeded roles - may do.
+bool Function(String) roleCan(String roleId) {
+  final role = MockAuthService.mockRoles.firstWhere((r) => r.id == roleId);
+  return role.permissions.contains;
+}
+
+void main() {
+  group('a lab order moves through the specimen states, and only them', () {
+    test('each state offers the lab portal\'s next step', () {
+      expect(
+        nextActionStep(order(ActionCategory.laboratory, status: 'requested')),
+        isA<ActionStep>()
+            .having((s) => s.kind, 'kind', ActionStepKind.specimen)
+            .having((s) => s.toStage, 'to', LabSpecimenStage.collected)
+            .having((s) => s.label, 'label', 'Mark drawn'),
+      );
+      expect(
+        nextActionStep(order(ActionCategory.laboratory, status: 'collected'))
+            ?.toStage,
+        LabSpecimenStage.sent,
+      );
+      expect(
+        nextActionStep(order(ActionCategory.laboratory, status: 'sent'))
+            ?.toStage,
+        LabSpecimenStage.received,
+      );
+    });
+
+    test('once the laboratory has it, the result is theirs - no step here', () {
+      // "Mark Reviewed" used to set completedAt here, so a lab with no result
+      // showed as done.
+      expect(
+        nextActionStep(order(ActionCategory.laboratory, status: 'received')),
+        isNull,
+      );
+      expect(
+        nextActionStep(order(ActionCategory.laboratory, status: 'completed')),
+        isNull,
+      );
+    });
+
+    test('no step on a lab ever writes a status directly', () {
+      // "processing" is not a specimen state; the lab portal read an order
+      // left there as not yet drawn.
+      for (final status in ['requested', 'collected', 'sent', 'processing']) {
+        final step = nextActionStep(
+          order(ActionCategory.laboratory, status: status),
+        );
+        expect(step?.kind, ActionStepKind.specimen, reason: status);
+        expect(step?.toStatus, isNull, reason: status);
+      }
+    });
+  });
+
+  group('every status step ends at a status the order counts as done', () {
+    // The categories moved on by status alone, starting from the status a new
+    // one is written with.
+    const statusDriven = [
+      ActionCategory.radiology,
+      ActionCategory.procedure,
+      ActionCategory.bedsideIntervention,
+      ActionCategory.consultation,
+      ActionCategory.monitoring,
+      ActionCategory.nursingInstruction,
+      ActionCategory.followUp,
+      ActionCategory.referral,
+    ];
+
+    for (final category in statusDriven) {
+      test('${category.name} finishes, and never offers a step twice', () {
+        var current = order(category);
+        final visited = <String>{current.status};
+        for (var taken = 0; ; taken++) {
+          expect(
+            taken,
+            lessThan(4),
+            reason: '${category.name} is still offering steps at '
+                '"${current.status}"',
+          );
+          final step = nextActionStep(current);
+          if (step == null) break;
+          expect(step.kind, ActionStepKind.status);
+          expect(
+            visited.add(step.toStatus!),
+            isTrue,
+            reason: '${category.name} offers "${step.toStatus}" again',
+          );
+          current = order(category, status: step.toStatus);
+        }
+        expect(
+          current.isCompleted,
+          isTrue,
+          reason: '${category.name} runs out of steps at "${current.status}" '
+              'without being done',
+        );
+      });
+    }
+
+    test('an acknowledged instruction is not done, and is not re-acknowledged',
+        () {
+      final step = nextActionStep(
+        order(ActionCategory.nursingInstruction, status: 'acknowledged'),
+      );
+      expect(step?.toStatus, 'completed');
+    });
+  });
+
+  group('orders another screen carries out are handed to it', () {
+    test('a surgery opens its dossier rather than setting a status', () {
+      // "Schedule OR" set scheduled - with no theatre and no time - and then
+      // offered itself again.
+      for (final status in ['pending', 'requested', 'scheduled']) {
+        expect(
+          nextActionStep(order(ActionCategory.surgery, status: status)),
+          same(ActionStep.dossier),
+          reason: status,
+        );
+      }
+    });
+
+    test('a disposition order goes through the discharge dialog', () {
+      expect(
+        nextActionStep(order(ActionCategory.disposition)),
+        same(ActionStep.discharge),
+      );
+    });
+
+    test('a medication has none: its changes have their own trail', () {
+      expect(nextActionStep(order(ActionCategory.medication)), isNull);
+    });
+  });
+
+  test('a cancelled or discontinued order offers nothing', () {
+    for (final category in [
+      ActionCategory.surgery,
+      ActionCategory.disposition,
+      ActionCategory.radiology,
+      ActionCategory.nursingInstruction,
+    ]) {
+      expect(
+        nextActionStep(order(category, status: 'cancelled')),
+        isNull,
+        reason: category.name,
+      );
+    }
+    expect(
+      nextActionStep(order(ActionCategory.procedure, status: 'discontinued')),
+      isNull,
+    );
+  });
+
+  group('a step is only offered to someone the server will not refuse', () {
+    final nurse = roleCan('nurse');
+    final doctor = roleCan('doctor');
+    final labTech = roleCan('labTech');
+    final pharmacist = roleCan('pharmacist');
+
+    bool may(
+      bool Function(String) can,
+      ActionCategory category, [
+      String? status,
+    ]) {
+      final step = nextActionStep(order(category, status: status))!;
+      return mayTakeActionStep(step, category, can);
+    }
+
+    test('status changes follow actions_update', () {
+      expect(may(doctor, ActionCategory.radiology), isTrue);
+      expect(may(doctor, ActionCategory.procedure), isTrue);
+      // nursing_care_plans covers the nursing categories and nothing else.
+      expect(may(nurse, ActionCategory.nursingInstruction), isTrue);
+      expect(may(nurse, ActionCategory.monitoring), isTrue);
+      expect(may(nurse, ActionCategory.radiology), isFalse);
+      expect(may(nurse, ActionCategory.procedure), isFalse);
+      expect(may(nurse, ActionCategory.consultation), isFalse);
+      expect(may(pharmacist, ActionCategory.followUp), isFalse);
+    });
+
+    test('the ward draws and sends; only the laboratory receives', () {
+      expect(may(nurse, ActionCategory.laboratory, 'requested'), isTrue);
+      expect(may(nurse, ActionCategory.laboratory, 'collected'), isTrue);
+      expect(may(nurse, ActionCategory.laboratory, 'sent'), isFalse);
+      expect(may(doctor, ActionCategory.laboratory, 'sent'), isFalse);
+      expect(may(labTech, ActionCategory.laboratory, 'sent'), isTrue);
+      expect(may(pharmacist, ActionCategory.laboratory, 'requested'), isFalse);
+    });
+
+    test('the dossier needs the theatre portal', () {
+      expect(may(doctor, ActionCategory.surgery), isTrue);
+      expect(may(nurse, ActionCategory.surgery), isTrue);
+      expect(may(labTech, ActionCategory.surgery), isFalse);
+    });
+
+    test('a discharge follows execute_encounter_discharge', () {
+      expect(may(doctor, ActionCategory.disposition), isTrue);
+      expect(may(nurse, ActionCategory.disposition), isTrue);
+      expect(may(labTech, ActionCategory.disposition), isFalse);
+    });
+
+    test('the mock roles hold collect_specimen where the database grants it',
+        () {
+      // 20260917300000_lab_specimen_states.sql grants it to exactly these.
+      for (final role in ['doctor', 'surgeon', 'nurse', 'labTech']) {
+        expect(
+          roleCan(role)(AppPermissions.collectSpecimen),
+          isTrue,
+          reason: role,
+        );
+      }
+    });
+  });
+
+  group('an update that changes nothing is an error, not a success', () {
+    // Supabase refuses a write the policies forbid by updating no row, with
+    // no error. The service now reports that, and the mock keeps the same
+    // contract so screens are tested against it.
+    test('an order', () async {
+      await expectLater(
+        MockDatabaseService().updateActionStatus(
+          collectionName: ActionCategory.procedure.collectionName,
+          actionId: 'no-such-order',
+          newStatus: 'performed',
+        ),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            kActionNotUpdatedMessage,
+          ),
+        ),
+      );
+    });
+
+    test('a medication order', () async {
+      await expectLater(
+        MockDatabaseService().updateActionStatus(
+          collectionName: ActionCategory.medication.collectionName,
+          actionId: 'no-such-order',
+          newStatus: 'completed',
+        ),
+        throwsA(isA<StateError>()),
+      );
+    });
+
+    test('a plan', () async {
+      await expectLater(
+        MockDatabaseService().updateClinicalPlan(
+          ClinicalPlan(
+            id: 'no-such-plan',
+            patientId: 'p1',
+            encounterId: 'e1',
+            title: 'Ward round',
+            planType: PlanType.wardRoundPlan,
+            createdAt: DateTime(2026, 9, 29),
+            updatedAt: DateTime(2026, 9, 29),
+            status: PlanStatus.completed,
+          ),
+        ),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            kPlanNotUpdatedMessage,
+          ),
+        ),
+      );
+    });
+  });
+
+  test('done and withdrawn orders are closed; the rest are open', () {
+    expect(isActionOpen(order(ActionCategory.procedure)), isTrue);
+    expect(
+      isActionOpen(order(ActionCategory.procedure, status: 'performed')),
+      isFalse,
+    );
+    expect(
+      isActionOpen(order(ActionCategory.surgery, status: 'cancelled')),
+      isFalse,
+    );
+    expect(
+      isActionOpen(
+        order(ActionCategory.nursingInstruction, status: 'acknowledged'),
+      ),
+      isTrue,
+    );
+  });
+}

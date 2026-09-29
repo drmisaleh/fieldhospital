@@ -66,6 +66,16 @@ import '../models/triage_event.dart';
 import '../models/smart_tools/smart_phrase.dart';
 import '../models/dictionary_word.dart';
 
+/// What [DatabaseService.updateActionStatus] says when it changed nothing.
+const kActionNotUpdatedMessage =
+    'This order was not updated. Your role may not change it, or it no longer '
+    'exists.';
+
+/// What [DatabaseService.updateClinicalPlan] says when it changed nothing.
+const kPlanNotUpdatedMessage =
+    'This plan was not updated. Your role may not change it, or it no longer '
+    'exists.';
+
 abstract class DatabaseService {
   Stream<List<Patient>> getPatientsStream();
   Future<List<Patient>> getPatientsOnce();
@@ -837,6 +847,8 @@ abstract class DatabaseService {
     required ClinicalPlan plan,
     required List<ClinicalAction> actions,
   });
+  /// Throws a [StateError] carrying [kPlanNotUpdatedMessage] when no plan was
+  /// changed, rather than returning as if it had.
   Future<void> updateClinicalPlan(ClinicalPlan plan);
   Future<void> deleteClinicalPlan(String planId);
   Future<ClinicalPlan?> getClinicalPlan(String planId);
@@ -931,6 +943,10 @@ abstract class DatabaseService {
     String? episodeId,
     MhpssRiskLevel? riskLevel,
   });
+
+  /// Sets an order's status. Throws a [StateError] carrying
+  /// [kActionNotUpdatedMessage] when no order was changed - the caller may not
+  /// update it, or it no longer exists - rather than returning as if it had.
   Future<void> updateActionStatus({
     required String collectionName,
     required String actionId,
@@ -6912,9 +6928,8 @@ class MockDatabaseService implements DatabaseService {
   Future<void> updateClinicalPlan(ClinicalPlan plan) async {
     await Future.delayed(const Duration(milliseconds: 200));
     final idx = _clinicalPlans.indexWhere((p) => p.id == plan.id);
-    if (idx != -1) {
-      _clinicalPlans[idx] = plan.copyWith(updatedAt: DateTime.now());
-    }
+    if (idx == -1) throw StateError(kPlanNotUpdatedMessage);
+    _clinicalPlans[idx] = plan.copyWith(updatedAt: DateTime.now());
   }
 
   @override
@@ -7399,32 +7414,42 @@ class MockDatabaseService implements DatabaseService {
     String? notes,
   }) async {
     await Future.delayed(const Duration(milliseconds: 200));
-    final idx = _clinicalActions.indexWhere((a) => a.id == actionId);
-    if (idx != -1) {
-      final item = _clinicalActions[idx];
-      // As in Supabase: a disposition order is executed by discharging
-      // through it (executeEncounterDischarge), never by setting its status.
-      if (item is DispositionActionOrder &&
-          (newStatus == 'executed' || newStatus == 'completed')) {
-        throw StateError(
-          'A disposition order is carried out by discharging through it, not '
-          'by setting its status.',
-        );
-      }
-      final map = item.toMap();
-      map['status'] = newStatus;
-      map['updatedAt'] = AppDateTimeUtils.toUtcIsoRequired(DateTime.now());
-      if (newStatus == 'completed' ||
-          newStatus == 'reviewed' ||
-          newStatus == 'performed') {
-        map['completedAt'] = AppDateTimeUtils.toUtcIsoRequired(DateTime.now());
-      }
-      if (notes != null && notes.isNotEmpty) {
-        map['technicianNotes'] = notes;
-        map['consultantNotes'] = notes;
-      }
-      _clinicalActions[idx] = parseClinicalActionFromMap(map);
+    if (collectionName == 'medication_orders') {
+      final m = _medicationOrders.indexWhere((o) => o.id == actionId);
+      if (m == -1) throw StateError(kActionNotUpdatedMessage);
+      _medicationOrders[m] = _medicationOrders[m].copyWith(
+        status: MedicationOrderStatus.fromString(newStatus),
+        updatedAt: DateTime.now(),
+      );
+      return;
     }
+    final idx = _clinicalActions.indexWhere((a) => a.id == actionId);
+    // As in Supabase, where a row the caller may not see or change is not
+    // updated and that is an error, not a quiet success.
+    if (idx == -1) throw StateError(kActionNotUpdatedMessage);
+    final item = _clinicalActions[idx];
+    // As in Supabase: a disposition order is executed by discharging
+    // through it (executeEncounterDischarge), never by setting its status.
+    if (item is DispositionActionOrder &&
+        (newStatus == 'executed' || newStatus == 'completed')) {
+      throw StateError(
+        'A disposition order is carried out by discharging through it, not '
+        'by setting its status.',
+      );
+    }
+    final map = item.toMap();
+    map['status'] = newStatus;
+    map['updatedAt'] = AppDateTimeUtils.toUtcIsoRequired(DateTime.now());
+    if (newStatus == 'completed' ||
+        newStatus == 'reviewed' ||
+        newStatus == 'performed') {
+      map['completedAt'] = AppDateTimeUtils.toUtcIsoRequired(DateTime.now());
+    }
+    if (notes != null && notes.isNotEmpty) {
+      map['technicianNotes'] = notes;
+      map['consultantNotes'] = notes;
+    }
+    _clinicalActions[idx] = parseClinicalActionFromMap(map);
   }
 
   // Medication Orders & MAR Mock Implementations

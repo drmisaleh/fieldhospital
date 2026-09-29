@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:get/get.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import '../../../../app/routes/app_links.dart';
+import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/clinical_plan_model.dart';
 import '../../../../data/models/clinical_action_models.dart';
+import '../../../../data/models/clinical_action_step.dart';
 import '../../../../data/models/user_profile.dart';
 import '../../../../data/services/database_service.dart';
 import '../../auth/controllers/auth_controller.dart';
@@ -48,49 +52,179 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
     }
   }
 
-  Future<void> _updateStatus(ClinicalAction action, String nextStatus) async {
-    // A disposition order is carried out through the discharge dialog - the
-    // one path that runs the bedside checklist, creates the follow-up and
-    // records the discharge with it.
-    if (action is DispositionActionOrder) {
-      final encounter = Get.isRegistered<DashboardController>()
-          ? Get.find<DashboardController>().allEncounters
-              .firstWhereOrNull((e) => e.id == action.encounterId)
-          : null;
-      if (encounter == null) {
-        AppToast.snackbar(
-          'Disposition order',
-          "Open the patient's chart to carry this order out.",
+  bool _can(String permission) =>
+      Get.isRegistered<AuthController>() &&
+      Get.find<AuthController>().can(permission);
+
+  /// The step [action] offers this user: none when there is nothing left to
+  /// do from here, or when the server would refuse them.
+  ActionStep? _stepFor(ClinicalAction action) {
+    final step = nextActionStep(action);
+    if (step == null) return null;
+    return mayTakeActionStep(step, action.actionCategory, _can) ? step : null;
+  }
+
+  Future<void> _takeStep(ClinicalAction action, ActionStep step) async {
+    switch (step.kind) {
+      case ActionStepKind.dossier:
+        context.push(
+          AppLinks.surgicalDossier(action.id),
+          extra: action is SurgeryActionOrder ? action : null,
         );
         return;
-      }
-      await DischargeEncounterDialog.show(
-        context,
-        encounter: encounter,
-        patientId: action.patientId,
-        pendingDispositionOrder: action,
-      );
-      if (widget.onRefresh != null) widget.onRefresh!();
-      return;
+      case ActionStepKind.discharge:
+        if (action is DispositionActionOrder) await _executeDisposition(action);
+        return;
+      case ActionStepKind.specimen:
+      case ActionStepKind.status:
+        break;
     }
+    final db = Get.find<DatabaseService>();
     try {
-      final db = Get.find<DatabaseService>();
-      await db.updateActionStatus(
-        collectionName: action.actionCategory.collectionName,
-        actionId: action.id,
-        newStatus: nextStatus,
-      );
-      if (widget.onRefresh != null) widget.onRefresh!();
-      AppToast.snackbar(
-        'Action Updated',
-        '${action.title} marked as ${nextStatus.toUpperCase()}',
-        snackPosition: SnackPosition.BOTTOM,
-        backgroundColor: const Color(0xFF10B981),
-        colorText: Colors.white,
+      if (step.kind == ActionStepKind.specimen) {
+        await db.advanceLabSpecimen(labRequestId: action.id, to: step.toStage!);
+      } else {
+        await db.updateActionStatus(
+          collectionName: action.actionCategory.collectionName,
+          actionId: action.id,
+          newStatus: step.toStatus!,
+        );
+      }
+      widget.onRefresh?.call();
+      AppToast.success(
+        'Order updated',
+        step.kind == ActionStepKind.specimen
+            ? '${action.title}: specimen ${step.toStage!.label.toLowerCase()}.'
+            : '${action.title} marked ${step.toStatus!.replaceAll('_', ' ')}.',
         duration: const Duration(seconds: 2),
       );
     } catch (e) {
-      AppToast.snackbar('Error', 'Failed to update action status: $e');
+      // The server's words: it knows whose step this was.
+      AppToast.error('Order not updated', '$e'.replaceFirst('Bad state: ', ''));
+    }
+  }
+
+  /// A disposition order is carried out through the discharge dialog - the
+  /// one path that runs the bedside checklist, creates the follow-up and
+  /// records the discharge with it.
+  Future<void> _executeDisposition(DispositionActionOrder action) async {
+    final encounter = Get.isRegistered<DashboardController>()
+        ? Get.find<DashboardController>().allEncounters
+            .firstWhereOrNull((e) => e.id == action.encounterId)
+        : null;
+    if (encounter == null) {
+      AppToast.snackbar(
+        'Disposition order',
+        "Open the patient's chart to carry this order out.",
+      );
+      return;
+    }
+    await DischargeEncounterDialog.show(
+      context,
+      encounter: encounter,
+      patientId: action.patientId,
+      pendingDispositionOrder: action,
+    );
+    widget.onRefresh?.call();
+  }
+
+  /// Where this plan may go from its current status. Plans are written by
+  /// whoever may create them (plans_update), so that is who may move them.
+  List<PlanStatus> get _planMoves => switch (widget.plan.status) {
+        PlanStatus.active ||
+        PlanStatus.draft => const [PlanStatus.completed, PlanStatus.cancelled],
+        PlanStatus.completed || PlanStatus.cancelled => const [PlanStatus.active],
+        PlanStatus.revised => const [],
+      };
+
+  static String _planMoveLabel(PlanStatus to) => switch (to) {
+        PlanStatus.completed => 'Mark plan complete',
+        PlanStatus.cancelled => 'Cancel plan',
+        _ => 'Reopen plan',
+      };
+
+  static IconData _planMoveIcon(PlanStatus to) => switch (to) {
+        PlanStatus.completed => LucideIcons.circleCheckBig,
+        PlanStatus.cancelled => LucideIcons.ban,
+        _ => LucideIcons.rotateCcw,
+      };
+
+  Future<void> _changePlanStatus(PlanStatus to) async {
+    final plan = widget.plan;
+    final db = Get.find<DatabaseService>();
+
+    // A closed plan leaves the Pending view, and its orders go with it, so
+    // one is only closed once nothing in it is still open.
+    if (to != PlanStatus.active) {
+      final List<ClinicalAction> open;
+      try {
+        // The encounter's stream rather than the plan's: it holds its first
+        // list until every table has reported, so orders not yet loaded are
+        // not taken for none.
+        open = (await db.getActionsForEncounterStream(plan.encounterId).first)
+            .where((a) => a.planId == plan.id && isActionOpen(a))
+            .toList();
+      } catch (e) {
+        AppToast.error('Plan not changed', 'Its orders could not be checked: $e');
+        return;
+      }
+      if (!mounted) return;
+      if (open.isNotEmpty) {
+        final names = open.take(3).map((a) => a.title).join(', ');
+        final more = open.length > 3 ? ' and ${open.length - 3} more' : '';
+        AppToast.warning(
+          'Plan still has open orders',
+          '${open.length == 1 ? '1 order is' : '${open.length} orders are'} '
+              'still open: $names$more. Finish or cancel '
+              '${open.length == 1 ? 'it' : 'them'} first.',
+        );
+        return;
+      }
+    }
+
+    final (title, body, confirm) = switch (to) {
+      PlanStatus.completed => (
+          'Mark plan complete?',
+          'Every order in "${plan.title}" is done or withdrawn. The plan moves '
+              'to Completed, and can be reopened.',
+          'Mark complete',
+        ),
+      PlanStatus.cancelled => (
+          'Cancel this plan?',
+          '"${plan.title}" will show as Cancelled. It can be reopened.',
+          'Cancel plan',
+        ),
+      _ => (
+          'Reopen this plan?',
+          '"${plan.title}" goes back to Active.',
+          'Reopen',
+        ),
+    };
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: Text(body),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Go back'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(confirm),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    try {
+      await db.updateClinicalPlan(plan.copyWith(status: to));
+      widget.onRefresh?.call();
+      AppToast.success('Plan updated', '${plan.title} is now ${to.displayName}.');
+    } catch (e) {
+      AppToast.error('Plan not changed', '$e'.replaceFirst('Bad state: ', ''));
     }
   }
 
@@ -202,6 +336,31 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
                       ],
                     ),
                   ),
+                  if (_can(AppPermissions.createClinicalPlan) &&
+                      _planMoves.isNotEmpty)
+                    PopupMenuButton<PlanStatus>(
+                      key: Key('plan-menu-${plan.id}'),
+                      tooltip: 'Plan status',
+                      icon: Icon(
+                        LucideIcons.ellipsisVertical,
+                        size: 20,
+                        color: isDark ? Colors.grey[400] : Colors.grey[600],
+                      ),
+                      onSelected: _changePlanStatus,
+                      itemBuilder: (_) => [
+                        for (final to in _planMoves)
+                          PopupMenuItem(
+                            value: to,
+                            child: Row(
+                              children: [
+                                Icon(_planMoveIcon(to), size: 16),
+                                const SizedBox(width: 10),
+                                Flexible(child: Text(_planMoveLabel(to))),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
                   Icon(
                     _isExpanded ? LucideIcons.chevronUp : LucideIcons.chevronDown,
                     color: isDark ? Colors.grey[400] : Colors.grey[600],
@@ -285,6 +444,7 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
 
   Widget _buildActionRow(ClinicalAction action, bool isDark) {
     final isMedAction = action is MedicationActionOrder;
+    final step = _stepFor(action);
 
     return Padding(
       padding: const EdgeInsets.all(12),
@@ -372,9 +532,12 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
                       ),
                     ),
                   ),
-                  if (!isMedAction && action.actionCategory != ActionCategory.medication) ...[
+                  if (action.isCompleted && !isMedAction) ...[
                     const SizedBox(width: 6),
-                    _buildLifecycleButton(action),
+                    const Icon(LucideIcons.circleCheck, color: Color(0xFF10B981), size: 18),
+                  ] else if (step != null) ...[
+                    const SizedBox(width: 6),
+                    _buildStepButton(action, step),
                   ],
                 ],
               ),
@@ -390,89 +553,17 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
     );
   }
 
-  Widget _buildLifecycleButton(ClinicalAction action) {
-    if (action.actionCategory == ActionCategory.medication || action is MedicationActionOrder) {
-      return const SizedBox.shrink();
-    }
-
-    if (action.isCompleted) {
-      return const Icon(LucideIcons.circleCheck, color: Color(0xFF10B981), size: 18);
-    }
-
-    String nextState = 'completed';
-    String label = 'Complete';
-
-    switch (action.actionCategory) {
-      case ActionCategory.laboratory:
-        if (action.status == 'requested') {
-          nextState = 'collected';
-          label = 'Collect Sample';
-        } else if (action.status == 'collected') {
-          nextState = 'processing';
-          label = 'Process';
-        } else {
-          nextState = 'reviewed';
-          label = 'Mark Reviewed';
-        }
-        break;
-      case ActionCategory.radiology:
-        if (action.status == 'requested') {
-          nextState = 'scheduled';
-          label = 'Schedule';
-        } else {
-          nextState = 'completed';
-          label = 'Complete';
-        }
-        break;
-      case ActionCategory.medication:
-        return const SizedBox.shrink();
-      case ActionCategory.procedure:
-        nextState = 'performed';
-        label = 'Perform';
-        break;
-      case ActionCategory.bedsideIntervention:
-        nextState = 'completed';
-        label = 'Mark Completed';
-        break;
-      case ActionCategory.consultation:
-        nextState = 'seen';
-        label = 'Mark Seen';
-        break;
-      case ActionCategory.surgery:
-        nextState = 'scheduled';
-        label = 'Schedule OR';
-        break;
-      case ActionCategory.monitoring:
-        nextState = 'completed';
-        label = 'Done';
-        break;
-      case ActionCategory.nursingInstruction:
-        nextState = 'acknowledged';
-        label = 'Acknowledge';
-        break;
-      case ActionCategory.followUp:
-        nextState = 'completed';
-        label = 'Complete';
-        break;
-      case ActionCategory.disposition:
-        nextState = 'executed';
-        label = 'Execute';
-        break;
-      case ActionCategory.referral:
-        nextState = 'dispatched';
-        label = 'Dispatch';
-        break;
-    }
-
+  Widget _buildStepButton(ClinicalAction action, ActionStep step) {
     return OutlinedButton(
-      onPressed: () => _updateStatus(action, nextState),
+      key: Key('action-step-${action.id}'),
+      onPressed: () => _takeStep(action, step),
       style: OutlinedButton.styleFrom(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         minimumSize: Size.zero,
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
       ),
-      child: Text(label, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold)),
+      child: Text(step.label, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold)),
     );
   }
 }

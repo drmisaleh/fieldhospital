@@ -4238,10 +4238,13 @@ class SupabaseDatabaseService implements DatabaseService {
   @override
   Future<void> updateClinicalPlan(ClinicalPlan plan) async {
     final updated = plan.copyWith(updatedAt: DateTime.now());
-    await _db
+    final rows = await _db
         .from('plans')
         .update(_toRow(updated.toMap(), drop: {'id'}))
-        .eq('id', plan.id);
+        .eq('id', plan.id)
+        .select('id');
+    // As with orders: a refused update matches no row and raises no error.
+    if (rows.isEmpty) throw StateError(kPlanNotUpdatedMessage);
   }
 
   @override
@@ -4777,10 +4780,12 @@ class SupabaseDatabaseService implements DatabaseService {
       // Firestore silently tolerated writing them onto a document that
       // never read them back; Postgres would reject the unknown columns
       // outright, so they're intentionally not attempted here.
-      await _db
+      final updated = await _db
           .from('medication_orders')
           .update({'status': newStatus, 'updated_at': now})
-          .eq('id', actionId);
+          .eq('id', actionId)
+          .select('id');
+      _requireActionUpdated(updated);
       return;
     }
 
@@ -4796,10 +4801,12 @@ class SupabaseDatabaseService implements DatabaseService {
       );
     }
 
-    await _db
+    final updated = await _db
         .from('actions')
         .update({'status': newStatus, 'updated_at': now})
-        .eq('id', actionId);
+        .eq('id', actionId)
+        .select('id');
+    _requireActionUpdated(updated);
 
     if (['completed', 'reviewed', 'performed'].contains(newStatus)) {
       await _db.rpc(
@@ -4819,6 +4826,12 @@ class SupabaseDatabaseService implements DatabaseService {
         },
       );
     }
+  }
+
+  /// An update the row-level policies refuse matches no row and raises no
+  /// error, so without this a refused status change reported success.
+  void _requireActionUpdated(List<Map<String, dynamic>> updated) {
+    if (updated.isEmpty) throw StateError(kActionNotUpdatedMessage);
   }
 
   // ===========================================================================
