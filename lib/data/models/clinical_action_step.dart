@@ -50,6 +50,9 @@ enum ActionStepKind {
 
   /// A held order is started through release_orders.
   release,
+
+  /// A doctor confirms a verbal or telephone order, through cosign_order.
+  cosign,
 }
 
 class ActionStep {
@@ -97,6 +100,9 @@ class ActionStep {
 
   /// A held order is started: the patient is back from theatre.
   static const release = ActionStep._(ActionStepKind.release, 'Release');
+
+  /// A doctor confirms the verbal or telephone order nursing entered.
+  static const cosign = ActionStep._(ActionStepKind.cosign, 'Cosign');
 }
 
 /// Closed without being done. Nothing follows either.
@@ -135,7 +141,20 @@ ActionStep? nextActionStep(ClinicalAction action) =>
 /// on a schedule, records each time it is done; whoever may place orders may
 /// discontinue it at any time - each is offered the one they may take
 /// ([mayTakeActionStep]).
+///
+/// A verbal order not yet cosigned offers Cosign before anything else, to
+/// whoever may place orders - done or not, it is still to be attested -
+/// while the ward carries on with the steps after it.
 List<ActionStep> actionSteps(ClinicalAction action) {
+  final rest = _stepsOf(action);
+  return awaitsCosign(action) ? [ActionStep.cosign, ...rest] : rest;
+}
+
+/// Whether [action] is a verbal or telephone order no doctor has cosigned.
+bool awaitsCosign(ClinicalAction action) =>
+    action.verbal != null && !action.verbal!.isCosigned;
+
+List<ActionStep> _stepsOf(ClinicalAction action) {
   if (action is MedicationActionOrder ||
       action.actionCategory == ActionCategory.medication) {
     return const [];
@@ -278,6 +297,9 @@ bool mayTakeActionStep(
       // The ward, when the patient arrives, or whoever ordered it
       // (release_orders).
       return can(AppPermissions.nursingCarePlans) || can(AppPermissions.createClinicalPlan);
+    case ActionStepKind.cosign:
+      // Whoever may place orders attests it (cosign_order).
+      return can(AppPermissions.createClinicalPlan);
   }
 }
 

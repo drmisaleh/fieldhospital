@@ -840,6 +840,23 @@ class DelegatingDatabaseService implements DatabaseService {
   Future<int> releaseOrders(List<String> actionIds) => _sp.db.releaseOrders(actionIds);
 
   @override
+  Future<String> enterVerbalOrder({
+    required String encounterId,
+    required ClinicalAction order,
+    required String mode,
+    required String orderedById,
+  }) =>
+      _sp.db.enterVerbalOrder(
+        encounterId: encounterId,
+        order: order,
+        mode: mode,
+        orderedById: orderedById,
+      );
+
+  @override
+  Future<void> cosignOrder(String actionId) => _sp.db.cosignOrder(actionId);
+
+  @override
   Future<String> replaceOrder(String actionId, String reason, ClinicalAction replacement) =>
       _sp.db.replaceOrder(actionId, reason, replacement);
 

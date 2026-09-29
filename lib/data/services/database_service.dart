@@ -1097,6 +1097,20 @@ abstract class DatabaseService {
   /// status it was written to start in. Returns how many were released.
   Future<int> releaseOrders(List<String> actionIds);
 
+  /// Enters [order], given by voice or telephone ([mode]) by the doctor
+  /// [orderedById] and read back, into the encounter's verbal-orders plan
+  /// (enter_verbal_order), and asks that doctor to cosign it. For whoever
+  /// carries out nursing care. Returns the order's id.
+  Future<String> enterVerbalOrder({
+    required String encounterId,
+    required ClinicalAction order,
+    required String mode,
+    required String orderedById,
+  });
+
+  /// Cosigns verbal order [actionId] (cosign_order).
+  Future<void> cosignOrder(String actionId);
+
   /// The orders (not medications) of [encounterIds], for the ward list to
   /// count what waits on each patient. Empty ids, an empty list.
   Stream<List<ClinicalAction>> getActionsForEncountersStream(List<String> encounterIds);
@@ -5441,6 +5455,47 @@ class MockDatabaseService implements DatabaseService {
       byName: user?.name ?? 'Staff',
       note: why,
     ));
+  }
+
+  @override
+  Future<String> enterVerbalOrder({
+    required String encounterId,
+    required ClinicalAction order,
+    required String mode,
+    required String orderedById,
+  }) async {
+    final user = Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
+    final id = 'action_${DateTime.now().microsecondsSinceEpoch}';
+    _clinicalActions.add(parseClinicalActionFromMap({
+      ...order.toMap(),
+      'id': id,
+      'encounterId': encounterId,
+      'requestedById': orderedById,
+      'orderMode': mode,
+      'readBack': true,
+      'enteredBy': user?.name ?? 'Staff',
+      'enteredById': user?.uid,
+    }));
+    return id;
+  }
+
+  @override
+  Future<void> cosignOrder(String actionId) async {
+    final i = _clinicalActions.indexWhere((a) => a.id == actionId);
+    if (i == -1) throw StateError('That order no longer exists.');
+    final a = _clinicalActions[i];
+    final verbal = a.verbal;
+    if (verbal == null) throw StateError('Only a verbal or telephone order is cosigned.');
+    if (verbal.isCosigned) return;
+    final user = Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
+    _clinicalActions[i] = parseClinicalActionFromMap({
+      ...a.toMap(),
+      'orderMode': verbal.mode,
+      'enteredBy': verbal.enteredBy,
+      'enteredById': verbal.enteredById,
+      'cosignedAt': AppDateTimeUtils.toUtcIsoRequired(DateTime.now()),
+      'cosignedBy': user?.name ?? 'Staff',
+    });
   }
 
   @override

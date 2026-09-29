@@ -17,6 +17,7 @@ import '../../auth/controllers/auth_controller.dart';
 import '../views/clinical_plan_form_view.dart';
 import 'clinical_plan_card.dart';
 import 'order_row.dart';
+import 'verbal_order_dialog.dart';
 import '../../common/widgets/app_tab_bar.dart';
 import '../../common/widgets/app_toast.dart';
 
@@ -471,6 +472,22 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
                       const SizedBox(width: 16),
                       _buildSplitButton(context),
                     ],
+                    // The ward writes down what a doctor orders by voice or
+                    // telephone, for that doctor to cosign.
+                    if (_canAcknowledge) ...[
+                      const SizedBox(width: 12),
+                      OutlinedButton.icon(
+                        key: const Key('verbal-order-button'),
+                        onPressed: () => enterVerbalOrderDialog(
+                          context,
+                          encounterId: widget.encounterId,
+                          patientId: widget.patient?.id ?? widget.encounter?.patientId ?? '',
+                        ),
+                        icon: const Icon(LucideIcons.phoneCall, size: 16),
+                        label: const Text('Verbal order'),
+                        style: OutlinedButton.styleFrom(minimumSize: const Size(0, 42)),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -871,7 +888,8 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
               step.kind == ActionStepKind.review ||
               step.kind == ActionStepKind.check ||
               step.kind == ActionStepKind.acknowledge ||
-              step.kind == ActionStepKind.release)) {
+              step.kind == ActionStepKind.release ||
+              step.kind == ActionStepKind.cosign)) {
         continue;
       }
       // A critical value is read and acted on one at a time, never signed

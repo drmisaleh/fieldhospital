@@ -104,7 +104,10 @@ List<OrderHistoryEntry> orderHistory(
   final entries = <OrderHistoryEntry>[
     for (final e in mine)
       switch (e.kind) {
-        'ordered' => OrderHistoryEntry(at: e.at, title: 'Ordered', by: e.byName),
+        // A verbal order's note says whose it was: "Verbal order from Dr
+        // Haddad, read back", entered by the nurse named.
+        'ordered' => OrderHistoryEntry(at: e.at, title: 'Ordered', by: e.byName, note: e.note),
+        'cosigned' => OrderHistoryEntry(at: e.at, title: 'Cosigned', by: e.byName),
         'acknowledged' =>
           OrderHistoryEntry(at: e.at, title: 'Acknowledged by nursing', by: e.byName),
         'reviewed' => OrderHistoryEntry(

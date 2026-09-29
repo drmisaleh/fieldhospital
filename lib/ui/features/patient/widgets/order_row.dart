@@ -161,6 +161,10 @@ class OrderRow extends StatelessWidget {
       await db.releaseOrders([action.id]);
       return true;
     }
+    if (step.kind == ActionStepKind.cosign) {
+      await db.cosignOrder(action.id);
+      return true;
+    }
     if (step.kind == ActionStepKind.review) {
       await db.reviewResult(action.id, criticalResponse: criticalResponse);
       return true;
@@ -208,6 +212,7 @@ class OrderRow extends StatelessWidget {
       case ActionStepKind.acknowledge:
       case ActionStepKind.discontinue:
       case ActionStepKind.release:
+      case ActionStepKind.cosign:
         break;
     }
     final discontinuing = step.kind == ActionStepKind.discontinue;
@@ -251,6 +256,11 @@ class OrderRow extends StatelessWidget {
       }
       if (discontinuing) {
         AppToast.success('Order discontinued', '${action.title} is no longer in force.',
+            duration: const Duration(seconds: 2));
+        return;
+      }
+      if (step.kind == ActionStepKind.cosign) {
+        AppToast.success('Order cosigned', '${action.title}: confirmed as given.',
             duration: const Duration(seconds: 2));
         return;
       }
@@ -473,6 +483,25 @@ class OrderRow extends StatelessWidget {
         ),
         const SizedBox(height: 2),
         Text(_orderedLine(), style: TextStyle(fontSize: 12, color: muted)),
+        if (action.verbal case final verbal?)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(
+              [
+                '${verbal.mode == 'telephone' ? 'Telephone' : 'Verbal'} order, read back',
+                if (verbal.enteredBy != null) 'entered by ${verbal.enteredBy}',
+                verbal.isCosigned
+                    ? 'cosigned${verbal.cosignedBy == null ? '' : ' by ${verbal.cosignedBy}'}'
+                    : 'awaiting cosign',
+              ].join(' · '),
+              key: Key('order-verbal-${action.id}'),
+              style: TextStyle(
+                fontSize: 12,
+                color: verbal.isCosigned ? muted : ActionStanding.pending.color,
+                fontWeight: verbal.isCosigned ? null : FontWeight.w600,
+              ),
+            ),
+          ),
         if (action.isHeld)
           Padding(
             padding: const EdgeInsets.only(top: 2),

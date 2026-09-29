@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
+import 'package:icrc_fieldhospital/data/models/clinical_action_step.dart';
 import 'package:icrc_fieldhospital/data/models/order_history.dart';
 import 'package:icrc_fieldhospital/data/models/standing_order_schedule.dart';
 
@@ -118,5 +119,33 @@ void main() {
     expect(_titles(history), ['Ordered', 'Carried out', 'Discontinued']);
     expect(history.last.note, 'Reason: GCS 15 for 24 h');
     expect(history.last.closing, isTrue);
+  });
+
+  test('a verbal order asks for its cosign, finished or not, and its history says whose it was', () {
+    final done = _lab({
+      'status': 'completed',
+      'completedAt': '2026-09-29T10:00:00.000Z',
+      'resultReviewedAt': '2026-09-29T11:00:00.000Z',
+      'resultReviewedById': 'u1',
+      'resultReviewedFor': '2026-09-29T10:00:00.000Z',
+      'orderMode': 'telephone',
+      'enteredBy': 'Nurse Amal',
+    });
+    expect(awaitsCosign(done), isTrue);
+    expect(actionSteps(done), [ActionStep.cosign]);
+
+    final history = orderHistory(done, events: [
+      _event('ordered', '2026-09-29T08:00:01.000Z',
+          by: 'Nurse Amal', note: 'Telephone order from Dr Haddad, read back'),
+      ActionEvent(
+        id: 'c',
+        actionId: 'lab1',
+        at: DateTime.parse('2026-09-29T12:00:00.000Z'),
+        kind: 'cosigned',
+        byName: 'Dr Haddad',
+      ),
+    ]);
+    expect(history.first.note, 'Telephone order from Dr Haddad, read back');
+    expect(history.last.title, 'Cosigned');
   });
 }

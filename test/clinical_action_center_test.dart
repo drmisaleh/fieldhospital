@@ -72,6 +72,24 @@ class _EncounterDb extends MockDatabaseService {
   /// Held orders released from the tab, one call at a time.
   final released = <List<String>>[];
 
+  /// Verbal orders entered from the tab, and orders cosigned.
+  final verbalOrders = <(ClinicalAction order, String mode, String doctorId)>[];
+  final cosigned = <String>[];
+
+  @override
+  Future<String> enterVerbalOrder({
+    required String encounterId,
+    required ClinicalAction order,
+    required String mode,
+    required String orderedById,
+  }) async {
+    verbalOrders.add((order, mode, orderedById));
+    return 'new';
+  }
+
+  @override
+  Future<void> cosignOrder(String actionId) async => cosigned.add(actionId);
+
   @override
   Future<int> releaseOrders(List<String> actionIds) async {
     released.add(actionIds);
@@ -1662,6 +1680,96 @@ void main() {
       expect(db.released, [
         ['proc1'],
       ]);
+    });
+  });
+
+  group('a verbal or telephone order', () {
+    Map<String, dynamic> givenBy(String doctor, {bool cosigned = false}) => {
+          'orderMode': 'verbal',
+          'readBack': true,
+          'enteredBy': 'Nurse Amal',
+          'enteredById': 'n1',
+          if (cosigned) 'cosignedAt': DateTime.now().toUtc().toIso8601String(),
+          if (cosigned) 'cosignedBy': doctor,
+        };
+
+    testWidgets('is entered by the ward, read back, in the name of the doctor who gave it',
+        (tester) async {
+      final db = _EncounterDb(orders: const []);
+      await pumpCentre(tester, role: 'nurse', db: db);
+      Get.find<AuthController>().userCache['d1'] =
+          UserProfile(uid: 'd1', name: 'Dr Haddad', email: 'h@x.org', role: 'doctor');
+      Get.find<AuthController>().userCache['c1'] =
+          UserProfile(uid: 'c1', name: 'Lab Tech', email: 'l@x.org', role: 'labTech');
+
+      await tester.tap(find.byKey(const Key('verbal-order-button')));
+      await tester.pumpAndSettle();
+      bool canEnter() =>
+          tester.widget<FilledButton>(find.byKey(const Key('confirm-verbal-order'))).onPressed != null;
+
+      await tester.tap(find.byKey(const Key('verbal-doctor')));
+      await tester.pumpAndSettle();
+      expect(find.text('Lab Tech'), findsNothing, reason: 'only those who may place orders');
+      await tester.tap(find.text('Dr Haddad').last);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('verbal-what')), 'FBC, U&E');
+      await tester.pump();
+      expect(canEnter(), isFalse, reason: 'not until it has been read back');
+      await tester.tap(find.byKey(const Key('verbal-read-back')));
+      await tester.pump();
+      expect(canEnter(), isTrue);
+      await tester.tap(find.byKey(const Key('confirm-verbal-order')));
+      await tester.pumpAndSettle();
+
+      final (order, mode, doctorId) = db.verbalOrders.single;
+      expect(mode, 'verbal');
+      expect(doctorId, 'd1');
+      expect((order as LabActionOrder).tests, ['FBC', 'U&E']);
+    });
+
+    testWidgets('the doctor sees Verbal order, not the button', (tester) async {
+      await pumpCentre(tester, role: 'doctor', db: _EncounterDb(orders: const []));
+      expect(find.byKey(const Key('verbal-order-button')), findsNothing);
+    });
+
+    testWidgets('is cosigned by the doctor, while the ward carries on with it', (tester) async {
+      final orders = [
+        lab('lab1', 'plan1', 'FBC', extra: {...givenBy('Dr Haddad'), ...seenByNursing}),
+      ];
+      final db = _EncounterDb(orders: orders);
+      await pumpCentre(tester, role: 'doctor', db: db);
+      expect(find.text('Verbal order, read back · entered by Nurse Amal · awaiting cosign'),
+          findsOneWidget);
+      final step = find.byKey(const Key('action-step-lab1'));
+      expect(find.descendant(of: step, matching: find.text('Cosign')), findsOneWidget);
+      await tester.tap(step);
+      await tester.pumpAndSettle();
+      expect(db.cosigned, ['lab1']);
+
+      Get.reset();
+      await pumpCentre(tester, role: 'nurse', db: _EncounterDb(orders: orders));
+      expect(
+        find.descendant(of: find.byKey(const Key('action-step-lab1')), matching: find.text('Mark drawn')),
+        findsOneWidget,
+        reason: 'the ward draws it meanwhile',
+      );
+    });
+
+    testWidgets('once cosigned, it says so, and asks nothing more', (tester) async {
+      await pumpCentre(
+        tester,
+        role: 'doctor',
+        db: _EncounterDb(orders: [
+          procedure('proc1', 'plan1', 'Wound wash', status: 'performed')
+        ].map((a) => parseClinicalActionFromMap({
+              ...a.toMap(),
+              ...givenBy('Dr Haddad', cosigned: true),
+            })).toList()),
+      );
+      await chooseFilter(tester, 'Completed');
+      expect(find.text('Verbal order, read back · entered by Nurse Amal · cosigned by Dr Haddad'),
+          findsOneWidget);
+      expect(find.byKey(const Key('action-step-proc1')), findsNothing);
     });
   });
 }

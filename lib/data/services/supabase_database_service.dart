@@ -2221,6 +2221,36 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
+  Future<String> enterVerbalOrder({
+    required String encounterId,
+    required ClinicalAction order,
+    required String mode,
+    required String orderedById,
+  }) async {
+    try {
+      final id = await _db.rpc('enter_verbal_order', params: {
+        'p_encounter_id': encounterId,
+        'p_order': _actionToRow(order),
+        'p_mode': mode,
+        'p_ordered_by': orderedById,
+        'p_read_back': true,
+      });
+      return id as String;
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
+    }
+  }
+
+  @override
+  Future<void> cosignOrder(String actionId) async {
+    try {
+      await _db.rpc('cosign_order', params: {'p_action_id': actionId});
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
+    }
+  }
+
+  @override
   Future<int> releaseOrders(List<String> actionIds) async {
     if (actionIds.isEmpty) return 0;
     try {

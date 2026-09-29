@@ -298,6 +298,11 @@ abstract class ClinicalAction {
   DateTime? get dueFrom => _dueFrom;
   DateTime? _dueFrom;
 
+  /// How the order came, when a doctor gave it by voice or telephone and
+  /// nursing entered it (20261016100000); null for one the doctor wrote.
+  VerbalOrder? get verbal => _verbal;
+  VerbalOrder? _verbal;
+
   bool get isCompleted => [
     'completed',
     'reviewed',
@@ -307,6 +312,39 @@ abstract class ClinicalAction {
     'performed',
     'reported',
   ].contains(status.toLowerCase());
+}
+
+/// An order a doctor gave by voice or telephone, read back and entered by
+/// nursing, and the doctor's cosign of it once given.
+class VerbalOrder {
+  /// verbal or telephone.
+  final String mode;
+  final String? enteredBy;
+  final String? enteredById;
+  final DateTime? cosignedAt;
+  final String? cosignedBy;
+
+  const VerbalOrder({
+    required this.mode,
+    this.enteredBy,
+    this.enteredById,
+    this.cosignedAt,
+    this.cosignedBy,
+  });
+
+  bool get isCosigned => cosignedAt != null;
+
+  static VerbalOrder? fromMap(Map<String, dynamic> map) {
+    final mode = map['orderMode']?.toString();
+    if (mode == null || mode.isEmpty) return null;
+    return VerbalOrder(
+      mode: mode,
+      enteredBy: map['enteredBy']?.toString(),
+      enteredById: map['enteredById']?.toString(),
+      cosignedAt: AppDateTimeUtils.parseToLocal(map['cosignedAt']),
+      cosignedBy: map['cosignedBy']?.toString(),
+    );
+  }
 }
 
 /// Nursing's acknowledgement of an order: that someone who carries out
@@ -2955,5 +2993,6 @@ ClinicalAction parseClinicalActionFromMap(
   action._releaseStatus = map['releaseStatus']?.toString();
   action._releasedAt = AppDateTimeUtils.parseToLocal(map['releasedAt']);
   action._dueFrom = AppDateTimeUtils.parseToLocal(map['dueFrom']);
+  action._verbal = VerbalOrder.fromMap(map);
   return action;
 }
