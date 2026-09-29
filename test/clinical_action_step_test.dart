@@ -651,6 +651,22 @@ void main() {
     });
   });
 
+  test('category counts follow the status filter, referrals with disposition', () {
+    final orders = [
+      order(ActionCategory.laboratory),
+      order(ActionCategory.laboratory, status: 'received'),
+      order(ActionCategory.procedure, status: 'performed'),
+      order(ActionCategory.referral),
+      order(ActionCategory.disposition),
+    ];
+    expect(categoryCounts(orders, ActionFilter.pending), {
+      ActionCategory.laboratory: 2,
+      ActionCategory.disposition: 2,
+    });
+    expect(categoryCounts(orders, ActionFilter.all)[ActionCategory.procedure], 1);
+    expect(categoryCounts(orders, ActionFilter.done), {ActionCategory.procedure: 1});
+  });
+
   test('a plan\'s progress counts what is done of what is still meant to happen', () {
     ClinicalAction inPlan(ClinicalAction a, String planId) =>
         parseClinicalActionFromMap({...a.toMap(), 'planId': planId, 'actionCategory': a.actionCategory.name});

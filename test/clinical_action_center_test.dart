@@ -567,6 +567,37 @@ void main() {
     });
   });
 
+  testWidgets('each category chip counts what the status filter shows', (tester) async {
+    await pumpCentre(
+      tester,
+      role: 'doctor',
+      db: _EncounterDb(orders: [
+        lab('lab1', 'plan1', 'FBC'),
+        lab('lab2', 'plan1', 'U&E'),
+        procedure('proc1', 'plan1', 'Wound wash', status: 'performed'),
+      ]),
+    );
+    String label(String key) => tester
+        .widget<Text>(find.descendant(of: find.byKey(Key('category-chip-$key')), matching: find.byType(Text)).last)
+        .data!;
+
+    // Pending, where it opens: two labs; the done procedure has no chip.
+    expect(label('all'), 'All Categories · 2');
+    expect(label('laboratory'), 'Laboratory · 2');
+    expect(find.byKey(const Key('category-chip-procedure')), findsNothing);
+    expect(find.byKey(const Key('category-chip-surgery')), findsNothing);
+
+    await chooseFilter(tester, 'All');
+    expect(label('all'), 'All Categories · 3');
+    expect(label('procedure'), 'Procedure · 1');
+
+    // The chosen category stays, at nought, so it can be unchosen.
+    await tester.tap(find.byKey(const Key('category-chip-procedure')));
+    await tester.pumpAndSettle();
+    await chooseFilter(tester, 'Pending');
+    expect(label('procedure'), 'Procedure · 0');
+  });
+
   group('the filters choose orders by where they stand', () {
     // plan1: a lab waiting to be drawn and a procedure done.
     // plan2 (completed): a procedure done.

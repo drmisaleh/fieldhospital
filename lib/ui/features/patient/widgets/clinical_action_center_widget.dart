@@ -69,6 +69,7 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final counts = categoryCounts(widget.actions ?? const [], _statusFilter);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -201,7 +202,8 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
                 ],
               ),
 
-              // Category chips, in the list of every order.
+              // Category chips, in the list of every order, each with how
+              // many of its orders the status filter shows.
               if (_selectedViewMode == 'actions') ...[
                 const SizedBox(height: 12),
                 SizedBox(
@@ -212,22 +214,35 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
                       Padding(
                         padding: const EdgeInsets.only(right: 6),
                         child: ChoiceChip(
-                          label: const Text('All Categories', style: TextStyle(fontSize: 13)),
+                          key: const Key('category-chip-all'),
+                          label: Text(
+                            'All Categories · ${counts.values.fold(0, (a, b) => a + b)}',
+                            style: const TextStyle(fontSize: 13),
+                          ),
                           selected: _selectedCategoryFilter == null,
                           onSelected: (_) => setState(() => _selectedCategoryFilter = null),
                         ),
                       ),
                       // External referral is a disposition order now, so it
                       // is found under Disposition / Referral, not its own chip.
+                      // A category with nothing under the status filter is left
+                      // out - eleven chips, most of them empty, was a lot to
+                      // read past - unless it is the one chosen, so it can be
+                      // unchosen.
                       ...ActionCategory.values
                           .where((cat) => cat != ActionCategory.referral)
+                          .where((cat) => counts.containsKey(cat) || _selectedCategoryFilter == cat)
                           .map((cat) {
                         final isSelected = _selectedCategoryFilter == cat;
                         return Padding(
                           padding: const EdgeInsets.only(right: 6),
                           child: ChoiceChip(
+                            key: Key('category-chip-${cat.name}'),
                             avatar: Icon(cat.icon, size: 14, color: isSelected ? Colors.white : cat.color),
-                            label: Text(cat.displayName, style: const TextStyle(fontSize: 13)),
+                            label: Text(
+                              '${cat.displayName} · ${counts[cat] ?? 0}',
+                              style: const TextStyle(fontSize: 13),
+                            ),
                             selected: isSelected,
                             selectedColor: cat.color,
                             onSelected: (_) => setState(() => _selectedCategoryFilter = cat),
@@ -371,12 +386,7 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
     if (_selectedCategoryFilter != null) {
       // Older referral orders keep their own category; they belong
       // under Disposition / Referral with the rest.
-      actions = actions
-          .where((a) =>
-              a.actionCategory == _selectedCategoryFilter ||
-              (_selectedCategoryFilter == ActionCategory.disposition &&
-                  a.actionCategory == ActionCategory.referral))
-          .toList();
+      actions = actions.where((a) => filterCategory(a) == _selectedCategoryFilter).toList();
     }
     // A critical result nobody has read first; then most urgent, then
     // longest waiting: a worklist, not an archive.

@@ -275,6 +275,28 @@ bool awaitsResultReview(ClinicalAction action) {
   return reviewedFor == null || !reviewedFor.isAtSameMomentAs(completedAt);
 }
 
+/// The category an order is filtered under. External referral is a
+/// disposition order now, and older referral orders go with the rest.
+ActionCategory filterCategory(ClinicalAction action) =>
+    action.actionCategory == ActionCategory.referral
+        ? ActionCategory.disposition
+        : action.actionCategory;
+
+/// How many of [actions] pass [filter] in each category, for the category
+/// chips. A category with none is absent.
+Map<ActionCategory, int> categoryCounts(
+  Iterable<ClinicalAction> actions,
+  ActionFilter filter,
+) {
+  final counts = <ActionCategory, int>{};
+  for (final a in actions) {
+    if (!filter.admits(a)) continue;
+    final category = filterCategory(a);
+    counts[category] = (counts[category] ?? 0) + 1;
+  }
+  return counts;
+}
+
 /// How far a plan has got: its orders done, of those still meant to happen.
 /// A cancelled order is out of the count rather than held against the plan;
 /// an unread result is not yet done. From the encounter's list, as closing a
