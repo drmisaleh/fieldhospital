@@ -837,6 +837,9 @@ class DelegatingDatabaseService implements DatabaseService {
       _sp.db.discontinueOrder(actionId, reason);
 
   @override
+  Future<int> releaseOrders(List<String> actionIds) => _sp.db.releaseOrders(actionIds);
+
+  @override
   Future<String> replaceOrder(String actionId, String reason, ClinicalAction replacement) =>
       _sp.db.replaceOrder(actionId, reason, replacement);
 

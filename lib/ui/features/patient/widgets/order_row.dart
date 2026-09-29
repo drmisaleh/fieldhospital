@@ -157,6 +157,10 @@ class OrderRow extends StatelessWidget {
       await db.discontinueOrder(action.id, reason ?? '');
       return true;
     }
+    if (step.kind == ActionStepKind.release) {
+      await db.releaseOrders([action.id]);
+      return true;
+    }
     if (step.kind == ActionStepKind.review) {
       await db.reviewResult(action.id, criticalResponse: criticalResponse);
       return true;
@@ -203,6 +207,7 @@ class OrderRow extends StatelessWidget {
       case ActionStepKind.check:
       case ActionStepKind.acknowledge:
       case ActionStepKind.discontinue:
+      case ActionStepKind.release:
         break;
     }
     final discontinuing = step.kind == ActionStepKind.discontinue;
@@ -246,6 +251,11 @@ class OrderRow extends StatelessWidget {
       }
       if (discontinuing) {
         AppToast.success('Order discontinued', '${action.title} is no longer in force.',
+            duration: const Duration(seconds: 2));
+        return;
+      }
+      if (step.kind == ActionStepKind.release) {
+        AppToast.success('Order released', '${action.title} is now in force.',
             duration: const Duration(seconds: 2));
         return;
       }
@@ -463,6 +473,19 @@ class OrderRow extends StatelessWidget {
         ),
         const SizedBox(height: 2),
         Text(_orderedLine(), style: TextStyle(fontSize: 12, color: muted)),
+        if (action.isHeld)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(
+              'Held until released${action.holdUntil == null ? '' : ': ${action.holdUntil}'}',
+              key: Key('order-held-${action.id}'),
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: ActionStanding.held.color,
+              ),
+            ),
+          ),
         if (dueLine != null)
           Padding(
             padding: const EdgeInsets.only(top: 2),

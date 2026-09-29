@@ -40,6 +40,7 @@ import '../../workspace/widgets/patient_scope.dart';
 import '../../../../data/models/clinical_module.dart';
 import 'allergy_plan_gate.dart';
 import 'standing_frequency_hint.dart';
+import '../../../../data/models/order_repeat.dart';
 import '../../../../app/theme/app_theme.dart';
 
 /// How the clinician left the plan form.
@@ -127,6 +128,26 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
   bool _isNarrativeCustomized = false;
 
   final List<ClinicalAction> _stagedActions = [];
+
+  /// What this plan's orders wait for before they start - "On arrival from
+  /// theatre" - or null when they start as saved. Medications start as
+  /// written either way.
+  String? _holdUntil;
+
+  /// The orders as they are saved: held, when the plan is.
+  List<ClinicalAction> get _ordersToSave =>
+      _holdUntil == null ? _stagedActions : heldUntil(_stagedActions, _holdUntil!);
+
+  bool get _hasHoldableOrders => _stagedActions.any(
+      (a) => a is! MedicationActionOrder && a.actionCategory != ActionCategory.medication);
+
+  Future<void> _chooseHold() async {
+    final chosen = await showDialog<String>(
+      context: context,
+      builder: (_) => const _HoldUntilDialog(),
+    );
+    if (chosen != null && mounted) setState(() => _holdUntil = chosen);
+  }
   ActionCategory _selectedCategory = ActionCategory.laboratory;
 
   // Lab form controllers
@@ -2831,7 +2852,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
           context,
           db: db,
           plan: existing,
-          actions: _stagedActions,
+          actions: _ordersToSave,
           intoExistingPlan: true,
         );
         if (saved == null) return;
@@ -2862,7 +2883,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         context,
         db: db,
         plan: plan,
-        actions: _stagedActions,
+        actions: _ordersToSave,
       );
       if (saved == null) return;
 
@@ -4130,6 +4151,24 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                         ],
                       ),
                     ),
+                  ),
+                ),
+              // Post-op orders written in theatre wait for the patient.
+              if (_hasHoldableOrders)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: InputChip(
+                    key: const Key('plan-hold-toggle'),
+                    avatar: const Icon(LucideIcons.pauseCircle, size: 16),
+                    label: Text(
+                      _holdUntil == null ? 'Hold until released' : 'Held: $_holdUntil',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    selected: _holdUntil != null,
+                    onPressed: _isSaving ? null : _chooseHold,
+                    onDeleted: _holdUntil == null || _isSaving
+                        ? null
+                        : () => setState(() => _holdUntil = null),
                   ),
                 ),
               // Discard, not Cancel: closing already keeps the draft, so
@@ -7125,5 +7164,79 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         _customLabTestController.clear();
       });
     }
+  }
+}
+
+/// Asks what a plan's orders wait for before they start. Pops the answer,
+/// or null when the clinician backs out.
+class _HoldUntilDialog extends StatefulWidget {
+  const _HoldUntilDialog();
+
+  @override
+  State<_HoldUntilDialog> createState() => _HoldUntilDialogState();
+}
+
+class _HoldUntilDialogState extends State<_HoldUntilDialog> {
+  static const _usual = [
+    'On arrival from theatre',
+    'On arrival on the ward',
+    'On arrival from recovery',
+  ];
+  final _other = TextEditingController();
+
+  @override
+  void dispose() {
+    _other.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final other = _other.text.trim();
+    return AlertDialog(
+      title: const Text('Hold these orders until released'),
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'They are saved now and start when the ward releases them. '
+              'Medications in this plan start as written.',
+            ),
+            const SizedBox(height: 12),
+            for (final u in _usual)
+              ListTile(
+                key: Key('hold-until-$u'),
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(LucideIcons.pauseCircle, size: 18),
+                title: Text(u),
+                onTap: () => Navigator.of(context).pop(u),
+              ),
+            const SizedBox(height: 8),
+            TextField(
+              key: const Key('hold-until-other'),
+              controller: _other,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(
+                labelText: 'Or until',
+                hintText: 'e.g. After the CT',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
+        FilledButton(
+          key: const Key('confirm-hold-until'),
+          onPressed: other.isEmpty ? null : () => Navigator.of(context).pop(other),
+          child: const Text('Hold'),
+        ),
+      ],
+    );
   }
 }

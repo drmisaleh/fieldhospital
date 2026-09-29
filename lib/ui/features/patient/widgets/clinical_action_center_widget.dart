@@ -192,6 +192,109 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
     );
   }
 
+  /// The ward releases held orders when the patient arrives; whoever placed
+  /// them may too (release_orders).
+  bool get _canRelease =>
+      Get.isRegistered<AuthController>() &&
+      (Get.find<AuthController>().can(AppPermissions.nursingCarePlans) ||
+          Get.find<AuthController>().can(AppPermissions.createClinicalPlan));
+
+  bool _releasing = false;
+
+  Future<void> _releaseAll(List<ClinicalAction> held) async {
+    setState(() => _releasing = true);
+    try {
+      final count =
+          await Get.find<DatabaseService>().releaseOrders([for (final o in held) o.id]);
+      AppToast.success(
+        'Orders released',
+        count == 1 ? '1 held order is now in force.' : '$count held orders are now in force.',
+        duration: const Duration(seconds: 2),
+      );
+    } catch (e) {
+      AppToast.error('Orders not released', '$e'.replaceFirst('Bad state: ', ''));
+    } finally {
+      if (mounted) setState(() => _releasing = false);
+    }
+  }
+
+  /// Orders written to start later - post-op orders waiting for the patient
+  /// to arrive - named, with what they wait for and one press to release
+  /// them. They are in no status list until then, only under All.
+  Widget _heldBanner(List<ClinicalAction> held) {
+    final waitingFor = {
+      for (final o in held)
+        if (o.holdUntil?.trim().isNotEmpty ?? false) o.holdUntil!.trim(),
+    };
+    final names = [for (final o in held.take(4)) o.title];
+    final more = held.length - names.length;
+    final color = ActionStanding.held.color;
+    return Container(
+      key: const Key('held-orders-banner'),
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
+      ),
+      child: Wrap(
+        spacing: 12,
+        runSpacing: 10,
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Icon(LucideIcons.pauseCircle, size: 18, color: color),
+                ),
+                const SizedBox(width: 10),
+                Flexible(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        [
+                          held.length == 1
+                              ? '1 order held until released'
+                              : '${held.length} orders held until released',
+                          if (waitingFor.isNotEmpty) waitingFor.join(', '),
+                        ].join(' · '),
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        [...names, if (more > 0) '+$more more'].join(' · '),
+                        style: const TextStyle(fontSize: 13),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (_canRelease)
+            FilledButton.icon(
+              key: const Key('release-all-button'),
+              onPressed: _releasing ? null : () => _releaseAll(held),
+              style: FilledButton.styleFrom(
+                backgroundColor: color,
+                minimumSize: const Size(0, 44),
+              ),
+              icon: const Icon(LucideIcons.playCircle, size: 16),
+              label: Text(held.length == 1 ? 'Release' : 'Release all'),
+            ),
+        ],
+      ),
+    );
+  }
+
   /// Every create button here opens the plan form, which is gated on this
   /// permission - so the buttons are hidden without it.
   bool get _canCreatePlan =>
@@ -621,6 +724,11 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
 
         const SizedBox(height: 16),
 
+        if (widget.actions != null)
+          if (widget.actions!.where((a) => a.isHeld).toList() case final held
+              when held.isNotEmpty)
+            _heldBanner(held),
+
         if (_canAcknowledge && widget.actions != null)
           if ((widget.actions!.where(awaitsAcknowledgement).toList()
                 ..sort(worklistOrder(widget.labResults, schedule: _schedule)))
@@ -762,7 +870,8 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
               step.kind == ActionStepKind.specimen ||
               step.kind == ActionStepKind.review ||
               step.kind == ActionStepKind.check ||
-              step.kind == ActionStepKind.acknowledge)) {
+              step.kind == ActionStepKind.acknowledge ||
+              step.kind == ActionStepKind.release)) {
         continue;
       }
       // A critical value is read and acted on one at a time, never signed
@@ -987,7 +1096,7 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
       LabResult.latestFor(a.id, widget.labResults).any((r) => r.isCritical);
 
   bool _isNeedsAttention(ClinicalAction a) {
-    if (actionStanding(a).isClosed) return false;
+    if (actionStanding(a).isClosed || a.isHeld) return false;
     if (_awaitsCriticalReview(a)) return true;
     if (_schedule.isOverdue(a)) return true;
     return a.priority == ActionPriority.emergency ||
@@ -1150,8 +1259,9 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
     if (_statusFilter == ActionFilter.all) {
       final needsAttention = actions.where(_isNeedsAttention).toList();
       final completed = actions.where((a) => actionStanding(a).isClosed).toList();
+      final held = actions.where((a) => a.isHeld).toList();
       final active = actions
-          .where((a) => !_isNeedsAttention(a) && !actionStanding(a).isClosed)
+          .where((a) => !_isNeedsAttention(a) && !actionStanding(a).isClosed && !a.isHeld)
           .toList();
 
       return Column(
@@ -1177,6 +1287,16 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
               accentColor: const Color(0xFF2563EB),
               subtitle: 'In progress or pending execution',
               actions: active,
+            ),
+          if (held.isNotEmpty)
+            _buildOrderSectionCard(
+              context: context,
+              surfaces: surfaces,
+              title: 'Held Until Released',
+              icon: LucideIcons.pauseCircle,
+              accentColor: ActionStanding.held.color,
+              subtitle: 'Written to start later, not yet in force',
+              actions: held,
             ),
           if (completed.isNotEmpty)
             _buildOrderSectionCard(

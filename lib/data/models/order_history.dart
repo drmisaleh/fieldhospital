@@ -115,7 +115,9 @@ List<OrderHistoryEntry> orderHistory(
           ),
         _ => OrderHistoryEntry(
             at: e.at,
-            title: _statusTitle(action, e.toStatus ?? ''),
+            title: e.fromStatus?.toLowerCase() == 'held'
+                ? 'Released'
+                : _statusTitle(action, e.toStatus ?? ''),
             by: e.byName,
             note: e.note == null ? null : 'Reason: ${e.note}',
             closing: _closingStatuses.contains(e.toStatus?.toLowerCase()),

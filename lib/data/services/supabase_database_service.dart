@@ -263,7 +263,7 @@ class SupabaseDatabaseService implements DatabaseService {
   ];
 
   Map<String, dynamic> _actionToRow(ClinicalAction action) {
-    final full = action.toMap();
+    final full = {...action.toMap(), ...action.carriedDetails};
     final details = <String, dynamic>{};
     full.forEach((key, value) {
       if (!_actionCommonKeys.contains(key) &&
@@ -2215,6 +2215,17 @@ class SupabaseDatabaseService implements DatabaseService {
         'p_action_id': actionId,
         'p_reason': reason,
       });
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
+    }
+  }
+
+  @override
+  Future<int> releaseOrders(List<String> actionIds) async {
+    if (actionIds.isEmpty) return 0;
+    try {
+      final count = await _db.rpc('release_orders', params: {'p_action_ids': actionIds});
+      return (count as num?)?.toInt() ?? 0;
     } on PostgrestException catch (e) {
       throw StateError(e.message);
     }

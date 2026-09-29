@@ -1093,6 +1093,10 @@ abstract class DatabaseService {
   /// replacement's id.
   Future<String> replaceOrder(String actionId, String reason, ClinicalAction replacement);
 
+  /// Starts held orders [actionIds] (release_orders): each goes to the
+  /// status it was written to start in. Returns how many were released.
+  Future<int> releaseOrders(List<String> actionIds);
+
   /// The orders (not medications) of [encounterIds], for the ward list to
   /// count what waits on each patient. Empty ids, an empty list.
   Stream<List<ClinicalAction>> getActionsForEncountersStream(List<String> encounterIds);
@@ -5437,6 +5441,22 @@ class MockDatabaseService implements DatabaseService {
       byName: user?.name ?? 'Staff',
       note: why,
     ));
+  }
+
+  @override
+  Future<int> releaseOrders(List<String> actionIds) async {
+    var count = 0;
+    for (var i = 0; i < _clinicalActions.length; i++) {
+      final a = _clinicalActions[i];
+      if (!actionIds.contains(a.id) || !a.isHeld) continue;
+      _clinicalActions[i] = parseClinicalActionFromMap({
+        ...a.toMap(),
+        'status': a.releaseStatus ?? 'requested',
+        'releasedAt': AppDateTimeUtils.toUtcIsoRequired(DateTime.now()),
+      });
+      count++;
+    }
+    return count;
   }
 
   @override

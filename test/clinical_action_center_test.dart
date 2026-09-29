@@ -69,6 +69,15 @@ class _EncounterDb extends MockDatabaseService {
     return plan.id;
   }
 
+  /// Held orders released from the tab, one call at a time.
+  final released = <List<String>>[];
+
+  @override
+  Future<int> releaseOrders(List<String> actionIds) async {
+    released.add(actionIds);
+    return actionIds.length;
+  }
+
   @override
   Future<String> replaceOrder(String actionId, String reason, ClinicalAction replacement) async {
     replaced.add((actionId, reason, replacement));
@@ -1609,6 +1618,50 @@ void main() {
       expect(find.byKey(const Key('order-history-mon1')), findsOneWidget);
       expect(find.byKey(const Key('order-repeat')), findsNothing);
       expect(find.byKey(const Key('order-modify')), findsNothing);
+    });
+  });
+
+  group('post-op orders held until the patient arrives', () {
+    _EncounterDb theatre() => _EncounterDb(orders: [
+          order('mon1', 'plan1', ActionCategory.monitoring, status: 'held', fields: {
+            'parameter': 'Neuro obs',
+            'frequency': 'q1h',
+            'releaseStatus': 'active',
+            'holdUntil': 'On arrival from theatre',
+          }),
+          order('proc1', 'plan1', ActionCategory.procedure, status: 'held', fields: {
+            'procedureName': 'Wound check',
+            'releaseStatus': 'requested',
+            'holdUntil': 'On arrival from theatre',
+          }),
+        ]);
+
+    testWidgets('wait in no status list, named in a banner, and are released together',
+        (tester) async {
+      final db = theatre();
+      await pumpCentre(tester, role: 'nurse', db: db);
+      expect(row('mon1'), findsNothing, reason: 'not pending while held');
+      expect(find.byKey(const Key('new-orders-banner')), findsNothing,
+          reason: 'nothing to acknowledge before it is released');
+      expect(find.text('2 orders held until released · On arrival from theatre'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('release-all-button')));
+      await tester.pumpAndSettle();
+      expect(db.released.single.toSet(), {'mon1', 'proc1'});
+    });
+
+    testWidgets('under All, in a section of their own, each with Release', (tester) async {
+      final db = theatre();
+      await pumpCentre(tester, role: 'nurse', db: db);
+      await chooseFilter(tester, 'All');
+      expect(find.text('Held Until Released'), findsOneWidget);
+      expect(find.text('Held until released: On arrival from theatre'), findsNWidgets(2));
+      expect(find.text('Needs Attention'), findsNothing);
+      await tester.tap(find.byKey(const Key('action-step-proc1')));
+      await tester.pumpAndSettle();
+      expect(db.released, [
+        ['proc1'],
+      ]);
     });
   });
 }

@@ -193,7 +193,8 @@ class StandingSchedule {
     }
     final dues = <String, StandingOrderDue>{};
     for (final a in actions) {
-      if (!isStandingOrder(a) || actionStanding(a).isClosed) continue;
+      // A held order is not in force until released, and due from then.
+      if (!isStandingOrder(a) || actionStanding(a).isClosed || a.isHeld) continue;
       final interval = standingOrderInterval(a);
       if (interval == null) continue;
       final check = latest[a.id];
@@ -207,7 +208,7 @@ class StandingSchedule {
       }
       dues[a.id] = StandingOrderDue(
         interval: interval,
-        dueAt: lastDone == null ? a.createdAt : lastDone.add(interval),
+        dueAt: lastDone == null ? (a.releasedAt ?? a.createdAt) : lastDone.add(interval),
         lastDoneAt: lastDone,
         lastDoneBy: by,
       );

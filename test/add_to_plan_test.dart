@@ -166,6 +166,31 @@ void main() {
       expect(exits, [PlanFormExit.saved]);
     });
 
+    testWidgets('holds its orders until released, when asked to', (tester) async {
+      final (db, _) = await openAdding(tester);
+      // Nothing staged, nothing to hold.
+      expect(find.byKey(const Key('plan-hold-toggle')), findsNothing);
+      final stage = find.text('Add ${ActionCategory.disposition.displayName} Action');
+      await tester.ensureVisible(stage);
+      await tester.pumpAndSettle();
+      await tester.tap(stage);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('plan-hold-toggle')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('plan-hold-toggle')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('On arrival from theatre'));
+      await tester.pumpAndSettle();
+      expect(find.text('Held: On arrival from theatre'), findsOneWidget);
+
+      await tester.tap(find.text('Add to plan'));
+      await settle(tester);
+      final saved = db.added.single.$2.single;
+      expect(saved.isHeld, isTrue);
+      expect(saved.holdUntil, 'On arrival from theatre');
+      expect(saved.releaseStatus, isNotNull);
+    });
+
     testWidgets('keeps its draft apart from a new plan\'s', (tester) async {
       await openAdding(tester);
       await tester.enterText(find.byType(TextField).first, 'For the ward round plan');

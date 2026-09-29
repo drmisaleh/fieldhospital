@@ -270,6 +270,28 @@ abstract class ClinicalAction {
   OrderAcknowledgement? get acknowledgement => _acknowledgement;
   OrderAcknowledgement? _acknowledgement;
 
+  /// Written to start later (20261014100000): held until released, and
+  /// what it waits for - "On arrival from theatre".
+  bool get isHeld => status.toLowerCase() == 'held';
+  String? get holdUntil => _holdUntil;
+  String? _holdUntil;
+
+  /// The status a held order starts in once released.
+  String? get releaseStatus => _releaseStatus;
+  String? _releaseStatus;
+
+  /// What every order carries in its details beside its own fields - its
+  /// hold - which no category's toMap writes. Saved with them
+  /// (SupabaseDatabaseService._actionToRow).
+  Map<String, dynamic> get carriedDetails => {
+        'releaseStatus': ?_releaseStatus,
+        'holdUntil': ?_holdUntil,
+      };
+
+  /// When a held order was released, from which it is in force.
+  DateTime? get releasedAt => _releasedAt;
+  DateTime? _releasedAt;
+
   bool get isCompleted => [
     'completed',
     'reviewed',
@@ -2923,5 +2945,8 @@ ClinicalAction parseClinicalActionFromMap(
   // Every category is acknowledged alike, so it is read here once rather
   // than by each order's own fromMap.
   action._acknowledgement = OrderAcknowledgement.fromMap(map);
+  action._holdUntil = map['holdUntil']?.toString();
+  action._releaseStatus = map['releaseStatus']?.toString();
+  action._releasedAt = AppDateTimeUtils.parseToLocal(map['releasedAt']);
   return action;
 }

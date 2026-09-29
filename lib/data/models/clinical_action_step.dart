@@ -47,6 +47,9 @@ enum ActionStepKind {
   /// Whoever may place orders stops it with a reason, through
   /// discontinue_order, which keeps the reason on its history.
   discontinue,
+
+  /// A held order is started through release_orders.
+  release,
 }
 
 class ActionStep {
@@ -91,6 +94,9 @@ class ActionStep {
 
   /// A nurse records a scheduled standing order as carried out now.
   static const recordCheck = ActionStep._(ActionStepKind.check, 'Record done');
+
+  /// A held order is started: the patient is back from theatre.
+  static const release = ActionStep._(ActionStepKind.release, 'Release');
 }
 
 /// Closed without being done. Nothing follows either.
@@ -134,6 +140,8 @@ List<ActionStep> actionSteps(ClinicalAction action) {
       action.actionCategory == ActionCategory.medication) {
     return const [];
   }
+  // Nothing is done on a held order until it is released.
+  if (action.isHeld) return const [ActionStep.release];
   // A result is not done until a clinician has seen it.
   if (awaitsResultReview(action)) return const [ActionStep.review];
   if (action.isCompleted) return const [];
@@ -266,6 +274,10 @@ bool mayTakeActionStep(
     case ActionStepKind.discontinue:
       // The orderer's (discontinue_order, actions_guard_standing_order).
       return can(AppPermissions.createClinicalPlan);
+    case ActionStepKind.release:
+      // The ward, when the patient arrives, or whoever ordered it
+      // (release_orders).
+      return can(AppPermissions.nursingCarePlans) || can(AppPermissions.createClinicalPlan);
   }
 }
 
@@ -276,6 +288,8 @@ bool mayTakeActionStep(
 /// acknowledged by its status.
 bool awaitsAcknowledgement(ClinicalAction action) {
   if (action.acknowledgement != null) return false;
+  // Seen once it is released: there is nothing to take on before.
+  if (action.isHeld) return false;
   if (action is MedicationActionOrder ||
       action.actionCategory == ActionCategory.medication) {
     return false;
@@ -299,7 +313,10 @@ enum ActionStanding {
   done(Color(0xFF10B981)),
 
   /// Cancelled, or stopped before it was done.
-  withdrawn(Color(0xFF64748B));
+  withdrawn(Color(0xFF64748B)),
+
+  /// Written to start later, and not yet released.
+  held(Color(0xFF6366F1));
 
   /// Its badge's colour.
   final Color color;
@@ -322,6 +339,7 @@ const _ongoingStatuses = {
 ActionStanding actionStanding(ClinicalAction action) {
   final status = action.status.toLowerCase();
   if (status == 'cancelled') return ActionStanding.withdrawn;
+  if (action.isHeld) return ActionStanding.held;
   // Resulted but not yet read by a clinician: still something to do.
   if (awaitsResultReview(action)) return ActionStanding.pending;
   if (action.isCompleted) return ActionStanding.done;
@@ -452,6 +470,7 @@ bool isActionOpen(ClinicalAction action) => !actionStanding(action).isClosed;
 /// code in capitals: ON_HOLD, PREOPCHECKEDIN.
 String statusLabel(ClinicalAction action) {
   if (awaitsResultReview(action)) return 'New result';
+  if (action.isHeld) return 'Held';
   if (resultReviewOf(action) case final review? when !review.backfilled) {
     return 'Reviewed';
   }

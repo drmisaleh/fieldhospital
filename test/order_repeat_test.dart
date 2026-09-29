@@ -1,5 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
+import 'package:icrc_fieldhospital/data/models/clinical_action_step.dart';
+import 'package:icrc_fieldhospital/data/models/order_history.dart';
+import 'package:icrc_fieldhospital/data/models/standing_order_schedule.dart';
 import 'package:icrc_fieldhospital/data/models/order_repeat.dart';
 
 final _now = DateTime.utc(2026, 9, 30, 8);
@@ -82,5 +85,79 @@ void main() {
     expect(changed.instructions, 'Call for GCS drop');
     expect(changed.title, 'Neuro obs (q4h)');
     expect(changed.planId, 'plan1');
+  });
+
+  group('a held order', () {
+    final obs = _order(ActionCategory.monitoring, {
+      'status': 'active',
+      'parameter': 'Neuro obs',
+      'frequency': 'q1h',
+    });
+    final held = heldUntil([obs], 'On arrival from theatre').single;
+
+    test('is saved held, keeping the status it starts in and what it waits for', () {
+      expect(held.isHeld, isTrue);
+      expect(held.releaseStatus, 'active');
+      expect(held.holdUntil, 'On arrival from theatre');
+      expect(held.carriedDetails, {'releaseStatus': 'active', 'holdUntil': 'On arrival from theatre'});
+    });
+
+    test('offers only Release, waits for nobody, and is in no status list', () {
+      expect(actionSteps(held), [ActionStep.release]);
+      expect(actionStanding(held), ActionStanding.held);
+      expect(actionStanding(held).isClosed, isFalse, reason: 'it keeps its plan open');
+      expect(statusLabel(held), 'Held');
+      expect(awaitsAcknowledgement(held), isFalse);
+      for (final f in [ActionFilter.pending, ActionFilter.ongoing, ActionFilter.done]) {
+        expect(f.admits(held), isFalse, reason: f.label);
+      }
+      expect(ActionFilter.all.admits(held), isTrue);
+    });
+
+    test('is not due while held, and due from its release, not from when it was written', () {
+      final now = DateTime.utc(2026, 9, 29, 12);
+      expect(StandingSchedule.of(actions: [held], now: now).dueOf(held), isNull);
+      final released = parseClinicalActionFromMap({
+        ...obs.toMap(),
+        'releasedAt': now.subtract(const Duration(minutes: 5)).toIso8601String(),
+      });
+      final schedule = StandingSchedule.of(actions: [released], now: now);
+      expect(schedule.isOverdue(released), isFalse,
+          reason: 'written a day ago, released five minutes ago');
+    });
+
+    test('its release reads as released in its history', () {
+      final history = orderHistory(obs, events: [
+        ActionEvent(
+          id: 'e',
+          actionId: 'a1',
+          at: DateTime.utc(2026, 9, 29, 12),
+          kind: 'status',
+          fromStatus: 'held',
+          toStatus: 'active',
+          byName: 'Nurse Amal',
+        ),
+      ]);
+      expect(history.map((e) => e.title), contains('Released'));
+    });
+
+    test('a medication in the same plan starts as written', () {
+      final med = parseClinicalActionFromMap({
+        'id': 'm1',
+        'patientId': 'p1',
+        'encounterId': 'e1',
+        'planId': 'plan1',
+        'actionCategory': ActionCategory.medication.name,
+        'createdAt': '2026-09-29T08:00:00.000Z',
+        'updatedAt': '2026-09-29T08:00:00.000Z',
+        'medication': 'Ceftriaxone',
+        'dose': '1 g',
+        'route': 'IV',
+        'frequency': 'OD',
+      });
+      final saved = heldUntil([med, obs], 'On arrival from theatre');
+      expect(saved.first.isHeld, isFalse);
+      expect(saved.last.isHeld, isTrue);
+    });
   });
 }

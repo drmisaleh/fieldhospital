@@ -1,7 +1,7 @@
 import '../../app/utils/app_datetime_utils.dart';
 import 'clinical_action_models.dart';
 
-// Repeating and modifying an order.
+// Repeating, modifying and holding an order.
 //
 // A repeat is a new order for the same thing - another FBC, the dressing
 // again - so it carries over what was asked for and nothing of what came of
@@ -79,3 +79,20 @@ ClinicalAction modifiedStandingOrder(
     for (final e in changes.entries) e.key: (e.value?.trim().isEmpty ?? true) ? null : e.value!.trim(),
   });
 }
+
+/// [actions] written to start later: each order held until [until] - "On
+/// arrival from theatre" - keeping the status it starts in for when it is
+/// released (release_orders). A medication starts as written: its doses are
+/// scheduled by the medication chart, not held here.
+List<ClinicalAction> heldUntil(List<ClinicalAction> actions, String until) => [
+      for (final a in actions)
+        if (a is MedicationActionOrder || a.actionCategory == ActionCategory.medication)
+          a
+        else
+          parseClinicalActionFromMap({
+            ...a.toMap(),
+            'status': 'held',
+            'releaseStatus': a.status,
+            'holdUntil': until.trim(),
+          }),
+    ];
