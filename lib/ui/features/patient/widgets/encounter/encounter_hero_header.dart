@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../../../data/models/clinical_action_models.dart';
 import '../../../../../data/models/clinical_service.dart';
 import '../../../../../data/models/patient.dart';
 import '../../../../../data/models/clinical_module.dart';
@@ -11,6 +12,8 @@ import '../../../../widgets/edit_triage_dialog.dart';
 import '../../../dashboard/widgets/care_unit_config_panels.dart';
 import '../../controllers/patient_controller.dart';
 import '../triage_audit_timeline.dart';
+import 'care_status_strip.dart';
+import '../order_history_sheet.dart';
 
 /// The banner pinned above the tabs: who the patient is, how sick they are,
 /// and which modules this chart is running.
@@ -538,6 +541,10 @@ class EncounterAppBarTitle extends StatelessWidget {
   final bool canEdit;
   final VoidCallback onOpenPatientProfile;
 
+  /// The encounter's orders, as the chart streams them, for what is in force
+  /// on the patient's care: code status, isolation, diet (CareStatusStrip).
+  final List<ClinicalAction> actions;
+
   const EncounterAppBarTitle({
     super.key,
     required this.patient,
@@ -545,6 +552,7 @@ class EncounterAppBarTitle extends StatelessWidget {
     required this.accentColor,
     required this.canEdit,
     required this.onOpenPatientProfile,
+    this.actions = const [],
   });
 
   @override
@@ -789,6 +797,10 @@ class EncounterAppBarTitle extends StatelessWidget {
                       onTap: () => showEditAllergiesDialog(context, patient, encounter: encounter),
                     ),
                     const SizedBox(width: 6),
+                    CareStatusStrip(
+                      actions: actions,
+                      onOpen: (order) => OrderHistorySheet.show(context, order),
+                    ),
                     _buildModuleBar(
                       context,
                       patient,

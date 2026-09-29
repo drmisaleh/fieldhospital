@@ -1360,7 +1360,7 @@ void main() {
       ]),
     );
     const subtitle =
-        'Emergency or urgent orders, overdue standing orders, and critical results not yet reviewed';
+        'Emergency, STAT or urgent orders, overdue standing orders, and critical results not yet reviewed';
     expect(find.text('Needs Attention'), findsOneWidget);
     expect(find.text(subtitle), findsOneWidget);
     expect(find.text('Immediate Attention'), findsNothing);
@@ -1833,5 +1833,46 @@ void main() {
     expect(find.byKey(const Key('order-history-lab1')), findsNothing,
         reason: 'the value opens its trend, not the order');
   });
-}
 
+  testWidgets('a STAT order needs attention, as urgent and emergency ones do', (tester) async {
+    await pumpCentre(
+      tester,
+      role: 'doctor',
+      db: _EncounterDb(orders: [
+        procedure('stat', 'plan1', 'Chest drain', priority: ActionPriority.stat),
+        procedure('routine', 'plan1', 'Suture removal'),
+      ]),
+    );
+    expect(find.text('Needs Attention'), findsOneWidget);
+  });
+
+  testWidgets('a care order another replaced says why it stopped', (tester) async {
+    await pumpCentre(
+      tester,
+      role: 'doctor',
+      db: _EncounterDb(orders: [
+        order('npo', 'plan1', ActionCategory.nursingInstruction, status: 'discontinued', fields: {
+          'instruction': 'Nil by mouth',
+          'kind': 'diet',
+          'spec': {'choice': 'npo'},
+          'careScope': '',
+          'discontinueReason': 'Replaced by: Clear fluids',
+          ...seenByNursing,
+        }),
+        order('clear', 'plan1', ActionCategory.nursingInstruction, fields: {
+          'instruction': 'Clear fluids',
+          'kind': 'diet',
+          'spec': {'choice': 'clear'},
+          'careScope': '',
+          ...seenByNursing,
+        }),
+      ]),
+    );
+    await chooseFilter(tester, 'All');
+    expect(
+      tester.widget<Text>(find.byKey(const Key('order-stopped-npo'))).data,
+      'Stopped: Replaced by: Clear fluids',
+    );
+    expect(find.byKey(const Key('order-stopped-clear')), findsNothing);
+  });
+}

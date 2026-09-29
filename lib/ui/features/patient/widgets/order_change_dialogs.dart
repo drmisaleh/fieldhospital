@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
+import '../../../../data/models/care_order_kind.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/clinical_plan_model.dart';
 import '../../../../data/models/order_repeat.dart';
@@ -156,6 +157,14 @@ class _ModifyDialog extends StatefulWidget {
 
 class _ModifyDialogState extends State<_ModifyDialog> {
   late final bool _monitoring = widget.action is MonitoringActionOrder;
+
+  /// A care order - a code status, a diet - says what it is in its kind,
+  /// which free text would leave behind. It is changed by ordering the new
+  /// one, which replaces it; here only its frequency and notes change.
+  late final CareOrderKind? _care = switch (widget.action) {
+    NursingInstructionActionOrder a => a.careKind,
+    _ => null,
+  };
   late final _what = TextEditingController(
     text: switch (widget.action) {
       MonitoringActionOrder a => a.parameter,
@@ -209,8 +218,13 @@ class _ModifyDialogState extends State<_ModifyDialog> {
                 key: const Key('modify-what-field'),
                 controller: _what,
                 onChanged: changed,
+                enabled: _care == null,
                 decoration: InputDecoration(
                   labelText: _monitoring ? 'Monitoring parameter' : 'Instruction',
+                  helperText: _care == null
+                      ? null
+                      : 'To change the ${_care.label.toLowerCase()}, order the new one - it replaces this.',
+                  helperMaxLines: 2,
                   border: const OutlineInputBorder(),
                 ),
               ),

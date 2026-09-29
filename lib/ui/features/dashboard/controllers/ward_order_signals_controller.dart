@@ -36,6 +36,11 @@ class WardOrderSignalsController extends GetxController {
   EncounterOrderSignals signalsFor(String encounterId) =>
       signals[encounterId] ?? EncounterOrderSignals.none;
 
+  /// One open admission's orders, for what is in force on its care - its
+  /// code status, its isolation - read reactively inside an Obx.
+  List<ClinicalAction> actionsFor(String encounterId) =>
+      _actions.where((a) => a.encounterId == encounterId).toList();
+
   /// Ward lists on screen - more than one when several workspace tabs hold
   /// one. The controller lives while any does.
   static int _holders = 0;

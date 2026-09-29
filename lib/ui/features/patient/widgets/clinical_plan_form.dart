@@ -9,6 +9,7 @@ import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:board_datetime_picker/board_datetime_picker.dart';
 import '../../../../data/models/clinical_plan_model.dart';
+import '../../../../data/models/care_order_kind.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/lab_models.dart';
 import '../../../../data/models/patient.dart';
@@ -39,6 +40,7 @@ import 'medication_action_trail_widget.dart';
 import '../../workspace/widgets/patient_scope.dart';
 import '../../../../data/models/clinical_module.dart';
 import 'allergy_plan_gate.dart';
+import 'care_order_fields.dart';
 import 'standing_frequency_hint.dart';
 import '../../../../data/models/order_repeat.dart';
 import '../../../../data/models/order_duplicates.dart';
@@ -261,6 +263,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         _nursingInstructionController.text = 'NPO';
         _nursingNotesController.clear();
         _nursingFreqController.clear();
+        _careSpec = _careKind == null ? null : CareSpec(_careKind!);
         break;
       case ActionCategory.followUp:
         _followUpTitleController.clear();
@@ -411,6 +414,8 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         _nursingInstructionController.text = act.instruction;
         _nursingNotesController.text = act.notes ?? '';
         _nursingFreqController.text = act.frequency ?? '';
+        _careKind = act.careKind;
+        _careSpec = act.careSpec;
       } else if (act is FollowUpActionOrder) {
         _followUpTitleController.text = act.followUpTitle;
         _followUpTargetDate = act.targetDate;
@@ -465,6 +470,11 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
   // Nursing form controllers
   final _nursingInstructionController = TextEditingController(text: 'NPO');
   final _nursingNotesController = TextEditingController();
+
+  /// The care order being written - code status, diet, a device - or null
+  /// for a plain instruction, and what it says so far.
+  CareOrderKind? _careKind;
+  CareSpec? _careSpec;
 
   /// How often a repeated instruction is carried out ("q2h"); empty for one
   /// that is simply kept to ("NPO").
@@ -2460,6 +2470,31 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         break;
 
       case ActionCategory.nursingInstruction:
+        final care = _careKind == null ? null : (_careSpec ?? CareSpec(_careKind!));
+        if (care != null) {
+          if (care.missing.isNotEmpty) {
+            AppToast.snackbar('Validation Error', care.missing.first);
+            return;
+          }
+          newAction = careOrder(
+            care,
+            patientId: widget.patientId,
+            encounterId: widget.encounterId,
+            requestedBy: clinicianName,
+            requestedById: clinicianId,
+            now: now,
+            notes: _nursingNotesController.text.trim().isEmpty
+                ? null
+                : _nursingNotesController.text.trim(),
+            frequency: _nursingFreqController.text.trim().isEmpty
+                ? null
+                : _nursingFreqController.text.trim(),
+          );
+          _nursingNotesController.clear();
+          _nursingFreqController.clear();
+          _careSpec = CareSpec(care.kind);
+          break;
+        }
         if (_nursingInstructionController.text.trim().isEmpty) {
           AppToast.snackbar('Validation Error', 'Instruction is required');
           return;
@@ -6106,15 +6141,29 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
 
       case ActionCategory.nursingInstruction:
         return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            TextField(
-              controller: _nursingInstructionController,
-              decoration: const InputDecoration(
-                labelText:
-                    'Nursing Instruction (NPO, Strict I/O, Fall Precautions)',
-                isDense: true,
-              ),
+            CareKindChips(
+              kind: _careKind,
+              onChanged: (k) => setState(() {
+                _careKind = k;
+                _careSpec = k == null ? null : CareSpec(k);
+              }),
             ),
+            if (_careKind != null)
+              CareOrderFields(
+                key: ValueKey(_careKind),
+                spec: _careSpec ?? CareSpec(_careKind!),
+                onChanged: (spec) => setState(() => _careSpec = spec),
+              )
+            else
+              TextField(
+                controller: _nursingInstructionController,
+                decoration: const InputDecoration(
+                  labelText: 'Nursing Instruction (Strict I/O, turn two-hourly)',
+                  isDense: true,
+                ),
+              ),
             const SizedBox(height: 8),
             TextField(
               controller: _nursingNotesController,
@@ -6134,7 +6183,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
             ),
             StandingFrequencyHint(
               controller: _nursingFreqController,
-              fallback: _nursingInstructionController,
+              fallback: _careKind == null ? _nursingInstructionController : null,
             ),
           ],
         );

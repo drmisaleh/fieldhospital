@@ -303,6 +303,12 @@ abstract class ClinicalAction {
   VerbalOrder? get verbal => _verbal;
   VerbalOrder? _verbal;
 
+  /// Why it was stopped, when it was discontinued with a reason
+  /// (discontinue_order, 20261012100000) - "Replaced by: Clear fluids" when
+  /// a care order took its place (20261017100000). Read, never written back.
+  String? get discontinueReason => _discontinueReason;
+  String? _discontinueReason;
+
   bool get isCompleted => [
     'completed',
     'reviewed',
@@ -2311,6 +2317,16 @@ class NursingInstructionActionOrder extends ClinicalAction {
   /// (standingOrderInterval).
   final String? frequency;
 
+  /// A care order's kind - code status, diet, weight-bearing - and what it
+  /// says; null for a plain instruction. Read through CareOrderOf
+  /// (care_order_kind.dart).
+  final String? kind;
+  final Map<String, dynamic>? spec;
+
+  /// What it is in force for: the limb, the precaution, the device. One
+  /// order of a kind and scope is in force at a time.
+  final String? careScope;
+
   NursingInstructionActionOrder({
     required super.id,
     required super.patientId,
@@ -2326,6 +2342,9 @@ class NursingInstructionActionOrder extends ClinicalAction {
     required this.instruction,
     this.notes,
     this.frequency,
+    this.kind,
+    this.spec,
+    this.careScope,
   }) : super(
          actionCategory: ActionCategory.nursingInstruction,
          title: instruction,
@@ -2350,6 +2369,9 @@ class NursingInstructionActionOrder extends ClinicalAction {
       'instruction': instruction,
       'notes': notes,
       if (frequency != null && frequency!.trim().isNotEmpty) 'frequency': frequency,
+      'kind': ?kind,
+      'spec': ?spec,
+      if (kind != null) 'careScope': careScope ?? '',
     };
   }
 
@@ -2372,6 +2394,9 @@ class NursingInstructionActionOrder extends ClinicalAction {
       instruction: map['instruction'] ?? '',
       notes: map['notes'],
       frequency: map['frequency']?.toString(),
+      kind: map['kind']?.toString(),
+      spec: map['spec'] is Map ? Map<String, dynamic>.from(map['spec'] as Map) : null,
+      careScope: map['careScope']?.toString(),
     );
   }
 }
@@ -2994,5 +3019,6 @@ ClinicalAction parseClinicalActionFromMap(
   action._releasedAt = AppDateTimeUtils.parseToLocal(map['releasedAt']);
   action._dueFrom = AppDateTimeUtils.parseToLocal(map['dueFrom']);
   action._verbal = VerbalOrder.fromMap(map);
+  action._discontinueReason = map['discontinueReason']?.toString();
   return action;
 }

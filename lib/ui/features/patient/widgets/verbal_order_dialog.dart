@@ -3,12 +3,14 @@ import 'package:get/get.dart';
 
 import '../../../../app/utils/app_datetime_utils.dart';
 import '../../../../data/models/app_permissions.dart';
+import '../../../../data/models/care_order_kind.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/user_profile.dart';
 import '../../../../data/services/database_service.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../common/widgets/app_toast.dart';
 import 'standing_frequency_hint.dart';
+import 'care_order_fields.dart';
 
 /// The orders the ward takes by voice or telephone (enter_verbal_order):
 /// what it carries out or requests. A medication, a surgery or a
@@ -76,6 +78,16 @@ class _VerbalOrderDialogState extends State<_VerbalOrderDialog> {
   final _what = TextEditingController();
   final _frequency = TextEditingController();
 
+  /// A care order given by telephone - "keep him nil by mouth from
+  /// midnight", "he's DNR" - is entered as what it is, not as free text.
+  CareOrderKind? _careKind;
+  CareSpec? _careSpec;
+
+  CareSpec? get _care =>
+      _category == ActionCategory.nursingInstruction && _careKind != null
+          ? (_careSpec ?? CareSpec(_careKind!))
+          : null;
+
   @override
   void dispose() {
     _what.dispose();
@@ -112,6 +124,18 @@ class _VerbalOrderDialogState extends State<_VerbalOrderDialog> {
   ClinicalAction _order() {
     final what = _what.text.trim();
     final frequency = _frequency.text.trim();
+    final care = _care;
+    if (care != null) {
+      return careOrder(
+        care,
+        patientId: widget.patientId,
+        encounterId: widget.encounterId,
+        requestedById: _doctor?.uid,
+        requestedBy: _doctor?.name,
+        priority: _priority,
+        frequency: frequency.isEmpty ? null : frequency,
+      );
+    }
     final now = AppDateTimeUtils.toUtcIsoRequired(DateTime.now());
     return parseClinicalActionFromMap({
       'id': '',
@@ -151,7 +175,10 @@ class _VerbalOrderDialogState extends State<_VerbalOrderDialog> {
   @override
   Widget build(BuildContext context) {
     final doctors = _doctors;
-    final ready = _doctor != null && _what.text.trim().isNotEmpty && _readBack;
+    final care = _care;
+    final ready = _doctor != null &&
+        _readBack &&
+        (care != null ? care.missing.isEmpty : _what.text.trim().isNotEmpty);
     return AlertDialog(
       title: const Text('Verbal or telephone order'),
       content: SizedBox(
@@ -212,16 +239,33 @@ class _VerbalOrderDialogState extends State<_VerbalOrderDialog> {
                   onChanged: (m) => setState(() => _modality = m ?? _modality),
                 ),
               ],
-              const SizedBox(height: 12),
-              TextField(
-                key: const Key('verbal-what'),
-                controller: _what,
-                onChanged: (_) => setState(() {}),
-                decoration: InputDecoration(
-                  labelText: _whatLabel,
-                  border: const OutlineInputBorder(),
+              if (_category == ActionCategory.nursingInstruction) ...[
+                const SizedBox(height: 12),
+                CareKindChips(
+                  kind: _careKind,
+                  onChanged: (k) => setState(() {
+                    _careKind = k;
+                    _careSpec = k == null ? null : CareSpec(k);
+                  }),
                 ),
-              ),
+              ],
+              const SizedBox(height: 12),
+              if (care != null)
+                CareOrderFields(
+                  key: ValueKey(care.kind),
+                  spec: care,
+                  onChanged: (spec) => setState(() => _careSpec = spec),
+                )
+              else
+                TextField(
+                  key: const Key('verbal-what'),
+                  controller: _what,
+                  onChanged: (_) => setState(() {}),
+                  decoration: InputDecoration(
+                    labelText: _whatLabel,
+                    border: const OutlineInputBorder(),
+                  ),
+                ),
               if (_standing) ...[
                 const SizedBox(height: 12),
                 TextField(

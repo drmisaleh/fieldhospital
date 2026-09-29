@@ -691,6 +691,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                           encounter: encounter,
                           accentColor: accentColor,
                           canEdit: canEdit,
+                          actions: actions,
                           onOpenPatientProfile: () => _navigateToPatientProfile(
                             context,
                             activePatient,

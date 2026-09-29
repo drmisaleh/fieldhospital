@@ -17,7 +17,8 @@ const _orderedFields = <ActionCategory, Set<String>>{
   ActionCategory.bedsideIntervention: {'interventionName', 'instructions'},
   ActionCategory.consultation: {'specialty', 'reason', 'urgency'},
   ActionCategory.monitoring: {'parameter', 'frequency', 'instructions'},
-  ActionCategory.nursingInstruction: {'instruction', 'notes', 'frequency'},
+  // A care order's kind and what it says, so a repeated diet is a diet.
+  ActionCategory.nursingInstruction: {'instruction', 'notes', 'frequency', 'kind', 'spec', 'careScope'},
   ActionCategory.followUp: {'followUpTitle', 'reminderNotes'},
 };
 

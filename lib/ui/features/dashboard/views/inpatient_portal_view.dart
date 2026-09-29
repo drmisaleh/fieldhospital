@@ -21,6 +21,7 @@ import '../../common/widgets/app_tab_bar.dart';
 import '../../../widgets/allergy_banner_chip.dart';
 import '../controllers/ward_order_signals_controller.dart';
 import '../widgets/order_signals_chips.dart';
+import '../widgets/ward_care_chips.dart';
 
 class InpatientPortalTab extends StatefulWidget {
   const InpatientPortalTab({super.key});
@@ -2986,6 +2987,7 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
                             ),
 
                           OrderSignalsChips(encounterId: admission.id),
+                          WardCareChips(encounterId: admission.id),
 
                           // Pending Lab Requests badge
                           if (pendingLabs > 0)

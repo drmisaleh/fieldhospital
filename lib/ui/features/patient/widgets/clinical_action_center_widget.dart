@@ -1098,8 +1098,8 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
     if (actionStanding(a).isClosed || a.isHeld) return false;
     if (_awaitsCriticalReview(a)) return true;
     if (_schedule.isOverdue(a)) return true;
-    return a.priority == ActionPriority.emergency ||
-        a.priority == ActionPriority.urgent;
+    // STAT ranks above urgent, so it cannot wait below it.
+    return a.priority.level >= ActionPriority.urgent.level;
   }
 
   /// The one name and description of the section above the rest, in the
@@ -1108,7 +1108,7 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
   /// are in it.
   static const _needsAttentionTitle = 'Needs Attention';
   static const _needsAttentionSubtitle =
-      'Emergency or urgent orders, overdue standing orders, and critical results not yet reviewed';
+      'Emergency, STAT or urgent orders, overdue standing orders, and critical results not yet reviewed';
 
   Widget _buildOrderSectionCard({
     required BuildContext context,

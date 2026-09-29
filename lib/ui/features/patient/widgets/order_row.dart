@@ -527,6 +527,15 @@ class OrderRow extends StatelessWidget {
               ),
             ),
           ),
+        if (actionStanding(action).isClosed && action.discontinueReason != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(
+              'Stopped: ${action.discontinueReason}',
+              key: Key('order-stopped-${action.id}'),
+              style: TextStyle(fontSize: 12, color: muted),
+            ),
+          ),
         if (dueLine != null)
           Padding(
             padding: const EdgeInsets.only(top: 2),
