@@ -130,6 +130,9 @@ abstract final class NoteDocument {
     'impression': 'clinical impression',
     'initial impression': 'clinical impression',
     'clinical impression': 'clinical impression',
+    'allergies': 'allergies',
+    'allergy': 'allergies',
+    'known allergies': 'allergies',
   };
 
   /// Compares two titles for semantic equality across case, punctuation, '&' vs 'and',
@@ -562,5 +565,55 @@ abstract final class NoteDocument {
     }
     buf.write('\n');
     return buf.toString();
+  }
+
+  /// Updates the body text of a section identified by [title] (case-insensitive / semantic match).
+  ///
+  /// If the section exists, its body is replaced with [newBody].
+  /// If it does not exist, a new section `## Title\n$newBody` is appended to the document.
+  static String replaceOrInsertSection(
+    String doc,
+    String title,
+    String newBody, {
+    List<NoteSectionSpec>? template,
+  }) {
+    final hs = keyedHeadings(doc, template ?? const []);
+    final normTitle = normalizeTitle(title);
+    NoteHeading? targetHeading;
+    for (final h in hs) {
+      if (normalizeTitle(h.title) == normTitle ||
+          (h.sectionKey != null && h.sectionKey == slug(title)) ||
+          titlesMatch(h.title, title)) {
+        targetHeading = h;
+        break;
+      }
+    }
+
+    if (targetHeading != null) {
+      final regions = regionsByHeading(doc, template ?? const []);
+      final region = regions[targetHeading.key];
+      if (region != null) {
+        var before = doc.substring(0, region.start);
+        if (!before.endsWith('\n')) {
+          before = '$before\n';
+        }
+        var after = doc.substring(region.end);
+        while (after.startsWith('\n')) {
+          after = after.substring(1);
+        }
+        final cleanBody = newBody.trim();
+        if (cleanBody.isEmpty) {
+          return after.isEmpty ? before : '$before\n$after';
+        }
+        final sep = after.isEmpty ? '\n' : '\n\n';
+        return '$before$cleanBody$sep$after';
+      }
+    }
+
+    // Not found: insert section at end
+    final cleanBody = newBody.trim();
+    final headingLine = heading(title);
+    final sep = doc.trim().isEmpty ? '' : '\n\n';
+    return '$doc$sep$headingLine\n$cleanBody\n';
   }
 }

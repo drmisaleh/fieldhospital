@@ -29,6 +29,10 @@ import '../controllers/patient_controller.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/models/clinical_authorship.dart';
 import '../../../../data/models/clinical_note_type.dart';
+import '../../../../data/models/patient_allergy.dart';
+import '../../../../data/services/database_service.dart';
+import '../../workspace/widgets/patient_scope.dart';
+import 'allergies/patient_allergy_panel.dart';
 import '../../common/widgets/app_toast.dart';
 
 /// One writable section of a note.
@@ -1322,6 +1326,96 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
     });
   }
 
+  bool _hasAllergiesHeading(String doc) {
+    final headings = NoteDocument.headings(doc);
+    for (final h in headings) {
+      final norm = h.title.trim().toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+      if (norm == 'allergies' || norm == 'allergy' || norm == 'knownallergies') {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  Future<void> _handleOpenAllergiesFromEditor() async {
+    Patient? patient;
+    if (context.mounted) {
+      try {
+        final session = PatientScope.sessionOrFocused(context);
+        patient = session.selectedPatient.value;
+      } catch (_) {}
+    }
+    if (patient == null && Get.isRegistered<PatientController>()) {
+      patient = Get.find<PatientController>().selectedPatient.value;
+    }
+    if (patient != null && context.mounted) {
+      await showAllergyRecord(context, patient);
+      if (context.mounted) {
+        await syncAllergiesToNote();
+      }
+    }
+  }
+
+  Future<void> syncAllergiesToNote() async {
+    if (!_c.isEditable) return;
+    Patient? patient;
+    if (context.mounted) {
+      try {
+        final session = PatientScope.sessionOrFocused(context);
+        patient = session.selectedPatient.value;
+      } catch (_) {}
+    }
+    if (patient == null && Get.isRegistered<PatientController>()) {
+      patient = Get.find<PatientController>().selectedPatient.value;
+    }
+    if (patient == null) return;
+
+    Patient currentPatient = patient;
+    if (Get.isRegistered<PatientController>()) {
+      final pFromCtrl = Get.find<PatientController>().patientsById[patient.id];
+      if (pFromCtrl != null) currentPatient = pFromCtrl;
+    }
+
+    List<PatientAllergy> rows = const [];
+    try {
+      if (Get.isRegistered<DatabaseService>()) {
+        rows = await Get.find<DatabaseService>().getPatientAllergiesOnce(currentPatient.id);
+      }
+    } catch (_) {}
+
+    final profile = PatientAllergyProfile(
+      status: currentPatient.allergyStatus,
+      highRisk: currentPatient.allergyHighRisk,
+      reviewedAt: currentPatient.allergyReviewedAt,
+      reviewedByName: currentPatient.allergyReviewedByName,
+      entries: rows,
+    );
+
+    final allergyText = profile.noteText;
+
+    final updated = NoteDocument.replaceOrInsertSection(
+      _text.text,
+      'Allergies',
+      allergyText,
+      template: _specs,
+    );
+
+    if (updated != _text.text) {
+      _mutate(() {
+        _text.value = TextEditingValue(
+          text: updated,
+          selection: _text.selection,
+        );
+      });
+      if (mounted) {
+        AppToast.snackbar(
+          'Allergies Synced',
+          'Allergies updated in note',
+        );
+      }
+    }
+  }
+
   void _publishOutline() {
     final outline = widget.outline;
     if (outline == null || _outlinedText == _text.text) return;
@@ -2020,6 +2114,8 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
           return ClinicalMarkdownView(
             source: previewSource,
             collapsibleSections: true,
+            onUpdateAllergies: _handleOpenAllergiesFromEditor,
+            onSyncAllergies: syncAllergiesToNote,
           );
         },
       ),
@@ -2035,13 +2131,26 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (editable)
+        if (editable) ...[
           ValueListenableBuilder<List<String>>(
             valueListenable: _missingHeadings,
             builder: (context, missing, _) {
               return _MissingSectionsBar(missing: missing, onAdd: addSection);
             },
           ),
+          ValueListenableBuilder<TextEditingValue>(
+            valueListenable: _text,
+            builder: (context, val, _) {
+              if (!_hasAllergiesHeading(val.text)) {
+                return const SizedBox.shrink();
+              }
+              return _AllergiesSyncBar(
+                onUpdate: _handleOpenAllergiesFromEditor,
+                onSync: syncAllergiesToNote,
+              );
+            },
+          ),
+        ],
         _SectionPrompts(controller: _c, template: _specs),
         const SizedBox(height: _promptGap),
         // Anchored with the layout-builder portal rather than a follower
@@ -2887,6 +2996,116 @@ class _MissingSectionsBar extends StatelessWidget {
                         onPressed: () => onAdd(title),
                       ),
                     ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Banner displayed in editor mode when an Allergies section is detected,
+/// allowing the clinician to open the allergy form or sync patient allergies directly into the note.
+class _AllergiesSyncBar extends StatelessWidget {
+  final Future<void> Function() onUpdate;
+  final Future<void> Function() onSync;
+
+  const _AllergiesSyncBar({
+    required this.onUpdate,
+    required this.onSync,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF13222B) : const Color(0xFFF0FDF4),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(
+          color: const Color(0xFF0D9488).withValues(alpha: 0.3),
+        ),
+      ),
+      child: Row(
+        children: [
+          const Icon(LucideIcons.shieldAlert, size: 14, color: Color(0xFF0D9488)),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'Allergies section detected in note',
+              style: theme.textTheme.labelSmall?.copyWith(
+                fontWeight: FontWeight.w600,
+                color: isDark ? const Color(0xFFE2E8F0) : const Color(0xFF0F172A),
+              ),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          const SizedBox(width: 8),
+          InkWell(
+            key: const Key('btn-sync-bar-update-allergies'),
+            onTap: onUpdate,
+            borderRadius: BorderRadius.circular(5),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: isDark
+                    ? const Color(0xFF0284C7).withValues(alpha: 0.2)
+                    : const Color(0xFFE0F2FE),
+                borderRadius: BorderRadius.circular(5),
+                border: Border.all(
+                  color: const Color(0xFF0284C7).withValues(alpha: 0.4),
+                ),
+              ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(LucideIcons.shield, size: 12, color: Color(0xFF0284C7)),
+                  SizedBox(width: 4),
+                  Text(
+                    'Update Allergies',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF0284C7),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          InkWell(
+            key: const Key('btn-sync-bar-sync-allergies'),
+            onTap: onSync,
+            borderRadius: BorderRadius.circular(5),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: const Color(0xFF0D9488).withValues(alpha: isDark ? 0.2 : 0.12),
+                borderRadius: BorderRadius.circular(5),
+                border: Border.all(
+                  color: const Color(0xFF0D9488).withValues(alpha: 0.5),
+                ),
+              ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(LucideIcons.refreshCw, size: 12, color: Color(0xFF0D9488)),
+                  SizedBox(width: 4),
+                  Text(
+                    'Sync to Note',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF0D9488),
+                    ),
+                  ),
                 ],
               ),
             ),

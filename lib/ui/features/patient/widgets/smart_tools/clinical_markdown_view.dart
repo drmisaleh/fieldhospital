@@ -14,10 +14,15 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:markdown/markdown.dart' as md;
 
+import '../../../../../data/models/patient.dart';
 import '../../../../../data/services/smart_tools/clinical_markdown_parser.dart';
+import '../../../workspace/widgets/patient_scope.dart';
+import '../../controllers/patient_controller.dart';
+import '../allergies/patient_allergy_panel.dart';
 
 class _CollapsibleGroup {
   final int index;
@@ -43,12 +48,32 @@ class ClinicalMarkdownView extends StatefulWidget {
   /// Whether headings can be interactively collapsed/expanded like an accordion.
   final bool collapsibleSections;
 
+  /// Optional patient to manage allergies for. If null, resolved via [PatientScope].
+  final Patient? patient;
+
+  /// Optional encounter ID.
+  final String? encounterId;
+
+  /// Callback to open the allergies record form. If null, opens [showAllergyRecord] automatically.
+  final Future<void> Function()? onUpdateAllergies;
+
+  /// Callback to sync allergies into the active note draft. If provided, shows "Sync to Note" button.
+  final VoidCallback? onSyncAllergies;
+
+  /// Callback when allergies form is closed.
+  final VoidCallback? onAllergiesUpdated;
+
   const ClinicalMarkdownView({
     super.key,
     required this.source,
     this.baseStyle,
     this.textDirection,
     this.collapsibleSections = false,
+    this.patient,
+    this.encounterId,
+    this.onUpdateAllergies,
+    this.onSyncAllergies,
+    this.onAllergiesUpdated,
   });
 
   @override
@@ -78,6 +103,129 @@ class _ClinicalMarkdownViewState extends State<ClinicalMarkdownView> {
     setState(() {
       _collapsed.clear();
     });
+  }
+
+  bool _isAllergiesHeader(String rawTitle) {
+    final norm = rawTitle.trim().toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+    return norm == 'allergies' || norm == 'allergy' || norm == 'knownallergies';
+  }
+
+  Widget _buildAllergiesActions(ThemeData theme, bool isDark) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        InkWell(
+          key: const Key('btn-header-update-allergies'),
+          onTap: () => _handleOpenAllergies(context),
+          borderRadius: BorderRadius.circular(6),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: isDark
+                  ? const Color(0xFFD97706).withValues(alpha: 0.2)
+                  : const Color(0xFFFEF3C7),
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(
+                color: const Color(0xFFD97706).withValues(alpha: 0.5),
+                width: 1,
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  LucideIcons.shieldAlert,
+                  size: 13,
+                  color: Color(0xFFD97706),
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  'Update Allergies',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: isDark
+                        ? const Color(0xFFFCD34D)
+                        : const Color(0xFFB45309),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (widget.onSyncAllergies != null) ...[
+          const SizedBox(width: 6),
+          InkWell(
+            key: const Key('btn-header-sync-allergies'),
+            onTap: widget.onSyncAllergies,
+            borderRadius: BorderRadius.circular(6),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: isDark
+                    ? const Color(0xFF0D9488).withValues(alpha: 0.2)
+                    : const Color(0xFFCCFBF1),
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(
+                  color: const Color(0xFF0D9488).withValues(alpha: 0.5),
+                  width: 1,
+                ),
+              ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    LucideIcons.refreshCw,
+                    size: 12,
+                    color: Color(0xFF0D9488),
+                  ),
+                  SizedBox(width: 4),
+                  Text(
+                    'Sync to Note',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF0D9488),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Future<void> _handleOpenAllergies(BuildContext context) async {
+    if (widget.onUpdateAllergies != null) {
+      await widget.onUpdateAllergies!();
+      return;
+    }
+
+    Patient? patient = widget.patient;
+    String? encId = widget.encounterId;
+
+    if (patient == null && context.mounted) {
+      try {
+        final session = PatientScope.sessionOrFocused(context);
+        patient = session.selectedPatient.value;
+      } catch (_) {}
+    }
+
+    if (patient == null && context.mounted) {
+      if (Get.isRegistered<PatientController>()) {
+        patient = Get.find<PatientController>().selectedPatient.value;
+      }
+    }
+
+    if (patient != null && context.mounted) {
+      await showAllergyRecord(context, patient, encounterId: encId);
+      if (context.mounted) {
+        widget.onAllergiesUpdated?.call();
+        widget.onSyncAllergies?.call();
+      }
+    }
   }
 
   Widget _buildCollapsibleHeader({
@@ -130,7 +278,12 @@ class _ClinicalMarkdownViewState extends State<ClinicalMarkdownView> {
                   ),
                 ),
               ),
-              if (isCollapsed)
+              if (_isAllergiesHeader(title)) ...[
+                const SizedBox(width: 8),
+                _buildAllergiesActions(theme, isDark),
+              ],
+              if (isCollapsed) ...[
+                const SizedBox(width: 8),
                 Container(
                   padding:
                       const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
@@ -151,6 +304,7 @@ class _ClinicalMarkdownViewState extends State<ClinicalMarkdownView> {
                     ),
                   ),
                 ),
+              ],
             ],
           ),
         ),
@@ -171,6 +325,8 @@ class _ClinicalMarkdownViewState extends State<ClinicalMarkdownView> {
     final builder = _MarkdownBuilder(
       theme: theme,
       base: base,
+      onHeaderActions: (title) =>
+          _isAllergiesHeader(title) ? _buildAllergiesActions(theme, isDark) : null,
     );
 
     Widget content;
@@ -298,8 +454,13 @@ class _ClinicalMarkdownViewState extends State<ClinicalMarkdownView> {
 class _MarkdownBuilder {
   final ThemeData theme;
   final TextStyle base;
+  final Widget? Function(String title)? onHeaderActions;
 
-  _MarkdownBuilder({required this.theme, required this.base});
+  _MarkdownBuilder({
+    required this.theme,
+    required this.base,
+    this.onHeaderActions,
+  });
 
   List<Widget> blocks(List<md.Node> nodes) {
     final out = <Widget>[];
@@ -328,11 +489,21 @@ class _MarkdownBuilder {
       case 'h5':
       case 'h6':
         final level = int.parse(node.tag.substring(1));
+        final actions = onHeaderActions?.call(node.textContent);
+        final headingText = Text.rich(
+          TextSpan(children: _inline(node.children, _headingStyle(level))),
+        );
         return Padding(
           padding: EdgeInsets.only(top: level <= 2 ? 16 : 12, bottom: 4),
-          child: Text.rich(
-            TextSpan(children: _inline(node.children, _headingStyle(level))),
-          ),
+          child: actions != null
+              ? Row(
+                  children: [
+                    Expanded(child: headingText),
+                    const SizedBox(width: 8),
+                    actions,
+                  ],
+                )
+              : headingText,
         );
 
       case 'ul':
