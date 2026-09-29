@@ -275,6 +275,22 @@ bool awaitsResultReview(ClinicalAction action) {
   return reviewedFor == null || !reviewedFor.isAtSameMomentAs(completedAt);
 }
 
+/// How far a plan has got: its orders done, of those still meant to happen.
+/// A cancelled order is out of the count rather than held against the plan;
+/// an unread result is not yet done. From the encounter's list, as closing a
+/// plan counts its open orders.
+({int done, int total}) planProgress(String planId, Iterable<ClinicalAction> encounterActions) {
+  var done = 0, total = 0;
+  for (final a in encounterActions) {
+    if (a.planId != planId) continue;
+    final standing = actionStanding(a);
+    if (standing == ActionStanding.withdrawn) continue;
+    total++;
+    if (standing == ActionStanding.done) done++;
+  }
+  return (done: done, total: total);
+}
+
 /// Whether [action] is still open: pending or under way. An active
 /// medication is open - it is still being given.
 bool isActionOpen(ClinicalAction action) => !actionStanding(action).isClosed;

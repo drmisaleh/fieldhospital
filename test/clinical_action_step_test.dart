@@ -651,6 +651,24 @@ void main() {
     });
   });
 
+  test('a plan\'s progress counts what is done of what is still meant to happen', () {
+    ClinicalAction inPlan(ClinicalAction a, String planId) =>
+        parseClinicalActionFromMap({...a.toMap(), 'planId': planId, 'actionCategory': a.actionCategory.name});
+    final orders = [
+      inPlan(order(ActionCategory.procedure, status: 'performed'), 'plan1'),
+      inPlan(order(ActionCategory.procedure), 'plan1'),
+      // A cancelled order is out of the count, not held against the plan.
+      inPlan(order(ActionCategory.surgery, status: 'cancelled'), 'plan1'),
+      // A result nobody has read is not yet done.
+      inPlan(order(ActionCategory.laboratory, status: 'completed',
+          extra: {'completedAt': '2026-09-29T10:00:00.000Z'}), 'plan1'),
+      inPlan(order(ActionCategory.procedure, status: 'performed'), 'plan2'),
+    ];
+    expect(planProgress('plan1', orders), (done: 1, total: 3));
+    expect(planProgress('plan2', orders), (done: 1, total: 1));
+    expect(planProgress('empty', orders), (done: 0, total: 0));
+  });
+
   test('done and withdrawn orders are closed; the rest are open', () {
     expect(isActionOpen(order(ActionCategory.procedure)), isTrue);
     expect(

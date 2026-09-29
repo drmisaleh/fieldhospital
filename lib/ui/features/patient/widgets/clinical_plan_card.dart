@@ -178,6 +178,7 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
     if (_isExpanded) _ensureLogsStream();
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final plan = widget.plan;
+    final progress = planProgress(plan.id, widget.encounterActions);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
@@ -295,6 +296,36 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
                             ),
                           ],
                         ),
+                        // How far it has got, seen without opening it.
+                        if (progress.total > 0)
+                          Padding(
+                            key: Key('plan-progress-${plan.id}'),
+                            padding: const EdgeInsets.only(top: 8),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(4),
+                                    child: LinearProgressIndicator(
+                                      value: progress.done / progress.total,
+                                      minHeight: 6,
+                                      color: ActionStanding.done.color,
+                                      backgroundColor: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Text(
+                                  '${progress.done} of ${progress.total} done',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: isDark ? Colors.grey[300] : Colors.grey[700],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                       ],
                     ),
                   ),

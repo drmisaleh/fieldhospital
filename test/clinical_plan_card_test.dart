@@ -248,6 +248,29 @@ void main() {
     expect(AppToast.toasts.single.message, kActionNotUpdatedMessage);
   });
 
+  testWidgets('a plan shows how far it has got, even closed', (tester) async {
+    await pumpCard(
+      tester,
+      role: 'doctor',
+      orders: [
+        order('proc1', ActionCategory.procedure, status: 'performed'),
+        order('proc2', ActionCategory.procedure),
+        order('surg1', ActionCategory.surgery, status: 'cancelled'),
+      ],
+    );
+    await tester.tap(find.text('Ward round'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('action-step-proc2')), findsNothing, reason: 'closed');
+
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('plan-progress-plan1')),
+        matching: find.text('1 of 2 done'),
+      ),
+      findsOneWidget,
+    );
+  });
+
   group('a plan can be completed, cancelled and reopened', () {
     Future<void> choose(WidgetTester tester, String item) async {
       await tester.tap(find.byKey(const Key('plan-menu-plan1')));
