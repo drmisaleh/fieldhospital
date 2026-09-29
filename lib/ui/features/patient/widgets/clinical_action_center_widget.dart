@@ -123,36 +123,56 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
                       ),
                     ],
                   ),
+                  // One way in, which asks what to start with. Two strong
+                  // buttons, Schedule Surgery beside Create New Plan, gave
+                  // one of eleven kinds of order the header to itself.
                   if (_canCreatePlan)
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        ElevatedButton.icon(
-                          onPressed: () => _openCreatePlanDialog(context, initialCategory: ActionCategory.surgery),
-                          icon: const Icon(LucideIcons.scissors, size: 16),
-                          label: const Text('Schedule Surgery'),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF7C3AED),
-                            foregroundColor: Colors.white,
-                            minimumSize: const Size(0, 48),
-                            padding: const EdgeInsets.symmetric(horizontal: 14),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                          ),
+                    PopupMenuButton<ActionCategory>(
+                      key: const Key('new-plan-menu'),
+                      tooltip: 'Start a new plan',
+                      onSelected: (section) => _openCreatePlanDialog(context, initialCategory: section),
+                      itemBuilder: (_) => [
+                        const PopupMenuItem<ActionCategory>(
+                          enabled: false,
+                          height: 32,
+                          child: Text('Start with', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
                         ),
-                        ElevatedButton.icon(
-                          onPressed: () => _openCreatePlanDialog(context),
-                          icon: const Icon(LucideIcons.plus, size: 18),
-                          label: const Text('Create New Plan'),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF2563EB),
-                            foregroundColor: Colors.white,
-                            minimumSize: const Size(0, 48),
-                            padding: const EdgeInsets.symmetric(horizontal: 14),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        // External referral is a disposition order now; the
+                        // form has no section of its own for it.
+                        for (final section in ActionCategory.values.where((c) => c != ActionCategory.referral))
+                          PopupMenuItem<ActionCategory>(
+                            key: Key('new-plan-${section.name}'),
+                            value: section,
+                            child: Row(
+                              children: [
+                                Icon(section.icon, size: 16, color: section.color),
+                                const SizedBox(width: 10),
+                                Flexible(child: Text(section.displayName)),
+                              ],
+                            ),
                           ),
-                        ),
                       ],
+                      child: Container(
+                        constraints: const BoxConstraints(minHeight: 48),
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF2563EB),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(LucideIcons.plus, size: 18, color: Colors.white),
+                            SizedBox(width: 8),
+                            Text(
+                              'New plan',
+                              style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 14),
+                            ),
+                            SizedBox(width: 6),
+                            Icon(LucideIcons.chevronDown, size: 16, color: Colors.white),
+                          ],
+                        ),
+                      ),
                     ),
                 ],
               ),

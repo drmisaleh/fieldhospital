@@ -56,8 +56,7 @@ void main() {
     await signInAs(tester, 'nurse');
     await pumpCentre(tester);
 
-    expect(find.text('Create New Plan'), findsNothing);
-    expect(find.text('Schedule Surgery'), findsNothing);
+    expect(find.byKey(const Key('new-plan-menu')), findsNothing);
     expect(find.text('Create Initial Plan'), findsNothing);
   });
 
@@ -65,8 +64,8 @@ void main() {
     await signInAs(tester, 'doctor');
     await pumpCentre(tester);
 
-    // The header buttons render whether or not the encounter has plans yet.
-    expect(find.text('Create New Plan'), findsOneWidget);
-    expect(find.text('Schedule Surgery'), findsOneWidget);
+    // The header's one way in renders whether or not there are plans yet.
+    expect(find.byKey(const Key('new-plan-menu')), findsOneWidget);
+    expect(find.text('Schedule Surgery'), findsNothing, reason: 'one of its choices now');
   });
 }

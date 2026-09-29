@@ -214,6 +214,10 @@ void main() {
           builder: (_, state) => Text('lab record ${state.pathParameters['id']}'),
         ),
         GoRoute(
+          path: '/encounters/:id/plan',
+          builder: (_, state) => Text('plan form ${state.uri.queryParameters['section']}'),
+        ),
+        GoRoute(
           path: '/encounters/:id/:tab',
           builder: (_, state) => Text('chart ${state.pathParameters['tab']}'),
         ),
@@ -236,6 +240,20 @@ void main() {
 
   Finder row(String id) => find.byKey(Key('order-row-$id'));
   double top(WidgetTester tester, String id) => tester.getTopLeft(row(id)).dy;
+
+  testWidgets('New plan asks what to start with, and opens the form there', (tester) async {
+    await pumpCentre(tester, role: 'doctor', db: _EncounterDb());
+    expect(find.text('Schedule Surgery'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('new-plan-menu')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('new-plan-referral')), findsNothing,
+        reason: 'external referral is a disposition order now');
+    await tester.tap(find.byKey(const Key('new-plan-surgery')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('plan form surgery'), findsOneWidget);
+  });
 
   group('it opens as a worklist', () {
     testWidgets('under its own name', (tester) async {
