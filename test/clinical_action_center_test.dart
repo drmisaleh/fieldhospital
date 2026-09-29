@@ -243,6 +243,27 @@ void main() {
   Finder row(String id) => find.byKey(Key('order-row-$id'));
   double top(WidgetTester tester, String id) => tester.getTopLeft(row(id)).dy;
 
+  testWidgets('By plan puts the plan with the most pressing order first', (tester) async {
+    await pumpCentre(
+      tester,
+      role: 'doctor',
+      db: _EncounterDb(
+        // Newest first, as they arrive.
+        plans: [plan('plan2', 'Ward round'), plan('plan1', 'Admission plan')],
+        orders: [
+          procedure('proc2', 'plan2', 'Dressing change'),
+          procedure('proc1', 'plan1', 'Chest drain', priority: ActionPriority.stat),
+        ],
+      ),
+    );
+    await chooseView(tester, 'By plan');
+
+    expect(
+      tester.getTopLeft(find.text('Admission plan')).dy,
+      lessThan(tester.getTopLeft(find.text('Ward round')).dy),
+    );
+  });
+
   group('it takes its neutral colours from the theme', () {
     Iterable<Color?> cardColours(WidgetTester tester) => tester
         .widgetList<Container>(find.ancestor(
@@ -779,7 +800,9 @@ void main() {
       plans: [plan('plan1', 'Admission plan')],
       orders: [
         procedure('proc1', 'plan1', 'Wound wash'),
+        // More urgent than anything in plan1, so plan2 sorts above it.
         order('rad1', 'plan2', ActionCategory.radiology,
+            priority: ActionPriority.emergency,
             fields: {'bodySite': 'Chest', 'modality': 'X-ray'}),
       ],
     );
@@ -802,6 +825,6 @@ void main() {
     expect(find.text('Wound wash'), findsNothing,
         reason: 'the plan the clinician closed stays closed');
     expect(find.byKey(const Key('status-badge-rad1')), findsOneWidget,
-        reason: 'the new plan opens, as the newest one does');
+        reason: 'the new plan, now first, opens as the first one does');
   });
 }

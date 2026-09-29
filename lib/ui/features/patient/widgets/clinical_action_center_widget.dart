@@ -368,11 +368,14 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
     // A filter chooses orders, not plans: a plan shows when some order in it
     // matches, and its card then lists only those. Choosing plans by their
     // own status left Pending listing orders long done.
-    final plans = _statusFilter == ActionFilter.all
+    final shown = _statusFilter == ActionFilter.all
         ? allPlans
         : allPlans
             .where((p) => actions.any((a) => a.planId == p.id && _statusFilter.admits(a)))
             .toList();
+    // Most pressing first, as the list of every order runs: the plan with a
+    // critical result nobody has read, or a STAT order, above a routine one.
+    final plans = plansByUrgency(shown, actions, widget.labResults, _statusFilter);
     if (plans.isEmpty) {
       return _nothingMatches(surfaces, 'No ${_statusFilter.label.toLowerCase()} orders in any plan.');
     }

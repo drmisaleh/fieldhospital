@@ -2,6 +2,7 @@ import 'package:flutter/painting.dart';
 
 import 'app_permissions.dart';
 import 'clinical_action_models.dart';
+import 'clinical_plan_model.dart';
 import 'lab_models.dart';
 import 'lab_worklist.dart';
 
@@ -273,6 +274,37 @@ bool awaitsResultReview(ClinicalAction action) {
   if (completedAt == null) return false;
   final reviewedFor = review.reviewedFor;
   return reviewedFor == null || !reviewedFor.isAtSameMomentAs(completedAt);
+}
+
+/// [plans] in the order they need attention: each by its most pressing
+/// order under [filter], ranked as [worklistOrder] ranks orders - a critical
+/// result nobody has read, then what waits by urgency and age, then what is
+/// under way, then what is finished. A plan with no order to show comes
+/// last; between equals, the newer plan first, as the list used to run.
+List<ClinicalPlan> plansByUrgency(
+  Iterable<ClinicalPlan> plans,
+  Iterable<ClinicalAction> actions,
+  Iterable<LabResult> labResults,
+  ActionFilter filter,
+) {
+  final order = worklistOrder(labResults);
+  final head = <String, ClinicalAction>{};
+  for (final a in actions) {
+    if (!filter.admits(a)) continue;
+    final held = head[a.planId];
+    if (held == null || order(a, held) < 0) head[a.planId] = a;
+  }
+  return plans.toList()
+    ..sort((x, y) {
+      final hx = head[x.id], hy = head[y.id];
+      if (hx != null && hy != null) {
+        final byHead = order(hx, hy);
+        if (byHead != 0) return byHead;
+      } else if (hx != null || hy != null) {
+        return hx != null ? -1 : 1;
+      }
+      return y.createdAt.compareTo(x.createdAt);
+    });
 }
 
 /// The category an order is filtered under. External referral is a

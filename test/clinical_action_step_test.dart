@@ -651,6 +651,105 @@ void main() {
     });
   });
 
+  group('plans run in the order they need attention', () {
+    ClinicalPlan plan(String id, {int hour = 8}) => ClinicalPlan(
+          id: id,
+          patientId: 'p1',
+          encounterId: 'e1',
+          title: id,
+          planType: PlanType.wardRoundPlan,
+          createdAt: DateTime.utc(2026, 9, 29, hour),
+          updatedAt: DateTime.utc(2026, 9, 29, hour),
+        );
+    ClinicalAction item(String planId, {String? status, ActionPriority priority = ActionPriority.routine,
+            Map<String, dynamic> extra = const {}, ActionCategory category = ActionCategory.procedure}) =>
+        parseClinicalActionFromMap({
+          ...order(category, status: status, extra: extra).toMap(),
+          'id': '$planId-${category.name}-${priority.name}',
+          'planId': planId,
+          'actionCategory': category.name,
+          'priority': priority.name,
+        });
+    List<String> ranked(List<ClinicalPlan> plans, List<ClinicalAction> actions,
+            {List<LabResult> results = const [], ActionFilter filter = ActionFilter.all}) =>
+        plansByUrgency(plans, actions, results, filter).map((p) => p.id).toList();
+
+    test('a STAT order before routine ones, whichever plan is newer', () {
+      expect(
+        ranked(
+          [plan('newer', hour: 10), plan('older', hour: 8)],
+          [item('newer'), item('older', priority: ActionPriority.stat)],
+        ),
+        ['older', 'newer'],
+      );
+    });
+
+    test('a critical result nobody has read before even that', () {
+      final lab = item('lab', category: ActionCategory.laboratory, status: 'completed',
+          extra: {'completedAt': '2026-09-29T10:00:00.000Z'});
+      final critical = LabResult(
+        id: 'k',
+        actionId: lab.id,
+        patientId: 'p1',
+        encounterId: 'e1',
+        componentCode: 'k',
+        componentName: 'Potassium',
+        textValue: '6.8',
+        flag: LabResultFlag.criticalHigh,
+        reportedAt: DateTime.utc(2026, 9, 29, 10),
+        createdAt: DateTime.utc(2026, 9, 29, 10),
+      );
+      expect(
+        ranked([plan('stat'), plan('lab')], [item('stat', priority: ActionPriority.stat), lab],
+            results: [critical]),
+        ['lab', 'stat'],
+      );
+    });
+
+    test('work still to do before work done, and an empty plan last', () {
+      expect(
+        ranked(
+          [plan('empty', hour: 11), plan('done', hour: 10), plan('open', hour: 8)],
+          [item('done', status: 'performed'), item('open')],
+        ),
+        ['open', 'done', 'empty'],
+      );
+    });
+
+    test('under a filter, only the orders it shows count', () {
+      // Pending: the STAT order is done, so the routine one still waiting
+      // ranks its plan first.
+      expect(
+        ranked(
+          [plan('stat'), plan('routine')],
+          [item('stat', priority: ActionPriority.stat, status: 'performed'), item('routine')],
+          filter: ActionFilter.pending,
+        ),
+        ['routine', 'stat'],
+      );
+    });
+
+    test('under Completed, the most recently finished work, not a STAT still waiting', () {
+      // The STAT order is outside the filter: it must not lift its plan.
+      expect(
+        ranked(
+          [plan('stat'), plan('recent')],
+          [
+            item('stat', priority: ActionPriority.stat),
+            item('stat', status: 'performed', extra: {'updatedAt': '2026-09-29T08:00:00.000Z'}),
+            item('recent', status: 'performed', extra: {'updatedAt': '2026-09-29T11:00:00.000Z'}),
+          ],
+          filter: ActionFilter.done,
+        ),
+        ['recent', 'stat'],
+      );
+    });
+
+    test('between equals, the newer plan first', () {
+      expect(ranked([plan('a', hour: 8), plan('b', hour: 9)], const []), ['b', 'a']);
+    });
+  });
+
   test('category counts follow the status filter, referrals with disposition', () {
     final orders = [
       order(ActionCategory.laboratory),
