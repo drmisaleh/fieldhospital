@@ -293,12 +293,17 @@ class ResultReview {
   /// was asked to.
   final bool backfilled;
 
+  /// What the reviewer did about a critical value, which review_result asks
+  /// for before it signs one off (20261009100000). Null for any other result.
+  final String? criticalResponse;
+
   const ResultReview({
     required this.reviewedAt,
     this.reviewedById,
     this.reviewedBy,
     this.reviewedFor,
     this.backfilled = false,
+    this.criticalResponse,
   });
 
   /// The review in an order's map, or null when it has none.
@@ -311,6 +316,7 @@ class ResultReview {
       reviewedBy: map['resultReviewedBy']?.toString(),
       reviewedFor: AppDateTimeUtils.parseToLocal(map['resultReviewedFor']),
       backfilled: map['resultReviewBackfilled'] == true,
+      criticalResponse: map['resultReviewCriticalResponse']?.toString(),
     );
   }
 }

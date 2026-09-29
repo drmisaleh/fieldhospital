@@ -151,11 +151,16 @@ class OrderRow extends StatelessWidget {
   }
 
   /// Executes a single status, specimen, or review step for [action].
-  /// Returns true if successfully updated.
-  static Future<bool> executeStep(ClinicalAction action, ActionStep step) async {
+  /// Returns true if successfully updated. A critical result is signed off
+  /// with [criticalResponse], what was done about it.
+  static Future<bool> executeStep(
+    ClinicalAction action,
+    ActionStep step, {
+    String? criticalResponse,
+  }) async {
     final db = Get.find<DatabaseService>();
     if (step.kind == ActionStepKind.review) {
-      await db.reviewResult(action.id);
+      await db.reviewResult(action.id, criticalResponse: criticalResponse);
       return true;
     }
     if (step.kind == ActionStepKind.specimen && step.toStage != null) {
@@ -193,12 +198,32 @@ class OrderRow extends StatelessWidget {
     }
     final discontinuing = step.toStatus == ActionStep.discontinue.toStatus;
     if (discontinuing && !await _confirmDiscontinue(context)) return;
+    // A critical value is signed off with what was done about it, which
+    // review_result refuses to go without.
+    final criticalValues = step.kind == ActionStepKind.review
+        ? _labValues().where((r) => r.isCritical).toList()
+        : const <LabResult>[];
+    String? criticalResponse;
+    if (criticalValues.isNotEmpty) {
+      if (!context.mounted) return;
+      criticalResponse = await showDialog<String>(
+        context: context,
+        builder: (_) => _CriticalResponseDialog(
+          title: action.title,
+          values: criticalValues,
+        ),
+      );
+      if (criticalResponse == null) return;
+    }
     try {
-      final success = await executeStep(action, step);
+      final success = await executeStep(action, step, criticalResponse: criticalResponse);
       if (!success) return;
       if (step.kind == ActionStepKind.review) {
-        AppToast.success('Result reviewed', '${action.title}: signed off.',
-            duration: const Duration(seconds: 2));
+        AppToast.success(
+          criticalResponse == null ? 'Result reviewed' : 'Critical result signed off',
+          '${action.title}: signed off.',
+          duration: const Duration(seconds: 2),
+        );
         return;
       }
       if (discontinuing) {
@@ -316,6 +341,8 @@ class OrderRow extends StatelessWidget {
     final result = labValues.isEmpty ? _result() : null;
     final critical = labValues.any((r) => r.isCritical);
     final reviewLine = _reviewLine();
+    final criticalResponse =
+        reviewLine == null ? null : resultReviewOf(action)?.criticalResponse?.trim();
     // A critical value is red whatever else is true of the row. Otherwise an
     // unread result is the one thing on the row still to do: amber, as the
     // badge is, until a clinician signs it off.
@@ -408,6 +435,15 @@ class OrderRow extends StatelessWidget {
               style: TextStyle(fontSize: 12, color: muted),
             ),
           ),
+        if (criticalResponse != null && criticalResponse.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(
+              'Acted on: $criticalResponse',
+              key: Key('order-critical-response-${action.id}'),
+              style: TextStyle(fontSize: 12, color: muted, fontStyle: FontStyle.italic),
+            ),
+          ),
         if (showMedicationTrail && action is MedicationActionOrder)
           MedicationActionTrailWidget(action: action as MedicationActionOrder),
       ],
@@ -474,6 +510,77 @@ class OrderRow extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Asks what was done about a critical result before it is signed off:
+/// "Repeat K+ sent, calcium gluconate given, Dr Haddad informed". Pops the
+/// answer, trimmed, or null when the clinician backs out.
+class _CriticalResponseDialog extends StatefulWidget {
+  final String title;
+  final List<LabResult> values;
+
+  const _CriticalResponseDialog({required this.title, required this.values});
+
+  @override
+  State<_CriticalResponseDialog> createState() => _CriticalResponseDialogState();
+}
+
+class _CriticalResponseDialogState extends State<_CriticalResponseDialog> {
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final response = _controller.text.trim();
+    final critical = LabResultFlag.criticalHigh.color;
+    return AlertDialog(
+      icon: Icon(LucideIcons.triangleAlert, color: critical, size: 28),
+      title: const Text('Sign off a critical result'),
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(widget.title, style: const TextStyle(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 6),
+            for (final value in widget.values) _LabValue(result: value),
+            const SizedBox(height: 16),
+            TextField(
+              key: const Key('critical-response-field'),
+              controller: _controller,
+              autofocus: true,
+              minLines: 2,
+              maxLines: 4,
+              textCapitalization: TextCapitalization.sentences,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(
+                labelText: 'What was done about it',
+                hintText: 'e.g. Repeat K+ sent, calcium gluconate given, surgeon informed',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          key: const Key('confirm-critical-review'),
+          onPressed: response.isEmpty ? null : () => Navigator.of(context).pop(response),
+          child: const Text('Sign off'),
+        ),
+      ],
     );
   }
 }

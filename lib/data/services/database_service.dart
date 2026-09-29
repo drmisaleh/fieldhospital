@@ -1054,7 +1054,12 @@ abstract class DatabaseService {
   /// (review_result). A result already signed off stays as it was; one entered
   /// again since is signed off afresh. Throws when there is no result yet, or
   /// the caller may not place orders.
-  Future<void> reviewResult(String actionId);
+  ///
+  /// A lab result whose latest entry holds a critical value is signed off
+  /// only with [criticalResponse], what was done about it; it is refused
+  /// without one. Signing it off also acknowledges the caller's own critical
+  /// alerts for it.
+  Future<void> reviewResult(String actionId, {String? criticalResponse});
 
   /// Every transfusion observation of [patientId], across encounters - so a
   /// past reaction shows on later blood orders.
@@ -5248,7 +5253,7 @@ class MockDatabaseService implements DatabaseService {
   }
 
   @override
-  Future<void> reviewResult(String actionId) async {
+  Future<void> reviewResult(String actionId, {String? criticalResponse}) async {
     await Future.delayed(const Duration(milliseconds: 120));
     // The same refusals, and the same stamp, as review_result().
     ClinicalAction? current = _labRequests.firstWhereOrNull((r) => r.id == actionId) ??
@@ -5260,6 +5265,12 @@ class MockDatabaseService implements DatabaseService {
     }
     if (!hasResult(current)) throw StateError('There is no result to review yet.');
     if (!awaitsResultReview(current)) return;
+    final critical = current is LabActionOrder &&
+        LabResult.latestFor(actionId, _labResults).any((r) => r.isCritical);
+    final response = criticalResponse?.trim();
+    if (critical && (response == null || response.isEmpty)) {
+      throw StateError('A critical result is signed off with what was done about it.');
+    }
 
     final uid = Get.isRegistered<AuthService>()
         ? Get.find<AuthService>().currentUser?.uid
@@ -5275,6 +5286,7 @@ class MockDatabaseService implements DatabaseService {
       'resultReviewedById': uid,
       'resultReviewedBy': uid,
       'resultReviewedFor': AppDateTimeUtils.toUtcIso(completedAt),
+      if (critical) 'resultReviewCriticalResponse': response,
     });
     void replaceIn<T extends ClinicalAction>(RxList<T> list) {
       final i = list.indexWhere((a) => a.id == actionId);

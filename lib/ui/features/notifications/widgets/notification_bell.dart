@@ -317,6 +317,7 @@ class _NotificationTile extends StatelessWidget {
       case 'pharmacy_discharge':
         return LucideIcons.package;
       case 'critical_vital':
+      case 'lab_critical':
       case 'critical_escalation':
         return LucideIcons.triangleAlert;
       case 'surgery_requested':

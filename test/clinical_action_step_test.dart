@@ -637,6 +637,37 @@ void main() {
         throwsA(isA<StateError>().having((e) => e.message, 'message', 'There is no result to review yet.')),
       );
     });
+
+    test('the mock signs a critical result off only with what was done, as review_result does', () async {
+      final db = MockDatabaseService();
+      await db.addLabRequest(resulted(ActionCategory.laboratory) as LabActionOrder);
+      final id = (await db.getLabRequestsForPatientStream('p1').first).single.id;
+      final at = DateTime.utc(2026, 9, 29, 10);
+      await db.saveLabResults(actionId: id, results: [
+        LabResult(
+          id: 'k1',
+          actionId: id,
+          patientId: 'p1',
+          encounterId: 'e1',
+          componentCode: 'k',
+          componentName: 'Potassium',
+          textValue: '6.8',
+          flag: LabResultFlag.criticalHigh,
+          reportedAt: at,
+          createdAt: at,
+        ),
+      ]);
+
+      await expectLater(
+        db.reviewResult(id, criticalResponse: '   '),
+        throwsA(isA<StateError>().having(
+            (e) => e.message, 'message', 'A critical result is signed off with what was done about it.')),
+      );
+      await db.reviewResult(id, criticalResponse: ' Repeat K+ sent ');
+      final signed = (await db.getLabRequestsForPatientStream('p1').first).single;
+      expect(awaitsResultReview(signed), isFalse);
+      expect(resultReviewOf(signed)!.criticalResponse, 'Repeat K+ sent');
+    });
   });
 
   group('a critical result nobody has read comes first', () {

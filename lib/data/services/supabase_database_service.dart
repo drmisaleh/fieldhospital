@@ -2106,8 +2106,11 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
-  Future<void> reviewResult(String actionId) async {
-    await _db.rpc('review_result', params: {'p_action_id': actionId});
+  Future<void> reviewResult(String actionId, {String? criticalResponse}) async {
+    await _db.rpc('review_result', params: {
+      'p_action_id': actionId,
+      'p_critical_response': ?criticalResponse,
+    });
   }
 
   @override

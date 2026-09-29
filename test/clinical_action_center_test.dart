@@ -50,8 +50,14 @@ class _EncounterDb extends MockDatabaseService {
     statusUpdates.add((actionId, newStatus));
   }
 
+  /// What each sign-off said was done about a critical result.
+  final criticalResponses = <String, String?>{};
+
   @override
-  Future<void> reviewResult(String actionId) async => signedOff.add(actionId);
+  Future<void> reviewResult(String actionId, {String? criticalResponse}) async {
+    signedOff.add(actionId);
+    criticalResponses[actionId] = criticalResponse;
+  }
 
   void pushPlans(List<ClinicalPlan> next) => chart.value = (next, chart.value.$2);
 
@@ -520,6 +526,84 @@ void main() {
       await pumpCentre(tester, role: 'doctor', db: _EncounterDb(orders: [resultedLab('lab1')]));
       expect(find.text('Hb 9.2 g/dL'), findsOneWidget);
       expect(valueOf('hb'), findsNothing);
+    });
+  });
+
+  group('a critical result is signed off with what was done about it', () {
+    final potassium = LabResult(
+      id: 'k1',
+      actionId: 'lab1',
+      patientId: 'p1',
+      encounterId: 'e1',
+      componentCode: 'k',
+      componentName: 'Potassium',
+      unit: 'mmol/L',
+      textValue: '6.8',
+      flag: LabResultFlag.criticalHigh,
+      reportedAt: DateTime.utc(2026, 9, 29, 10),
+      createdAt: DateTime.utc(2026, 9, 29, 10),
+    );
+    Finder signOff() => find.byKey(const Key('confirm-critical-review'));
+    bool enabled(WidgetTester tester) => tester.widget<FilledButton>(signOff()).onPressed != null;
+
+    testWidgets('asked before it is signed off, and not signed off without it', (tester) async {
+      final db = _EncounterDb(orders: [resultedLab('lab1')], labResults: [potassium]);
+      await pumpCentre(tester, role: 'doctor', db: db);
+
+      await tester.tap(find.byKey(const Key('action-step-lab1')));
+      await tester.pumpAndSettle();
+      expect(find.text('Sign off a critical result'), findsOneWidget);
+      expect(enabled(tester), isFalse, reason: 'nothing said yet');
+      await tester.enterText(find.byKey(const Key('critical-response-field')), '   ');
+      await tester.pump();
+      expect(enabled(tester), isFalse, reason: 'blank is not an answer');
+
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(db.signedOff, isEmpty);
+    });
+
+    testWidgets('and signed off with the answer', (tester) async {
+      final db = _EncounterDb(orders: [resultedLab('lab1')], labResults: [potassium]);
+      await pumpCentre(tester, role: 'doctor', db: db);
+
+      await tester.tap(find.byKey(const Key('action-step-lab1')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('critical-response-field')),
+        '  Repeat K+ sent, calcium gluconate given  ',
+      );
+      await tester.pump();
+      await tester.tap(signOff());
+      await tester.pumpAndSettle();
+      expect(db.signedOff, ['lab1']);
+      expect(db.criticalResponses['lab1'], 'Repeat K+ sent, calcium gluconate given');
+    });
+
+    testWidgets('a result that is not critical is signed off without asking', (tester) async {
+      final db = _EncounterDb(orders: [resultedLab('lab1')]);
+      await pumpCentre(tester, role: 'doctor', db: db);
+      await tester.tap(find.byKey(const Key('action-step-lab1')));
+      await tester.pumpAndSettle();
+      expect(signOff(), findsNothing);
+      expect(db.signedOff, ['lab1']);
+      expect(db.criticalResponses['lab1'], isNull);
+    });
+
+    testWidgets('and the row says what was done', (tester) async {
+      await pumpCentre(
+        tester,
+        role: 'doctor',
+        db: _EncounterDb(orders: [
+          resultedLab('lab1', review: {
+            ...signedOffBy('Dr. Haddad', const Duration(minutes: 5)),
+            'resultReviewCriticalResponse': 'Calcium gluconate given',
+          }),
+        ], labResults: [potassium]),
+      );
+      await chooseFilter(tester, 'Completed');
+      expect(find.text('Reviewed by Dr. Haddad, 5m ago'), findsOneWidget);
+      expect(find.text('Acted on: Calcium gluconate given'), findsOneWidget);
     });
   });
 
