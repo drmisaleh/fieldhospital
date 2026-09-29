@@ -12,6 +12,9 @@ import '../../../../data/models/clinical_entry.dart';
 import '../../../../data/models/clinical_narrative.dart';
 import '../../../../data/models/smart_tools/smart_link_token.dart';
 import '../../../../data/models/smart_tools/smart_phrase.dart';
+import '../../../../data/services/device_settings.dart';
+import '../../../../data/services/lexicon/clinical_spell_checker.dart';
+import '../../../../data/services/lexicon/lexicon_service.dart';
 import '../../../../data/services/smart_tools/smart_link_resolver.dart';
 import '../../../../data/services/smart_tools/smart_list_parser.dart';
 import '../controllers/clinical_note_composer_controller.dart';
@@ -841,6 +844,47 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
   int _selectedPhraseIndex = 0;
   Worker? _sync;
 
+  /// The misspelled word the spelling menu is open on, the text it was
+  /// found in — any edit makes it stale — and the corrections on offer,
+  /// worked out once when the menu opened.
+  Misspelling? _activeMisspelling;
+  String? _misspellingText;
+  List<String> _spellingSuggestions = const [];
+  final List<Worker> _spellingWorkers = [];
+
+  /// The value [_onTextChanged] last acted on. A redraw for spelling
+  /// notifies without changing the value, and must not re-run the menus.
+  TextEditingValue? _lastSeenValue;
+
+  /// Spellcheck's on/off where no device settings are registered (tests).
+  bool _localSpellCheck = true;
+
+  /// The word being typed that clinical words are on offer for, and those
+  /// words. Null when the menu is not offering any.
+  DotTriggerMatch? _wordPrefix;
+  List<String> _wordCompletions = const [];
+
+  /// Where the word starts that completion was turned away from — Escape,
+  /// or a word just chosen — so it does not offer again until the next.
+  int? _dismissedWordAt;
+
+  /// Word completion's on/off where no device settings are registered.
+  bool _localWordCompletion = true;
+
+  bool get _completionOn =>
+      _settings?.wordCompletion.value ?? _localWordCompletion;
+
+  LexiconService? get _lexicon =>
+      Get.isRegistered<LexiconService>() ? Get.find<LexiconService>() : null;
+
+  DeviceSettings? get _settings =>
+      Get.isRegistered<DeviceSettings>() ? Get.find<DeviceSettings>() : null;
+
+  bool get _spellCheckOn => _settings?.spellCheck.value ?? _localSpellCheck;
+
+  /// Whether this device can spellcheck at all: the word lists loaded.
+  bool get _spellCheckAvailable => _lexicon?.isLoaded ?? false;
+
   /// Whether the rendering is shown instead of the editor.
   bool _previewing = false;
 
@@ -981,6 +1025,236 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
         _currentTrigger = null;
         _selectedPhraseIndex = 0;
       });
+    } else if (value is _SpellingFix) {
+      _applySpellingFix(value.replacement);
+    } else if (value is _SpellingIgnore) {
+      _ignoreMisspelling();
+    } else if (value is _SpellingAddToDictionary) {
+      _addMisspellingToDictionary();
+    } else if (value is _WordChoice) {
+      _acceptCompletion(value.word);
+    }
+  }
+
+  // ------------------------------------------------------------ spelling
+
+  /// Hands the field the checker for the current lexicon and this note's
+  /// ignored words, or takes it away: spellcheck turned off, the lists not
+  /// loaded, or a note that can no longer be edited.
+  void _pushSpelling() {
+    final lexicon = _lexicon;
+    final on =
+        lexicon != null && lexicon.isLoaded && _spellCheckOn && _c.isEditable;
+    _text.setSpelling(
+      on ? lexicon.checker : null,
+      ignored: _c.ignoredWords.toSet(),
+    );
+    if (!on) _closeSpelling();
+  }
+
+  /// The corrections for [m], then a way to leave it alone.
+  List<SmartAutocompleteEntry> _spellingEntries(Misspelling m) => [
+    for (final (i, s) in _spellingSuggestions.indexed)
+      SmartAutocompleteEntry(
+        chip: '${i + 1}',
+        title: s,
+        category: 'Replace',
+        detail: 'Replace "${m.word}"',
+        value: _SpellingFix(s),
+      ),
+    SmartAutocompleteEntry(
+      chip: '–',
+      title: 'Ignore in this note',
+      category: 'Ignore',
+      detail: 'Stop flagging "${m.word}" in this note',
+      value: const _SpellingIgnore(),
+    ),
+    SmartAutocompleteEntry(
+      chip: '+',
+      title: 'Add to my dictionary',
+      category: 'Dictionary',
+      detail: 'Never flag "${m.word}" in your notes again',
+      value: const _SpellingAddToDictionary(),
+    ),
+  ];
+
+  /// The word goes into the clinician's own dictionary. The lexicon knows
+  /// it at once, and the note ignores it, so the underline goes now even
+  /// if the device is offline and the database answers later or not at all.
+  Future<void> _addMisspellingToDictionary() async {
+    final m = _activeMisspelling;
+    if (m == null) return;
+    _closeSpelling();
+    _lexicon?.learnWord(m.word);
+    try {
+      await _c.addToDictionary(m.word);
+    } catch (e) {
+      AppToast.error(
+        'Not saved to your dictionary',
+        '"${m.word}" is ignored in this note, but could not be saved: $e',
+      );
+    }
+  }
+
+  /// Opens the spelling menu on the misspelling at [offset]. False when
+  /// there is none there.
+  bool _openSpellingAt(int offset) {
+    final m = _text.misspellingAt(offset);
+    if (m == null) return false;
+    final suggestions = _lexicon?.lexicon.value.suggest(m.word) ?? const [];
+    setState(() {
+      _activeMisspelling = m;
+      _misspellingText = _text.text;
+      _spellingSuggestions = suggestions;
+      _selectedPhraseIndex = 0;
+      _currentTrigger = null;
+      _activeSmartList = null;
+    });
+    if (!_overlayController.isShowing) _overlayController.show();
+    return true;
+  }
+
+  /// F7 and the toolbar's "Next misspelling": selects the next flagged
+  /// word after the cursor, round to the first, and opens its menu.
+  void _jumpToNextMisspelling() {
+    if (!_c.isEditable) return;
+    final sel = _text.selection;
+    final from = !sel.isValid
+        ? -1
+        : sel.isCollapsed
+        ? sel.baseOffset - 1
+        : sel.end;
+    final m = _text.nextMisspelling(from);
+    if (m == null) return;
+    if (!_focus.hasFocus) _focus.requestFocus();
+    _text.selection = TextSelection(baseOffset: m.start, extentOffset: m.end);
+    _openSpellingAt(m.start);
+  }
+
+  /// Whether the open menu still describes the text: nothing edited since,
+  /// and the cursor still on the word.
+  bool get _spellingStillApplies {
+    final m = _activeMisspelling;
+    if (m == null) return false;
+    final sel = _text.selection;
+    return _text.text == _misspellingText &&
+        sel.isValid &&
+        sel.start >= m.start &&
+        sel.end <= m.end;
+  }
+
+  void _applySpellingFix(String replacement) {
+    final m = _activeMisspelling;
+    if (m == null) return;
+    _closeSpelling();
+    // A corrected word is finished; completion is not to offer a longer one.
+    _dismissedWordAt = m.start;
+    _mutate(() => _text.replaceWord(m.range, m.word, replacement));
+  }
+
+  void _ignoreMisspelling() {
+    final m = _activeMisspelling;
+    if (m == null) return;
+    _closeSpelling();
+    _c.ignoreWord(m.word);
+  }
+
+  void _closeSpelling() {
+    if (_activeMisspelling == null) return;
+    if (mounted) {
+      setState(() {
+        _activeMisspelling = null;
+        _spellingSuggestions = const [];
+        _selectedPhraseIndex = 0;
+      });
+    }
+    if (_currentTrigger == null &&
+        _activeSmartList == null &&
+        _overlayController.isShowing) {
+      _overlayController.hide();
+    }
+  }
+
+  // ----------------------------------------------------- word completion
+
+  /// The clinical words on offer for the word being typed, if any. Only
+  /// while typing — a click at the end of a word is not asking for one —
+  /// and never again for a word already turned away or just completed.
+  (DotTriggerMatch, List<String>)? _completionFor() {
+    if (!_completionOn || !_text.isTyping) return null;
+    final lexicon = _lexicon;
+    if (lexicon == null || !lexicon.isLoaded) return null;
+    final prefix = _text.activeWordPrefix();
+    if (prefix == null) {
+      _dismissedWordAt = null;
+      return null;
+    }
+    if (_dismissedWordAt == prefix.start) return null;
+    _dismissedWordAt = null;
+    final words = lexicon.lexicon.value.complete(prefix.query);
+    return words.isEmpty ? null : (prefix, words);
+  }
+
+  List<SmartAutocompleteEntry> _wordEntries() => [
+    for (final (i, w) in _wordCompletions.indexed)
+      SmartAutocompleteEntry(
+        chip: '${i + 1}',
+        title: w,
+        category: '',
+        detail: '',
+        value: _WordChoice(w),
+      ),
+  ];
+
+  /// Puts [word] in place of what was typed of it.
+  void _acceptCompletion(String word) {
+    final prefix = _wordPrefix;
+    if (prefix == null) return;
+    _dismissCompletion();
+    _mutate(
+      () => _text.replaceWord(
+        TextRange(start: prefix.start, end: prefix.end),
+        prefix.query,
+        word,
+      ),
+    );
+  }
+
+  /// Closes the word menu and keeps it closed for this word.
+  void _dismissCompletion() {
+    final prefix = _wordPrefix;
+    if (prefix == null) return;
+    _dismissedWordAt = prefix.start;
+    setState(() {
+      _wordPrefix = null;
+      _wordCompletions = const [];
+      _selectedPhraseIndex = 0;
+    });
+    if (_currentTrigger == null &&
+        _activeSmartList == null &&
+        _activeMisspelling == null &&
+        _overlayController.isShowing) {
+      _overlayController.hide();
+    }
+  }
+
+  Future<void> _toggleWordCompletion() async {
+    final settings = _settings;
+    if (settings != null) {
+      await settings.setWordCompletion(!settings.wordCompletion.value);
+    } else {
+      setState(() => _localWordCompletion = !_localWordCompletion);
+    }
+    if (!_completionOn) _dismissCompletion();
+  }
+
+  Future<void> _toggleSpellCheck() async {
+    final settings = _settings;
+    if (settings != null) {
+      await settings.setSpellCheck(!settings.spellCheck.value);
+    } else {
+      setState(() => _localSpellCheck = !_localSpellCheck);
+      _pushSpelling();
     }
   }
 
@@ -1133,6 +1407,76 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
                 : _jumpToNextSmartList();
             return KeyEventResult.handled;
           }
+          if (event.logicalKey == LogicalKeyboardKey.f7) {
+            _jumpToNextMisspelling();
+            return KeyEventResult.handled;
+          }
+          final misspelling = _activeMisspelling;
+          if (_overlayController.isShowing &&
+              misspelling != null &&
+              _currentTrigger == null &&
+              _activeSmartList == null) {
+            final rows = _spellingEntries(misspelling);
+            final key = event.logicalKey;
+            final digit = int.tryParse(key.keyLabel);
+            if (key == LogicalKeyboardKey.arrowDown) {
+              setState(() {
+                _selectedPhraseIndex = (_selectedPhraseIndex + 1) % rows.length;
+              });
+              return KeyEventResult.handled;
+            } else if (key == LogicalKeyboardKey.arrowUp) {
+              setState(() {
+                _selectedPhraseIndex =
+                    (_selectedPhraseIndex - 1 + rows.length) % rows.length;
+              });
+              return KeyEventResult.handled;
+            } else if (key == LogicalKeyboardKey.enter ||
+                key == LogicalKeyboardKey.tab) {
+              _onSelectEntry(
+                rows[_selectedPhraseIndex.clamp(0, rows.length - 1)],
+              );
+              return KeyEventResult.handled;
+            } else if (digit != null &&
+                digit >= 1 &&
+                digit <= _spellingSuggestions.length) {
+              _onSelectEntry(rows[digit - 1]);
+              return KeyEventResult.handled;
+            } else if (key == LogicalKeyboardKey.escape) {
+              _closeSpelling();
+              return KeyEventResult.handled;
+            }
+          }
+          // Word completion: Tab takes the word, the arrows choose, Escape
+          // turns it away. Enter is not taken — it is a new line.
+          if (_overlayController.isShowing &&
+              _wordPrefix != null &&
+              _currentTrigger == null &&
+              _activeSmartList == null &&
+              _activeMisspelling == null &&
+              _wordCompletions.isNotEmpty) {
+            final key = event.logicalKey;
+            final count = _wordCompletions.length;
+            if (key == LogicalKeyboardKey.tab) {
+              _acceptCompletion(
+                _wordCompletions[_selectedPhraseIndex.clamp(0, count - 1)],
+              );
+              return KeyEventResult.handled;
+            } else if (key == LogicalKeyboardKey.arrowDown) {
+              setState(() {
+                _selectedPhraseIndex = (_selectedPhraseIndex + 1) % count;
+              });
+              return KeyEventResult.handled;
+            } else if (key == LogicalKeyboardKey.arrowUp) {
+              setState(() {
+                _selectedPhraseIndex =
+                    (_selectedPhraseIndex - 1 + count) % count;
+              });
+              return KeyEventResult.handled;
+            } else if (key == LogicalKeyboardKey.escape) {
+              _dismissCompletion();
+              return KeyEventResult.handled;
+            }
+          }
           final smartList = _activeSmartList;
           if (_overlayController.isShowing &&
               smartList != null &&
@@ -1224,6 +1568,27 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
       NoteDocument.missingTemplateHeadings(_text.text, _specs),
     );
     _previewText = ValueNotifier<String>(_text.text);
+    // Spellcheck follows the lexicon as it loads and grows, the device's
+    // on/off, and what this note ignores. Given before the listener is
+    // added, so opening a note does not run the menus as if typed into.
+    final lexicon = _lexicon;
+    if (lexicon != null) {
+      _spellingWorkers.add(ever(lexicon.lexicon, (_) => _pushSpelling()));
+    }
+    final settings = _settings;
+    if (settings != null) {
+      _spellingWorkers.add(ever(settings.spellCheck, (_) => _pushSpelling()));
+      _spellingWorkers.add(
+        ever(settings.wordCompletion, (bool on) {
+          if (!on) _dismissCompletion();
+          // The toolbar's tick follows the setting.
+          if (mounted) setState(() {});
+        }),
+      );
+    }
+    _spellingWorkers.add(ever(_c.ignoredWords, (_) => _pushSpelling()));
+    _pushSpelling();
+    _lastSeenValue = _text.value;
     _text.addListener(_onTextChanged);
     widget.focusRequests?.addListener(_onFocusRequested);
     _publishOutline();
@@ -1255,6 +1620,9 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
     _missingHeadings.dispose();
     _previewText.dispose();
     _sync?.dispose();
+    for (final w in _spellingWorkers) {
+      w.dispose();
+    }
     widget.focusRequests?.removeListener(_onFocusRequested);
     _text.removeListener(_onTextChanged);
     _focus.removeListener(_onFocusChange);
@@ -1491,7 +1859,18 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
   void _onTextChanged() {
     if (!mounted || _isAdoptingExternal) return;
     if (!_c.isEditable) return;
+    // A spelling redraw notifies with the value unchanged; nothing was
+    // typed and nothing moved.
+    final seen = _text.value;
+    if (seen == _lastSeenValue) return;
+    _lastSeenValue = seen;
     _isLocalTyping = true;
+    if (_activeMisspelling != null && !_spellingStillApplies) {
+      setState(() {
+        _activeMisspelling = null;
+        _spellingSuggestions = const [];
+      });
+    }
     final trigger = _text.getActiveTrigger();
     if (trigger != null) {
       final queryChanged =
@@ -1500,6 +1879,7 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
       setState(() {
         _currentTrigger = trigger;
         _activeSmartList = null;
+        _wordPrefix = null;
         if (queryChanged) _selectedPhraseIndex = 0;
       });
       if (!_overlayController.isShowing) _overlayController.show();
@@ -1521,18 +1901,36 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
         if (_activeSmartList?.start != tappedMatch.start ||
             _activeSmartList?.end != tappedMatch.end ||
             !_overlayController.isShowing) {
-          setState(() => _activateSmartList(tappedMatch!));
+          setState(() {
+            _wordPrefix = null;
+            _activateSmartList(tappedMatch!);
+          });
           if (!_overlayController.isShowing) _overlayController.show();
         }
       } else {
-        if (_currentTrigger != null || _activeSmartList != null) {
+        // Nothing with a sigil is being typed: perhaps a clinical word.
+        final completion = _completionFor();
+        if (_currentTrigger != null ||
+            _activeSmartList != null ||
+            completion != null ||
+            _wordPrefix != null) {
           setState(() {
+            if (_currentTrigger != null ||
+                _activeSmartList != null ||
+                _wordPrefix?.query != completion?.$1.query) {
+              _selectedPhraseIndex = 0;
+            }
             _currentTrigger = null;
             _activeSmartList = null;
-            _selectedPhraseIndex = 0;
+            _wordPrefix = completion?.$1;
+            _wordCompletions = completion?.$2 ?? const [];
           });
         }
-        if (_overlayController.isShowing) _overlayController.hide();
+        if (completion != null) {
+          if (!_overlayController.isShowing) _overlayController.show();
+        } else if (_activeMisspelling == null && _overlayController.isShowing) {
+          _overlayController.hide();
+        }
       }
     }
     _scheduleDebouncedSync();
@@ -1660,6 +2058,8 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
       _isLocalTyping = false;
       _flushPendingSync();
       _closeSmartList();
+      _activeMisspelling = null;
+      _wordPrefix = null;
       if (_overlayController.isShowing) _overlayController.hide();
       // Losing focus is a checkpoint (§29): the clinician has moved on,
       // which is a better moment to tell the server than an arbitrary timer.
@@ -2059,6 +2459,11 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
           return;
         }
       }
+      // A tap on an underlined word offers its corrections: the one way to
+      // reach them with a finger, and the natural one with a mouse.
+      if (sel.isCollapsed && _currentTrigger == null) {
+        _openSpellingAt(sel.baseOffset);
+      }
     });
   }
 
@@ -2212,6 +2617,61 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
 
             // 2. Autocomplete Trigger Menu
             final trigger = _currentTrigger;
+
+            // 3. A misspelled word's corrections, when nothing is being
+            // typed to trigger a menu of its own.
+            final misspelling = _activeMisspelling;
+            if (trigger == null && misspelling != null) {
+              final place = _menuPlacement(context, misspelling.start, info);
+              if (place == null) return const SizedBox.shrink();
+              final menu = TextFieldTapRegion(
+                child: SmartAutocompleteOverlay(
+                  key: const Key('composer-spelling-menu'),
+                  trigger: DotTriggerMatch(
+                    start: misspelling.start,
+                    end: misspelling.end,
+                    query: misspelling.word,
+                    sigil: '~',
+                  ),
+                  entries: _spellingEntries(misspelling),
+                  onSelect: _onSelectEntry,
+                  onDismiss: _closeSpelling,
+                  selectedIndex: _selectedPhraseIndex,
+                  showUp: place.showUp,
+                  extraHints: [
+                    if (_spellingSuggestions.isNotEmpty)
+                      (key: '1-9', action: 'pick'),
+                    (key: 'F7', action: 'next'),
+                  ],
+                ),
+              );
+              return place.showUp
+                  ? Positioned(left: place.x, bottom: place.y, child: menu)
+                  : Positioned(left: place.x, top: place.y, child: menu);
+            }
+
+            // 4. Clinical words to finish the one being typed.
+            final wordPrefix = _wordPrefix;
+            if (trigger == null &&
+                wordPrefix != null &&
+                _wordCompletions.isNotEmpty) {
+              final place = _menuPlacement(context, wordPrefix.start, info);
+              if (place == null) return const SizedBox.shrink();
+              final menu = TextFieldTapRegion(
+                child: SmartAutocompleteOverlay(
+                  key: const Key('composer-word-menu'),
+                  trigger: wordPrefix,
+                  entries: _wordEntries(),
+                  onSelect: _onSelectEntry,
+                  onDismiss: _dismissCompletion,
+                  selectedIndex: _selectedPhraseIndex,
+                  showUp: place.showUp,
+                ),
+              );
+              return place.showUp
+                  ? Positioned(left: place.x, bottom: place.y, child: menu)
+                  : Positioned(left: place.x, top: place.y, child: menu);
+            }
             if (trigger == null) return const SizedBox.shrink();
             final place = _menuPlacement(context, trigger.start, info);
             if (place == null) return const SizedBox.shrink();
@@ -2308,6 +2768,17 @@ class _NoteDocumentEditorState extends State<_NoteDocumentEditor> {
                                 _specs,
                               ),
                               onOpenHelp: _openHelpGuide,
+                              spelling: _spellCheckAvailable
+                                  ? SpellingToolState(
+                                      enabled: _text.spellCheckEnabled,
+                                      misspelledCount:
+                                          _text.shownMisspellings.length,
+                                      onNext: _jumpToNextMisspelling,
+                                      onToggle: _toggleSpellCheck,
+                                      completionEnabled: _completionOn,
+                                      onToggleCompletion: _toggleWordCompletion,
+                                    )
+                                  : null,
                             );
                           },
                         ),
@@ -3743,6 +4214,28 @@ class _ComposerStatusBar extends StatelessWidget {
 }
 
 /// One option of the SmartList the menu is about.
+/// A spelling menu row: put this word in place of the misspelled one.
+class _SpellingFix {
+  final String replacement;
+  const _SpellingFix(this.replacement);
+}
+
+/// A spelling menu row: stop flagging the word in this note.
+class _SpellingIgnore {
+  const _SpellingIgnore();
+}
+
+/// A spelling menu row: add the word to the clinician's own dictionary.
+class _SpellingAddToDictionary {
+  const _SpellingAddToDictionary();
+}
+
+/// A word menu row: finish the word being typed as this one.
+class _WordChoice {
+  final String word;
+  const _WordChoice(this.word);
+}
+
 class _SmartListChoice {
   final String option;
   const _SmartListChoice(this.option);

@@ -162,7 +162,7 @@ class ClinicalLexicon {
   /// two letters or more. "Co-trimoxazole 480 mg" gives co, trimoxazole.
   static Iterable<String> wordsOf(String term) sync* {
     for (final match in _termWord.allMatches(term)) {
-      final word = match.group(0)!.replaceAll('’', "'");
+      final word = match.group(0)!.replaceAll('\u2019', "'");
       if (word.length >= 2) yield word;
     }
   }
@@ -183,7 +183,7 @@ class ClinicalLexicon {
     return form;
   }
 
-  static final RegExp _termWord = RegExp(r"[A-Za-z]+(?:['’][A-Za-z]+)*");
+  static final RegExp _termWord = RegExp(r"[A-Za-z]+(?:['\u2019][A-Za-z]+)*");
 
   static Iterable<String> _lines(String text) sync* {
     for (final raw in text.split('\n')) {

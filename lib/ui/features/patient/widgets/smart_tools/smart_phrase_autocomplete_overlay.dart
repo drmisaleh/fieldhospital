@@ -28,7 +28,8 @@ class SmartAutocompleteEntry {
   });
 }
 
-/// Floating menu anchored to the `.phrase` or `@token` being typed.
+/// Floating menu anchored to the `.phrase` or `@token` being typed, the
+/// SmartList the cursor is in, or a misspelled word's corrections.
 ///
 /// [entries] are already narrowed to the query; the menu shows them, marks
 /// the selected one, and highlights where the query matched each title.
@@ -229,6 +230,11 @@ class _SmartAutocompleteOverlayState extends State<SmartAutocompleteOverlay> {
     final isToken = widget.trigger.isToken;
     final isHeading = widget.trigger.isHeading;
     final isSmartList = widget.trigger.isSmartList;
+    final isSpelling = widget.trigger.isSpelling;
+    // Word completion takes Tab, never Enter: Enter at the end of a line is
+    // a new line, and must not quietly become a different word.
+    final isWord = widget.trigger.isWord;
+    final acceptKey = isWord ? '⇥ Tab' : '↵ Enter';
 
     final effectiveIndex = widget.selectedIndex.clamp(0, matches.length - 1);
     final surfaceColor = isDark ? const Color(0xFF1E293B) : Colors.white;
@@ -279,7 +285,11 @@ class _SmartAutocompleteOverlayState extends State<SmartAutocompleteOverlay> {
               child: Row(
                 children: [
                   Icon(
-                    isSmartList
+                    isWord
+                        ? LucideIcons.wholeWord
+                        : isSpelling
+                        ? LucideIcons.spellCheck
+                        : isSmartList
                         ? LucideIcons.listFilter
                         : isHeading
                         ? LucideIcons.heading
@@ -293,7 +303,11 @@ class _SmartAutocompleteOverlayState extends State<SmartAutocompleteOverlay> {
                   // Gives way first when the header has a button to fit.
                   Flexible(
                     child: Text(
-                      isSmartList
+                      isWord
+                          ? 'Words'
+                          : isSpelling
+                          ? 'Spelling'
+                          : isSmartList
                           ? 'SmartList'
                           : isHeading
                           ? 'Sections'
@@ -479,11 +493,13 @@ class _SmartAutocompleteOverlayState extends State<SmartAutocompleteOverlay> {
                                     Expanded(
                                       child: _highlightMatch(
                                         entry.title,
-                                        widget.trigger.query,
+                                        // The flagged word is not a search.
+                                        isSpelling ? '' : widget.trigger.query,
                                         normalTitleStyle,
                                         matchTitleStyle,
                                       ),
                                     ),
+                                    if (entry.category.isNotEmpty) ...[
                                     const SizedBox(width: 6),
                                     Container(
                                       padding: const EdgeInsets.symmetric(
@@ -509,22 +525,25 @@ class _SmartAutocompleteOverlayState extends State<SmartAutocompleteOverlay> {
                                         ),
                                       ),
                                     ),
+                                    ],
                                   ],
                                 ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  entry.detail,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: isDark
-                                        ? const Color(
-                                            0xFF94A3B8,
-                                          ).withValues(alpha: 0.8)
-                                        : const Color(0xFF64748B),
+                                if (entry.detail.isNotEmpty) ...[
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    entry.detail,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: isDark
+                                          ? const Color(
+                                              0xFF94A3B8,
+                                            ).withValues(alpha: 0.8)
+                                          : const Color(0xFF64748B),
+                                    ),
                                   ),
-                                ),
+                                ],
                               ],
                             ),
                           ),
@@ -540,12 +559,12 @@ class _SmartAutocompleteOverlayState extends State<SmartAutocompleteOverlay> {
                                 color: accentColor.withValues(alpha: 0.15),
                                 borderRadius: BorderRadius.circular(4),
                               ),
-                              child: const Row(
+                              child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   Text(
-                                    '↵ Enter',
-                                    style: TextStyle(
+                                    acceptKey,
+                                    style: const TextStyle(
                                       fontSize: 10,
                                       fontWeight: FontWeight.w700,
                                       color: accentColor,
@@ -592,7 +611,7 @@ class _SmartAutocompleteOverlayState extends State<SmartAutocompleteOverlay> {
                 runSpacing: 4,
                 children: [
                   _hintTag(isDark, '↑↓', 'navigate'),
-                  _hintTag(isDark, '↵', 'insert'),
+                  _hintTag(isDark, isWord ? 'Tab' : '↵', 'insert'),
                   for (final h in widget.extraHints)
                     _hintTag(isDark, h.key, h.action),
                   _hintTag(isDark, 'ESC', 'dismiss'),

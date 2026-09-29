@@ -1,5 +1,7 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../../../../../data/services/lexicon/clinical_spell_checker.dart';
 import '../../../../../data/services/smart_tools/smart_list_parser.dart';
 import 'clinical_markdown_spans.dart';
 
@@ -38,9 +40,19 @@ class DotTriggerMatch {
   /// anything, so [query] is empty; the menu offers its options.
   bool get isSmartList => sigil == '{';
 
+  /// A misspelled word the menu offers corrections for. Not typed to find
+  /// anything either; [query] is the word as written.
+  bool get isSpelling => sigil == '~';
+
+  /// A plain word being typed, which the menu offers clinical words to
+  /// finish. No sigil in the text; [query] is the word so far, as typed.
+  bool get isWord => sigil == '+';
+
   /// What was typed, as a menu shows it back: `.so`, `@na`, `## ass`.
   String get typed => isSmartList
       ? '{…}'
+      : isSpelling || isWord
+      ? query
       : isHeading
       ? '${'#' * level}${query.isEmpty ? '' : ' $query'}'
       : '$sigil$query';
@@ -78,7 +90,155 @@ class SmartTextEditingController extends TextEditingController {
   TextStyle? _cachedStyle;
   Brightness? _cachedBrightness;
   TextRange? _cachedComposing;
+  (int, int)? _cachedSpelling;
   TextSpan? _cachedSpan;
+
+  // Spellcheck. Off until [setSpelling] gives a checker, so a field without
+  // one — every test that does not ask for it — styles exactly as before.
+  ClinicalSpellChecker? _speller;
+  Set<String> _ignored = const {};
+  int _spellingVersion = 0;
+
+  /// Whether the last change was typing: the text changed and the caret is
+  /// a caret. The word just typed is not underlined until the clinician has
+  /// moved past it — a word is not misspelled for being half written.
+  bool _typing = false;
+
+  @override
+  set value(TextEditingValue newValue) {
+    // EditableText sets the same value again after a keystroke; only a
+    // real change says anything about typing.
+    if (newValue != super.value) {
+      _typing =
+          newValue.text != super.value.text && newValue.selection.isCollapsed;
+    }
+    super.value = newValue;
+  }
+
+  /// Turns spellcheck on with [checker], or off with null, and sets the
+  /// words this note ignores (lower case). Redraws only when something
+  /// changed.
+  void setSpelling(
+    ClinicalSpellChecker? checker, {
+    Set<String> ignored = const {},
+  }) {
+    if (identical(checker, _speller) && setEquals(ignored, _ignored)) return;
+    _speller = checker;
+    _ignored = Set.unmodifiable(ignored);
+    _spellingVersion++;
+    notifyListeners();
+  }
+
+  bool get spellCheckEnabled => _speller != null;
+
+  /// Whether the last change was typing rather than moving the cursor.
+  bool get isTyping => _typing;
+
+  /// The plain word of at least [minLength] letters that ends at the
+  /// cursor, as word completion sees it: null in the middle of a word, in a
+  /// number or an identifier (`spo2`, `max_dose`), after a trigger's sigil
+  /// (`.hpi`, `@na`, `##`), and inside a SmartList or inline code — each of
+  /// which has its own menu or none.
+  DotTriggerMatch? activeWordPrefix({int minLength = 3}) {
+    final sel = selection;
+    if (!sel.isValid || !sel.isCollapsed) return null;
+    final raw = text;
+    final cursor = sel.baseOffset;
+    if (cursor < minLength || cursor > raw.length) return null;
+    if (cursor < raw.length && _isWordChar(raw.codeUnitAt(cursor))) {
+      return null;
+    }
+    var start = cursor;
+    while (start > 0 && _isAsciiLetter(raw.codeUnitAt(start - 1))) {
+      start--;
+    }
+    if (cursor - start < minLength) return null;
+    if (start > 0) {
+      final before = raw.codeUnitAt(start - 1);
+      if (_isWordChar(before) || _notProseBefore.contains(before)) return null;
+    }
+    for (final r in _spellingSkips(raw)) {
+      if (cursor > r.start && cursor <= r.end) return null;
+    }
+    return DotTriggerMatch(
+      start: start,
+      end: cursor,
+      query: raw.substring(start, cursor),
+      sigil: '+',
+    );
+  }
+
+  /// Characters that, right before a run of letters, make it something
+  /// other than a word being written: a trigger, a token, a SmartList
+  /// option, an identifier, code, an escape.
+  static final Set<int> _notProseBefore = '.@#{|_`\\\''.codeUnits.toSet();
+
+  static bool _isAsciiLetter(int c) =>
+      (c >= 0x41 && c <= 0x5A) || (c >= 0x61 && c <= 0x7A);
+
+  /// Letters of any script and digits: whatever joins onto a word.
+  static bool _isWordChar(int c) =>
+      _isAsciiLetter(c) || (c >= 0x30 && c <= 0x39) || c >= 0x80;
+
+  /// Every misspelling in the note, SmartLists and inline code excepted.
+  List<Misspelling> get misspellings {
+    final speller = _speller;
+    if (speller == null) return const [];
+    final raw = text;
+    return speller.check(raw, skip: _spellingSkips(raw), ignored: _ignored);
+  }
+
+  /// The misspellings drawn: all of them but the word still being typed,
+  /// which is not underlined yet and so is not counted either.
+  List<Misspelling> get shownMisspellings {
+    final all = misspellings;
+    if (!_typing) return all;
+    final caret = selection.baseOffset;
+    return [
+      for (final m in all)
+        if (m.end != caret) m,
+    ];
+  }
+
+  /// The misspelling [offset] is in or at either end of, if any.
+  Misspelling? misspellingAt(int offset) {
+    for (final m in misspellings) {
+      if (offset >= m.start && offset <= m.end) return m;
+      if (m.start > offset) break;
+    }
+    return null;
+  }
+
+  /// The first misspelling starting after [offset], wrapping round to the
+  /// first in the note; null when there are none.
+  Misspelling? nextMisspelling(int offset) {
+    final all = misspellings;
+    if (all.isEmpty) return null;
+    return all.firstWhere((m) => m.start > offset, orElse: () => all.first);
+  }
+
+  /// Puts [replacement] where [word] was found at [range], and the caret
+  /// after it. False when the text moved underneath and [word] is no longer
+  /// there: better to do nothing than splice into the wrong place.
+  bool replaceWord(TextRange range, String word, String replacement) {
+    if (range.start < 0 ||
+        range.end > text.length ||
+        text.substring(range.start, range.end) != word) {
+      return false;
+    }
+    _apply(
+      text.replaceRange(range.start, range.end, replacement),
+      TextSelection.collapsed(offset: range.start + replacement.length),
+    );
+    return true;
+  }
+
+  static List<TextRange> _spellingSkips(String raw) => [
+    for (final m in SmartListParser.findAll(raw))
+      TextRange(start: m.start, end: m.end),
+    for (final (start, end) in ClinicalMarkdownSpans.inlineCodeRanges(raw))
+      TextRange(start: start, end: end),
+  ];
 
   /// Styles the text without changing a character of it.
   ///
@@ -103,12 +263,17 @@ class SmartTextEditingController extends TextEditingController {
 
     final brightness = Theme.of(context).brightness;
     final composing = withComposing ? value.composing : TextRange.empty;
+    // The word being typed is spared its underline; where that is, and
+    // which lexicon and ignore list apply, are part of what was drawn.
+    final typedTo = _typing ? selection.baseOffset : -1;
+    final spelling = (_spellingVersion, typedTo);
     final cached = _cachedSpan;
     if (cached != null &&
         _cachedText == rawText &&
         _cachedStyle == style &&
         _cachedBrightness == brightness &&
-        _cachedComposing == composing) {
+        _cachedComposing == composing &&
+        _cachedSpelling == spelling) {
       return cached;
     }
 
@@ -139,6 +304,39 @@ class SmartTextEditingController extends TextEditingController {
         opaqueRanges: [for (final m in smartLists) (m.start, m.end)],
       ),
     ];
+
+    final speller = _speller;
+    if (speller != null) {
+      final errorColor = Theme.of(context).colorScheme.error;
+      final misspelt = speller.check(
+        rawText,
+        skip: [
+          for (final m in smartLists) TextRange(start: m.start, end: m.end),
+          for (final (start, end)
+              in ClinicalMarkdownSpans.inlineCodeRanges(rawText))
+            TextRange(start: start, end: end),
+        ],
+        ignored: _ignored,
+      );
+      for (final m in misspelt) {
+        if (m.end == typedTo) continue;
+        marks.add(
+          StyleMark(
+            start: m.start,
+            end: m.end,
+            priority: MarkPriority.spelling,
+            apply: (s) => s.copyWith(
+              decoration: TextDecoration.combine([
+                if (s.decoration != null) s.decoration!,
+                TextDecoration.underline,
+              ]),
+              decorationStyle: TextDecorationStyle.wavy,
+              decorationColor: errorColor,
+            ),
+          ),
+        );
+      }
+    }
 
     // The IME composing run has to be drawn, or dictation and Arabic input
     // lose the underline telling the clinician what the keyboard is still
@@ -178,6 +376,7 @@ class SmartTextEditingController extends TextEditingController {
     _cachedStyle = style;
     _cachedBrightness = brightness;
     _cachedComposing = composing;
+    _cachedSpelling = spelling;
     _cachedSpan = span;
     return span;
   }
