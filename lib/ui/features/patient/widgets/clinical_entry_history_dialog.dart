@@ -5,6 +5,9 @@ import 'package:get/get.dart';
 import '../../../../data/models/clinical_entry.dart';
 import '../../../../data/models/clinical_note_version.dart';
 import '../../../../data/services/database_service.dart';
+import 'encounter/timeline/encounter_clinical_entry_card.dart'
+    show getEffectiveClinicalDocument;
+import 'smart_tools/clinical_markdown_view.dart';
 
 class ClinicalEntryHistoryDialog extends StatelessWidget {
   final ClinicalEntry entry;
@@ -347,66 +350,81 @@ class ClinicalEntryHistoryDialog extends StatelessWidget {
 
       case ClinicalEntryType.clinicalProgress:
         final data = item.clinicalProgress;
-        if (data == null) return const Text('No clinical progress data.');
+        final doc = getEffectiveClinicalDocument(item);
+        if (data == null && doc == null) return const Text('No clinical progress data.');
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (data.patientCondition != null)
-              Text('Condition: ${data.patientCondition}', style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF3B82F6))),
+            if (data?.patientCondition != null)
+              Text('Condition: ${data!.patientCondition}', style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF3B82F6))),
             const SizedBox(height: 4),
-            Text('S: ${data.subjective}', style: const TextStyle(fontSize: 13)),
-            Text('O: ${data.objective}', style: const TextStyle(fontSize: 13)),
-            Text('A: ${data.assessment}', style: const TextStyle(fontSize: 13)),
-            Text('P: ${data.plan}', style: const TextStyle(fontSize: 13)),
+            if (doc != null && doc.trim().isNotEmpty)
+              ClinicalMarkdownView(source: doc)
+            else ...[
+              Text('S: ${data?.subjective ?? ""}', style: const TextStyle(fontSize: 13)),
+              Text('O: ${data?.objective ?? ""}', style: const TextStyle(fontSize: 13)),
+              Text('A: ${data?.assessment ?? ""}', style: const TextStyle(fontSize: 13)),
+              Text('P: ${data?.plan ?? ""}', style: const TextStyle(fontSize: 13)),
+            ],
           ],
         );
 
       case ClinicalEntryType.nurseProgress:
         final data = item.nurseProgress;
-        if (data == null) return const Text('No nurse progress data.');
+        final doc = getEffectiveClinicalDocument(item);
+        if (data == null && doc == null) return const Text('No nurse progress data.');
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                Text('Shift: ${data.shift}', style: const TextStyle(fontWeight: FontWeight.bold)),
-                if (data.patientCondition != null) ...[
+                if (data?.shift != null)
+                  Text('Shift: ${data!.shift}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                if (data?.patientCondition != null) ...[
                   const SizedBox(width: 12),
-                  Text('Condition: ${data.patientCondition}', style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFFEC4899))),
+                  Text('Condition: ${data!.patientCondition}', style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFFEC4899))),
                 ],
               ],
             ),
             const SizedBox(height: 4),
-            Text('Assessment: ${data.nursingAssessment}', style: TextStyle(fontSize: 13, color: isDark ? Colors.grey[300] : Colors.grey[800])),
-            const SizedBox(height: 4),
-            Text('Interventions: ${data.interventions}', style: TextStyle(fontSize: 12, color: isDark ? Colors.grey[400] : Colors.grey[700])),
-            if (data.vitalSignsSummary != null && data.vitalSignsSummary!.isNotEmpty) ...[
+            if (doc != null && doc.trim().isNotEmpty)
+              ClinicalMarkdownView(source: doc)
+            else ...[
+              Text('Assessment: ${data?.nursingAssessment ?? ""}', style: TextStyle(fontSize: 13, color: isDark ? Colors.grey[300] : Colors.grey[800])),
               const SizedBox(height: 4),
-              Text('Vitals/IO: ${data.vitalSignsSummary}', style: TextStyle(fontSize: 12, color: isDark ? Colors.grey[400] : Colors.grey[700])),
+              Text('Interventions: ${data?.interventions ?? ""}', style: TextStyle(fontSize: 12, color: isDark ? Colors.grey[400] : Colors.grey[700])),
+              if (data?.vitalSignsSummary != null && data!.vitalSignsSummary!.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text('Vitals/IO: ${data.vitalSignsSummary}', style: TextStyle(fontSize: 12, color: isDark ? Colors.grey[400] : Colors.grey[700])),
+              ],
+              const SizedBox(height: 4),
+              Text('Handover: ${data?.nursingPlanHandover ?? ""}', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: isDark ? Colors.grey[300] : Colors.grey[800])),
             ],
-            const SizedBox(height: 4),
-            Text('Handover: ${data.nursingPlanHandover}', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: isDark ? Colors.grey[300] : Colors.grey[800])),
           ],
         );
 
       case ClinicalEntryType.genericNote:
         final data = item.genericNote;
-        if (data == null) return const Text('No generic note data.');
+        final doc = getEffectiveClinicalDocument(item);
+        if (data == null && doc == null) return const Text('No generic note data.');
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                Text(data.title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                if (data.category != null) ...[
+                Text(data?.title ?? 'Note', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                if (data?.category != null) ...[
                   const SizedBox(width: 10),
-                  Text('(${data.category})', style: const TextStyle(fontSize: 12, color: Color(0xFFF59E0B), fontWeight: FontWeight.w600)),
+                  Text('(${data!.category})', style: const TextStyle(fontSize: 12, color: Color(0xFFF59E0B), fontWeight: FontWeight.w600)),
                 ],
               ],
             ),
             const SizedBox(height: 4),
-            Text(data.content, style: TextStyle(fontSize: 13, color: isDark ? Colors.grey[300] : Colors.grey[800])),
-            if (data.attachments.isNotEmpty) ...[
+            if (doc != null && doc.trim().isNotEmpty)
+              ClinicalMarkdownView(source: doc)
+            else
+              Text(data?.content ?? '', style: TextStyle(fontSize: 13, color: isDark ? Colors.grey[300] : Colors.grey[800])),
+            if (data != null && data.attachments.isNotEmpty) ...[
               const SizedBox(height: 4),
               Text('Attachments: ${data.attachments.length} file(s) attached', style: TextStyle(fontSize: 11, fontStyle: FontStyle.italic, color: isDark ? Colors.grey[400] : Colors.grey[600])),
             ],

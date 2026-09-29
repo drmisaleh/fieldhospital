@@ -66,7 +66,7 @@ void main() {
     'patient/widgets/encounter/encounter_compact_metrics_section.dart': 3, // temp, weight, admission
     'patient/widgets/encounter/encounter_vitals_section.dart': 2, // SpO2, weight
     'patient/widgets/encounter/overview/encounter_arrival_info_card.dart': 1, // referral
-    'patient/widgets/encounter/timeline/encounter_clinical_entry_card.dart': 6, // progress note
+    'patient/widgets/encounter/timeline/encounter_clinical_entry_card.dart': 5, // progress note
     'patient/widgets/encounter/timeline/encounter_order_timeline_cards.dart': 3, // imaging pending
     'patient/widgets/encounter/timeline/encounter_surgical_card.dart': 5, // scheduled
     'patient/widgets/encounter/timeline/encounter_timeline_tab.dart': 1, // encounter started

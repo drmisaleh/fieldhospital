@@ -485,6 +485,7 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
     if (query.isEmpty) return true;
     final q = query.toLowerCase();
 
+    if (entry.document?.toLowerCase().contains(q) == true) return true;
     if (entry.authorName.toLowerCase().contains(q)) return true;
     if (entry.authorRole.toLowerCase().contains(q)) return true;
     if (entry.type.displayName.toLowerCase().contains(q)) return true;
@@ -552,6 +553,11 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
   }
 
   String _getNoteSnippet(ClinicalEntry entry) {
+    if (entry.document != null && entry.document!.trim().isNotEmpty) {
+      final snippet = extractSnippetFromDocument(entry.document!);
+      if (snippet.isNotEmpty) return snippet;
+    }
+
     switch (entry.type) {
       case ClinicalEntryType.genericNote:
         return entry.genericNote?.content ?? '';

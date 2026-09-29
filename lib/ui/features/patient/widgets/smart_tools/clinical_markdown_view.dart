@@ -76,6 +76,90 @@ class ClinicalMarkdownView extends StatefulWidget {
     this.onAllergiesUpdated,
   });
 
+  /// Resolves the semantic category accent color and icon for a section heading.
+  static ({Color color, IconData icon}) getHeadingMeta(String title, bool isDark) {
+    final norm = title.trim().toLowerCase();
+
+    // Allergies
+    if (norm.contains('allerg')) {
+      return (
+        color: const Color(0xFFEF4444),
+        icon: LucideIcons.shieldAlert,
+      );
+    }
+    // Subjective / History / CC / HPI
+    if (RegExp(r'\b(subjective|chief complaint|cc|hpi|history|pmh|symptom|symptoms|complaint|social|family|interval)\b').hasMatch(norm)) {
+      return (
+        color: const Color(0xFF0D9488),
+        icon: norm.contains('history') || norm.contains('interval')
+            ? LucideIcons.history
+            : LucideIcons.messageSquare,
+      );
+    }
+    // Objective / Exam / Vitals / Systems / ROS
+    if (RegExp(r'\b(objective|physical|exam|examination|pe|vital|vitals|ros|system|systems|appearance|findings)\b').hasMatch(norm)) {
+      return (
+        color: const Color(0xFFD97706),
+        icon: norm.contains('vital') ? LucideIcons.activity : LucideIcons.stethoscope,
+      );
+    }
+    // Investigations / Labs / Imaging / Diagnostics
+    if (RegExp(r'\b(investigation|investigations|lab|labs|imaging|x-ray|radiology|ct|mri|ultrasound|test|blood|diagnostic)\b').hasMatch(norm)) {
+      return (
+        color: const Color(0xFF0284C7),
+        icon: LucideIcons.flaskConical,
+      );
+    }
+    // Assessment / Impression / Diagnosis / DDx
+    if (RegExp(r'\b(assessment|impression|diagnosis|ddx|evaluation|summary|status)\b').hasMatch(norm)) {
+      return (
+        color: const Color(0xFF6366F1),
+        icon: LucideIcons.brain,
+      );
+    }
+    // Plan / Orders / Disposition / Recommendations
+    if (RegExp(r'\b(plan|order|orders|treatment|management|disposition|admission|discharge|recommendation|recommendations|follow-up)\b').hasMatch(norm)) {
+      return (
+        color: const Color(0xFF10B981),
+        icon: LucideIcons.clipboardCheck,
+      );
+    }
+    // Medications / Rx
+    if (RegExp(r'\b(medication|medications|meds|rx|prescriptions|drug|drugs)\b').hasMatch(norm)) {
+      return (
+        color: const Color(0xFF8B5CF6),
+        icon: LucideIcons.pill,
+      );
+    }
+    // Nursing / Handover / Lines / Drains / Care / Wounds
+    if (RegExp(r'\b(nurse|nursing|shift|care|handover|wound|dressing|lines|drains|drain)\b').hasMatch(norm)) {
+      return (
+        color: const Color(0xFFF43F5E),
+        icon: LucideIcons.heartPulse,
+      );
+    }
+    // Consultation
+    if (RegExp(r'\b(consult|consultation|specialist|referral)\b').hasMatch(norm)) {
+      return (
+        color: const Color(0xFF0284C7),
+        icon: LucideIcons.userCheck,
+      );
+    }
+    // Procedures / Surgery
+    if (RegExp(r'\b(procedure|procedures|operation|operative|surgery|surgical)\b').hasMatch(norm)) {
+      return (
+        color: const Color(0xFFEC4899),
+        icon: LucideIcons.activity,
+      );
+    }
+
+    // Default / Custom heading
+    return (
+      color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+      icon: LucideIcons.fileText,
+    );
+  }
+
   @override
   State<ClinicalMarkdownView> createState() => _ClinicalMarkdownViewState();
 }
@@ -237,23 +321,20 @@ class _ClinicalMarkdownViewState extends State<ClinicalMarkdownView> {
     required VoidCallback onToggle,
   }) {
     final title = section.heading!.textContent;
+    final meta = ClinicalMarkdownView.getHeadingMeta(title, isDark);
     return Container(
       margin: const EdgeInsets.only(top: 10, bottom: 4),
       decoration: BoxDecoration(
-        color: isDark
-            ? const Color(0xFF1E293B).withValues(alpha: 0.6)
-            : const Color(0xFFF1F5F9),
-        borderRadius: BorderRadius.circular(6),
+        color: meta.color.withValues(alpha: isDark ? 0.12 : 0.08),
+        borderRadius: BorderRadius.circular(8),
         border: Border.all(
-          color: isDark
-              ? const Color(0xFF334155).withValues(alpha: 0.6)
-              : const Color(0xFFE2E8F0),
+          color: meta.color.withValues(alpha: isDark ? 0.28 : 0.2),
           width: 0.8,
         ),
       ),
       child: InkWell(
         onTap: onToggle,
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(8),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
           child: Row(
@@ -261,11 +342,20 @@ class _ClinicalMarkdownViewState extends State<ClinicalMarkdownView> {
               AnimatedRotation(
                 turns: isCollapsed ? 0.0 : 0.25,
                 duration: const Duration(milliseconds: 150),
-                child: const Icon(
+                child: Icon(
                   LucideIcons.chevronRight,
                   size: 14,
-                  color: Color(0xFF0D9488),
+                  color: meta.color,
                 ),
+              ),
+              const SizedBox(width: 6),
+              Container(
+                padding: const EdgeInsets.all(3.5),
+                decoration: BoxDecoration(
+                  color: meta.color.withValues(alpha: isDark ? 0.22 : 0.14),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Icon(meta.icon, size: 13, color: meta.color),
               ),
               const SizedBox(width: 8),
               Expanded(
@@ -273,7 +363,7 @@ class _ClinicalMarkdownViewState extends State<ClinicalMarkdownView> {
                   title,
                   style: base.copyWith(
                     fontWeight: FontWeight.w700,
-                    fontSize: (base.fontSize ?? 14) * 1.15,
+                    fontSize: (base.fontSize ?? 14) * 1.05,
                     color: isDark ? Colors.white : const Color(0xFF0F172A),
                   ),
                 ),
@@ -484,7 +574,84 @@ class _MarkdownBuilder {
 
       case 'h1':
       case 'h2':
+        final level = int.parse(node.tag.substring(1));
+        final title = node.textContent.trim();
+        final actions = onHeaderActions?.call(title);
+        final isDark = theme.brightness == Brightness.dark;
+        final meta = ClinicalMarkdownView.getHeadingMeta(title, isDark);
+
+        final headingTitleWidget = Text(
+          title,
+          style: base.copyWith(
+            fontWeight: FontWeight.w700,
+            fontSize: (base.fontSize ?? 13) * 1.05,
+            color: isDark ? Colors.white : const Color(0xFF0F172A),
+            letterSpacing: 0.2,
+          ),
+        );
+
+        return Container(
+          margin: EdgeInsets.only(top: level == 1 ? 16 : 12, bottom: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: meta.color.withValues(alpha: isDark ? 0.12 : 0.08),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: meta.color.withValues(alpha: isDark ? 0.28 : 0.2),
+              width: 1,
+            ),
+          ),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(3.5),
+                decoration: BoxDecoration(
+                  color: meta.color.withValues(alpha: isDark ? 0.22 : 0.14),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Icon(meta.icon, size: 13, color: meta.color),
+              ),
+              const SizedBox(width: 8),
+              Expanded(child: headingTitleWidget),
+              ?actions,
+            ],
+          ),
+        );
+
       case 'h3':
+        final title = node.textContent.trim();
+        final isDark = theme.brightness == Brightness.dark;
+        final meta = ClinicalMarkdownView.getHeadingMeta(title, isDark);
+        return Padding(
+          padding: const EdgeInsets.only(top: 10, bottom: 4),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 3,
+                height: 14,
+                decoration: BoxDecoration(
+                  color: meta.color,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  title,
+                  style: base.copyWith(
+                    fontSize: (base.fontSize ?? 13) * 1.0,
+                    fontWeight: FontWeight.w600,
+                    color: isDark
+                        ? const Color(0xFFE2E8F0)
+                        : const Color(0xFF1E293B),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+
       case 'h4':
       case 'h5':
       case 'h6':
@@ -494,7 +661,7 @@ class _MarkdownBuilder {
           TextSpan(children: _inline(node.children, _headingStyle(level))),
         );
         return Padding(
-          padding: EdgeInsets.only(top: level <= 2 ? 16 : 12, bottom: 4),
+          padding: const EdgeInsets.only(top: 8, bottom: 4),
           child: actions != null
               ? Row(
                   children: [
