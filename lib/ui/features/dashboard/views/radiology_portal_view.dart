@@ -135,7 +135,8 @@ class _RadiologyPortalTabState extends State<RadiologyPortalTab> {
       final List<_RadiologyOrderModel> allPendingOrders = [];
       final List<_RadiologyOrderModel> dateOrders = [];
 
-      for (final req in dashCtrl.allRadiologyRequests) {
+      // A held order is not the department's work until the ward releases it.
+      for (final req in dashCtrl.allRadiologyRequests.where((r) => !r.isHeld)) {
         final enc = dashCtrl.allEncounters.firstWhereOrNull((e) => e.id == req.encounterId) ??
             ClinicalService(
               id: req.encounterId,

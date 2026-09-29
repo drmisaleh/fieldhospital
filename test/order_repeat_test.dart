@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_step.dart';
+import 'package:icrc_fieldhospital/data/models/lab_worklist.dart';
 import 'package:icrc_fieldhospital/data/models/order_history.dart';
 import 'package:icrc_fieldhospital/data/models/standing_order_schedule.dart';
 import 'package:icrc_fieldhospital/data/models/order_repeat.dart';
@@ -139,6 +140,13 @@ void main() {
         ),
       ]);
       expect(history.map((e) => e.title), contains('Released'));
+    });
+
+    test('a held lab is not on the laboratory\'s worklist until released', () {
+      final lab = _order(ActionCategory.laboratory, {'status': 'requested', 'tests': ['FBC']});
+      final heldLab = heldUntil([lab], 'On arrival from theatre').single as LabActionOrder;
+      expect(LabWorklist.build(requests: [heldLab]), isEmpty);
+      expect(LabWorklist.build(requests: [lab as LabActionOrder]), hasLength(1));
     });
 
     test('a medication in the same plan starts as written', () {
