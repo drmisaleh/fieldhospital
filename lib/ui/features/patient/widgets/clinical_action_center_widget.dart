@@ -292,7 +292,10 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
                           side: BorderSide(
                             color: _statusFilter == f ? _statusColor(f) : surfaces.border,
                           ),
-                          onSelected: (_) => setState(() => _statusFilter = f),
+                          onSelected: (_) => setState(() {
+                            _statusFilter = f;
+                            _clearSelection();
+                          }),
                         ),
                     ],
                   ),
@@ -356,7 +359,10 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
                             child: TextField(
                               key: const Key('orders-search-field'),
                               controller: _searchController,
-                              onChanged: (val) => setState(() => _searchQuery = val),
+                              onChanged: (val) => setState(() {
+                                _searchQuery = val;
+                                _clearSelection();
+                              }),
                               style: const TextStyle(fontSize: 13),
                               decoration: InputDecoration(
                                 isDense: true,
@@ -368,7 +374,10 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
                                         icon: const Icon(LucideIcons.x, size: 14),
                                         onPressed: () {
                                           _searchController.clear();
-                                          setState(() => _searchQuery = '');
+                                          setState(() {
+                                            _searchQuery = '';
+                                            _clearSelection();
+                                          });
                                         },
                                       )
                                     : null,
@@ -440,7 +449,10 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
                             style: const TextStyle(fontSize: 13),
                           ),
                           selected: _selectedCategoryFilter == null,
-                          onSelected: (_) => setState(() => _selectedCategoryFilter = null),
+                          onSelected: (_) => setState(() {
+                            _selectedCategoryFilter = null;
+                            _clearSelection();
+                          }),
                         ),
                       ),
                       ...ActionCategory.values
@@ -459,7 +471,10 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
                             ),
                             selected: isSelected,
                             selectedColor: cat.color,
-                            onSelected: (_) => setState(() => _selectedCategoryFilter = cat),
+                            onSelected: (_) => setState(() {
+                              _selectedCategoryFilter = cat;
+                              _clearSelection();
+                            }),
                           ),
                         );
                       }),
@@ -523,7 +538,10 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
                     TextButton.icon(
                       onPressed: () {
                         _searchController.clear();
-                        setState(() => _searchQuery = '');
+                        setState(() {
+                          _searchQuery = '';
+                          _clearSelection();
+                        });
                       },
                       icon: const Icon(LucideIcons.x, size: 14),
                       label: const Text('Clear search'),
@@ -537,25 +555,82 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
         ),
       );
 
+  /// Takes each step in turn and says what did not happen, and why. Every
+  /// failure used to be swallowed under "Batch complete", even none of five.
+  /// Orders not updated stay ticked, so they can be tried again or opened.
+  Future<void> _runBatch(List<(ClinicalAction, ActionStep)> steps) async {
+    setState(() => _isExecutingBatch = true);
+    final failed = <(ClinicalAction, String)>[];
+    for (final (act, step) in steps) {
+      try {
+        if (!await OrderRow.executeStep(act, step)) {
+          failed.add((act, 'nothing to do from here'));
+        }
+      } catch (e) {
+        // The server's words: it knows whose step this was.
+        failed.add((act, '$e'.replaceFirst('Bad state: ', '')));
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _isExecutingBatch = false;
+      _selectedActionIds
+        ..clear()
+        ..addAll(failed.map((f) => f.$1.id));
+      if (failed.isEmpty) _batchMode = false;
+    });
+
+    final done = steps.length - failed.length;
+    if (failed.isEmpty) {
+      AppToast.success(
+        'Batch complete',
+        'Advanced $done of ${steps.length} orders.',
+        duration: const Duration(seconds: 2),
+      );
+      return;
+    }
+    final why = failed.map((f) => '${f.$1.title}: ${f.$2}').join('\n');
+    if (done == 0) {
+      AppToast.error('No orders updated', why);
+    } else {
+      AppToast.warning('Advanced $done of ${steps.length} orders', 'Not updated:\n$why');
+    }
+  }
+
+  /// A change of filter or search starts the selection afresh, so nothing
+  /// ticked out of sight is carried along.
+  void _clearSelection() => _selectedActionIds.clear();
+
   Widget _buildBatchActionBar(
     BuildContext context,
     AppSurfaces surfaces,
     List<ClinicalAction> visibleActions,
   ) {
+    // Only what is on screen counts: an order that has left the list since it
+    // was ticked - its status moved on - is neither counted nor advanced.
     final selectedActions = visibleActions
         .where((a) => _selectedActionIds.contains(a.id))
         .toList();
+    final allSelected = selectedActions.length == visibleActions.length;
     final actionable = <(ClinicalAction, ActionStep)>[];
+    var criticalHeldBack = 0;
     for (final a in selectedActions) {
       final step = OrderRow.stepFor(a);
       // Discontinuing is asked order by order, never swept up in a batch.
-      if (step != null &&
-          step.toStatus != ActionStep.discontinue.toStatus &&
-          (step.kind == ActionStepKind.status ||
-           step.kind == ActionStepKind.specimen ||
-           step.kind == ActionStepKind.review)) {
-        actionable.add((a, step));
+      if (step == null ||
+          step.toStatus == ActionStep.discontinue.toStatus ||
+          !(step.kind == ActionStepKind.status ||
+              step.kind == ActionStepKind.specimen ||
+              step.kind == ActionStepKind.review)) {
+        continue;
       }
+      // A critical value is read and acted on one at a time, never signed
+      // off unseen among a dozen normal ones.
+      if (step.kind == ActionStepKind.review && _awaitsCriticalReview(a)) {
+        criticalHeldBack++;
+        continue;
+      }
+      actionable.add((a, step));
     }
 
     String advanceLabel = 'Advance (${actionable.length})';
@@ -579,19 +654,36 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
           Icon(LucideIcons.checkSquare, size: 18, color: AppTheme.action),
           const SizedBox(width: 10),
           Expanded(
-            child: Text(
-              '${_selectedActionIds.length} of ${visibleActions.length} selected',
-              style: const TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 13,
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${selectedActions.length} of ${visibleActions.length} selected',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 13,
+                  ),
+                ),
+                if (criticalHeldBack > 0)
+                  Text(
+                    criticalHeldBack == 1
+                        ? '1 critical result is reviewed on its own'
+                        : '$criticalHeldBack critical results are reviewed one by one',
+                    key: const Key('batch-critical-held-back'),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: LabResultFlag.criticalHigh.color,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+              ],
             ),
           ),
           TextButton(
             key: const Key('batch-select-all-button'),
             onPressed: () {
               setState(() {
-                if (_selectedActionIds.length == visibleActions.length) {
+                if (allSelected) {
                   _selectedActionIds.clear();
                 } else {
                   _selectedActionIds.addAll(visibleActions.map((a) => a.id));
@@ -599,9 +691,7 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
               });
             },
             child: Text(
-              _selectedActionIds.length == visibleActions.length
-                  ? 'Deselect all'
-                  : 'Select all',
+              allSelected ? 'Deselect all' : 'Select all',
               style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
             ),
           ),
@@ -610,28 +700,7 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
             key: const Key('batch-advance-button'),
             onPressed: actionable.isEmpty || _isExecutingBatch
                 ? null
-                : () async {
-                    setState(() => _isExecutingBatch = true);
-                    int count = 0;
-                    for (final (act, step) in actionable) {
-                      try {
-                        final ok = await OrderRow.executeStep(act, step);
-                        if (ok) count++;
-                      } catch (_) {}
-                    }
-                    if (mounted) {
-                      setState(() {
-                        _isExecutingBatch = false;
-                        _selectedActionIds.clear();
-                        _batchMode = false;
-                      });
-                      AppToast.success(
-                        'Batch complete',
-                        'Advanced $count of ${actionable.length} orders.',
-                        duration: const Duration(seconds: 2),
-                      );
-                    }
-                  },
+                : () => _runBatch(actionable),
             icon: _isExecutingBatch
                 ? const SizedBox(
                     width: 14,
@@ -762,17 +831,26 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
     );
   }
 
+  /// A result nobody has signed off whose latest entry holds a critical value.
+  bool _awaitsCriticalReview(ClinicalAction a) =>
+      awaitsResultReview(a) &&
+      a is LabActionOrder &&
+      LabResult.latestFor(a.id, widget.labResults).any((r) => r.isCritical);
+
   bool _isNeedsAttention(ClinicalAction a) {
     if (actionStanding(a).isClosed) return false;
-    if (awaitsResultReview(a)) {
-      final labVals = a is LabActionOrder
-          ? LabResult.latestFor(a.id, widget.labResults)
-          : const <LabResult>[];
-      if (labVals.any((r) => r.isCritical)) return true;
-    }
+    if (_awaitsCriticalReview(a)) return true;
     return a.priority == ActionPriority.emergency ||
         a.priority == ActionPriority.urgent;
   }
+
+  /// The one name and description of the section above the rest, in the
+  /// All and Pending lists alike. Pending used to call it "Immediate
+  /// Attention" and promise every unread result, where only critical ones
+  /// are in it.
+  static const _needsAttentionTitle = 'Needs Attention';
+  static const _needsAttentionSubtitle =
+      'Emergency or urgent orders, and critical results not yet reviewed';
 
   Widget _buildOrderSectionCard({
     required BuildContext context,
@@ -933,10 +1011,10 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
             _buildOrderSectionCard(
               context: context,
               surfaces: surfaces,
-              title: 'Needs Attention',
+              title: _needsAttentionTitle,
               icon: LucideIcons.alertTriangle,
               accentColor: const Color(0xFFDC2626),
-              subtitle: 'Emergency STAT orders & unreviewed critical results',
+              subtitle: _needsAttentionSubtitle,
               actions: needsAttention,
             ),
           if (active.isNotEmpty)
@@ -975,10 +1053,10 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
             _buildOrderSectionCard(
               context: context,
               surfaces: surfaces,
-              title: 'Immediate Attention',
+              title: _needsAttentionTitle,
               icon: LucideIcons.alertTriangle,
               accentColor: const Color(0xFFDC2626),
-              subtitle: 'Urgent priority or unreviewed results',
+              subtitle: _needsAttentionSubtitle,
               actions: urgentPending,
             ),
           if (regularPending.isNotEmpty)

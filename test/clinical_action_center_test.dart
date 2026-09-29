@@ -14,6 +14,7 @@ import 'package:icrc_fieldhospital/data/repositories/auth_repository.dart';
 import 'package:icrc_fieldhospital/data/services/auth_service.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
+import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/clinical_action_center_widget.dart';
 
 /// Stands in for the chart and its database. It holds the encounter's plans
@@ -35,6 +36,9 @@ class _EncounterDb extends MockDatabaseService {
   final signedOff = <String>[];
   final statusUpdates = <(String id, String status)>[];
 
+  /// Orders the server refuses to update, and in what words.
+  final refused = <String, String>{};
+
   @override
   Future<void> updateActionStatus({
     required String collectionName,
@@ -42,6 +46,7 @@ class _EncounterDb extends MockDatabaseService {
     required String newStatus,
     String? notes,
   }) async {
+    if (refused[actionId] case final why?) throw StateError(why);
     statusUpdates.add((actionId, newStatus));
   }
 
@@ -172,6 +177,7 @@ ClinicalPlan plan(String id, String title, {PlanStatus status = PlanStatus.activ
 
 void main() {
   tearDown(Get.reset);
+  tearDown(AppToast.toasts.clear);
 
   Future<void> pumpCentre(
     WidgetTester tester, {
@@ -1015,6 +1021,137 @@ void main() {
 
       expect(db.statusUpdates, [('proc1', 'performed')]);
     });
+  });
+
+  group('batch actions', () {
+    LabResult potassium(String actionId, String text, LabResultFlag flag) => LabResult(
+          id: 'k-$actionId',
+          actionId: actionId,
+          patientId: 'p1',
+          encounterId: 'e1',
+          componentCode: 'k',
+          componentName: 'Potassium',
+          unit: 'mmol/L',
+          textValue: text,
+          flag: flag,
+          reportedAt: DateTime.utc(2026, 9, 29, 10),
+          createdAt: DateTime.utc(2026, 9, 29, 10),
+        );
+
+    Future<void> selectAll(WidgetTester tester) async {
+      await tester.tap(find.byKey(const Key('batch-mode-toggle')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('batch-select-all-button')));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('never sign off a critical result unseen', (tester) async {
+      final db = _EncounterDb(
+        orders: [resultedLab('crit'), resultedLab('norm')],
+        labResults: [
+          potassium('crit', '6.8', LabResultFlag.criticalHigh),
+          potassium('norm', '4.1', LabResultFlag.normal),
+        ],
+      );
+      await pumpCentre(tester, role: 'doctor', db: db);
+      await selectAll(tester);
+
+      expect(find.text('1 critical result is reviewed on its own'), findsOneWidget);
+      expect(find.text('Mark reviewed (1)'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('batch-advance-button')));
+      await tester.pumpAndSettle();
+      expect(db.signedOff, ['norm']);
+    });
+
+    testWidgets('start the selection afresh when the filter changes', (tester) async {
+      await pumpCentre(
+        tester,
+        role: 'doctor',
+        db: _EncounterDb(orders: [
+          procedure('proc1', 'plan1', 'Chest drain dressing', status: 'requested'),
+          procedure('proc2', 'plan1', 'Suture removal', status: 'performed'),
+        ]),
+      );
+      await selectAll(tester);
+      expect(find.text('1 of 1 selected'), findsOneWidget);
+
+      await chooseFilter(tester, 'All');
+      expect(find.text('0 of 2 selected'), findsOneWidget);
+      expect(find.text('Select all'), findsOneWidget);
+    });
+
+    testWidgets('count only the ticked orders still in the list', (tester) async {
+      final db = _EncounterDb(orders: [
+        procedure('proc1', 'plan1', 'Chest drain dressing', status: 'requested'),
+        procedure('proc2', 'plan1', 'Suture removal', status: 'requested'),
+      ]);
+      await pumpCentre(tester, role: 'doctor', db: db);
+      await selectAll(tester);
+      expect(find.text('2 of 2 selected'), findsOneWidget);
+
+      // Someone else performs one: it leaves the Pending list.
+      db.chart.value = (
+        db.chart.value.$1,
+        [
+          procedure('proc1', 'plan1', 'Chest drain dressing', status: 'performed'),
+          procedure('proc2', 'plan1', 'Suture removal', status: 'requested'),
+        ],
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('1 of 1 selected'), findsOneWidget);
+      expect(find.text('Deselect all'), findsOneWidget);
+    });
+
+    testWidgets('say which orders were not updated, and why', (tester) async {
+      final db = _EncounterDb(orders: [
+        procedure('proc1', 'plan1', 'Chest drain dressing', status: 'requested'),
+        procedure('proc2', 'plan1', 'Suture removal', status: 'requested'),
+      ])..refused['proc2'] = 'Only the orderer may do this';
+      await pumpCentre(tester, role: 'doctor', db: db);
+      await selectAll(tester);
+      await tester.tap(find.byKey(const Key('batch-advance-button')));
+      await tester.pumpAndSettle();
+
+      expect(db.statusUpdates, [('proc1', 'performed')]);
+      final toast = AppToast.toasts.last;
+      expect(toast.type, ToastType.warning);
+      expect(toast.title, 'Advanced 1 of 2 orders');
+      expect(toast.message, contains('Suture removal: Only the orderer may do this'));
+      // The one left undone stays ticked, to try again.
+      expect(find.text('1 of 2 selected'), findsOneWidget);
+    });
+
+    testWidgets('and an error when none was', (tester) async {
+      final db = _EncounterDb(orders: [
+        procedure('proc1', 'plan1', 'Chest drain dressing', status: 'requested'),
+      ])..refused['proc1'] = 'Offline';
+      await pumpCentre(tester, role: 'doctor', db: db);
+      await selectAll(tester);
+      await tester.tap(find.byKey(const Key('batch-advance-button')));
+      await tester.pumpAndSettle();
+
+      expect(AppToast.toasts.last.type, ToastType.error);
+      expect(AppToast.toasts.last.title, 'No orders updated');
+    });
+  });
+
+  testWidgets('the section above the rest has one name and says what is in it', (tester) async {
+    await pumpCentre(
+      tester,
+      role: 'doctor',
+      db: _EncounterDb(orders: [
+        procedure('stat', 'plan1', 'Chest drain', priority: ActionPriority.emergency),
+        procedure('routine', 'plan1', 'Suture removal'),
+      ]),
+    );
+    const subtitle = 'Emergency or urgent orders, and critical results not yet reviewed';
+    expect(find.text('Needs Attention'), findsOneWidget);
+    expect(find.text(subtitle), findsOneWidget);
+    expect(find.text('Immediate Attention'), findsNothing);
+
+    await chooseFilter(tester, 'All');
+    expect(find.text('Needs Attention'), findsOneWidget);
+    expect(find.text(subtitle), findsOneWidget);
   });
 }
 
