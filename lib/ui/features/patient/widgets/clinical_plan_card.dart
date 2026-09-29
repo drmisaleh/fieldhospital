@@ -3,6 +3,7 @@ import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import '../../../../app/theme/app_theme.dart';
 import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/clinical_plan_model.dart';
 import '../../../../data/models/clinical_action_models.dart';
@@ -191,14 +192,14 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
   @override
   Widget build(BuildContext context) {
     if (_isExpanded) _ensureLogsStream();
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final surfaces = AppSurfaces.of(context);
     final plan = widget.plan;
     final progress = planProgress(plan.id, widget.encounterActions);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : Colors.white,
+        color: surfaces.card,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
           color: plan.planType.color.withValues(alpha: 0.3),
@@ -286,12 +287,12 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
                             Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(LucideIcons.user, size: 13, color: isDark ? Colors.grey[400] : Colors.grey[600]),
+                                Icon(LucideIcons.user, size: 13, color: surfaces.mutedText),
                                 const SizedBox(width: 4),
                                 Flexible(
                                   child: Text(
                                     '${Get.find<AuthController>().getUserName(plan.createdById)}${Get.find<AuthController>().userById(plan.createdById)?.role.displayName != null ? " (${Get.find<AuthController>().userById(plan.createdById)?.role.displayName})" : ""}',
-                                    style: TextStyle(fontSize: 12, color: isDark ? Colors.grey[400] : Colors.grey[600]),
+                                    style: TextStyle(fontSize: 12, color: surfaces.mutedText),
                                   ),
                                 ),
                               ],
@@ -299,12 +300,12 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
                             Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(LucideIcons.clock, size: 13, color: isDark ? Colors.grey[400] : Colors.grey[600]),
+                                Icon(LucideIcons.clock, size: 13, color: surfaces.mutedText),
                                 const SizedBox(width: 4),
                                 Flexible(
                                   child: Text(
                                     DateFormat('MMM d, yyyy • HH:mm').format(plan.createdAt),
-                                    style: TextStyle(fontSize: 12, color: isDark ? Colors.grey[400] : Colors.grey[600]),
+                                    style: TextStyle(fontSize: 12, color: surfaces.mutedText),
                                   ),
                                 ),
                               ],
@@ -325,7 +326,7 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
                                       value: progress.done / progress.total,
                                       minHeight: 6,
                                       color: ActionStanding.done.color,
-                                      backgroundColor: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                                      backgroundColor: surfaces.border,
                                     ),
                                   ),
                                 ),
@@ -335,7 +336,7 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
                                   style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w600,
-                                    color: isDark ? Colors.grey[300] : Colors.grey[700],
+                                    color: surfaces.secondaryText,
                                   ),
                                 ),
                               ],
@@ -352,7 +353,7 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
                       icon: Icon(
                         LucideIcons.ellipsisVertical,
                         size: 20,
-                        color: isDark ? Colors.grey[400] : Colors.grey[600],
+                        color: surfaces.mutedText,
                       ),
                       onSelected: (choice) => choice is PlanStatus
                           ? _changePlanStatus(choice)
@@ -388,7 +389,7 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
                     ),
                   Icon(
                     _isExpanded ? LucideIcons.chevronUp : LucideIcons.chevronDown,
-                    color: isDark ? Colors.grey[400] : Colors.grey[600],
+                    color: surfaces.mutedText,
                   ),
                 ],
               ),
@@ -403,16 +404,16 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
                 width: double.infinity,
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+                  color: surfaces.inset,
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0)),
+                  border: Border.all(color: surfaces.border),
                 ),
                 child: Text(
                   plan.summary!,
                   style: TextStyle(
                     fontSize: 13,
                     fontStyle: FontStyle.italic,
-                    color: isDark ? Colors.grey[300] : const Color(0xFF334155),
+                    color: surfaces.insetText,
                   ),
                 ),
               ),
@@ -444,7 +445,7 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
                       widget.filter == ActionFilter.all
                           ? 'No associated actions found for this plan.'
                           : 'No ${widget.filter.label.toLowerCase()} orders in this plan.',
-                      style: TextStyle(color: isDark ? Colors.grey[400] : Colors.grey[600], fontSize: 12),
+                      style: TextStyle(color: surfaces.mutedText, fontSize: 12),
                     ),
                   );
                 }
@@ -459,7 +460,7 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
                       separatorBuilder: (_, _) => Divider(
                         height: 1,
                         indent: 56,
-                        color: isDark ? const Color(0xFF334155) : const Color(0xFFF1F5F9),
+                        color: surfaces.divider,
                       ),
                       itemBuilder: (context, idx) {
                         return OrderRow(

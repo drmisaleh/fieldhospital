@@ -5,6 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../app/routes/app_links.dart';
 import '../../../../app/routes/app_routes.dart';
+import '../../../../app/theme/app_theme.dart';
 import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/clinical_action_step.dart';
@@ -243,8 +244,8 @@ class OrderRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final muted = isDark ? Colors.grey[400] : Colors.grey[700];
+    final surfaces = AppSurfaces.of(context);
+    final muted = surfaces.secondaryText;
     final category = action.actionCategory;
     final step = stepFor(action);
     final onOpen = _opener(context);

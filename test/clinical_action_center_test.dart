@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
+import 'package:icrc_fieldhospital/app/theme/app_theme.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_step.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_plan_model.dart';
@@ -167,6 +168,7 @@ void main() {
     required _EncounterDb db,
     bool settle = true,
     double width = 1400,
+    ThemeData? theme,
   }) async {
     Get.put<DatabaseService>(db);
     final auth = Get.put(AuthController(AuthRepository(MockAuthService())));
@@ -223,7 +225,7 @@ void main() {
         ),
       ],
     );
-    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+    await tester.pumpWidget(MaterialApp.router(routerConfig: router, theme: theme));
     // A spinner never settles.
     settle ? await tester.pumpAndSettle() : await tester.pump();
   }
@@ -240,6 +242,41 @@ void main() {
 
   Finder row(String id) => find.byKey(Key('order-row-$id'));
   double top(WidgetTester tester, String id) => tester.getTopLeft(row(id)).dy;
+
+  group('it takes its neutral colours from the theme', () {
+    Iterable<Color?> cardColours(WidgetTester tester) => tester
+        .widgetList<Container>(find.ancestor(
+          of: find.text('Orders & Plan'),
+          matching: find.byType(Container),
+        ))
+        .map((c) => (c.decoration as BoxDecoration?)?.color);
+
+    testWidgets('the theme\'s, when it has them', (tester) async {
+      const marked = Color(0xFF123456);
+      await pumpCentre(
+        tester,
+        role: 'doctor',
+        db: _EncounterDb(orders: [lab('lab1', 'plan1', 'FBC')]),
+        theme: ThemeData(extensions: [AppSurfaces.light.copyWith(card: marked)]),
+      );
+      expect(cardColours(tester), contains(marked));
+    });
+
+    testWidgets('the dark set on a dark theme without them', (tester) async {
+      await pumpCentre(
+        tester,
+        role: 'doctor',
+        db: _EncounterDb(),
+        theme: ThemeData(brightness: Brightness.dark),
+      );
+      expect(cardColours(tester), contains(AppSurfaces.dark.card));
+    });
+
+    test('the app\'s themes carry the set for their brightness', () {
+      expect(AppTheme.lightTheme.extension<AppSurfaces>(), same(AppSurfaces.light));
+      expect(AppTheme.darkTheme.extension<AppSurfaces>(), same(AppSurfaces.dark));
+    });
+  });
 
   testWidgets('New plan asks what to start with, and opens the form there', (tester) async {
     await pumpCentre(tester, role: 'doctor', db: _EncounterDb());

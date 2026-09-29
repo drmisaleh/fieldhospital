@@ -27,6 +27,7 @@ class AppTheme {
         error: Color(0xFFEF4444),
       ),
       scaffoldBackgroundColor: bgLight,
+      extensions: const [AppSurfaces.light],
       cardTheme: CardThemeData(
         color: cardLight,
         elevation: 0,
@@ -109,6 +110,7 @@ class AppTheme {
         error: Color(0xFFF87171),
       ),
       scaffoldBackgroundColor: bgDark,
+      extensions: const [AppSurfaces.dark],
       cardTheme: CardThemeData(
         color: cardDark,
         elevation: 0,
@@ -192,5 +194,118 @@ class NoTransitionsBuilder extends PageTransitionsBuilder {
     Widget child,
   ) {
     return child;
+  }
+}
+
+/// The neutral colours of the chart's screens, in light and dark: cards and
+/// their borders, the insets inside them, and text that sits back. The
+/// Orders & Plan screens carried these as literals, a pair per use
+/// (`isDark ? Color(0xFF1E293B) : Colors.white`); these are the same values,
+/// named once.
+///
+/// Colours that mean something - an order's category, its priority, where it
+/// stands, a result's flag - are not surfaces, and stay with what they mean.
+@immutable
+class AppSurfaces extends ThemeExtension<AppSurfaces> {
+  /// A card's background.
+  final Color card;
+
+  /// A card's border, and the track behind a progress bar.
+  final Color border;
+
+  /// A line between rows inside a card.
+  final Color divider;
+
+  /// A box set into a card, such as a plan's narrative.
+  final Color inset;
+
+  /// Text in an [inset].
+  final Color insetText;
+
+  /// Text that sits back: who and when, empty states.
+  final Color mutedText;
+
+  /// Text between the two: a count, an order's "Ordered ... by".
+  final Color secondaryText;
+
+  /// A large icon in an empty state.
+  final Color faintIcon;
+
+  const AppSurfaces({
+    required this.card,
+    required this.border,
+    required this.divider,
+    required this.inset,
+    required this.insetText,
+    required this.mutedText,
+    required this.secondaryText,
+    required this.faintIcon,
+  });
+
+  static const light = AppSurfaces(
+    card: AppTheme.cardLight,
+    border: Color(0xFFE2E8F0),
+    divider: Color(0xFFF1F5F9),
+    inset: AppTheme.bgLight,
+    insetText: Color(0xFF334155),
+    mutedText: Color(0xFF757575),
+    secondaryText: Color(0xFF616161),
+    faintIcon: Color(0xFFBDBDBD),
+  );
+
+  static const dark = AppSurfaces(
+    card: AppTheme.cardDark,
+    border: Color(0xFF334155),
+    divider: Color(0xFF334155),
+    inset: AppTheme.primaryDark,
+    insetText: Color(0xFFE0E0E0),
+    mutedText: Color(0xFFBDBDBD),
+    secondaryText: Color(0xFFE0E0E0),
+    faintIcon: Color(0xFF757575),
+  );
+
+  /// The surfaces of [context]'s theme; the light or dark set by its
+  /// brightness when the theme does not carry them (a bare MaterialApp).
+  static AppSurfaces of(BuildContext context) {
+    final theme = Theme.of(context);
+    return theme.extension<AppSurfaces>() ??
+        (theme.brightness == Brightness.dark ? dark : light);
+  }
+
+  @override
+  AppSurfaces copyWith({
+    Color? card,
+    Color? border,
+    Color? divider,
+    Color? inset,
+    Color? insetText,
+    Color? mutedText,
+    Color? secondaryText,
+    Color? faintIcon,
+  }) =>
+      AppSurfaces(
+        card: card ?? this.card,
+        border: border ?? this.border,
+        divider: divider ?? this.divider,
+        inset: inset ?? this.inset,
+        insetText: insetText ?? this.insetText,
+        mutedText: mutedText ?? this.mutedText,
+        secondaryText: secondaryText ?? this.secondaryText,
+        faintIcon: faintIcon ?? this.faintIcon,
+      );
+
+  @override
+  AppSurfaces lerp(AppSurfaces? other, double t) {
+    if (other == null) return this;
+    return AppSurfaces(
+      card: Color.lerp(card, other.card, t)!,
+      border: Color.lerp(border, other.border, t)!,
+      divider: Color.lerp(divider, other.divider, t)!,
+      inset: Color.lerp(inset, other.inset, t)!,
+      insetText: Color.lerp(insetText, other.insetText, t)!,
+      mutedText: Color.lerp(mutedText, other.mutedText, t)!,
+      secondaryText: Color.lerp(secondaryText, other.secondaryText, t)!,
+      faintIcon: Color.lerp(faintIcon, other.faintIcon, t)!,
+    );
   }
 }

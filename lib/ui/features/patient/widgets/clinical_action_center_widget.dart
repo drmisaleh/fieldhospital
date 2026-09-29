@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import '../../../../app/theme/app_theme.dart';
 import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/clinical_plan_model.dart';
 import '../../../../data/models/clinical_action_models.dart';
@@ -68,7 +69,7 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final surfaces = AppSurfaces.of(context);
     final counts = categoryCounts(widget.actions ?? const [], _statusFilter);
 
     return Column(
@@ -79,9 +80,9 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF1E293B) : Colors.white,
+            color: surfaces.card,
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0)),
+            border: Border.all(color: surfaces.border),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -116,7 +117,7 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
                             ),
                             Text(
                               'What has been ordered for this encounter, and what is still to do',
-                              style: TextStyle(fontSize: 13, color: isDark ? Colors.grey[400] : Colors.grey[600]),
+                              style: TextStyle(fontSize: 13, color: surfaces.mutedText),
                             ),
                           ],
                         ),
@@ -284,11 +285,11 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
         if (_selectedViewMode == 'plans')
           widget.plans == null || widget.actions == null
               ? _loading()
-              : _buildPlanList(context, isDark, widget.plans!, widget.actions!)
+              : _buildPlanList(context, surfaces, widget.plans!, widget.actions!)
         else
           widget.actions == null
               ? _loading()
-              : _buildActionList(context, isDark, widget.actions!),
+              : _buildActionList(context, surfaces, widget.actions!),
       ],
     );
   }
@@ -300,33 +301,33 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
         ),
       );
 
-  Widget _nothingMatches(bool isDark, String message) => Container(
+  Widget _nothingMatches(AppSurfaces surfaces, String message) => Container(
         width: double.infinity,
         padding: const EdgeInsets.all(40),
         decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF1E293B) : Colors.white,
+          color: surfaces.card,
           borderRadius: BorderRadius.circular(16),
         ),
         child: Center(
           child: Text(
             message,
-            style: TextStyle(color: isDark ? Colors.grey[400] : Colors.grey[600]),
+            style: TextStyle(color: surfaces.mutedText),
           ),
         ),
       );
 
   /// Nothing has been ordered on this encounter yet, in either view.
-  Widget _noOrdersYet(BuildContext context, bool isDark) {
+  Widget _noOrdersYet(BuildContext context, AppSurfaces surfaces) {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(40),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : Colors.white,
+        color: surfaces.card,
         borderRadius: BorderRadius.circular(16),
       ),
       child: Column(
         children: [
-          Icon(LucideIcons.clipboardList, size: 48, color: isDark ? Colors.grey[600] : Colors.grey[400]),
+          Icon(LucideIcons.clipboardList, size: 48, color: surfaces.faintIcon),
           const SizedBox(height: 12),
           const Text(
             'No Clinical Management Plans Yet',
@@ -336,7 +337,7 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
           Text(
             'Create a structured Plan to group laboratory, radiology, medications, and clinical interventions.',
             textAlign: TextAlign.center,
-            style: TextStyle(color: isDark ? Colors.grey[400] : Colors.grey[600], fontSize: 13),
+            style: TextStyle(color: surfaces.mutedText, fontSize: 13),
           ),
           if (_canCreatePlan) const SizedBox(height: 16),
           if (_canCreatePlan)
@@ -358,11 +359,11 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
 
   Widget _buildPlanList(
     BuildContext context,
-    bool isDark,
+    AppSurfaces surfaces,
     List<ClinicalPlan> allPlans,
     List<ClinicalAction> actions,
   ) {
-    if (allPlans.isEmpty && actions.isEmpty) return _noOrdersYet(context, isDark);
+    if (allPlans.isEmpty && actions.isEmpty) return _noOrdersYet(context, surfaces);
 
     // A filter chooses orders, not plans: a plan shows when some order in it
     // matches, and its card then lists only those. Choosing plans by their
@@ -373,7 +374,7 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
             .where((p) => actions.any((a) => a.planId == p.id && _statusFilter.admits(a)))
             .toList();
     if (plans.isEmpty) {
-      return _nothingMatches(isDark, 'No ${_statusFilter.label.toLowerCase()} orders in any plan.');
+      return _nothingMatches(surfaces, 'No ${_statusFilter.label.toLowerCase()} orders in any plan.');
     }
 
     return Column(
@@ -400,8 +401,8 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
     );
   }
 
-  Widget _buildActionList(BuildContext context, bool isDark, List<ClinicalAction> actions) {
-    if (actions.isEmpty && (widget.plans?.isEmpty ?? true)) return _noOrdersYet(context, isDark);
+  Widget _buildActionList(BuildContext context, AppSurfaces surfaces, List<ClinicalAction> actions) {
+    if (actions.isEmpty && (widget.plans?.isEmpty ?? true)) return _noOrdersYet(context, surfaces);
 
     if (_selectedCategoryFilter != null) {
       // Older referral orders keep their own category; they belong
@@ -415,7 +416,7 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
 
     if (actions.isEmpty) {
       return _nothingMatches(
-        isDark,
+        surfaces,
         _statusFilter == ActionFilter.pending && _selectedCategoryFilter == null
             ? 'Nothing is waiting to be done.'
             : 'No matching orders.',
@@ -424,9 +425,9 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
 
     return Container(
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : Colors.white,
+        color: surfaces.card,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0)),
+        border: Border.all(color: surfaces.border),
       ),
       child: ListView.separated(
         shrinkWrap: true,
