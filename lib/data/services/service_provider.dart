@@ -807,6 +807,9 @@ class DelegatingDatabaseService implements DatabaseService {
   Future<int> expireBloodUnits() => _sp.db.expireBloodUnits();
 
   @override
+  Future<void> reviewResult(String actionId) => _sp.db.reviewResult(actionId);
+
+  @override
   Future<void> advanceLabSpecimen({
     required String labRequestId,
     required LabSpecimenStage to,

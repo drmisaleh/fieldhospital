@@ -20,6 +20,7 @@ import '../models/clinical_note_version.dart';
 import '../models/diagnosis_model.dart' hide DiagnosisPriority;
 import '../models/clinical_plan_model.dart';
 import '../models/clinical_action_models.dart';
+import '../models/clinical_action_step.dart';
 import '../models/surgical_dossier_models.dart';
 import '../models/fluid_record.dart';
 import '../models/fluid_posting.dart';
@@ -1032,6 +1033,12 @@ abstract class DatabaseService {
     required LabSpecimenStage to,
     String? notes,
   });
+
+  /// Signs off a laboratory or imaging result as the signed-in clinician
+  /// (review_result). A result already signed off stays as it was; one entered
+  /// again since is signed off afresh. Throws when there is no result yet, or
+  /// the caller may not place orders.
+  Future<void> reviewResult(String actionId);
 
   /// Every transfusion observation of [patientId], across encounters - so a
   /// past reaction shows on later blood orders.
@@ -5223,6 +5230,44 @@ class MockDatabaseService implements DatabaseService {
         : request.id;
     _radiologyRequests.add(request.copyWith(id: id));
     return id;
+  }
+
+  @override
+  Future<void> reviewResult(String actionId) async {
+    await Future.delayed(const Duration(milliseconds: 120));
+    // The same refusals, and the same stamp, as review_result().
+    ClinicalAction? current = _labRequests.firstWhereOrNull((r) => r.id == actionId) ??
+        _radiologyRequests.firstWhereOrNull((r) => r.id == actionId) ??
+        _clinicalActions.firstWhereOrNull((a) => a.id == actionId);
+    if (current == null) throw StateError('That request no longer exists.');
+    if (current is! LabActionOrder && current is! RadiologyActionOrder) {
+      throw StateError('Only a laboratory or imaging result is reviewed.');
+    }
+    if (!hasResult(current)) throw StateError('There is no result to review yet.');
+    if (!awaitsResultReview(current)) return;
+
+    final uid = Get.isRegistered<AuthService>()
+        ? Get.find<AuthService>().currentUser?.uid
+        : null;
+    final completedAt = switch (current) {
+      LabActionOrder a => a.completedAt,
+      RadiologyActionOrder a => a.completedAt,
+      _ => null,
+    };
+    final reviewed = parseClinicalActionFromMap({
+      ...current.toMap(),
+      'resultReviewedAt': AppDateTimeUtils.toUtcIsoRequired(DateTime.now()),
+      'resultReviewedById': uid,
+      'resultReviewedBy': uid,
+      'resultReviewedFor': AppDateTimeUtils.toUtcIso(completedAt),
+    });
+    void replaceIn<T extends ClinicalAction>(RxList<T> list) {
+      final i = list.indexWhere((a) => a.id == actionId);
+      if (i != -1) list[i] = reviewed as T;
+    }
+    replaceIn(_labRequests);
+    replaceIn(_radiologyRequests);
+    replaceIn(_clinicalActions);
   }
 
   @override

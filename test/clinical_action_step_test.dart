@@ -28,6 +28,17 @@ ClinicalAction order(
   });
 }
 
+/// A sign-off in an order's map, as review_result writes it, of a result
+/// entered at [completedAt] (or of one with no completedAt).
+Map<String, dynamic> reviewed({String? completedAt, bool backfilled = false}) => {
+      'resultReviewedAt': '2026-09-29T11:00:00.000Z',
+      'resultReviewedById': 'u-doc',
+      'resultReviewedBy': 'Dr. Haddad',
+      'resultReviewedFor': ?completedAt,
+      'completedAt': ?completedAt,
+      if (backfilled) 'resultReviewBackfilled': true,
+    };
+
 /// A medication's entry in a plan's log of changes, as a card lists it.
 ClinicalAction heldLogEntry() => MedicationActionOrder.fromOrderActionLog(
       MedicationOrderActionLog(
@@ -76,8 +87,15 @@ void main() {
         nextActionStep(order(ActionCategory.laboratory, status: 'received')),
         isNull,
       );
+    });
+
+    test('its result is then signed off, and after that nothing is left', () {
       expect(
         nextActionStep(order(ActionCategory.laboratory, status: 'completed')),
+        same(ActionStep.review),
+      );
+      expect(
+        nextActionStep(order(ActionCategory.laboratory, status: 'completed', extra: reviewed())),
         isNull,
       );
     });
@@ -122,6 +140,11 @@ void main() {
           );
           final step = nextActionStep(current);
           if (step == null) break;
+          if (step.kind == ActionStepKind.review) {
+            // Imaging ends with a clinician reading the report.
+            current = order(category, status: current.status, extra: reviewed());
+            continue;
+          }
           expect(step.kind, ActionStepKind.status);
           expect(
             visited.add(step.toStatus!),
@@ -387,7 +410,10 @@ void main() {
       expect(statusLabel(order(ActionCategory.laboratory, status: 'requested')), 'Not drawn');
       expect(statusLabel(order(ActionCategory.laboratory, status: 'collected')), 'Drawn');
       expect(statusLabel(order(ActionCategory.laboratory, status: 'received')), 'On the bench');
-      expect(statusLabel(order(ActionCategory.laboratory, status: 'completed')), 'Resulted');
+      expect(
+        statusLabel(order(ActionCategory.laboratory, status: 'completed', extra: reviewed(backfilled: true))),
+        'Resulted',
+      );
     });
 
     test('a surgery uses the theatre\'s own names', () {
@@ -440,6 +466,99 @@ void main() {
       // Finished: most recent first; cancelled last.
       'doneLater', 'doneEarlier', 'cancelled',
     ]);
+  });
+
+  group('a result is signed off by a clinician', () {
+    ClinicalAction resulted(ActionCategory category, {Map<String, dynamic> extra = const {}}) =>
+        order(category, status: 'completed', extra: {
+          'completedAt': '2026-09-29T10:00:00.000Z',
+          'modality': 'X-ray',
+          'bodySite': 'Chest',
+          ...extra,
+        });
+
+    test('until then it is still to do, and says so', () {
+      for (final category in [ActionCategory.laboratory, ActionCategory.radiology]) {
+        final order = resulted(category);
+        expect(awaitsResultReview(order), isTrue, reason: category.name);
+        expect(actionStanding(order), ActionStanding.pending, reason: category.name);
+        expect(isActionOpen(order), isTrue, reason: 'it keeps its plan open');
+        expect(statusLabel(order), 'New result');
+        expect(nextActionStep(order), same(ActionStep.review));
+      }
+    });
+
+    test('once signed off it is done', () {
+      final order = resulted(ActionCategory.laboratory,
+          extra: reviewed(completedAt: '2026-09-29T10:00:00.000Z'));
+      expect(awaitsResultReview(order), isFalse);
+      expect(actionStanding(order), ActionStanding.done);
+      expect(statusLabel(order), 'Reviewed');
+      expect(nextActionStep(order), isNull);
+    });
+
+    test('a result entered again asks again', () {
+      final order = resulted(ActionCategory.laboratory, extra: {
+        ...reviewed(completedAt: '2026-09-29T10:00:00.000Z'),
+        'completedAt': '2026-09-29T12:00:00.000Z',
+      });
+      expect(awaitsResultReview(order), isTrue);
+    });
+
+    test('a review is matched to its result by instant, not by spelling', () {
+      final order = resulted(ActionCategory.radiology, extra: {
+        ...reviewed(completedAt: '2026-09-29T10:00:00.000Z'),
+        'resultReviewedFor': '2026-09-29T12:00:00+02:00',
+      });
+      expect(awaitsResultReview(order), isFalse);
+    });
+
+    test('one entered before sign-off began is not asked about', () {
+      final order = resulted(ActionCategory.laboratory,
+          extra: reviewed(completedAt: '2026-09-29T10:00:00.000Z', backfilled: true));
+      expect(awaitsResultReview(order), isFalse);
+      expect(statusLabel(order), 'Resulted');
+    });
+
+    test('nothing to sign off before there is a result, or on other orders', () {
+      expect(awaitsResultReview(order(ActionCategory.laboratory, status: 'received')), isFalse);
+      expect(awaitsResultReview(order(ActionCategory.procedure, status: 'performed')), isFalse);
+    });
+
+    test('whoever may place orders signs off; the ward and the laboratory do not', () {
+      bool may(String role) => mayTakeActionStep(
+            ActionStep.review,
+            ActionCategory.laboratory,
+            roleCan(role),
+          );
+      expect(may('doctor'), isTrue);
+      expect(may('surgeon'), isTrue);
+      expect(may('nurse'), isFalse);
+      expect(may('labTech'), isFalse);
+      expect(may('xrayTech'), isFalse);
+    });
+
+    test('the mock signs off as review_result does', () async {
+      final db = MockDatabaseService();
+      await db.addLabRequest(resulted(ActionCategory.laboratory) as LabActionOrder);
+      final id = (await db.getLabRequestsForPatientStream('p1').first).single.id;
+
+      await db.reviewResult(id);
+      final signed = (await db.getLabRequestsForPatientStream('p1').first).single;
+      expect(awaitsResultReview(signed), isFalse);
+      expect(
+        resultReviewOf(signed)!.reviewedFor!.isAtSameMomentAs(DateTime.parse('2026-09-29T10:00:00.000Z')),
+        isTrue,
+      );
+
+      await db.addLabRequest(
+        order(ActionCategory.laboratory, status: 'requested', extra: {'id': 'lab-waiting'}) as LabActionOrder,
+      );
+      await expectLater(
+        db.reviewResult('lab-waiting'),
+        throwsA(isA<StateError>().having((e) => e.message, 'message', 'There is no result to review yet.')),
+      );
+    });
   });
 
   test('done and withdrawn orders are closed; the rest are open', () {

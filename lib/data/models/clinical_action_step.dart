@@ -29,6 +29,9 @@ enum ActionStepKind {
 
   /// Scheduling and everything after it happens in the surgical dossier.
   dossier,
+
+  /// A clinician signs off a result through review_result.
+  review,
 }
 
 class ActionStep {
@@ -62,6 +65,7 @@ class ActionStep {
 
   static const discharge = ActionStep._(ActionStepKind.discharge, 'Execute');
   static const dossier = ActionStep._(ActionStepKind.dossier, 'Open dossier');
+  static const review = ActionStep._(ActionStepKind.review, 'Mark reviewed');
 }
 
 /// Closed without being done. Nothing follows either.
@@ -75,6 +79,8 @@ ActionStep? nextActionStep(ClinicalAction action) {
       action.actionCategory == ActionCategory.medication) {
     return null;
   }
+  // A result is not done until a clinician has seen it.
+  if (awaitsResultReview(action)) return ActionStep.review;
   if (action.isCompleted) return null;
   final status = action.status.toLowerCase();
   if (_withdrawnStatuses.contains(status)) return null;
@@ -176,6 +182,9 @@ bool mayTakeActionStep(
           can(AppPermissions.nursingCarePlans);
     case ActionStepKind.dossier:
       return can(AppPermissions.accessOtPortal);
+    case ActionStepKind.review:
+      // Whoever may place orders reviews what comes back (review_result).
+      return can(AppPermissions.createClinicalPlan);
   }
 }
 
@@ -217,6 +226,8 @@ const _ongoingStatuses = {
 ActionStanding actionStanding(ClinicalAction action) {
   final status = action.status.toLowerCase();
   if (status == 'cancelled') return ActionStanding.withdrawn;
+  // Resulted but not yet read by a clinician: still something to do.
+  if (awaitsResultReview(action)) return ActionStanding.pending;
   if (action.isCompleted) return ActionStanding.done;
   // Discontinued is done for most orders (a stopped medication has run);
   // where an order's own isCompleted leaves it out - a lab, an imaging
@@ -226,6 +237,43 @@ ActionStanding actionStanding(ClinicalAction action) {
   return ActionStanding.pending;
 }
 
+/// When the laboratory or radiology entered [action]'s result, or whether it
+/// has one at all: the same test review_result makes.
+bool hasResult(ClinicalAction action) {
+  final (status, completedAt) = switch (action) {
+    LabActionOrder a => (a.status, a.completedAt),
+    RadiologyActionOrder a => (a.status, a.completedAt),
+    _ => (null, null),
+  };
+  if (status == null) return false;
+  return const {'completed', 'reported'}.contains(status.toLowerCase()) ||
+      completedAt != null;
+}
+
+/// A clinician's sign-off of [action]'s result, if it has one.
+ResultReview? resultReviewOf(ClinicalAction action) => switch (action) {
+      LabActionOrder a => a.resultReview,
+      RadiologyActionOrder a => a.resultReview,
+      _ => null,
+    };
+
+/// Whether [action] has a result no clinician has signed off: none yet, or
+/// one entered again since the last review (a different completedAt from the
+/// one reviewed).
+bool awaitsResultReview(ClinicalAction action) {
+  if (!hasResult(action)) return false;
+  final review = resultReviewOf(action);
+  if (review == null) return true;
+  final completedAt = switch (action) {
+    LabActionOrder a => a.completedAt,
+    RadiologyActionOrder a => a.completedAt,
+    _ => null,
+  };
+  if (completedAt == null) return false;
+  final reviewedFor = review.reviewedFor;
+  return reviewedFor == null || !reviewedFor.isAtSameMomentAs(completedAt);
+}
+
 /// Whether [action] is still open: pending or under way. An active
 /// medication is open - it is still being given.
 bool isActionOpen(ClinicalAction action) => !actionStanding(action).isClosed;
@@ -233,6 +281,10 @@ bool isActionOpen(ClinicalAction action) => !actionStanding(action).isClosed;
 /// An order's status in words, for its badge. Badges used to show the raw
 /// code in capitals: ON_HOLD, PREOPCHECKEDIN.
 String statusLabel(ClinicalAction action) {
+  if (awaitsResultReview(action)) return 'New result';
+  if (resultReviewOf(action) case final review? when !review.backfilled) {
+    return 'Reviewed';
+  }
   if (action is LabActionOrder) {
     // The lab portal's words for where the specimen is.
     return LabSpecimenStage.of(action).label;

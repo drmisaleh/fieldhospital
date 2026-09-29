@@ -274,6 +274,47 @@ abstract class ClinicalAction {
   ].contains(status.toLowerCase());
 }
 
+/// A clinician's sign-off of a laboratory or imaging result, as review_result
+/// writes it into the order's details (20261004100000).
+///
+/// Read, never written back: [LabActionOrder.toMap] and
+/// [RadiologyActionOrder.toMap] leave it out, so saving a new result drops
+/// the old review - which is what asks for a new one - and only the server
+/// function records who reviewed what.
+class ResultReview {
+  final DateTime reviewedAt;
+  final String? reviewedById;
+  final String? reviewedBy;
+
+  /// The result it was for: that result's completedAt when it was reviewed.
+  final DateTime? reviewedFor;
+
+  /// Entered before results were signed off. Nobody reviewed it and nobody
+  /// was asked to.
+  final bool backfilled;
+
+  const ResultReview({
+    required this.reviewedAt,
+    this.reviewedById,
+    this.reviewedBy,
+    this.reviewedFor,
+    this.backfilled = false,
+  });
+
+  /// The review in an order's map, or null when it has none.
+  static ResultReview? fromMap(Map<String, dynamic> map) {
+    final at = AppDateTimeUtils.parseToLocal(map['resultReviewedAt']);
+    if (at == null) return null;
+    return ResultReview(
+      reviewedAt: at,
+      reviewedById: map['resultReviewedById']?.toString(),
+      reviewedBy: map['resultReviewedBy']?.toString(),
+      reviewedFor: AppDateTimeUtils.parseToLocal(map['resultReviewedFor']),
+      backfilled: map['resultReviewBackfilled'] == true,
+    );
+  }
+}
+
 // 1. Lab Request Action
 class LabActionOrder extends ClinicalAction {
   final List<String> tests;
@@ -290,6 +331,9 @@ class LabActionOrder extends ClinicalAction {
   final DateTime? collectedAt;
   final DateTime? sentAt;
   final DateTime? receivedAt;
+
+  /// A clinician's sign-off of the result, once there is one.
+  final ResultReview? resultReview;
 
   LabActionOrder({
     required super.id,
@@ -314,6 +358,7 @@ class LabActionOrder extends ClinicalAction {
     this.collectedAt,
     this.sentAt,
     this.receivedAt,
+    this.resultReview,
   }) : super(
          actionCategory: ActionCategory.laboratory,
          title: tests.isEmpty ? 'Laboratory Test' : tests.join(', '),
@@ -430,6 +475,7 @@ class LabActionOrder extends ClinicalAction {
       collectedAt: AppDateTimeUtils.parseToLocal(map['collectedAt']),
       sentAt: AppDateTimeUtils.parseToLocal(map['sentAt']),
       receivedAt: AppDateTimeUtils.parseToLocal(map['receivedAt']),
+      resultReview: ResultReview.fromMap(map),
     );
   }
 }
@@ -445,6 +491,9 @@ class RadiologyActionOrder extends ClinicalAction {
   final DateTime? completedAt;
   final List<String> tests;
   final List<String> attachments;
+
+  /// A clinician's sign-off of the report, once there is one.
+  final ResultReview? resultReview;
 
   RadiologyActionOrder({
     required super.id,
@@ -467,6 +516,7 @@ class RadiologyActionOrder extends ClinicalAction {
     this.completedAt,
     List<String>? tests,
     this.attachments = const [],
+    this.resultReview,
   })  : tests = tests ?? [if (modality.isNotEmpty && bodySite.isNotEmpty) '$modality $bodySite' else modality],
         super(
           actionCategory: ActionCategory.radiology,
@@ -581,6 +631,7 @@ class RadiologyActionOrder extends ClinicalAction {
       completedAt: AppDateTimeUtils.parseToLocal(map['completedAt']),
       tests: map['tests'] != null ? List<String>.from(map['tests']) : null,
       attachments: List<String>.from(map['attachments'] ?? []),
+      resultReview: ResultReview.fromMap(map),
     );
   }
 }

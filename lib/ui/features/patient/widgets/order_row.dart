@@ -117,10 +117,17 @@ class OrderRow extends StatelessWidget {
         return;
       case ActionStepKind.specimen:
       case ActionStepKind.status:
+      case ActionStepKind.review:
         break;
     }
     final db = Get.find<DatabaseService>();
     try {
+      if (step.kind == ActionStepKind.review) {
+        await db.reviewResult(action.id);
+        AppToast.success('Result reviewed', '${action.title}: signed off.',
+            duration: const Duration(seconds: 2));
+        return;
+      }
       if (step.kind == ActionStepKind.specimen) {
         await db.advanceLabSpecimen(labRequestId: action.id, to: step.toStage!);
       } else {
@@ -171,19 +178,36 @@ class OrderRow extends StatelessWidget {
     );
   }
 
-  /// "Ordered 3h ago by Dr Haddad".
-  String _orderedLine() {
-    final waited = (now ?? DateTime.now()).difference(action.createdAt);
-    final ago = waited.inMinutes < 1
+  String _ago(DateTime at) {
+    final waited = (now ?? DateTime.now()).difference(at);
+    return waited.inMinutes < 1
         ? 'just now'
         : waited.inHours < 1
             ? '${waited.inMinutes}m ago'
             : waited.inDays < 1
                 ? '${waited.inHours}h ago'
                 : '${waited.inDays}d ago';
+  }
+
+  /// "Ordered 3h ago by Dr Haddad".
+  String _orderedLine() {
     final by = _auth?.getUserName(action.requestedById, fallback: action.requestedBy) ??
         action.requestedBy;
-    return 'Ordered $ago by $by';
+    return 'Ordered ${_ago(action.createdAt)} by $by';
+  }
+
+  /// Who signed the result off, once someone has. Nothing while it waits:
+  /// its badge says so.
+  String? _reviewLine() {
+    if (awaitsResultReview(action)) return null;
+    final review = resultReviewOf(action);
+    if (review == null) return null;
+    if (review.backfilled) return 'Entered before results were signed off';
+    // The name review_result stamped: who they were when they signed.
+    final by = review.reviewedBy ??
+        _auth?.getUserName(review.reviewedById, fallback: 'a clinician') ??
+        'a clinician';
+    return 'Reviewed by $by, ${_ago(review.reviewedAt)}';
   }
 
   /// The result, once the laboratory or radiology has entered one.
@@ -214,6 +238,12 @@ class OrderRow extends StatelessWidget {
     final step = stepFor(action);
     final onOpen = _opener(context);
     final result = _result();
+    final reviewLine = _reviewLine();
+    // An unread result is the one thing on the row still to do: amber, as
+    // the badge is, until a clinician signs it off.
+    final resultColor = awaitsResultReview(action)
+        ? ActionStanding.pending.color
+        : ActionStanding.done.color;
     final description = action.description?.trim();
 
     final details = Column(
@@ -254,16 +284,25 @@ class OrderRow extends StatelessWidget {
             margin: const EdgeInsets.only(top: 6),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
             decoration: BoxDecoration(
-              color: ActionStanding.done.color.withValues(alpha: 0.08),
+              color: resultColor.withValues(alpha: 0.08),
               borderRadius: BorderRadius.circular(8),
             ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(LucideIcons.fileCheck, size: 15, color: ActionStanding.done.color),
+                Icon(LucideIcons.fileCheck, size: 15, color: resultColor),
                 const SizedBox(width: 6),
                 Expanded(child: Text(result, style: const TextStyle(fontSize: 13))),
               ],
+            ),
+          ),
+        if (reviewLine != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              reviewLine,
+              key: Key('order-review-${action.id}'),
+              style: TextStyle(fontSize: 12, color: muted),
             ),
           ),
         if (showMedicationTrail && action is MedicationActionOrder)

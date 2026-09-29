@@ -296,6 +296,26 @@ void main() {
       expect(db.planWrites, isEmpty);
     });
 
+    testWidgets('a plan with a result nobody has read is not closed', (tester) async {
+      final unread = parseClinicalActionFromMap({
+        'id': 'lab1',
+        'patientId': 'p1',
+        'encounterId': 'e1',
+        'planId': 'plan1',
+        'actionCategory': ActionCategory.laboratory.name,
+        'tests': ['FBC'],
+        'status': 'completed',
+        'completedAt': '2026-09-29T10:00:00.000Z',
+        'createdAt': '2026-09-29T08:00:00.000Z',
+        'updatedAt': '2026-09-29T10:00:00.000Z',
+      });
+      final db = await pumpCard(tester, role: 'doctor', orders: [unread]);
+
+      await choose(tester, 'Mark plan complete');
+      expect(db.planWrites, isEmpty);
+      expect(AppToast.toasts.single.title, 'Plan still has open orders');
+    });
+
     testWidgets('a completed plan can only be reopened', (tester) async {
       final db = await pumpCard(
         tester,

@@ -26,6 +26,10 @@ class _EncounterDb extends MockDatabaseService {
 
   final ValueNotifier<(List<ClinicalPlan>?, List<ClinicalAction>?)> chart;
   final opened = <String>[];
+  final signedOff = <String>[];
+
+  @override
+  Future<void> reviewResult(String actionId) async => signedOff.add(actionId);
 
   void pushPlans(List<ClinicalPlan> next) => chart.value = (next, chart.value.$2);
 
@@ -110,11 +114,32 @@ ClinicalAction procedure(String id, String planId, String name,
         status: status, priority: priority, ago: ago, fields: {'procedureName': name});
 
 ClinicalAction lab(String id, String planId, String test,
-        {String status = 'requested', Map<String, String>? results}) =>
+        {String status = 'requested',
+        Map<String, String>? results,
+        Map<String, dynamic> extra = const {}}) =>
     order(id, planId, ActionCategory.laboratory, status: status, fields: {
       'tests': [test],
       'testResults': ?results,
+      ...extra,
     });
+
+/// A lab with its result entered an hour ago.
+ClinicalAction resultedLab(String id, {Map<String, dynamic> review = const {}}) => lab(
+      id,
+      'plan1',
+      'FBC',
+      status: 'completed',
+      results: {'Hb': '9.2 g/dL'},
+      extra: {'completedAt': '2026-09-29T10:00:00.000Z', ...review},
+    );
+
+/// A sign-off of the result entered at 10:00, [ago] before now.
+Map<String, dynamic> signedOffBy(String name, Duration ago, {bool backfilled = false}) => {
+      'resultReviewedAt': DateTime.now().subtract(ago).toUtc().toIso8601String(),
+      'resultReviewedBy': name,
+      'resultReviewedFor': '2026-09-29T10:00:00.000Z',
+      if (backfilled) 'resultReviewBackfilled': true,
+    };
 
 ClinicalPlan plan(String id, String title, {PlanStatus status = PlanStatus.active}) =>
     ClinicalPlan(
@@ -266,23 +291,26 @@ void main() {
       expect(find.text('COLLECTED'), findsNothing);
     });
 
-    testWidgets('a result shows on its own row', (tester) async {
+    testWidgets('a result shows on its own row, still to do until it is read', (
+      tester,
+    ) async {
       await pumpCentre(
         tester,
         role: 'doctor',
         db: _EncounterDb(
           orders: [
-            lab('lab1', 'plan1', 'FBC', status: 'completed', results: {'Hb': '9.2 g/dL'}),
+            resultedLab('lab1'),
             order('rad1', 'plan1', ActionCategory.radiology, status: 'completed', fields: {
               'modality': 'X-ray',
               'bodySite': 'Chest',
               'reportSummary': 'No pneumothorax.',
+              'completedAt': '2026-09-29T10:00:00.000Z',
             }),
           ],
         ),
       );
-      await chooseFilter(tester, 'Completed');
 
+      // Pending, where the list opens: nobody has read them yet.
       expect(
         find.descendant(
           of: find.byKey(const Key('order-result-lab1')),
@@ -291,6 +319,63 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('No pneumothorax.'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('status-badge-lab1')),
+          matching: find.text('New result'),
+        ),
+        findsOneWidget,
+      );
+    });
+  });
+
+  group('a clinician signs a result off', () {
+    testWidgets('from the row', (tester) async {
+      final db = _EncounterDb(orders: [resultedLab('lab1')]);
+      await pumpCentre(tester, role: 'doctor', db: db);
+
+      final step = find.byKey(const Key('action-step-lab1'));
+      expect(find.descendant(of: step, matching: find.text('Mark reviewed')), findsOneWidget);
+      await tester.tap(step);
+      await tester.pumpAndSettle();
+      expect(db.signedOff, ['lab1']);
+    });
+
+    testWidgets('which the ward and the laboratory are not offered', (tester) async {
+      for (final role in ['nurse', 'labTech']) {
+        await pumpCentre(tester, role: role, db: _EncounterDb(orders: [resultedLab('lab1')]));
+        expect(find.byKey(const Key('action-step-lab1')), findsNothing, reason: role);
+        expect(find.text('New result'), findsOneWidget, reason: '$role still sees it waiting');
+        Get.reset();
+      }
+    });
+
+    testWidgets('and then it is done, and says who read it', (tester) async {
+      await pumpCentre(
+        tester,
+        role: 'doctor',
+        db: _EncounterDb(orders: [
+          resultedLab('lab1', review: signedOffBy('Dr. Haddad', const Duration(minutes: 65))),
+        ]),
+      );
+      expect(row('lab1'), findsNothing, reason: 'no longer pending');
+
+      await chooseFilter(tester, 'Completed');
+      expect(find.text('Reviewed by Dr. Haddad, 1h ago'), findsOneWidget);
+      expect(find.byKey(const Key('action-step-lab1')), findsNothing);
+    });
+
+    testWidgets('a result from before sign-off began is not asked about', (tester) async {
+      await pumpCentre(
+        tester,
+        role: 'doctor',
+        db: _EncounterDb(orders: [
+          resultedLab('lab1', review: signedOffBy('', const Duration(days: 1), backfilled: true)),
+        ]),
+      );
+      await chooseFilter(tester, 'Completed');
+      expect(find.text('Entered before results were signed off'), findsOneWidget);
+      expect(find.text('New result'), findsNothing);
     });
   });
 
