@@ -29,6 +29,14 @@ ClinicalAction order(
   });
 }
 
+/// Nursing's acknowledgement in an order's map, as acknowledge_orders
+/// writes it.
+const seenByNursing = {
+  'acknowledgedAt': '2026-09-29T08:30:00.000Z',
+  'acknowledgedById': 'n1',
+  'acknowledgedBy': 'Nurse Amal',
+};
+
 /// A sign-off in an order's map, as review_result writes it, of a result
 /// entered at [completedAt] (or of one with no completedAt).
 Map<String, dynamic> reviewed({String? completedAt, bool backfilled = false}) => {
@@ -140,6 +148,15 @@ void main() {
                 '"${current.status}"',
           );
           var step = nextActionStep(current);
+          if (step?.kind == ActionStepKind.acknowledge) {
+            // acknowledge_orders: seen, and a nursing instruction in force.
+            current = order(
+              category,
+              status: current.status == 'ordered' ? 'acknowledged' : current.status,
+              extra: seenByNursing,
+            );
+            continue;
+          }
           // Recording a standing order done leaves it in force: what closes
           // it is the step after.
           if (step?.kind == ActionStepKind.check) {
@@ -190,7 +207,7 @@ void main() {
 
     final written = order(ActionCategory.nursingInstruction, status: 'ordered');
     final acknowledged = order(ActionCategory.nursingInstruction, status: 'acknowledged');
-    final monitoring = order(ActionCategory.monitoring);
+    final monitoring = order(ActionCategory.monitoring, extra: seenByNursing);
 
     test('a monitoring order is written in force', () {
       expect(monitoring.status, 'active');
@@ -916,5 +933,21 @@ void main() {
       ),
       isTrue,
     );
+  });
+
+  test('the mock acknowledges as acknowledge_orders does', () async {
+    final db = MockDatabaseService()
+      ..addClinicalActionForTest(order(ActionCategory.nursingInstruction,
+          status: 'ordered', extra: {'id': 'ni1', 'instruction': 'Keep nil by mouth'}))
+      ..addClinicalActionForTest(order(ActionCategory.procedure,
+          extra: {'id': 'proc1', 'procedureName': 'Chest drain'}));
+
+    expect(await db.acknowledgeOrders(['ni1', 'proc1']), 2);
+    expect(await db.acknowledgeOrders(['ni1', 'proc1']), 0, reason: 'the first stands');
+    final orders = await db.getActionsForEncounterStream('e1').first;
+    final ni = orders.firstWhere((a) => a.id == 'ni1');
+    expect(ni.status, 'acknowledged', reason: 'in force now');
+    expect(awaitsAcknowledgement(ni), isFalse);
+    expect(awaitsAcknowledgement(orders.firstWhere((a) => a.id == 'proc1')), isFalse);
   });
 }

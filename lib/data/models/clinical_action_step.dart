@@ -39,6 +39,10 @@ enum ActionStepKind {
   /// A nurse records that a standing order was carried out, through
   /// record_standing_order_check. It stays in force.
   check,
+
+  /// A nurse acknowledges the order through acknowledge_orders, which also
+  /// puts a nursing instruction in force.
+  acknowledge,
 }
 
 class ActionStep {
@@ -75,7 +79,7 @@ class ActionStep {
   static const review = ActionStep._(ActionStepKind.review, 'Mark reviewed');
 
   /// A nurse takes on a standing order: seen, and now carried out.
-  static const acknowledge = ActionStep.status('Acknowledge', 'acknowledged');
+  static const acknowledge = ActionStep._(ActionStepKind.acknowledge, 'Acknowledge');
 
   /// Whoever may place orders stops a standing order.
   static const discontinue = ActionStep.status('Discontinue', 'discontinued');
@@ -131,7 +135,9 @@ List<ActionStep> actionSteps(ClinicalAction action) {
   final status = action.status.toLowerCase();
   if (_withdrawnStatuses.contains(status)) return const [];
   if (isStandingOrder(action)) {
-    if (!_inForce(action)) return const [ActionStep.acknowledge, ActionStep.discontinue];
+    if (!_inForce(action) || awaitsAcknowledgement(action)) {
+      return const [ActionStep.acknowledge, ActionStep.discontinue];
+    }
     return standingOrderInterval(action) == null
         ? const [ActionStep.discontinue]
         : const [ActionStep.recordCheck, ActionStep.discontinue];
@@ -219,11 +225,8 @@ bool mayTakeActionStep(
   switch (step.kind) {
     case ActionStepKind.status:
       if (standingOrderCategories.contains(category)) {
-        // Acknowledging is the nurse's receipt of the order; stopping it is
-        // the orderer's (actions_guard_standing_order).
-        if (step.toStatus == ActionStep.acknowledge.toStatus) {
-          return can(AppPermissions.nursingCarePlans);
-        }
+        // Stopping a standing order is the orderer's
+        // (actions_guard_standing_order).
         return can(AppPermissions.createClinicalPlan);
       }
       return can(AppPermissions.createClinicalPlan) ||
@@ -252,7 +255,25 @@ bool mayTakeActionStep(
       // The nurse carrying it out. record_standing_order_check lets whoever
       // may place orders record one too, but a doctor is offered Discontinue.
       return can(AppPermissions.nursingCarePlans);
+    case ActionStepKind.acknowledge:
+      // Nursing's receipt of the order (acknowledge_orders).
+      return can(AppPermissions.nursingCarePlans);
   }
+}
+
+/// Whether nursing has yet to see [action]: an open order nobody who carries
+/// out nursing care has acknowledged, or acted on. A medication has its own
+/// verification, and a closed order nothing left to see. A nursing
+/// instruction acknowledged before acknowledgements were stamped reads as
+/// acknowledged by its status.
+bool awaitsAcknowledgement(ClinicalAction action) {
+  if (action.acknowledgement != null) return false;
+  if (action is MedicationActionOrder ||
+      action.actionCategory == ActionCategory.medication) {
+    return false;
+  }
+  if (actionStanding(action).isClosed) return false;
+  return !(isStandingOrder(action) && action.status.toLowerCase() == 'acknowledged');
 }
 
 /// Where an order stands. The action centre used to split orders into

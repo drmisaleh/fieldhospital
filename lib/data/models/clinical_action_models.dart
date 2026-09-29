@@ -263,6 +263,13 @@ abstract class ClinicalAction {
 
   Map<String, dynamic> toMap();
 
+  /// Who in nursing first saw the order (20261011100000), attached by
+  /// [parseClinicalActionFromMap] as every order is read. Read, never
+  /// written back: toMap leaves it out, and only acknowledge_orders - or a
+  /// nurse acting on the order - records it.
+  OrderAcknowledgement? get acknowledgement => _acknowledgement;
+  OrderAcknowledgement? _acknowledgement;
+
   bool get isCompleted => [
     'completed',
     'reviewed',
@@ -272,6 +279,34 @@ abstract class ClinicalAction {
     'performed',
     'reported',
   ].contains(status.toLowerCase());
+}
+
+/// Nursing's acknowledgement of an order: that someone who carries out
+/// nursing care has seen it.
+class OrderAcknowledgement {
+  final DateTime acknowledgedAt;
+  final String? acknowledgedById;
+  final String? acknowledgedBy;
+
+  const OrderAcknowledgement({
+    required this.acknowledgedAt,
+    this.acknowledgedById,
+    this.acknowledgedBy,
+  });
+
+  /// Written before orders were acknowledged. Nobody was asked to.
+  bool get backfilled => acknowledgedById == null;
+
+  /// The acknowledgement in an order's map, or null when it has none.
+  static OrderAcknowledgement? fromMap(Map<String, dynamic> map) {
+    final at = AppDateTimeUtils.parseToLocal(map['acknowledgedAt']);
+    if (at == null) return null;
+    return OrderAcknowledgement(
+      acknowledgedAt: at,
+      acknowledgedById: map['acknowledgedById']?.toString(),
+      acknowledgedBy: map['acknowledgedBy']?.toString(),
+    );
+  }
 }
 
 /// A clinician's sign-off of a laboratory or imaging result, as review_result
@@ -2870,30 +2905,23 @@ ClinicalAction parseClinicalActionFromMap(
   String? categoryName,
 }) {
   final cat = ActionCategory.fromString(categoryName ?? map['actionCategory']);
-  switch (cat) {
-    case ActionCategory.laboratory:
-      return LabActionOrder.fromMap(map, docId: docId);
-    case ActionCategory.radiology:
-      return RadiologyActionOrder.fromMap(map, docId: docId);
-    case ActionCategory.medication:
-      return MedicationActionOrder.fromMap(map, docId: docId);
-    case ActionCategory.procedure:
-      return ProcedureActionOrder.fromMap(map, docId: docId);
-    case ActionCategory.bedsideIntervention:
-      return BedsideActionOrder.fromMap(map, docId: docId);
-    case ActionCategory.consultation:
-      return ConsultationActionOrder.fromMap(map, docId: docId);
-    case ActionCategory.surgery:
-      return SurgeryActionOrder.fromMap(map, docId: docId);
-    case ActionCategory.monitoring:
-      return MonitoringActionOrder.fromMap(map, docId: docId);
-    case ActionCategory.nursingInstruction:
-      return NursingInstructionActionOrder.fromMap(map, docId: docId);
-    case ActionCategory.followUp:
-      return FollowUpActionOrder.fromMap(map, docId: docId);
-    case ActionCategory.referral:
-      return ReferralActionOrder.fromMap(map, docId: docId);
-    case ActionCategory.disposition:
-      return DispositionActionOrder.fromMap(map, docId: docId);
-  }
+  final ClinicalAction action = switch (cat) {
+    ActionCategory.laboratory => LabActionOrder.fromMap(map, docId: docId),
+    ActionCategory.radiology => RadiologyActionOrder.fromMap(map, docId: docId),
+    ActionCategory.medication => MedicationActionOrder.fromMap(map, docId: docId),
+    ActionCategory.procedure => ProcedureActionOrder.fromMap(map, docId: docId),
+    ActionCategory.bedsideIntervention => BedsideActionOrder.fromMap(map, docId: docId),
+    ActionCategory.consultation => ConsultationActionOrder.fromMap(map, docId: docId),
+    ActionCategory.surgery => SurgeryActionOrder.fromMap(map, docId: docId),
+    ActionCategory.monitoring => MonitoringActionOrder.fromMap(map, docId: docId),
+    ActionCategory.nursingInstruction =>
+      NursingInstructionActionOrder.fromMap(map, docId: docId),
+    ActionCategory.followUp => FollowUpActionOrder.fromMap(map, docId: docId),
+    ActionCategory.referral => ReferralActionOrder.fromMap(map, docId: docId),
+    ActionCategory.disposition => DispositionActionOrder.fromMap(map, docId: docId),
+  };
+  // Every category is acknowledged alike, so it is read here once rather
+  // than by each order's own fromMap.
+  action._acknowledgement = OrderAcknowledgement.fromMap(map);
+  return action;
 }

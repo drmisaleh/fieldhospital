@@ -313,6 +313,9 @@ class SupabaseDatabaseService implements DatabaseService {
       'title': row['title'],
       'description': row['description'],
       'urgency': row['urgency'],
+      'acknowledgedAt': row['acknowledged_at'],
+      'acknowledgedById': row['acknowledged_by'],
+      'acknowledgedBy': row['acknowledged_by_name'],
     };
     return parseClinicalActionFromMap(
       merged,
@@ -2115,6 +2118,13 @@ class SupabaseDatabaseService implements DatabaseService {
         .stream(primaryKey: ['id'])
         .eq('encounter_id', encounterId)
         .map((rows) => rows.map(StandingOrderCheck.fromMap).toList());
+  }
+
+  @override
+  Future<int> acknowledgeOrders(List<String> actionIds) async {
+    if (actionIds.isEmpty) return 0;
+    final count = await _db.rpc('acknowledge_orders', params: {'p_action_ids': actionIds});
+    return (count as num?)?.toInt() ?? 0;
   }
 
   @override

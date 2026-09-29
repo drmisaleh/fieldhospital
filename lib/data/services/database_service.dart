@@ -1074,6 +1074,12 @@ abstract class DatabaseService {
   /// care nor place orders.
   Future<void> recordStandingOrderCheck(String actionId, {String? note});
 
+  /// Acknowledges [actionIds] as seen by the signed-in nurse
+  /// (acknowledge_orders), putting a nursing instruction in force. Returns
+  /// how many were acknowledged now; one already acknowledged stays as it
+  /// was. Throws when the caller does not carry out nursing care.
+  Future<int> acknowledgeOrders(List<String> actionIds);
+
   /// Every transfusion observation of [patientId], across encounters - so a
   /// past reaction shows on later blood orders.
   Stream<List<TransfusionObservation>> getTransfusionObservationsForPatientStream(String patientId);
@@ -5322,6 +5328,40 @@ class MockDatabaseService implements DatabaseService {
     await for (final _ in _standingOrderChecks.stream) {
       yield filter();
     }
+  }
+
+  @override
+  Future<int> acknowledgeOrders(List<String> actionIds) async {
+    await Future.delayed(const Duration(milliseconds: 120));
+    // The same stamp as acknowledge_orders().
+    final user = Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
+    var count = 0;
+    void stampIn<T extends ClinicalAction>(RxList<T> list) {
+      for (var i = 0; i < list.length; i++) {
+        final a = list[i];
+        if (!actionIds.contains(a.id)) continue;
+        final ack = a.acknowledgement;
+        final ordered = a.actionCategory == ActionCategory.nursingInstruction &&
+            a.status.toLowerCase() == 'ordered';
+        if (ack != null && !ack.backfilled && !ordered) continue;
+        final real = ack != null && !ack.backfilled;
+        list[i] = parseClinicalActionFromMap({
+          ...a.toMap(),
+          if (ordered) 'status': 'acknowledged',
+          'acknowledgedAt': AppDateTimeUtils.toUtcIsoRequired(
+              real ? ack.acknowledgedAt : DateTime.now()),
+          // Never null: a stamp with nobody's id reads as one written before
+          // acknowledgement began, and would be stamped again.
+          'acknowledgedById': real ? ack.acknowledgedById : (user?.uid ?? 'staff'),
+          'acknowledgedBy': real ? ack.acknowledgedBy : (user?.name ?? 'Staff'),
+        }) as T;
+        count++;
+      }
+    }
+    stampIn(_clinicalActions);
+    stampIn(_labRequests);
+    stampIn(_radiologyRequests);
+    return count;
   }
 
   @override

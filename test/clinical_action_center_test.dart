@@ -39,6 +39,15 @@ class _EncounterDb extends MockDatabaseService {
   /// Standing orders recorded as done from the tab.
   final recordedChecks = <String>[];
 
+  /// Orders acknowledged from the tab, one call at a time.
+  final acknowledged = <List<String>>[];
+
+  @override
+  Future<int> acknowledgeOrders(List<String> actionIds) async {
+    acknowledged.add(actionIds);
+    return actionIds.length;
+  }
+
   @override
   Future<void> recordStandingOrderCheck(String actionId, {String? note}) async =>
       recordedChecks.add(actionId);
@@ -183,6 +192,14 @@ Map<String, dynamic> signedOffBy(String name, Duration ago, {bool backfilled = f
       'resultReviewedFor': '2026-09-29T10:00:00.000Z',
       if (backfilled) 'resultReviewBackfilled': true,
     };
+
+/// Nursing's acknowledgement in an order's map, as acknowledge_orders
+/// writes it.
+final seenByNursing = {
+  'acknowledgedAt': DateTime.now().subtract(const Duration(hours: 2)).toUtc().toIso8601String(),
+  'acknowledgedById': 'n1',
+  'acknowledgedBy': 'Nurse Amal',
+};
 
 ClinicalPlan plan(String id, String title, {PlanStatus status = PlanStatus.active}) =>
     ClinicalPlan(
@@ -1063,7 +1080,11 @@ void main() {
       expect(stepText('ni1', 'Acknowledge'), findsOneWidget);
       await tester.tap(find.byKey(const Key('action-step-ni1')));
       await tester.pumpAndSettle();
-      expect(db.statusUpdates, [('ni1', 'acknowledged')]);
+      // Through acknowledge_orders, which puts it in force.
+      expect(db.acknowledged, [
+        ['ni1'],
+      ]);
+      expect(db.statusUpdates, isEmpty);
     });
 
     testWidgets('and the next nurse finds it In progress, under Ongoing', (tester) async {
@@ -1263,7 +1284,11 @@ void main() {
           'plan1',
           ActionCategory.monitoring,
           ago: ago,
-          fields: {'parameter': 'Neuro obs', 'frequency': 'q1h'},
+          fields: {
+            'parameter': 'Neuro obs',
+            'frequency': 'q1h',
+            ...seenByNursing,
+          },
         );
     StandingOrderCheck done(Duration ago, {String by = 'Nurse Amal'}) => StandingOrderCheck(
           id: 'c-${ago.inMinutes}',
@@ -1348,6 +1373,65 @@ void main() {
       await chooseFilter(tester, 'Ongoing');
       expect(find.byKey(const Key('order-due-ni1')), findsNothing);
       expect(find.byKey(const Key('action-step-ni1')), findsNothing);
+    });
+  });
+
+  group('nursing acknowledges every new order', () {
+    _EncounterDb ward() => _EncounterDb(orders: [
+          procedure('drain', 'plan1', 'Chest drain',
+              priority: ActionPriority.emergency, ago: const Duration(minutes: 5)),
+          lab('fbc', 'plan1', 'FBC'),
+          order('seen', 'plan1', ActionCategory.bedsideIntervention,
+              status: 'requested',
+              fields: {'interventionName': 'Catheter care', ...seenByNursing}),
+          procedure('old', 'plan1', 'Wound wash', status: 'performed'),
+        ]);
+    Finder newPill(String id) => find.byKey(Key('new-order-$id'));
+
+    testWidgets('the nurse sees them named, most pressing first, and acknowledges them all',
+        (tester) async {
+      final db = ward();
+      await pumpCentre(tester, role: 'nurse', db: db);
+
+      expect(find.byKey(const Key('new-orders-banner')), findsOneWidget);
+      expect(find.text('2 new orders to acknowledge'), findsOneWidget);
+      expect(find.text('Chest drain · FBC'), findsOneWidget);
+      expect(newPill('drain'), findsOneWidget);
+      expect(newPill('fbc'), findsOneWidget);
+      expect(newPill('seen'), findsNothing, reason: 'nursing has seen it');
+
+      await tester.tap(find.byKey(const Key('acknowledge-all-button')));
+      await tester.pumpAndSettle();
+      expect(db.acknowledged, [
+        ['drain', 'fbc'],
+      ]);
+      expect(AppToast.toasts.last.message, '2 new orders acknowledged.');
+    });
+
+    testWidgets('the doctor sees which are new, but has nothing to acknowledge', (tester) async {
+      await pumpCentre(tester, role: 'doctor', db: ward());
+      expect(newPill('drain'), findsOneWidget);
+      expect(find.byKey(const Key('new-orders-banner')), findsNothing);
+    });
+
+    testWidgets('a finished order is never new', (tester) async {
+      await pumpCentre(tester, role: 'nurse', db: ward());
+      await chooseFilter(tester, 'Completed');
+      expect(row('old'), findsOneWidget);
+      expect(newPill('old'), findsNothing);
+    });
+
+    testWidgets('nothing new, no banner', (tester) async {
+      await pumpCentre(
+        tester,
+        role: 'nurse',
+        db: _EncounterDb(orders: [
+          order('seen', 'plan1', ActionCategory.bedsideIntervention,
+              status: 'requested',
+              fields: {'interventionName': 'Catheter care', ...seenByNursing}),
+        ]),
+      );
+      expect(find.byKey(const Key('new-orders-banner')), findsNothing);
     });
   });
 }

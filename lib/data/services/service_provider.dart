@@ -814,6 +814,10 @@ class DelegatingDatabaseService implements DatabaseService {
       _sp.db.getStandingOrderChecksForEncounterStream(encounterId);
 
   @override
+  Future<int> acknowledgeOrders(List<String> actionIds) =>
+      _sp.db.acknowledgeOrders(actionIds);
+
+  @override
   Future<void> recordStandingOrderCheck(String actionId, {String? note}) =>
       _sp.db.recordStandingOrderCheck(actionId, note: note);
 

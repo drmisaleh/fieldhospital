@@ -178,6 +178,10 @@ class OrderRow extends StatelessWidget {
       await db.recordStandingOrderCheck(action.id);
       return true;
     }
+    if (step.kind == ActionStepKind.acknowledge) {
+      await db.acknowledgeOrders([action.id]);
+      return true;
+    }
     if (step.kind == ActionStepKind.status && step.toStatus != null) {
       await db.updateActionStatus(
         collectionName: action.actionCategory.collectionName,
@@ -206,6 +210,7 @@ class OrderRow extends StatelessWidget {
       case ActionStepKind.status:
       case ActionStepKind.review:
       case ActionStepKind.check:
+      case ActionStepKind.acknowledge:
         break;
     }
     final discontinuing = step.toStatus == ActionStep.discontinue.toStatus;
@@ -240,6 +245,11 @@ class OrderRow extends StatelessWidget {
       }
       if (discontinuing) {
         AppToast.success('Order discontinued', '${action.title} is no longer in force.',
+            duration: const Duration(seconds: 2));
+        return;
+      }
+      if (step.kind == ActionStepKind.acknowledge) {
+        AppToast.success('Acknowledged', '${action.title}: seen by nursing.',
             duration: const Duration(seconds: 2));
         return;
       }
@@ -426,6 +436,14 @@ class OrderRow extends StatelessWidget {
             ActionStatusBadge(action: action),
             if (critical)
               _Pill(label: 'Critical result', color: LabResultFlag.criticalHigh.color),
+            // Nursing has not seen it yet - which the doctor needs to know
+            // as much as the nurse.
+            if (awaitsAcknowledgement(action))
+              _Pill(
+                key: Key('new-order-${action.id}'),
+                label: 'New order',
+                color: newOrderColor,
+              ),
             if (dueLine?.$2 case final state? when state != DueState.upcoming)
               _Pill(
                 label: state == DueState.overdue ? 'Overdue' : 'Due',
@@ -700,11 +718,15 @@ class _LabValue extends StatelessWidget {
   }
 }
 
+/// The colour of an order nursing has yet to acknowledge, on its pill and on
+/// the banner that lists them.
+const newOrderColor = Color(0xFF7C3AED);
+
 class _Pill extends StatelessWidget {
   final String label;
   final Color color;
 
-  const _Pill({required this.label, required this.color});
+  const _Pill({super.key, required this.label, required this.color});
 
   @override
   Widget build(BuildContext context) => Container(

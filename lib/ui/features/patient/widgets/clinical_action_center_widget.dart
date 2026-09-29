@@ -10,6 +10,7 @@ import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/clinical_action_step.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/models/clinical_service.dart';
+import '../../../../data/services/database_service.dart';
 import '../../../../data/models/lab_models.dart';
 import '../../../../data/models/standing_order_schedule.dart';
 import '../../auth/controllers/auth_controller.dart';
@@ -90,6 +91,105 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
     _clock.cancel();
     _searchController.dispose();
     super.dispose();
+  }
+
+  /// Whoever carries out nursing care acknowledges new orders.
+  bool get _canAcknowledge =>
+      Get.isRegistered<AuthController>() &&
+      Get.find<AuthController>().can(AppPermissions.nursingCarePlans);
+
+  bool _acknowledging = false;
+
+  Future<void> _acknowledgeAll(List<ClinicalAction> orders) async {
+    setState(() => _acknowledging = true);
+    try {
+      final count = await Get.find<DatabaseService>()
+          .acknowledgeOrders([for (final o in orders) o.id]);
+      AppToast.success(
+        'Orders acknowledged',
+        count == 1 ? '1 new order acknowledged.' : '$count new orders acknowledged.',
+        duration: const Duration(seconds: 2),
+      );
+    } catch (e) {
+      AppToast.error('Orders not acknowledged', '$e'.replaceFirst('Bad state: ', ''));
+    } finally {
+      if (mounted) setState(() => _acknowledging = false);
+    }
+  }
+
+  /// What nursing has not seen yet, for whoever acknowledges it: each new
+  /// order by name, most pressing first, and one press to acknowledge them
+  /// all. Each row carries its own "New order" pill, for the doctor too.
+  Widget _newOrdersBanner(List<ClinicalAction> unseen) {
+    const shown = 4;
+    final names = [for (final o in unseen.take(shown)) o.title];
+    final more = unseen.length - names.length;
+    return Container(
+      key: const Key('new-orders-banner'),
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: BoxDecoration(
+        color: newOrderColor.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: newOrderColor.withValues(alpha: 0.35)),
+      ),
+      child: Wrap(
+        spacing: 12,
+        runSpacing: 10,
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Padding(
+                  padding: EdgeInsets.only(top: 2),
+                  child: Icon(LucideIcons.bellRing, size: 18, color: newOrderColor),
+                ),
+                const SizedBox(width: 10),
+                Flexible(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        unseen.length == 1
+                            ? '1 new order to acknowledge'
+                            : '${unseen.length} new orders to acknowledge',
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        [...names, if (more > 0) '+$more more'].join(' · '),
+                        style: const TextStyle(fontSize: 13),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          FilledButton.icon(
+            key: const Key('acknowledge-all-button'),
+            onPressed: _acknowledging ? null : () => _acknowledgeAll(unseen),
+            style: FilledButton.styleFrom(
+              backgroundColor: newOrderColor,
+              minimumSize: const Size(0, 44),
+            ),
+            icon: _acknowledging
+                ? const SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                  )
+                : const Icon(LucideIcons.checkCheck, size: 16),
+            label: Text(unseen.length == 1 ? 'Acknowledge' : 'Acknowledge all'),
+          ),
+        ],
+      ),
+    );
   }
 
   /// Every create button here opens the plan form, which is gated on this
@@ -521,6 +621,12 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
 
         const SizedBox(height: 16),
 
+        if (_canAcknowledge && widget.actions != null)
+          if ((widget.actions!.where(awaitsAcknowledgement).toList()
+                ..sort(worklistOrder(widget.labResults, schedule: _schedule)))
+              case final unseen when unseen.isNotEmpty)
+            _newOrdersBanner(unseen),
+
         // Plan cards list their orders from the encounter's, so the plan view
         // waits for both lists.
         if (_selectedViewMode == 'plans')
@@ -655,7 +761,8 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
           !(step.kind == ActionStepKind.status ||
               step.kind == ActionStepKind.specimen ||
               step.kind == ActionStepKind.review ||
-              step.kind == ActionStepKind.check)) {
+              step.kind == ActionStepKind.check ||
+              step.kind == ActionStepKind.acknowledge)) {
         continue;
       }
       // A critical value is read and acted on one at a time, never signed

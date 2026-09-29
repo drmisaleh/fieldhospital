@@ -32,9 +32,15 @@ ClinicalAction _order(
   });
 }
 
+/// Hourly (or [frequency]) neuro obs, which nursing has acknowledged.
 ClinicalAction _obs(String frequency, {String id = 'mon1', Duration ago = const Duration(hours: 3)}) =>
-    _order(id, ActionCategory.monitoring,
-        ago: ago, fields: {'parameter': 'Neuro obs', 'frequency': frequency});
+    _order(id, ActionCategory.monitoring, ago: ago, fields: {
+      'parameter': 'Neuro obs',
+      'frequency': frequency,
+      'acknowledgedAt': _now.subtract(ago).toUtc().toIso8601String(),
+      'acknowledgedById': 'n1',
+      'acknowledgedBy': 'Nurse Amal',
+    });
 
 StandingOrderCheck _done(String actionId, Duration ago, {String by = 'Nurse Amal'}) =>
     StandingOrderCheck(
