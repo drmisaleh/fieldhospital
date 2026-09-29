@@ -259,6 +259,9 @@ class DashboardController extends GetxController {
       case 17:
         route = Routes.MHPSS_PORTAL;
         break;
+      case 18:
+        route = Routes.RESULTS_INBOX;
+        break;
       case 14:
         route = Routes.BLOOD_BANK;
         break;

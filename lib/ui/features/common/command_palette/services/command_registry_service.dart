@@ -218,6 +218,22 @@ class CommandRegistryService extends GetxService {
         ],
         onExecute: () => navigate(Routes.MHPSS_PORTAL),
       ),
+      CommandItem(
+        id: 'nav_results_inbox',
+        title: 'Go to Results to Review',
+        subtitle: 'Lab and imaging results waiting for sign-off, across patients',
+        icon: LucideIcons.inbox,
+        category: CommandCategory.navigation,
+        keywords: const [
+          'results',
+          'inbox',
+          'sign off',
+          'review',
+          'critical',
+          'lab results',
+        ],
+        onExecute: () => navigate(Routes.RESULTS_INBOX),
+      ),
       ..._serviceLineCommands(navigate),
       CommandItem(
         id: 'nav_lab',

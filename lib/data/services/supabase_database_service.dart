@@ -2120,6 +2120,83 @@ class SupabaseDatabaseService implements DatabaseService {
         .map((rows) => rows.map(StandingOrderCheck.fromMap).toList());
   }
 
+  /// One live query per hundred of [ids] - the most a realtime `in` filter
+  /// takes - merged into one list, first emitted once every query has
+  /// answered. For columns a row never changes (an order's encounter, a
+  /// result's order), so a filtered stream cannot go stale.
+  Stream<List<T>> _streamByIds<T>(
+    List<String> ids,
+    Stream<List<T>> Function(List<String> chunk) open,
+  ) {
+    final distinct = ids.toSet().toList();
+    if (distinct.isEmpty) return Stream.value(<T>[]);
+    const size = 100;
+    final chunks = [
+      for (var i = 0; i < distinct.length; i += size)
+        distinct.sublist(i, i + size > distinct.length ? distinct.length : i + size),
+    ];
+    if (chunks.length == 1) return open(chunks.single);
+    final latest = List<List<T>?>.filled(chunks.length, null);
+    final subs = <StreamSubscription<List<T>>>[];
+    late StreamController<List<T>> controller;
+    controller = StreamController<List<T>>(
+      onListen: () {
+        for (var i = 0; i < chunks.length; i++) {
+          subs.add(open(chunks[i]).listen(
+            (rows) {
+              latest[i] = rows;
+              if (latest.every((l) => l != null)) {
+                controller.add([for (final l in latest) ...l!]);
+              }
+            },
+            onError: controller.addError,
+          ));
+        }
+      },
+      onCancel: () async {
+        for (final sub in subs) {
+          await sub.cancel();
+        }
+      },
+    );
+    return controller.stream;
+  }
+
+  @override
+  Stream<List<ClinicalAction>> getActionsForEncountersStream(List<String> encounterIds) =>
+      _streamByIds(
+        encounterIds,
+        (chunk) => _db
+            .from('actions')
+            .stream(primaryKey: ['id'])
+            .inFilter('encounter_id', chunk)
+            .map((rows) => rows.map(_actionFromRow).toList()),
+      );
+
+  @override
+  Stream<List<StandingOrderCheck>> getStandingOrderChecksForEncountersStream(
+    List<String> encounterIds,
+  ) =>
+      _streamByIds(
+        encounterIds,
+        (chunk) => _db
+            .from('standing_order_checks')
+            .stream(primaryKey: ['id'])
+            .inFilter('encounter_id', chunk)
+            .map((rows) => rows.map(StandingOrderCheck.fromMap).toList()),
+      );
+
+  @override
+  Stream<List<LabResult>> getLabResultsForActionsStream(List<String> actionIds) =>
+      _streamByIds(
+        actionIds,
+        (chunk) => _db
+            .from('lab_results')
+            .stream(primaryKey: ['id'])
+            .inFilter('action_id', chunk)
+            .map((rows) => rows.map((r) => LabResult.fromMap(r)).toList()),
+      );
+
   @override
   Future<int> acknowledgeOrders(List<String> actionIds) async {
     if (actionIds.isEmpty) return 0;

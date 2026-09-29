@@ -814,6 +814,20 @@ class DelegatingDatabaseService implements DatabaseService {
       _sp.db.getStandingOrderChecksForEncounterStream(encounterId);
 
   @override
+  Stream<List<ClinicalAction>> getActionsForEncountersStream(List<String> encounterIds) =>
+      _sp.db.getActionsForEncountersStream(encounterIds);
+
+  @override
+  Stream<List<StandingOrderCheck>> getStandingOrderChecksForEncountersStream(
+    List<String> encounterIds,
+  ) =>
+      _sp.db.getStandingOrderChecksForEncountersStream(encounterIds);
+
+  @override
+  Stream<List<LabResult>> getLabResultsForActionsStream(List<String> actionIds) =>
+      _sp.db.getLabResultsForActionsStream(actionIds);
+
+  @override
   Future<int> acknowledgeOrders(List<String> actionIds) =>
       _sp.db.acknowledgeOrders(actionIds);
 

@@ -1080,6 +1080,19 @@ abstract class DatabaseService {
   /// was. Throws when the caller does not carry out nursing care.
   Future<int> acknowledgeOrders(List<String> actionIds);
 
+  /// The orders (not medications) of [encounterIds], for the ward list to
+  /// count what waits on each patient. Empty ids, an empty list.
+  Stream<List<ClinicalAction>> getActionsForEncountersStream(List<String> encounterIds);
+
+  /// Each time a standing order on [encounterIds] was carried out.
+  Stream<List<StandingOrderCheck>> getStandingOrderChecksForEncountersStream(
+    List<String> encounterIds,
+  );
+
+  /// The structured values of [actionIds]' lab results, for results read
+  /// away from their chart.
+  Stream<List<LabResult>> getLabResultsForActionsStream(List<String> actionIds);
+
   /// Every transfusion observation of [patientId], across encounters - so a
   /// past reaction shows on later blood orders.
   Stream<List<TransfusionObservation>> getTransfusionObservationsForPatientStream(String patientId);
@@ -5328,6 +5341,55 @@ class MockDatabaseService implements DatabaseService {
     await for (final _ in _standingOrderChecks.stream) {
       yield filter();
     }
+  }
+
+  /// Emits [select] now and again whenever any of [sources] changes.
+  Stream<List<T>> _watch<T>(List<RxList<Object?>> sources, List<T> Function() select) {
+    late StreamController<List<T>> controller;
+    final subs = <StreamSubscription<Object?>>[];
+    controller = StreamController<List<T>>(
+      onListen: () {
+        controller.add(select());
+        for (final s in sources) {
+          subs.add(s.stream.listen((_) {
+            if (!controller.isClosed) controller.add(select());
+          }));
+        }
+      },
+      onCancel: () async {
+        for (final sub in subs) {
+          await sub.cancel();
+        }
+      },
+    );
+    return controller.stream;
+  }
+
+  @override
+  Stream<List<ClinicalAction>> getActionsForEncountersStream(List<String> encounterIds) {
+    final ids = encounterIds.toSet();
+    return _watch([_clinicalActions, _labRequests, _radiologyRequests], () {
+      final byId = <String, ClinicalAction>{};
+      for (final a in [..._clinicalActions, ..._labRequests, ..._radiologyRequests]) {
+        if (ids.contains(a.encounterId) && a is! MedicationActionOrder) byId[a.id] = a;
+      }
+      return byId.values.toList();
+    });
+  }
+
+  @override
+  Stream<List<StandingOrderCheck>> getStandingOrderChecksForEncountersStream(
+    List<String> encounterIds,
+  ) {
+    final ids = encounterIds.toSet();
+    return _watch([_standingOrderChecks],
+        () => _standingOrderChecks.where((c) => ids.contains(c.encounterId)).toList());
+  }
+
+  @override
+  Stream<List<LabResult>> getLabResultsForActionsStream(List<String> actionIds) {
+    final ids = actionIds.toSet();
+    return _watch([_labResults], () => _labResults.where((r) => ids.contains(r.actionId)).toList());
   }
 
   @override

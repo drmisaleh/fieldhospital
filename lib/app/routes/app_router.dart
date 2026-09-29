@@ -76,6 +76,8 @@ class AppRouter {
     Routes.PATHWAYS_PORTAL: AppPermissions.accessInpatientPortal,
     Routes.PHYSIO_PORTAL: AppPermissions.accessPhysioPortal,
     Routes.MHPSS_PORTAL: AppPermissions.accessMhpssPortal,
+    // Results are signed off by whoever may place orders (review_result).
+    Routes.RESULTS_INBOX: AppPermissions.createClinicalPlan,
     Routes.SETTINGS: AppPermissions.configureFacility,
   };
 
@@ -357,6 +359,13 @@ class AppRouter {
           pageBuilder: (context, state) => NoTransitionPage<void>(
             key: state.pageKey,
             child: DashboardView.mhpssPortal(),
+          ),
+        ),
+        GoRoute(
+          path: Routes.RESULTS_INBOX,
+          pageBuilder: (context, state) => NoTransitionPage<void>(
+            key: state.pageKey,
+            child: DashboardView.resultsInbox(),
           ),
         ),
         GoRoute(

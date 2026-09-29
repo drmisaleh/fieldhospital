@@ -38,6 +38,7 @@ import '../widgets/care_unit_config_panels.dart';
 import 'pathways_portal_view.dart';
 import 'physio_portal_view.dart';
 import 'mhpss_portal_view.dart';
+import 'results_inbox_view.dart';
 import '../../bloodbank/views/blood_bank_portal_view.dart';
 import '../../mci/views/mci_portal_view.dart';
 import '../../../../app/theme/app_theme.dart';
@@ -79,6 +80,9 @@ class DashboardView extends StatelessWidget {
 
   factory DashboardView.mhpssPortal() =>
       const DashboardView(body: MhpssPortalTab());
+
+  factory DashboardView.resultsInbox() =>
+      const DashboardView(body: ResultsInboxTab());
 
   factory DashboardView.settings() =>
       const DashboardView(body: _SettingsTab());

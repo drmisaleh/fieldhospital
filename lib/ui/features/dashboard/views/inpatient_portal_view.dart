@@ -19,6 +19,8 @@ import '../../../../data/models/app_permissions.dart';
 import '../../roster/controllers/roster_controller.dart';
 import '../../common/widgets/app_tab_bar.dart';
 import '../../../widgets/allergy_banner_chip.dart';
+import '../controllers/ward_order_signals_controller.dart';
+import '../widgets/order_signals_chips.dart';
 
 class InpatientPortalTab extends StatefulWidget {
   const InpatientPortalTab({super.key});
@@ -48,6 +50,13 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
   final TextEditingController _shiftNotesCtrl = TextEditingController();
   String _searchQuery = '';
   bool _urlSynced = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // New results, new orders and overdue obs on each card.
+    WardOrderSignalsController.retain();
+  }
 
   @override
   void didChangeDependencies() {
@@ -109,6 +118,7 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
 
   @override
   void dispose() {
+    WardOrderSignalsController.release();
     _searchCtrl.dispose();
     _shiftNotesCtrl.dispose();
     super.dispose();
@@ -1599,6 +1609,8 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
                 ),
               ),
               const SizedBox(width: 6),
+              OrderSignalsChips(encounterId: admission.id, compact: true),
+              const SizedBox(width: 6),
               SizedBox(
                 height: 32,
                 width: 36,
@@ -2972,6 +2984,8 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
                                 ],
                               ),
                             ),
+
+                          OrderSignalsChips(encounterId: admission.id),
 
                           // Pending Lab Requests badge
                           if (pendingLabs > 0)
