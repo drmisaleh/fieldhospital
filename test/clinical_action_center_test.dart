@@ -6,6 +6,7 @@ import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_step.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_plan_model.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
+import 'package:icrc_fieldhospital/data/models/lab_models.dart';
 import 'package:icrc_fieldhospital/data/models/patient.dart';
 import 'package:icrc_fieldhospital/data/models/user_profile.dart';
 import 'package:icrc_fieldhospital/data/repositories/auth_repository.dart';
@@ -22,7 +23,11 @@ class _EncounterDb extends MockDatabaseService {
   _EncounterDb({
     List<ClinicalPlan>? plans = const [],
     List<ClinicalAction>? orders = const [],
+    this.labResults = const [],
   }) : chart = ValueNotifier((plans, orders));
+
+  /// The encounter's structured lab results, as the chart hands them on.
+  final List<LabResult> labResults;
 
   final ValueNotifier<(List<ClinicalPlan>?, List<ClinicalAction>?)> chart;
   final opened = <String>[];
@@ -194,6 +199,7 @@ void main() {
                   encounter: _encounter,
                   plans: chart.$1,
                   actions: chart.$2,
+                  labResults: db.labResults,
                 ),
               ),
             ),
@@ -326,6 +332,84 @@ void main() {
         ),
         findsOneWidget,
       );
+    });
+  });
+
+  group('a lab\'s values carry their flags', () {
+    LabResult value(
+      String code,
+      String name,
+      String text,
+      String unit,
+      LabResultFlag flag, {
+      DateTime? reportedAt,
+    }) {
+      final at = reportedAt ?? DateTime.utc(2026, 9, 29, 10);
+      return LabResult(
+        id: '$code-${at.millisecondsSinceEpoch}',
+        actionId: 'lab1',
+        patientId: 'p1',
+        encounterId: 'e1',
+        componentCode: code,
+        componentName: name,
+        unit: unit,
+        textValue: text,
+        flag: flag,
+        reportedAt: at,
+        createdAt: at,
+      );
+    }
+
+    Finder valueOf(String code) => find.byKey(Key('lab-value-lab1-$code'));
+    String textOf(WidgetTester tester, String code) => tester
+        .widget<Text>(find.descendant(of: valueOf(code), matching: find.byType(Text)))
+        .textSpan!
+        .toPlainText();
+
+    testWidgets('in words and an arrow, not colour alone', (tester) async {
+      await pumpCentre(
+        tester,
+        role: 'doctor',
+        db: _EncounterDb(
+          orders: [resultedLab('lab1')],
+          labResults: [
+            value('hb', 'Hemoglobin', '9.2', 'g/dL', LabResultFlag.low),
+            value('k', 'Potassium', '6.8', 'mmol/L', LabResultFlag.criticalHigh),
+            value('na', 'Sodium', '139', 'mmol/L', LabResultFlag.normal),
+          ],
+        ),
+      );
+
+      expect(textOf(tester, 'hb'), 'Hemoglobin 9.2 g/dL ↓ Low');
+      expect(textOf(tester, 'k'), 'Potassium 6.8 mmol/L ↑ Critical High');
+      expect(textOf(tester, 'na'), 'Sodium 139 mmol/L', reason: 'a normal value is not flagged');
+      expect(find.text('Critical result'), findsOneWidget);
+      // The structured values replace the order's own text.
+      expect(find.text('Hb 9.2 g/dL'), findsNothing);
+    });
+
+    testWidgets('from the latest entry only', (tester) async {
+      await pumpCentre(
+        tester,
+        role: 'doctor',
+        db: _EncounterDb(
+          orders: [resultedLab('lab1')],
+          labResults: [
+            value('k', 'Potassium', '6.8', 'mmol/L', LabResultFlag.criticalHigh,
+                reportedAt: DateTime.utc(2026, 9, 29, 8)),
+            value('k', 'Potassium', '4.9', 'mmol/L', LabResultFlag.normal,
+                reportedAt: DateTime.utc(2026, 9, 29, 10)),
+          ],
+        ),
+      );
+      expect(textOf(tester, 'k'), 'Potassium 4.9 mmol/L');
+      expect(find.text('Critical result'), findsNothing);
+    });
+
+    testWidgets('and a result saved before them still shows as text', (tester) async {
+      await pumpCentre(tester, role: 'doctor', db: _EncounterDb(orders: [resultedLab('lab1')]));
+      expect(find.text('Hb 9.2 g/dL'), findsOneWidget);
+      expect(valueOf('hb'), findsNothing);
     });
   });
 

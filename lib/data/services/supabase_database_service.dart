@@ -3536,6 +3536,15 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
+  Stream<List<LabResult>> getLabResultsForEncounterStream(String encounterId) {
+    return _db
+        .from('lab_results')
+        .stream(primaryKey: ['id'])
+        .eq('encounter_id', encounterId)
+        .map((rows) => rows.map((r) => LabResult.fromMap(r)).toList());
+  }
+
+  @override
   Stream<List<LabResult>> getLabResultsForPatientStream(String patientId) {
     return _db
         .from('lab_results')
@@ -3548,6 +3557,31 @@ class SupabaseDatabaseService implements DatabaseService {
         });
   }
 
+  static final _uuidPattern = RegExp(
+    r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+    caseSensitive: false,
+  );
+
+  static bool _isUuid(Object? value) =>
+      value is String && _uuidPattern.hasMatch(value);
+
+  /// A result as lab_results takes it.
+  ///
+  /// The lab form names its rows itself ("res_<time>_<code>") and the
+  /// built-in catalog's components have ids like "cmp_hb". Neither is a uuid,
+  /// and one such value failed the whole insert - silently, since the form
+  /// swallowed it. The table makes its own ids, a component id is kept only
+  /// when it is a real one, and the result is reported by whoever saves it.
+  @visibleForTesting
+  static Map<String, dynamic> labResultRow(LabResult result, {String? reportedBy}) {
+    final row = result.toMap()..remove('id');
+    if (!_isUuid(row['component_id'])) row['component_id'] = null;
+    if (!_isUuid(row['reported_by'])) {
+      row['reported_by'] = _isUuid(reportedBy) ? reportedBy : null;
+    }
+    return row;
+  }
+
   @override
   Future<void> saveLabResults({
     required String actionId,
@@ -3555,8 +3589,10 @@ class SupabaseDatabaseService implements DatabaseService {
     String? technicianNotes,
   }) async {
     if (results.isEmpty) return;
-    final rows = results.map((r) => r.toMap()).toList();
-    await _db.from('lab_results').upsert(rows, onConflict: 'id');
+    final rows = [
+      for (final r in results) labResultRow(r, reportedBy: _currentUserId),
+    ];
+    await _db.from('lab_results').insert(rows);
 
     final updatePayload = <String, dynamic>{
       'status': 'completed',

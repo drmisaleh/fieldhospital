@@ -7,6 +7,7 @@ import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/clinical_action_step.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/models/clinical_service.dart';
+import '../../../../data/models/lab_models.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../views/clinical_plan_form_view.dart';
 import 'clinical_plan_card.dart';
@@ -24,11 +25,16 @@ class ClinicalActionCenterWidget extends StatefulWidget {
   final List<ClinicalPlan>? plans;
   final List<ClinicalAction>? actions;
 
+  /// The encounter's structured lab results, which carry each value's flag.
+  /// Empty until they arrive; the rows show the order's own values till then.
+  final List<LabResult> labResults;
+
   const ClinicalActionCenterWidget({
     super.key,
     required this.encounterId,
     required this.plans,
     required this.actions,
+    this.labResults = const [],
     this.patient,
     this.encounter,
   });
@@ -353,6 +359,7 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
             plans: allPlans,
             patient: widget.patient,
             encounter: widget.encounter,
+            labResults: widget.labResults,
           ),
       ],
     );
@@ -398,6 +405,7 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
           action: actions[idx],
           patient: widget.patient,
           encounter: widget.encounter,
+          labResults: widget.labResults,
         ),
       ),
     );

@@ -1,0 +1,127 @@
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:icrc_fieldhospital/data/models/lab_models.dart';
+import 'package:icrc_fieldhospital/data/services/supabase_database_service.dart';
+import 'package:icrc_fieldhospital/ui/features/lab/views/lab_form_view.dart';
+
+/// Structured lab results - one value each, with its flag - had never been
+/// saved: the lab form named its rows itself, which lab_results refused, and
+/// the flagging trigger read columns it did not have
+/// (20261005100000_lab_results_are_flagged_from_their_test.sql). These pin
+/// what the app now sends and what it reads back.
+void main() {
+  LabResult result(
+    String code, {
+    String actionId = 'act1',
+    String id = 'res_1727600000000000_k',
+    String? componentId,
+    DateTime? reportedAt,
+    LabResultFlag flag = LabResultFlag.normal,
+  }) {
+    final at = reportedAt ?? DateTime.utc(2026, 9, 29, 10);
+    return LabResult(
+      id: id,
+      actionId: actionId,
+      patientId: 'p1',
+      encounterId: 'e1',
+      componentId: componentId,
+      componentCode: code,
+      componentName: code,
+      textValue: '1',
+      flag: flag,
+      reportedAt: at,
+      createdAt: at,
+    );
+  }
+
+  group('a result row as lab_results takes it', () {
+    test('its id is left to the table', () {
+      // "res_<time>_<code>" is not a uuid, and failed the whole insert.
+      final row = SupabaseDatabaseService.labResultRow(result('k'));
+      expect(row.containsKey('id'), isFalse);
+    });
+
+    test('a component id is kept only when it is a real one', () {
+      const real = '6f1c2b3a-4d5e-4f60-8a9b-0c1d2e3f4a5b';
+      expect(
+        SupabaseDatabaseService.labResultRow(result('hb', componentId: real))['component_id'],
+        real,
+      );
+      // The built-in catalog's components are called things like "cmp_hb".
+      expect(
+        SupabaseDatabaseService.labResultRow(result('hb', componentId: 'cmp_hb'))['component_id'],
+        isNull,
+      );
+    });
+
+    test('it is reported by whoever saves it', () {
+      const saver = '33333333-3333-3333-3333-333333333333';
+      expect(
+        SupabaseDatabaseService.labResultRow(result('k'), reportedBy: saver)['reported_by'],
+        saver,
+      );
+      expect(
+        SupabaseDatabaseService.labResultRow(result('k'), reportedBy: 'Lab Tech')['reported_by'],
+        isNull,
+      );
+    });
+  });
+
+  group('the lab form finds each value where it keeps it', () {
+    Map<String, TextEditingController> fields(Map<String, String> values) => {
+          for (final e in values.entries) e.key: TextEditingController(text: e.value),
+        };
+
+    String? valueOf(String catalogCode, String test, String code, {
+      Map<String, String> cbc = const {},
+      Map<String, String> lytes = const {},
+      Map<String, String> values = const {},
+    }) =>
+        labComponentValue(
+          catalogCode: catalogCode,
+          orderedTest: test,
+          componentCode: code,
+          cbc: fields(cbc),
+          lytes: fields(lytes),
+          values: fields(values),
+        );
+
+    test('an electrolytes panel, from its per-value fields', () {
+      // Missed before: potassium was never saved with a flag.
+      expect(
+        valueOf('LYTES', 'Electrolytes Panel', 'k', lytes: {'Electrolytes Panel_k': ' 6.8 '}),
+        '6.8',
+      );
+      expect(valueOf('LYTES', 'U&E', 'na', lytes: {'LYTES_na': '139'}), '139',
+          reason: 'or under the panel\'s own code');
+    });
+
+    test('a blood count, as it always was', () {
+      expect(valueOf('CBC', 'CBC', 'hb', cbc: {'CBC_hb': '9.2'}), '9.2');
+      expect(valueOf('CBC', 'Full Blood Count', 'hb', cbc: {'Full Blood Count_hb': '', 'CBC_hb': '9.4'}), '9.4');
+    });
+
+    test('any other panel, from the ordinary fields', () {
+      expect(valueOf('LFT', 'LFT', 'alt', values: {'LFT_alt': '88'}), '88');
+      expect(valueOf('LFT', 'LFT', 'ast'), isNull);
+    });
+  });
+
+  test('a lab shows its latest entry, not every one before it', () {
+    final earlier = DateTime.utc(2026, 9, 29, 8);
+    final later = DateTime.utc(2026, 9, 29, 10);
+    final results = [
+      result('k', reportedAt: earlier, flag: LabResultFlag.criticalHigh),
+      result('na', reportedAt: earlier),
+      result('k', reportedAt: later, flag: LabResultFlag.high),
+      result('na', reportedAt: later),
+      result('hb', actionId: 'another'),
+    ];
+
+    final latest = LabResult.latestFor('act1', results);
+    expect(latest.map((r) => r.componentCode), ['k', 'na']);
+    expect(latest.every((r) => r.reportedAt == later), isTrue);
+    expect(latest.first.flag, LabResultFlag.high);
+    expect(LabResult.latestFor('none', results), isEmpty);
+  });
+}

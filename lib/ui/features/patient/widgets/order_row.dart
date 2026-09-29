@@ -9,6 +9,7 @@ import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/clinical_action_step.dart';
 import '../../../../data/models/clinical_service.dart';
+import '../../../../data/models/lab_models.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/services/database_service.dart';
 import '../../auth/controllers/auth_controller.dart';
@@ -30,6 +31,9 @@ class OrderRow extends StatelessWidget {
   final Patient? patient;
   final ClinicalService? encounter;
 
+  /// The encounter's structured lab results, each with its flag.
+  final List<LabResult> labResults;
+
   /// Lists a medication's changes under it, as the plan view does.
   final bool showMedicationTrail;
 
@@ -41,6 +45,7 @@ class OrderRow extends StatelessWidget {
     required this.action,
     this.patient,
     this.encounter,
+    this.labResults = const [],
     this.showMedicationTrail = false,
     this.now,
   });
@@ -210,6 +215,12 @@ class OrderRow extends StatelessWidget {
     return 'Reviewed by $by, ${_ago(review.reviewedAt)}';
   }
 
+  /// A lab's values from its latest entry, each flagged against its test.
+  /// Empty for anything else, and for results entered before they were saved
+  /// one by one (20261005100000), which show as the order's own text.
+  List<LabResult> _labValues() =>
+      action is LabActionOrder ? LabResult.latestFor(action.id, labResults) : const [];
+
   /// The result, once the laboratory or radiology has entered one.
   String? _result() {
     final order = action;
@@ -237,13 +248,18 @@ class OrderRow extends StatelessWidget {
     final category = action.actionCategory;
     final step = stepFor(action);
     final onOpen = _opener(context);
-    final result = _result();
+    final labValues = _labValues();
+    final result = labValues.isEmpty ? _result() : null;
+    final critical = labValues.any((r) => r.isCritical);
     final reviewLine = _reviewLine();
-    // An unread result is the one thing on the row still to do: amber, as
-    // the badge is, until a clinician signs it off.
-    final resultColor = awaitsResultReview(action)
-        ? ActionStanding.pending.color
-        : ActionStanding.done.color;
+    // A critical value is red whatever else is true of the row. Otherwise an
+    // unread result is the one thing on the row still to do: amber, as the
+    // badge is, until a clinician signs it off.
+    final resultColor = critical
+        ? LabResultFlag.criticalHigh.color
+        : awaitsResultReview(action)
+            ? ActionStanding.pending.color
+            : ActionStanding.done.color;
     final description = action.description?.trim();
 
     final details = Column(
@@ -260,6 +276,8 @@ class OrderRow extends StatelessWidget {
             ),
             _Pill(label: action.priority.displayName, color: action.priority.color),
             ActionStatusBadge(action: action),
+            if (critical)
+              _Pill(label: 'Critical result', color: LabResultFlag.criticalHigh.color),
           ],
         ),
         const SizedBox(height: 4),
@@ -277,6 +295,27 @@ class OrderRow extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(top: 2),
             child: Text(description, style: TextStyle(fontSize: 13, color: muted)),
+          ),
+        if (labValues.isNotEmpty)
+          Container(
+            key: Key('order-result-${action.id}'),
+            margin: const EdgeInsets.only(top: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: resultColor.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Wrap(
+              spacing: 14,
+              runSpacing: 4,
+              children: [
+                for (final value in labValues)
+                  _LabValue(
+                    key: Key('lab-value-${action.id}-${value.componentCode}'),
+                    result: value,
+                  ),
+              ],
+            ),
           ),
         if (result != null)
           Container(
@@ -350,6 +389,46 @@ class OrderRow extends StatelessWidget {
               ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// One value, with its flag in words and an arrow as well as colour - never
+/// colour alone: "Potassium 6.8 mmol/L ↑ Critical High".
+class _LabValue extends StatelessWidget {
+  final LabResult result;
+
+  const _LabValue({super.key, required this.result});
+
+  @override
+  Widget build(BuildContext context) {
+    final flag = result.flag;
+    final arrow = switch (flag) {
+      LabResultFlag.low || LabResultFlag.criticalLow => '↓ ',
+      LabResultFlag.high || LabResultFlag.criticalHigh => '↑ ',
+      LabResultFlag.abnormal => '! ',
+      LabResultFlag.normal => '',
+    };
+    final unit = result.unit?.trim();
+    return Text.rich(
+      TextSpan(
+        style: const TextStyle(fontSize: 13),
+        children: [
+          TextSpan(text: '${result.componentName} '),
+          TextSpan(
+            text: '${result.textValue}${unit == null || unit.isEmpty ? '' : ' $unit'}',
+            style: TextStyle(fontWeight: flag.isAbnormal ? FontWeight.bold : FontWeight.w600),
+          ),
+          if (flag.isAbnormal)
+            TextSpan(
+              text: ' $arrow${flag.label}',
+              style: TextStyle(
+                color: flag.color,
+                fontWeight: flag.isCritical ? FontWeight.w900 : FontWeight.bold,
+              ),
+            ),
+        ],
       ),
     );
   }

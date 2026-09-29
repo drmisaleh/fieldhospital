@@ -348,6 +348,18 @@ class LabResult {
   bool get isAbnormal => flag.isAbnormal;
   bool get isCritical => flag.isCritical;
 
+  /// The results of [actionId]'s latest entry, in the order they were saved.
+  /// Entering a result again adds a new set rather than replacing the last
+  /// one, and every result of one entry shares its reportedAt.
+  static List<LabResult> latestFor(String actionId, Iterable<LabResult> results) {
+    final mine = results.where((r) => r.actionId == actionId).toList();
+    if (mine.isEmpty) return const [];
+    final latest = mine
+        .map((r) => r.reportedAt)
+        .reduce((a, b) => a.isAfter(b) ? a : b);
+    return mine.where((r) => r.reportedAt.isAtSameMomentAs(latest)).toList();
+  }
+
   factory LabResult.fromMap(Map<String, dynamic> map) {
     return LabResult(
       id: map['id']?.toString() ?? '',

@@ -785,6 +785,10 @@ abstract class DatabaseService {
   String? get labCatalogFallbackReason => null;
   Stream<List<LabResult>> getLabResultsForActionStream(String actionId);
   Stream<List<LabResult>> getLabResultsForPatientStream(String patientId);
+
+  /// Every structured result on [encounterId]'s lab orders, for the chart to
+  /// show beside the orders they answer, flags and all.
+  Stream<List<LabResult>> getLabResultsForEncounterStream(String encounterId);
   Future<void> saveLabResults({
     required String actionId,
     required List<LabResult> results,
@@ -5148,6 +5152,16 @@ class MockDatabaseService implements DatabaseService {
   Stream<List<LabResult>> getLabResultsForActionStream(String actionId) async* {
     List<LabResult> filter() =>
         _labResults.where((r) => r.actionId == actionId).toList();
+    yield filter();
+    await for (final _ in _labResults.stream) {
+      yield filter();
+    }
+  }
+
+  @override
+  Stream<List<LabResult>> getLabResultsForEncounterStream(String encounterId) async* {
+    List<LabResult> filter() =>
+        _labResults.where((r) => r.encounterId == encounterId).toList();
     yield filter();
     await for (final _ in _labResults.stream) {
       yield filter();

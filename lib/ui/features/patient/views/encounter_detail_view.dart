@@ -17,6 +17,7 @@ import '../widgets/diagnosis_management_widget.dart';
 import '../widgets/clinical_action_center_widget.dart';
 import '../../../../data/models/clinical_plan_model.dart';
 import '../../../../data/models/clinical_action_models.dart';
+import '../../../../data/models/lab_models.dart';
 import '../widgets/charts/charts_tab_widget.dart';
 import '../../workspace/widgets/patient_scope.dart';
 import '../../../../app/routes/app_links.dart';
@@ -88,6 +89,11 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
   late Stream<List<ClinicalAction>> _actionsStream;
   late Stream<List<MedicationAdministrationRecord>> _marStream;
 
+  /// The encounter's structured lab results, for the Orders tab to flag
+  /// values beside their orders. Bound here with the rest; only that tab
+  /// listens, so there is a live query only while it is on screen.
+  late Stream<List<LabResult>> _labResultsStream;
+
   void _bindChartStreams(PatientController patientCtrl, String encounterId) {
     if (_streamsEncounterId == encounterId) return;
     _streamsEncounterId = encounterId;
@@ -95,6 +101,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
     _plansStream = db.getPlansForEncounterStream(encounterId);
     _actionsStream = db.getActionsForEncounterStream(encounterId);
     _marStream = db.getMedicationAdministrationsForEncounterStream(encounterId);
+    _labResultsStream = db.getLabResultsForEncounterStream(encounterId);
   }
 
   /// This encounter and this patient, republished only when their own row
@@ -1120,16 +1127,22 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                                       ),
                                       // The chart's own plans and orders:
                                       // the tab used to query both again.
-                                      child: ClinicalActionCenterWidget(
-                                        encounterId: encounter.id,
-                                        patient: activePatient,
-                                        encounter: encounter,
-                                        plans: plansSnapshot.hasData
-                                            ? plans
-                                            : null,
-                                        actions: actionsSnapshot.hasData
-                                            ? actions
-                                            : null,
+                                      child: StreamBuilder<List<LabResult>>(
+                                        stream: _labResultsStream,
+                                        builder: (context, labResults) =>
+                                            ClinicalActionCenterWidget(
+                                              encounterId: encounter.id,
+                                              patient: activePatient,
+                                              encounter: encounter,
+                                              plans: plansSnapshot.hasData
+                                                  ? plans
+                                                  : null,
+                                              actions: actionsSnapshot.hasData
+                                                  ? actions
+                                                  : null,
+                                              labResults:
+                                                  labResults.data ?? const [],
+                                            ),
                                       ),
                                     ),
                                   ),

@@ -15,6 +15,35 @@ import '../../auth/controllers/auth_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../../../widgets/attachment_section.dart';
 
+/// The value entered for [componentCode] of [orderedTest], from the field the
+/// form keeps it in.
+///
+/// The blood count and the electrolytes panel have a field per value, keyed
+/// `<test>_<code>` (or under the panel's own code); any other test's
+/// components are looked for the same way in the ordinary value fields. The
+/// electrolytes were missed, so potassium - the value most often critical -
+/// was never saved with a flag.
+@visibleForTesting
+String? labComponentValue({
+  required String catalogCode,
+  required String orderedTest,
+  required String componentCode,
+  required Map<String, TextEditingController> cbc,
+  required Map<String, TextEditingController> lytes,
+  required Map<String, TextEditingController> values,
+}) {
+  String? read(Map<String, TextEditingController> fields, String test) =>
+      fields['${test}_$componentCode']?.text.trim();
+  final perValue = switch (catalogCode) {
+    'CBC' => cbc,
+    'LYTES' => lytes,
+    _ => null,
+  };
+  if (perValue == null) return read(values, orderedTest);
+  final entered = read(perValue, orderedTest);
+  return entered != null && entered.isNotEmpty ? entered : read(perValue, catalogCode);
+}
+
 class LabFormView extends StatefulWidget {
   final Map<String, dynamic>? extra;
   final String? requestId;
@@ -337,29 +366,39 @@ class _LabFormViewState extends State<LabFormView> {
     }
   }
 
+  /// Fills the blood count's and electrolytes' per-value fields from the
+  /// latest entry's structured results. Each test's own field is filled from
+  /// the request's values already. This used to add a field per component
+  /// name and code as well, which the next save wrote into the request's
+  /// values; it never ran, because no structured result had been saved.
   Future<void> _loadExistingResults(String actionId) async {
     try {
-      final results = await ServiceProvider.to.db.getLabResultsForActionStream(actionId).first;
+      final all = await ServiceProvider.to.db.getLabResultsForActionStream(actionId).first;
+      final results = LabResult.latestFor(actionId, all);
       if (mounted && results.isNotEmpty) {
         setState(() {
           for (final res in results) {
             final code = res.componentCode.toLowerCase();
-            final isCbcParam = ['wbc', 'rbc', 'hb', 'hct', 'mcv', 'mch', 'mchc', 'plt', 'neuts', 'lymps', 'monos', 'eos', 'basos'].contains(code);
-            if (isCbcParam) {
-              for (final t in existingRequest?.tests ?? ['CBC']) {
-                if (t.toLowerCase().contains('cbc')) {
-                  _getCbcCtrl(t, code).text = res.textValue;
-                }
+            for (final t in existingRequest?.tests ?? const ['CBC']) {
+              final test = t.toLowerCase();
+              if (_cbcCodes.contains(code) && test.contains('cbc')) {
+                _getCbcCtrl(t, code).text = res.textValue;
+              } else if (_lyteCodes.contains(code) &&
+                  (test.contains('lyte') || test.contains('electrolyte'))) {
+                _getLyteCtrl(t, code).text = res.textValue;
               }
-            } else {
-              testValueCtrls.putIfAbsent(res.componentName, () => TextEditingController()).text = res.textValue;
-              testValueCtrls.putIfAbsent(res.componentCode, () => TextEditingController()).text = res.textValue;
             }
           }
         });
       }
     } catch (_) {}
   }
+
+  static const _cbcCodes = {
+    'wbc', 'rbc', 'hb', 'hct', 'mcv', 'mch', 'mchc', 'plt',
+    'neuts', 'lymps', 'monos', 'eos', 'basos',
+  };
+  static const _lyteCodes = {'na', 'k', 'cl', 'hco3', 'ca', 'mg', 'po4'};
 
   @override
   void dispose() {
@@ -484,14 +523,14 @@ class _LabFormViewState extends State<LabFormView> {
           );
           if (catalogMatch != null && catalogMatch.components.isNotEmpty) {
             for (final comp in catalogMatch.components) {
-              String? val;
-              if (catalogMatch.code == 'CBC') {
-                val = _getCbcCtrl(orderedTest, comp.code).text.trim();
-                if (val.isEmpty) {
-                  val = _getCbcCtrl('CBC', comp.code).text.trim();
-                }
-              }
-              val ??= testValueCtrls['${orderedTest}_${comp.code}']?.text.trim();
+              final val = labComponentValue(
+                catalogCode: catalogMatch.code,
+                orderedTest: orderedTest,
+                componentCode: comp.code,
+                cbc: cbcCtrls,
+                lytes: lyteCtrls,
+                values: testValueCtrls,
+              );
               if (val != null && val.isNotEmpty && val != 'N/A' && val != 'NA') {
                 final numVal = double.tryParse(val);
                 structuredResults.add(LabResult(
@@ -544,7 +583,16 @@ class _LabFormViewState extends State<LabFormView> {
               results: structuredResults,
               technicianNotes: notes.isNotEmpty ? notes : null,
             );
-          } catch (_) {}
+          } catch (e) {
+            // The values still reach the order below, as text; what is lost
+            // is each value on its own, with its flag. Say so: this used to
+            // be swallowed, and no structured result was ever saved.
+            AppToast.warning(
+              'Results saved without their flags',
+              'The values are on the request, but not as individual results, '
+                  'so no value is flagged high or low. $e',
+            );
+          }
         }
 
         final updatedReq = LabActionOrder(

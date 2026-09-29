@@ -8,6 +8,7 @@ import '../../../../data/models/clinical_plan_model.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/clinical_action_step.dart';
 import '../../../../data/models/clinical_service.dart';
+import '../../../../data/models/lab_models.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/models/plan_orders.dart';
 import '../../../../data/models/user_profile.dart';
@@ -35,6 +36,9 @@ class ClinicalPlanCard extends StatefulWidget {
   final Patient? patient;
   final ClinicalService? encounter;
 
+  /// The encounter's structured lab results, flags and all.
+  final List<LabResult> labResults;
+
   const ClinicalPlanCard({
     super.key,
     required this.plan,
@@ -42,6 +46,7 @@ class ClinicalPlanCard extends StatefulWidget {
     this.plans = const [],
     this.patient,
     this.encounter,
+    this.labResults = const [],
     this.initiallyExpanded = true,
     this.filter = ActionFilter.all,
   });
@@ -398,6 +403,7 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
                           action: actions[idx],
                           patient: widget.patient,
                           encounter: widget.encounter,
+                          labResults: widget.labResults,
                           showMedicationTrail: true,
                         );
                       },

@@ -1252,6 +1252,10 @@ class DelegatingDatabaseService implements DatabaseService {
       _sp.db.getLabResultsForActionStream(actionId);
 
   @override
+  Stream<List<LabResult>> getLabResultsForEncounterStream(String encounterId) =>
+      _sp.db.getLabResultsForEncounterStream(encounterId);
+
+  @override
   Stream<List<LabResult>> getLabResultsForPatientStream(String patientId) =>
       _sp.db.getLabResultsForPatientStream(patientId);
 
