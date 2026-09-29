@@ -14,6 +14,7 @@ import '../views/clinical_plan_form_view.dart';
 import 'clinical_plan_card.dart';
 import 'order_row.dart';
 import '../../common/widgets/app_tab_bar.dart';
+import '../../common/widgets/app_toast.dart';
 
 class ClinicalActionCenterWidget extends StatefulWidget {
   final String encounterId;
@@ -51,6 +52,19 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
   ActionCategory? _selectedCategoryFilter;
   ActionFilter _statusFilter = ActionFilter.pending;
 
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = '';
+
+  bool _batchMode = false;
+  final Set<String> _selectedActionIds = {};
+  bool _isExecutingBatch = false;
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
   /// Every create button here opens the plan form, which is gated on this
   /// permission - so the buttons are hidden without it.
   bool get _canCreatePlan =>
@@ -67,6 +81,99 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
     );
   }
 
+  Color _statusColor(ActionFilter f) => switch (f) {
+        ActionFilter.pending => const Color(0xFFD97706),
+        ActionFilter.ongoing => const Color(0xFF2563EB),
+        ActionFilter.done => const Color(0xFF059669),
+        ActionFilter.all => const Color(0xFF475569),
+      };
+
+  IconData _statusIcon(ActionFilter f) => switch (f) {
+        ActionFilter.pending => LucideIcons.clock,
+        ActionFilter.ongoing => LucideIcons.activity,
+        ActionFilter.done => LucideIcons.checkCircle2,
+        ActionFilter.all => LucideIcons.layers,
+      };
+
+  Widget _buildSplitButton(BuildContext context) {
+    return Container(
+      key: const Key('new-plan-split-button'),
+      height: 42,
+      decoration: BoxDecoration(
+        color: AppTheme.action,
+        borderRadius: BorderRadius.circular(10),
+        boxShadow: [
+          BoxShadow(
+            color: AppTheme.action.withValues(alpha: 0.25),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          InkWell(
+            key: const Key('new-plan-main-button'),
+            onTap: () => _openCreatePlanDialog(context),
+            borderRadius: const BorderRadius.horizontal(left: Radius.circular(10)),
+            child: const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(LucideIcons.plus, size: 17, color: Colors.white),
+                  SizedBox(width: 8),
+                  Text(
+                    'New plan',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Container(
+            width: 1,
+            height: 22,
+            color: Colors.white.withValues(alpha: 0.35),
+          ),
+          PopupMenuButton<ActionCategory>(
+            key: const Key('new-plan-menu'),
+            tooltip: 'Start plan with specific category',
+            onSelected: (section) => _openCreatePlanDialog(context, initialCategory: section),
+            itemBuilder: (_) => [
+              const PopupMenuItem<ActionCategory>(
+                enabled: false,
+                height: 32,
+                child: Text('Start with', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+              ),
+              for (final section in ActionCategory.values.where((c) => c != ActionCategory.referral))
+                PopupMenuItem<ActionCategory>(
+                  key: Key('new-plan-${section.name}'),
+                  value: section,
+                  child: Row(
+                    children: [
+                      Icon(section.icon, size: 16, color: section.color),
+                      const SizedBox(width: 10),
+                      Flexible(child: Text(section.displayName)),
+                    ],
+                  ),
+                ),
+            ],
+            child: const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+              child: Icon(LucideIcons.chevronDown, size: 18, color: Colors.white),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final surfaces = AppSurfaces.of(context);
@@ -75,160 +182,252 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Header and controls. They wrap rather than overflow on a narrow
-        // screen: a Row here ran off the edge of a portrait tablet.
+        // Modern Command Header & KPI Ribbon Card.
         Container(
-          padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
             color: surfaces.card,
             borderRadius: BorderRadius.circular(16),
             border: Border.all(color: surfaces.border),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.03),
+                blurRadius: 10,
+                offset: const Offset(0, 2),
+              ),
+            ],
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Wrap(
-                spacing: 16,
-                runSpacing: 12,
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: AppTheme.action.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: const Icon(LucideIcons.clipboardCheck, color: AppTheme.action, size: 22),
+              // Level 1: Title + Action Trigger (anchored to far right)
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: AppTheme.action.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(12),
                       ),
-                      const SizedBox(width: 12),
-                      // The tab's own name. The header said "Clinical Plan &
-                      // Action Center" under a tab called Orders & Plan.
-                      Flexible(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              'Orders & Plan',
-                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
-                            ),
-                            Text(
-                              'What has been ordered for this encounter, and what is still to do',
-                              style: TextStyle(fontSize: 13, color: surfaces.mutedText),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  // One way in, which asks what to start with. Two strong
-                  // buttons, Schedule Surgery beside Create New Plan, gave
-                  // one of eleven kinds of order the header to itself.
-                  if (_canCreatePlan)
-                    PopupMenuButton<ActionCategory>(
-                      key: const Key('new-plan-menu'),
-                      tooltip: 'Start a new plan',
-                      onSelected: (section) => _openCreatePlanDialog(context, initialCategory: section),
-                      itemBuilder: (_) => [
-                        const PopupMenuItem<ActionCategory>(
-                          enabled: false,
-                          height: 32,
-                          child: Text('Start with', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-                        ),
-                        // External referral is a disposition order now; the
-                        // form has no section of its own for it.
-                        for (final section in ActionCategory.values.where((c) => c != ActionCategory.referral))
-                          PopupMenuItem<ActionCategory>(
-                            key: Key('new-plan-${section.name}'),
-                            value: section,
-                            child: Row(
-                              children: [
-                                Icon(section.icon, size: 16, color: section.color),
-                                const SizedBox(width: 10),
-                                Flexible(child: Text(section.displayName)),
-                              ],
-                            ),
+                      child: const Icon(LucideIcons.clipboardCheck, color: AppTheme.action, size: 22),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Orders & Plan',
+                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
                           ),
-                      ],
-                      child: Container(
-                        constraints: const BoxConstraints(minHeight: 48),
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        decoration: BoxDecoration(
-                          color: AppTheme.action,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(LucideIcons.plus, size: 18, color: Colors.white),
-                            SizedBox(width: 8),
-                            Text(
-                              'New plan',
-                              style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 14),
-                            ),
-                            SizedBox(width: 6),
-                            Icon(LucideIcons.chevronDown, size: 16, color: Colors.white),
-                          ],
-                        ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Encounter worklist & structured clinical management plans',
+                            style: TextStyle(fontSize: 12, color: surfaces.mutedText),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
                       ),
                     ),
-                ],
+                    if (_canCreatePlan) ...[
+                      const SizedBox(width: 16),
+                      _buildSplitButton(context),
+                    ],
+                  ],
+                ),
               ),
 
-              const SizedBox(height: 16),
+              const Divider(height: 1),
 
-              // View and filters.
-              Wrap(
-                spacing: 12,
-                runSpacing: 8,
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 320),
-                    child: AppTabBar<String>(
-                      selectedValue: _selectedViewMode,
-                      items: const [
-                        AppTabItem(
-                          value: 'actions',
-                          label: 'All orders',
-                          icon: LucideIcons.listCheck,
-                        ),
-                        AppTabItem(
-                          value: 'plans',
-                          label: 'By plan',
-                          icon: LucideIcons.gitCommit,
-                        ),
-                      ],
-                      onSelected: (val) {
-                        setState(() => _selectedViewMode = val);
-                      },
-                    ),
-                  ),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
+              // Level 2: Status KPI Ribbon
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       for (final f in ActionFilter.values)
                         ChoiceChip(
-                          label: Text(f.label, style: const TextStyle(fontSize: 13)),
+                          avatar: Icon(
+                            _statusIcon(f),
+                            size: 14,
+                            color: _statusFilter == f ? Colors.white : _statusColor(f),
+                          ),
+                          label: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                f.label,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: _statusFilter == f ? Colors.white : null,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                                decoration: BoxDecoration(
+                                  color: (_statusFilter == f ? Colors.white : _statusColor(f)).withValues(alpha: 0.18),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Text(
+                                  '${(widget.actions ?? const []).where(f.admits).length}',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.bold,
+                                    color: _statusFilter == f ? Colors.white : _statusColor(f),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                           selected: _statusFilter == f,
+                          selectedColor: _statusColor(f),
+                          side: BorderSide(
+                            color: _statusFilter == f ? _statusColor(f) : surfaces.border,
+                          ),
                           onSelected: (_) => setState(() => _statusFilter = f),
                         ),
                     ],
                   ),
-                ],
+                ),
               ),
 
-              // Category chips, in the list of every order, each with how
-              // many of its orders the status filter shows.
+              const Divider(height: 1),
+
+              // Level 3: Search & View Toolbar
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: Wrap(
+                    spacing: 12,
+                    runSpacing: 10,
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 280),
+                      child: AppTabBar<String>(
+                        selectedValue: _selectedViewMode,
+                        items: const [
+                          AppTabItem(
+                            value: 'actions',
+                            label: 'All orders',
+                            icon: LucideIcons.listCheck,
+                          ),
+                          AppTabItem(
+                            value: 'plans',
+                            label: 'By plan',
+                            icon: LucideIcons.gitCommit,
+                          ),
+                        ],
+                        onSelected: (val) {
+                          setState(() {
+                            _selectedViewMode = val;
+                            _batchMode = false;
+                            _selectedActionIds.clear();
+                          });
+                        },
+                      ),
+                    ),
+
+                    // Search field & Batch actions toggle
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(minWidth: 140, maxWidth: 240),
+                          child: Container(
+                            height: 38,
+                            decoration: BoxDecoration(
+                              color: surfaces.inset,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: surfaces.border),
+                            ),
+                            child: TextField(
+                              key: const Key('orders-search-field'),
+                              controller: _searchController,
+                              onChanged: (val) => setState(() => _searchQuery = val),
+                              style: const TextStyle(fontSize: 13),
+                              decoration: InputDecoration(
+                                isDense: true,
+                                hintText: 'Search orders, plans...',
+                                hintStyle: TextStyle(fontSize: 13, color: surfaces.mutedText),
+                                prefixIcon: Icon(LucideIcons.search, size: 16, color: surfaces.mutedText),
+                                suffixIcon: _searchQuery.isNotEmpty
+                                    ? IconButton(
+                                        icon: const Icon(LucideIcons.x, size: 14),
+                                        onPressed: () {
+                                          _searchController.clear();
+                                          setState(() => _searchQuery = '');
+                                        },
+                                      )
+                                    : null,
+                                border: InputBorder.none,
+                                contentPadding: const EdgeInsets.symmetric(vertical: 9, horizontal: 8),
+                              ),
+                            ),
+                          ),
+                        ),
+                        if (_selectedViewMode == 'actions')
+                          OutlinedButton.icon(
+                            key: const Key('batch-mode-toggle'),
+                            onPressed: () {
+                              setState(() {
+                                _batchMode = !_batchMode;
+                                if (!_batchMode) {
+                                  _selectedActionIds.clear();
+                                }
+                              });
+                            },
+                            icon: Icon(
+                              _batchMode ? LucideIcons.x : LucideIcons.checkCheck,
+                              size: 16,
+                              color: _batchMode ? AppTheme.action : surfaces.mutedText,
+                            ),
+                            label: Text(
+                              _batchMode ? 'Done' : 'Batch actions',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: _batchMode ? AppTheme.action : null,
+                              ),
+                            ),
+                            style: OutlinedButton.styleFrom(
+                              backgroundColor: _batchMode ? AppTheme.action.withValues(alpha: 0.08) : null,
+                              side: BorderSide(
+                                color: _batchMode ? AppTheme.action : surfaces.border,
+                              ),
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                              minimumSize: const Size(0, 38),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+              // Level 4: Category chips (in All orders view)
               if (_selectedViewMode == 'actions') ...[
-                const SizedBox(height: 12),
-                SizedBox(
+                Container(
                   height: 48,
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: surfaces.inset.withValues(alpha: 0.4),
+                    border: Border(top: BorderSide(color: surfaces.border.withValues(alpha: 0.6))),
+                  ),
                   child: ListView(
                     scrollDirection: Axis.horizontal,
                     children: [
@@ -244,12 +443,6 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
                           onSelected: (_) => setState(() => _selectedCategoryFilter = null),
                         ),
                       ),
-                      // External referral is a disposition order now, so it
-                      // is found under Disposition / Referral, not its own chip.
-                      // A category with nothing under the status filter is left
-                      // out - eleven chips, most of them empty, was a lot to
-                      // read past - unless it is the one chosen, so it can be
-                      // unchosen.
                       ...ActionCategory.values
                           .where((cat) => cat != ActionCategory.referral)
                           .where((cat) => counts.containsKey(cat) || _selectedCategoryFilter == cat)
@@ -307,14 +500,163 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
         decoration: BoxDecoration(
           color: surfaces.card,
           borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: surfaces.border),
         ),
         child: Center(
-          child: Text(
-            message,
-            style: TextStyle(color: surfaces.mutedText),
-          ),
+          child: _searchQuery.isNotEmpty
+              ? Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(LucideIcons.searchX, size: 36, color: surfaces.faintIcon),
+                    const SizedBox(height: 12),
+                    Text(
+                      'No orders matching "$_searchQuery"',
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Try changing your search keywords or clearing the category and status filters.',
+                      style: TextStyle(fontSize: 12, color: surfaces.mutedText),
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 12),
+                    TextButton.icon(
+                      onPressed: () {
+                        _searchController.clear();
+                        setState(() => _searchQuery = '');
+                      },
+                      icon: const Icon(LucideIcons.x, size: 14),
+                      label: const Text('Clear search'),
+                    ),
+                  ],
+                )
+              : Text(
+                  message,
+                  style: TextStyle(color: surfaces.mutedText),
+                ),
         ),
       );
+
+  Widget _buildBatchActionBar(
+    BuildContext context,
+    AppSurfaces surfaces,
+    List<ClinicalAction> visibleActions,
+  ) {
+    final selectedActions = visibleActions
+        .where((a) => _selectedActionIds.contains(a.id))
+        .toList();
+    final actionable = <(ClinicalAction, ActionStep)>[];
+    for (final a in selectedActions) {
+      final step = OrderRow.stepFor(a);
+      // Discontinuing is asked order by order, never swept up in a batch.
+      if (step != null &&
+          step.toStatus != ActionStep.discontinue.toStatus &&
+          (step.kind == ActionStepKind.status ||
+           step.kind == ActionStepKind.specimen ||
+           step.kind == ActionStepKind.review)) {
+        actionable.add((a, step));
+      }
+    }
+
+    String advanceLabel = 'Advance (${actionable.length})';
+    if (actionable.isNotEmpty) {
+      final firstLabel = actionable.first.$2.label;
+      if (actionable.every((item) => item.$2.label == firstLabel)) {
+        advanceLabel = '$firstLabel (${actionable.length})';
+      }
+    }
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      decoration: BoxDecoration(
+        color: AppTheme.action.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppTheme.action.withValues(alpha: 0.3)),
+      ),
+      child: Row(
+        children: [
+          Icon(LucideIcons.checkSquare, size: 18, color: AppTheme.action),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              '${_selectedActionIds.length} of ${visibleActions.length} selected',
+              style: const TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 13,
+              ),
+            ),
+          ),
+          TextButton(
+            key: const Key('batch-select-all-button'),
+            onPressed: () {
+              setState(() {
+                if (_selectedActionIds.length == visibleActions.length) {
+                  _selectedActionIds.clear();
+                } else {
+                  _selectedActionIds.addAll(visibleActions.map((a) => a.id));
+                }
+              });
+            },
+            child: Text(
+              _selectedActionIds.length == visibleActions.length
+                  ? 'Deselect all'
+                  : 'Select all',
+              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+            ),
+          ),
+          const SizedBox(width: 8),
+          ElevatedButton.icon(
+            key: const Key('batch-advance-button'),
+            onPressed: actionable.isEmpty || _isExecutingBatch
+                ? null
+                : () async {
+                    setState(() => _isExecutingBatch = true);
+                    int count = 0;
+                    for (final (act, step) in actionable) {
+                      try {
+                        final ok = await OrderRow.executeStep(act, step);
+                        if (ok) count++;
+                      } catch (_) {}
+                    }
+                    if (mounted) {
+                      setState(() {
+                        _isExecutingBatch = false;
+                        _selectedActionIds.clear();
+                        _batchMode = false;
+                      });
+                      AppToast.success(
+                        'Batch complete',
+                        'Advanced $count of ${actionable.length} orders.',
+                        duration: const Duration(seconds: 2),
+                      );
+                    }
+                  },
+            icon: _isExecutingBatch
+                ? const SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Icon(LucideIcons.play, size: 15),
+            label: Text(
+              _isExecutingBatch ? 'Updating...' : advanceLabel,
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+            ),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.action,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   /// Nothing has been ordered on this encounter yet, in either view.
   Widget _noOrdersYet(BuildContext context, AppSurfaces surfaces) {
@@ -366,28 +708,44 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
     if (allPlans.isEmpty && actions.isEmpty) return _noOrdersYet(context, surfaces);
 
     // A filter chooses orders, not plans: a plan shows when some order in it
-    // matches, and its card then lists only those. Choosing plans by their
-    // own status left Pending listing orders long done.
-    final shown = _statusFilter == ActionFilter.all
+    // matches, and its card then lists only those.
+    var shown = _statusFilter == ActionFilter.all
         ? allPlans
         : allPlans
             .where((p) => actions.any((a) => a.planId == p.id && _statusFilter.admits(a)))
             .toList();
+
+    // Search query filter across plans & their contained orders.
+    if (_searchQuery.trim().isNotEmpty) {
+      final q = _searchQuery.trim().toLowerCase();
+      shown = shown.where((p) {
+        final titleMatch = p.title.toLowerCase().contains(q);
+        final summaryMatch = p.summary?.toLowerCase().contains(q) ?? false;
+        final typeMatch = p.planType.displayName.toLowerCase().contains(q);
+        final hasOrderMatch = actions.any((a) =>
+            a.planId == p.id &&
+            (a.title.toLowerCase().contains(q) ||
+             (a.description?.toLowerCase().contains(q) ?? false) ||
+             a.actionCategory.displayName.toLowerCase().contains(q)));
+        return titleMatch || summaryMatch || typeMatch || hasOrderMatch;
+      }).toList();
+    }
+
     // Most pressing first, as the list of every order runs: the plan with a
     // critical result nobody has read, or a STAT order, above a routine one.
     final plans = plansByUrgency(shown, actions, widget.labResults, _statusFilter);
     if (plans.isEmpty) {
-      return _nothingMatches(surfaces, 'No ${_statusFilter.label.toLowerCase()} orders in any plan.');
+      return _nothingMatches(
+        surfaces,
+        _searchQuery.isNotEmpty
+            ? 'No plans matching "$_searchQuery".'
+            : 'No ${_statusFilter.label.toLowerCase()} orders in any plan.',
+      );
     }
 
     return Column(
       children: [
         for (final plan in plans)
-          // Keyed by plan, so each card keeps its own open or closed state.
-          // By position, a plan arriving above passed the top card's state to
-          // whichever plan came to sit there. The filter is in the key too:
-          // choosing one is a new view, and under it every card opens, since
-          // each lists only the orders asked for.
           ClinicalPlanCard(
             key: ValueKey((plan.id, _statusFilter)),
             plan: plan,
@@ -404,46 +762,271 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
     );
   }
 
-  Widget _buildActionList(BuildContext context, AppSurfaces surfaces, List<ClinicalAction> actions) {
-    if (actions.isEmpty && (widget.plans?.isEmpty ?? true)) return _noOrdersYet(context, surfaces);
-
-    if (_selectedCategoryFilter != null) {
-      // Older referral orders keep their own category; they belong
-      // under Disposition / Referral with the rest.
-      actions = actions.where((a) => filterCategory(a) == _selectedCategoryFilter).toList();
+  bool _isNeedsAttention(ClinicalAction a) {
+    if (actionStanding(a).isClosed) return false;
+    if (awaitsResultReview(a)) {
+      final labVals = a is LabActionOrder
+          ? LabResult.latestFor(a.id, widget.labResults)
+          : const <LabResult>[];
+      if (labVals.any((r) => r.isCritical)) return true;
     }
-    // A critical result nobody has read first; then most urgent, then
-    // longest waiting: a worklist, not an archive.
-    actions = actions.where(_statusFilter.admits).toList()
-      ..sort(worklistOrder(widget.labResults));
+    return a.priority == ActionPriority.emergency ||
+        a.priority == ActionPriority.urgent;
+  }
 
-    if (actions.isEmpty) {
-      return _nothingMatches(
-        surfaces,
-        _statusFilter == ActionFilter.pending && _selectedCategoryFilter == null
-            ? 'Nothing is waiting to be done.'
-            : 'No matching orders.',
-      );
-    }
+  Widget _buildOrderSectionCard({
+    required BuildContext context,
+    required AppSurfaces surfaces,
+    required String title,
+    required IconData icon,
+    required Color accentColor,
+    required List<ClinicalAction> actions,
+    String? subtitle,
+  }) {
+    if (actions.isEmpty) return const SizedBox.shrink();
 
     return Container(
+      margin: const EdgeInsets.only(bottom: 16),
       decoration: BoxDecoration(
         color: surfaces.card,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: surfaces.border),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.02),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
       ),
-      child: ListView.separated(
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        itemCount: actions.length,
-        separatorBuilder: (_, _) => const Divider(height: 1),
-        itemBuilder: (context, idx) => OrderRow(
-          action: actions[idx],
-          patient: widget.patient,
-          encounter: widget.encounter,
-          labResults: widget.labResults,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(6),
+                  decoration: BoxDecoration(
+                    color: accentColor.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Icon(icon, size: 16, color: accentColor),
+                ),
+                const SizedBox(width: 10),
+                Text(
+                  title,
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                ),
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: accentColor.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    '${actions.length}',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 12,
+                      color: accentColor,
+                    ),
+                  ),
+                ),
+                if (subtitle != null) ...[
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      subtitle,
+                      style: TextStyle(fontSize: 12, color: surfaces.mutedText),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const Divider(height: 1),
+          ListView.separated(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: actions.length,
+            separatorBuilder: (_, _) => const Divider(height: 1),
+            itemBuilder: (context, idx) {
+              final act = actions[idx];
+              return OrderRow(
+                action: act,
+                patient: widget.patient,
+                encounter: widget.encounter,
+                labResults: widget.labResults,
+                isSelectable: _batchMode,
+                isSelected: _selectedActionIds.contains(act.id),
+                onSelected: (val) {
+                  setState(() {
+                    if (val == true) {
+                      _selectedActionIds.add(act.id);
+                    } else {
+                      _selectedActionIds.remove(act.id);
+                    }
+                  });
+                },
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildActionList(BuildContext context, AppSurfaces surfaces, List<ClinicalAction> actions) {
+    if (actions.isEmpty && (widget.plans?.isEmpty ?? true)) return _noOrdersYet(context, surfaces);
+
+    if (_selectedCategoryFilter != null) {
+      actions = actions.where((a) => filterCategory(a) == _selectedCategoryFilter).toList();
+    }
+
+    // Status filter
+    actions = actions.where(_statusFilter.admits).toList();
+
+    // Search query filter
+    if (_searchQuery.trim().isNotEmpty) {
+      final q = _searchQuery.trim().toLowerCase();
+      actions = actions.where((a) {
+        final titleMatch = a.title.toLowerCase().contains(q);
+        final descMatch = a.description?.toLowerCase().contains(q) ?? false;
+        final catMatch = a.actionCategory.displayName.toLowerCase().contains(q);
+        final priMatch = a.priority.displayName.toLowerCase().contains(q);
+        final reqMatch = a.requestedBy.toLowerCase().contains(q);
+        final statusMatch = statusLabel(a).toLowerCase().contains(q);
+        return titleMatch || descMatch || catMatch || priMatch || reqMatch || statusMatch;
+      }).toList();
+    }
+
+    // Sort: critical unread first, then by urgency & age
+    actions.sort(worklistOrder(widget.labResults));
+
+    if (actions.isEmpty) {
+      return _nothingMatches(
+        surfaces,
+        _searchQuery.isNotEmpty
+            ? 'No orders matching "$_searchQuery".'
+            : _statusFilter == ActionFilter.pending && _selectedCategoryFilter == null
+                ? 'Nothing is waiting to be done.'
+                : 'No matching orders.',
+      );
+    }
+
+    if (_statusFilter == ActionFilter.all) {
+      final needsAttention = actions.where(_isNeedsAttention).toList();
+      final completed = actions.where((a) => actionStanding(a).isClosed).toList();
+      final active = actions
+          .where((a) => !_isNeedsAttention(a) && !actionStanding(a).isClosed)
+          .toList();
+
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (_batchMode) _buildBatchActionBar(context, surfaces, actions),
+          if (needsAttention.isNotEmpty)
+            _buildOrderSectionCard(
+              context: context,
+              surfaces: surfaces,
+              title: 'Needs Attention',
+              icon: LucideIcons.alertTriangle,
+              accentColor: const Color(0xFFDC2626),
+              subtitle: 'Emergency STAT orders & unreviewed critical results',
+              actions: needsAttention,
+            ),
+          if (active.isNotEmpty)
+            _buildOrderSectionCard(
+              context: context,
+              surfaces: surfaces,
+              title: 'Active Orders',
+              icon: LucideIcons.clock,
+              accentColor: const Color(0xFF2563EB),
+              subtitle: 'In progress or pending execution',
+              actions: active,
+            ),
+          if (completed.isNotEmpty)
+            _buildOrderSectionCard(
+              context: context,
+              surfaces: surfaces,
+              title: 'Completed & History',
+              icon: LucideIcons.checkCircle2,
+              accentColor: const Color(0xFF059669),
+              subtitle: 'Signed off, performed, or cancelled',
+              actions: completed,
+            ),
+        ],
+      );
+    }
+
+    if (_statusFilter == ActionFilter.pending) {
+      final urgentPending = actions.where(_isNeedsAttention).toList();
+      final regularPending = actions.where((a) => !_isNeedsAttention(a)).toList();
+
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (_batchMode) _buildBatchActionBar(context, surfaces, actions),
+          if (urgentPending.isNotEmpty)
+            _buildOrderSectionCard(
+              context: context,
+              surfaces: surfaces,
+              title: 'Immediate Attention',
+              icon: LucideIcons.alertTriangle,
+              accentColor: const Color(0xFFDC2626),
+              subtitle: 'Urgent priority or unreviewed results',
+              actions: urgentPending,
+            ),
+          if (regularPending.isNotEmpty)
+            _buildOrderSectionCard(
+              context: context,
+              surfaces: surfaces,
+              title: 'Pending Orders',
+              icon: LucideIcons.clock,
+              accentColor: const Color(0xFFD97706),
+              subtitle: 'Waiting to be performed or collected',
+              actions: regularPending,
+            ),
+        ],
+      );
+    }
+
+    if (_statusFilter == ActionFilter.ongoing) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (_batchMode) _buildBatchActionBar(context, surfaces, actions),
+          _buildOrderSectionCard(
+            context: context,
+            surfaces: surfaces,
+            title: 'Ongoing Clinical Actions',
+            icon: LucideIcons.activity,
+            accentColor: const Color(0xFF2563EB),
+            subtitle: 'Currently in progress or continuous monitoring',
+            actions: actions,
+          ),
+        ],
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (_batchMode) _buildBatchActionBar(context, surfaces, actions),
+        _buildOrderSectionCard(
+          context: context,
+          surfaces: surfaces,
+          title: 'Completed Orders',
+          icon: LucideIcons.checkCircle2,
+          accentColor: const Color(0xFF059669),
+          subtitle: 'Performed, reviewed, or closed',
+          actions: actions,
         ),
-      ),
+      ],
     );
   }
 }

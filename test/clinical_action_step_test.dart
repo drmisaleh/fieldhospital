@@ -163,12 +163,83 @@ void main() {
       });
     }
 
-    test('an acknowledged instruction is not done, and is not re-acknowledged',
+    test('an acknowledged instruction is not re-acknowledged, only stopped',
         () {
       final step = nextActionStep(
         order(ActionCategory.nursingInstruction, status: 'acknowledged'),
       );
-      expect(step?.toStatus, 'completed');
+      expect(step, same(ActionStep.discontinue));
+    });
+  });
+
+  group('a standing order is in force until it is discontinued', () {
+    // "Keep nil by mouth" was marked done by the nurse who acknowledged it,
+    // and the next nurse found it among the completed orders.
+    final nurse = roleCan('nurse');
+    final doctor = roleCan('doctor');
+
+    /// The step a viewer is offered, as a row picks it.
+    ActionStep? offered(bool Function(String) can, ClinicalAction action) => actionSteps(action)
+        .where((s) => mayTakeActionStep(s, action.actionCategory, can))
+        .firstOrNull;
+
+    final written = order(ActionCategory.nursingInstruction, status: 'ordered');
+    final acknowledged = order(ActionCategory.nursingInstruction, status: 'acknowledged');
+    final monitoring = order(ActionCategory.monitoring);
+
+    test('a monitoring order is written in force', () {
+      expect(monitoring.status, 'active');
+    });
+
+    test('once acknowledged it reads In progress, under Ongoing', () {
+      for (final a in [acknowledged, monitoring]) {
+        expect(actionStanding(a), ActionStanding.ongoing, reason: a.status);
+        expect(statusLabel(a), 'In progress', reason: a.status);
+        expect(ActionFilter.ongoing.admits(a), isTrue, reason: a.status);
+        expect(ActionFilter.done.admits(a), isFalse, reason: a.status);
+        expect(isActionOpen(a), isTrue, reason: a.status);
+      }
+    });
+
+    test('until then it waits for a nurse to acknowledge it', () {
+      expect(actionStanding(written), ActionStanding.pending);
+      expect(offered(nurse, written), same(ActionStep.acknowledge));
+    });
+
+    test('a nurse is never offered to close it', () {
+      expect(offered(nurse, acknowledged), isNull);
+      expect(offered(nurse, monitoring), isNull);
+    });
+
+    test('the doctor may discontinue it, acknowledged or not', () {
+      for (final a in [written, acknowledged, monitoring]) {
+        expect(offered(doctor, a), same(ActionStep.discontinue), reason: a.status);
+      }
+      expect(mayTakeActionStep(ActionStep.discontinue, ActionCategory.nursingInstruction, nurse),
+          isFalse);
+    });
+
+    test('nothing on it ever writes completed', () {
+      for (final a in [written, acknowledged, monitoring]) {
+        expect(actionSteps(a).map((s) => s.toStatus), isNot(contains('completed')));
+      }
+    });
+
+    test('discontinued, it has run its course, and nothing follows', () {
+      final stopped = order(ActionCategory.nursingInstruction, status: 'discontinued');
+      expect(actionStanding(stopped), ActionStanding.done);
+      expect(actionSteps(stopped), isEmpty);
+    });
+
+    test('one a nurse already marked done stays done', () {
+      final old = order(ActionCategory.nursingInstruction, status: 'completed');
+      expect(actionStanding(old), ActionStanding.done);
+      expect(actionSteps(old), isEmpty);
+    });
+
+    test('any other order a nurse moves on is untouched', () {
+      final dressing = order(ActionCategory.bedsideIntervention);
+      expect(offered(nurse, dressing)?.toStatus, 'completed');
     });
   });
 
@@ -234,9 +305,13 @@ void main() {
     test('status changes follow actions_update', () {
       expect(may(doctor, ActionCategory.radiology), isTrue);
       expect(may(doctor, ActionCategory.procedure), isTrue);
-      // nursing_care_plans covers the nursing categories and nothing else.
+      // nursing_care_plans covers the nursing categories and nothing else -
+      // short of closing a standing order.
       expect(may(nurse, ActionCategory.nursingInstruction), isTrue);
-      expect(may(nurse, ActionCategory.monitoring), isTrue);
+      expect(may(nurse, ActionCategory.bedsideIntervention), isTrue);
+      expect(may(nurse, ActionCategory.followUp), isTrue);
+      expect(may(nurse, ActionCategory.monitoring), isFalse,
+          reason: 'written in force, so all that is left is discontinuing it');
       expect(may(nurse, ActionCategory.radiology), isFalse);
       expect(may(nurse, ActionCategory.procedure), isFalse);
       expect(may(nurse, ActionCategory.consultation), isFalse);
@@ -385,7 +460,9 @@ void main() {
     test('monitoring in force is under way; a specimen on the bench waits', () {
       expect(of(ActionCategory.monitoring, 'active'), ActionStanding.ongoing);
       expect(of(ActionCategory.laboratory, 'received'), ActionStanding.pending);
-      expect(of(ActionCategory.nursingInstruction, 'acknowledged'), ActionStanding.pending);
+      // A standing instruction, taken on by the ward, is under way too.
+      expect(of(ActionCategory.nursingInstruction, 'acknowledged'), ActionStanding.ongoing);
+      expect(of(ActionCategory.nursingInstruction, 'ordered'), ActionStanding.pending);
       expect(of(ActionCategory.procedure, 'performed'), ActionStanding.done);
     });
 

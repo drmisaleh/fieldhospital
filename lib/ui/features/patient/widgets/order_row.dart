@@ -41,6 +41,15 @@ class OrderRow extends StatelessWidget {
   /// When "ago" is measured from. The clock, unless a test fixes it.
   final DateTime? now;
 
+  /// When true, row displays a selection checkbox for batch operations.
+  final bool isSelectable;
+
+  /// Whether this row is selected in batch mode.
+  final bool isSelected;
+
+  /// Callback when the selection state changes.
+  final ValueChanged<bool?>? onSelected;
+
   const OrderRow({
     super.key,
     required this.action,
@@ -49,6 +58,9 @@ class OrderRow extends StatelessWidget {
     this.labResults = const [],
     this.showMedicationTrail = false,
     this.now,
+    this.isSelectable = false,
+    this.isSelected = false,
+    this.onSelected,
   });
 
   static AuthController? get _auth =>
@@ -56,12 +68,42 @@ class OrderRow extends StatelessWidget {
 
   static bool _can(String permission) => _auth?.can(permission) ?? false;
 
-  /// The step this viewer is offered: none when there is nothing left to do
-  /// from here, or when the server would refuse them.
+  /// The step this viewer is offered: the first on the order they may take,
+  /// so a nurse acknowledges a standing order where a doctor discontinues
+  /// it. None when there is nothing left to do from here, or when the server
+  /// would refuse them.
   static ActionStep? stepFor(ClinicalAction action) {
-    final step = nextActionStep(action);
-    if (step == null) return null;
-    return mayTakeActionStep(step, action.actionCategory, _can) ? step : null;
+    for (final step in actionSteps(action)) {
+      if (mayTakeActionStep(step, action.actionCategory, _can)) return step;
+    }
+    return null;
+  }
+
+  /// Stopping a standing order takes it off every nurse's list, so it is
+  /// asked first.
+  Future<bool> _confirmDiscontinue(BuildContext context) async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Discontinue this order?'),
+        content: Text(
+          '"${action.title}" stops now, and is no longer shown to nurses as in '
+          'progress.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Keep'),
+          ),
+          FilledButton(
+            key: const Key('confirm-discontinue'),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Discontinue'),
+          ),
+        ],
+      ),
+    );
+    return yes ?? false;
   }
 
   /// Where tapping opens the order, or null when there is nowhere this viewer
@@ -108,6 +150,29 @@ class OrderRow extends StatelessWidget {
     }
   }
 
+  /// Executes a single status, specimen, or review step for [action].
+  /// Returns true if successfully updated.
+  static Future<bool> executeStep(ClinicalAction action, ActionStep step) async {
+    final db = Get.find<DatabaseService>();
+    if (step.kind == ActionStepKind.review) {
+      await db.reviewResult(action.id);
+      return true;
+    }
+    if (step.kind == ActionStepKind.specimen && step.toStage != null) {
+      await db.advanceLabSpecimen(labRequestId: action.id, to: step.toStage!);
+      return true;
+    }
+    if (step.kind == ActionStepKind.status && step.toStatus != null) {
+      await db.updateActionStatus(
+        collectionName: action.actionCategory.collectionName,
+        actionId: action.id,
+        newStatus: step.toStatus!,
+      );
+      return true;
+    }
+    return false;
+  }
+
   Future<void> _takeStep(BuildContext context, ActionStep step) async {
     switch (step.kind) {
       case ActionStepKind.dossier:
@@ -126,22 +191,20 @@ class OrderRow extends StatelessWidget {
       case ActionStepKind.review:
         break;
     }
-    final db = Get.find<DatabaseService>();
+    final discontinuing = step.toStatus == ActionStep.discontinue.toStatus;
+    if (discontinuing && !await _confirmDiscontinue(context)) return;
     try {
+      final success = await executeStep(action, step);
+      if (!success) return;
       if (step.kind == ActionStepKind.review) {
-        await db.reviewResult(action.id);
         AppToast.success('Result reviewed', '${action.title}: signed off.',
             duration: const Duration(seconds: 2));
         return;
       }
-      if (step.kind == ActionStepKind.specimen) {
-        await db.advanceLabSpecimen(labRequestId: action.id, to: step.toStage!);
-      } else {
-        await db.updateActionStatus(
-          collectionName: action.actionCategory.collectionName,
-          actionId: action.id,
-          newStatus: step.toStatus!,
-        );
+      if (discontinuing) {
+        AppToast.success('Order discontinued', '${action.title} is no longer in force.',
+            duration: const Duration(seconds: 2));
+        return;
       }
       AppToast.success(
         'Order updated',
@@ -350,45 +413,65 @@ class OrderRow extends StatelessWidget {
       ],
     );
 
-    return InkWell(
-      key: Key('order-row-${action.id}'),
-      onTap: onOpen,
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: category.color.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(category.icon, color: category.color, size: 20),
-            ),
-            const SizedBox(width: 12),
-            Expanded(child: details),
-            if (step != null) ...[
-              const SizedBox(width: 8),
-              OutlinedButton(
-                key: Key('action-step-${action.id}'),
-                onPressed: () => _takeStep(context, step),
-                style: OutlinedButton.styleFrom(
-                  // A 48dp target: pressed on a ward, often gloved.
-                  minimumSize: const Size(64, 40),
-                  tapTargetSize: MaterialTapTargetSize.padded,
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+    return Container(
+      decoration: BoxDecoration(
+        color: isSelected ? AppTheme.action.withValues(alpha: 0.08) : null,
+      ),
+      child: InkWell(
+        key: Key('order-row-${action.id}'),
+        onTap: isSelectable ? () => onSelected?.call(!isSelected) : onOpen,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (isSelectable)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8, top: 4),
+                  child: SizedBox(
+                    width: 24,
+                    height: 24,
+                    child: Checkbox(
+                      key: Key('order-select-${action.id}'),
+                      value: isSelected,
+                      onChanged: onSelected,
+                      activeColor: AppTheme.action,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+                    ),
+                  ),
                 ),
-                child: Text(step.label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: category.color.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(category.icon, color: category.color, size: 20),
               ),
+              const SizedBox(width: 12),
+              Expanded(child: details),
+              if (step != null && !isSelectable) ...[
+                const SizedBox(width: 8),
+                OutlinedButton(
+                  key: Key('action-step-${action.id}'),
+                  onPressed: () => _takeStep(context, step),
+                  style: OutlinedButton.styleFrom(
+                    // A 48dp target: pressed on a ward, often gloved.
+                    minimumSize: const Size(64, 40),
+                    tapTargetSize: MaterialTapTargetSize.padded,
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  ),
+                  child: Text(step.label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+                ),
+              ],
+              if (onOpen != null && !isSelectable)
+                Padding(
+                  padding: const EdgeInsets.only(left: 4, top: 12),
+                  child: Icon(LucideIcons.chevronRight, size: 18, color: muted),
+                ),
             ],
-            if (onOpen != null)
-              Padding(
-                padding: const EdgeInsets.only(left: 4, top: 12),
-                child: Icon(LucideIcons.chevronRight, size: 18, color: muted),
-              ),
-          ],
+          ),
         ),
       ),
     );

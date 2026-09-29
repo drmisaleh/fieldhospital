@@ -68,25 +68,69 @@ class ActionStep {
   static const discharge = ActionStep._(ActionStepKind.discharge, 'Execute');
   static const dossier = ActionStep._(ActionStepKind.dossier, 'Open dossier');
   static const review = ActionStep._(ActionStepKind.review, 'Mark reviewed');
+
+  /// A nurse takes on a standing order: seen, and now carried out.
+  static const acknowledge = ActionStep.status('Acknowledge', 'acknowledged');
+
+  /// Whoever may place orders stops a standing order.
+  static const discontinue = ActionStep.status('Discontinue', 'discontinued');
 }
 
 /// Closed without being done. Nothing follows either.
 const _withdrawnStatuses = {'cancelled', 'discontinued'};
 
+/// Orders that stay in force until they are stopped: a nursing instruction
+/// ("Keep nil by mouth", "Turn two-hourly") and a monitoring order ("Neuro
+/// obs hourly"). They are carried out shift after shift, never finished, so
+/// the next nurse must find them under way - not among the completed, where
+/// "Mark done" used to put them. Whoever may place orders discontinues them;
+/// actions_guard_standing_order (20261008100000) refuses anyone else.
+const standingOrderCategories = {
+  ActionCategory.nursingInstruction,
+  ActionCategory.monitoring,
+};
+
+bool isStandingOrder(ClinicalAction action) =>
+    standingOrderCategories.contains(action.actionCategory);
+
+/// Statuses, lower-cased, of a standing order a nurse has taken on. A
+/// monitoring order is written active.
+const _inForceStatuses = {'acknowledged', 'active'};
+
+bool _inForce(ClinicalAction action) =>
+    isStandingOrder(action) &&
+    _inForceStatuses.contains(action.status.toLowerCase());
+
 /// The next step on [action], or null when the action centre has none to
 /// offer: it is done, withdrawn, a medication (whose changes have their own
-/// trail), or waiting on someone else's screen.
-ActionStep? nextActionStep(ClinicalAction action) {
+/// trail), or waiting on someone else's screen. The first of [actionSteps].
+ActionStep? nextActionStep(ClinicalAction action) =>
+    actionSteps(action).firstOrNull;
+
+/// The steps on [action], the one to offer first leading. Only a standing
+/// order has more than one: a nurse acknowledges it, and whoever may place
+/// orders may discontinue it at any time - each is offered the one they may
+/// take ([mayTakeActionStep]).
+List<ActionStep> actionSteps(ClinicalAction action) {
   if (action is MedicationActionOrder ||
       action.actionCategory == ActionCategory.medication) {
-    return null;
+    return const [];
   }
   // A result is not done until a clinician has seen it.
-  if (awaitsResultReview(action)) return ActionStep.review;
-  if (action.isCompleted) return null;
+  if (awaitsResultReview(action)) return const [ActionStep.review];
+  if (action.isCompleted) return const [];
   final status = action.status.toLowerCase();
-  if (_withdrawnStatuses.contains(status)) return null;
+  if (_withdrawnStatuses.contains(status)) return const [];
+  if (isStandingOrder(action)) {
+    return _inForce(action)
+        ? const [ActionStep.discontinue]
+        : const [ActionStep.acknowledge, ActionStep.discontinue];
+  }
+  final step = _nextStep(action, status);
+  return step == null ? const [] : [step];
+}
 
+ActionStep? _nextStep(ClinicalAction action, String status) {
   switch (action.actionCategory) {
     case ActionCategory.laboratory:
       if (action is! LabActionOrder) return null;
@@ -119,12 +163,11 @@ ActionStep? nextStatusStep(ActionCategory category, String status) {
     case ActionCategory.consultation:
       return const ActionStep.status('Mark seen', 'seen');
     case ActionCategory.monitoring:
-      return const ActionStep.status('Done', 'completed');
     case ActionCategory.nursingInstruction:
-      // Acknowledging is not doing: an acknowledged instruction is still open.
-      return status == 'acknowledged'
-          ? const ActionStep.status('Mark done', 'completed')
-          : const ActionStep.status('Acknowledge', 'acknowledged');
+      // Standing orders are never done, only discontinued (actionSteps).
+      return _inForceStatuses.contains(status)
+          ? ActionStep.discontinue
+          : ActionStep.acknowledge;
     case ActionCategory.followUp:
       return const ActionStep.status('Complete', 'completed');
     case ActionCategory.referral:
@@ -165,6 +208,14 @@ bool mayTakeActionStep(
 ) {
   switch (step.kind) {
     case ActionStepKind.status:
+      if (standingOrderCategories.contains(category)) {
+        // Acknowledging is the nurse's receipt of the order; stopping it is
+        // the orderer's (actions_guard_standing_order).
+        if (step.toStatus == ActionStep.acknowledge.toStatus) {
+          return can(AppPermissions.nursingCarePlans);
+        }
+        return can(AppPermissions.createClinicalPlan);
+      }
       return can(AppPermissions.createClinicalPlan) ||
           (can(AppPermissions.nursingCarePlans) &&
               _nursingCategories.contains(category)) ||
@@ -235,6 +286,9 @@ ActionStanding actionStanding(ClinicalAction action) {
   // where an order's own isCompleted leaves it out - a lab, an imaging
   // request - it was stopped before it was done.
   if (status == 'discontinued') return ActionStanding.withdrawn;
+  // An acknowledged instruction used to wait here as pending, until "Mark
+  // done" moved it among the completed.
+  if (_inForce(action)) return ActionStanding.ongoing;
   if (_ongoingStatuses.contains(status)) return ActionStanding.ongoing;
   return ActionStanding.pending;
 }
@@ -363,6 +417,7 @@ String statusLabel(ClinicalAction action) {
   if (action is SurgeryActionOrder) {
     return SurgeryStatus.fromString(action.status).displayName;
   }
+  if (_inForce(action)) return 'In progress';
   // "on_hold", "onHold", "in_transit" -> "On hold", "In transit".
   final words = action.status
       .replaceAllMapped(RegExp(r'(?<=[a-z])(?=[A-Z])'), (_) => ' ')

@@ -195,9 +195,11 @@ void main() {
     expect(db.statusWrites, isEmpty);
   });
 
-  testWidgets('an acknowledged instruction offers Mark done, not Acknowledge', (
+  testWidgets('an acknowledged instruction stays in progress, with no Mark done', (
     tester,
   ) async {
+    // It stays in force until the doctor discontinues it; "Mark done" put it
+    // among the completed orders, where the next nurse did not look.
     final db = await pumpCard(
       tester,
       role: 'nurse',
@@ -211,10 +213,10 @@ void main() {
       ],
     );
 
+    expect(find.text('In progress'), findsOneWidget);
     expect(find.text('Acknowledge'), findsNothing);
-    await tester.tap(stepOn('ni1'));
-    await tester.pumpAndSettle();
-    expect(db.statusWrites, [('ni1', 'completed')]);
+    expect(stepOn('ni1'), findsNothing);
+    expect(db.statusWrites, isEmpty);
   });
 
   testWidgets('a nurse is not offered a step the server would refuse them', (

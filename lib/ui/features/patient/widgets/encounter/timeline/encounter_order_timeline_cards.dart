@@ -5,6 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../../../data/models/clinical_plan_model.dart';
 import '../../../../../../data/models/clinical_action_models.dart';
+import '../../../../../../data/models/clinical_action_step.dart';
 import '../../../../common/widgets/app_toast.dart';
 import '../../../../../../data/models/user_profile.dart';
 import '../../../../auth/controllers/auth_controller.dart';
@@ -210,6 +211,16 @@ Widget buildEncounterActionTimelineCard(BuildContext context, ClinicalAction act
                             AppToast.snackbar(
                               'Disposition order',
                               'Carry it out from the Disposition tab, where the discharge is recorded with it.',
+                              snackPosition: SnackPosition.BOTTOM,
+                            );
+                            return;
+                          }
+                          // Nor is a standing order ever done: it runs
+                          // until it is discontinued.
+                          if (isStandingOrder(action)) {
+                            AppToast.snackbar(
+                              'Standing order',
+                              'It stays in progress until it is discontinued from Orders & Plan.',
                               snackPosition: SnackPosition.BOTTOM,
                             );
                             return;

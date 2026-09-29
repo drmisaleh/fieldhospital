@@ -9,6 +9,7 @@ import '../../../../data/models/patient.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/clinical_plan_model.dart';
 import '../../../../data/models/clinical_action_models.dart';
+import '../../../../data/models/clinical_action_step.dart';
 import '../../../../app/routes/app_routes.dart';
 import '../../surgery/controllers/surgery_controller.dart';
 import '../../../widgets/edit_allergies_dialog.dart';
@@ -613,6 +614,16 @@ class PatientTimelineView extends StatelessWidget {
                               AppToast.snackbar(
                                 'Disposition order',
                                 "Carry it out from the encounter's Disposition tab, where the discharge is recorded with it.",
+                                snackPosition: SnackPosition.BOTTOM,
+                              );
+                              return;
+                            }
+                            // Nor is a standing order ever done: it runs until
+                            // it is discontinued.
+                            if (isStandingOrder(action)) {
+                              AppToast.snackbar(
+                                'Standing order',
+                                'It stays in progress until it is discontinued from Orders & Plan.',
                                 snackPosition: SnackPosition.BOTTOM,
                               );
                               return;

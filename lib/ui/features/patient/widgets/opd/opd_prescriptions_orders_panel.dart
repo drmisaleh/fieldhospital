@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
+import 'package:icrc_fieldhospital/data/models/clinical_action_step.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_plan_model.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
 import 'package:icrc_fieldhospital/data/models/patient.dart';
@@ -530,7 +531,8 @@ class _OpdPrescriptionsOrdersPanelState extends State<OpdPrescriptionsOrdersPane
                                 ),
                               ),
                             ),
-                            if (!isDone && widget.canEdit) ...[
+                            // A standing order is discontinued, never done.
+                            if (!isDone && widget.canEdit && !isStandingOrder(act)) ...[
                               const SizedBox(width: 8),
                               IconButton(
                                 icon: const Icon(LucideIcons.checkCircle2, size: 18, color: Color(0xFF10B981)),

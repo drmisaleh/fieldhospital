@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
+import 'package:icrc_fieldhospital/data/models/clinical_action_step.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_plan_model.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
 import 'package:icrc_fieldhospital/data/models/patient.dart';
@@ -647,7 +648,8 @@ class _ErStatOrdersPanelState extends State<ErStatOrdersPanel> {
                                 ],
                               ),
                             ),
-                            if (!isCompleted && widget.canEdit)
+                            // A standing order is discontinued, never done.
+                            if (!isCompleted && widget.canEdit && !isStandingOrder(action))
                               TextButton.icon(
                                 onPressed: () => _completeAction(action),
                                 icon: const Icon(LucideIcons.check, size: 14),

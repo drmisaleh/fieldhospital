@@ -33,6 +33,17 @@ class _EncounterDb extends MockDatabaseService {
   final ValueNotifier<(List<ClinicalPlan>?, List<ClinicalAction>?)> chart;
   final opened = <String>[];
   final signedOff = <String>[];
+  final statusUpdates = <(String id, String status)>[];
+
+  @override
+  Future<void> updateActionStatus({
+    required String collectionName,
+    required String actionId,
+    required String newStatus,
+    String? notes,
+  }) async {
+    statusUpdates.add((actionId, newStatus));
+  }
 
   @override
   Future<void> reviewResult(String actionId) async => signedOff.add(actionId);
@@ -827,4 +838,183 @@ void main() {
     expect(find.byKey(const Key('status-badge-rad1')), findsOneWidget,
         reason: 'the new plan, now first, opens as the first one does');
   });
+
+  testWidgets('New plan split button opens default form on main tap and menu on caret tap', (tester) async {
+    await pumpCentre(tester, role: 'doctor', db: _EncounterDb());
+
+    expect(find.byKey(const Key('new-plan-split-button')), findsOneWidget);
+    expect(find.byKey(const Key('new-plan-main-button')), findsOneWidget);
+    expect(find.byKey(const Key('new-plan-menu')), findsOneWidget);
+
+    // Tap the main button directly
+    await tester.tap(find.byKey(const Key('new-plan-main-button')));
+    await tester.pumpAndSettle();
+    expect(find.text('plan form laboratory'), findsOneWidget);
+  });
+
+  testWidgets('searching orders filters the worklist in real-time', (tester) async {
+    await pumpCentre(
+      tester,
+      role: 'doctor',
+      db: _EncounterDb(
+        plans: [plan('plan1', 'Admission plan')],
+        orders: [
+          procedure('proc1', 'plan1', 'Chest drain insertion'),
+          procedure('proc2', 'plan1', 'Wound dressing change'),
+          lab('lab1', 'plan1', 'Serum Potassium'),
+        ],
+      ),
+    );
+    await chooseFilter(tester, 'All');
+
+    expect(find.text('Chest drain insertion'), findsOneWidget);
+    expect(find.text('Wound dressing change'), findsOneWidget);
+    expect(find.text('Serum Potassium'), findsOneWidget);
+
+    // Search for 'chest'
+    await tester.enterText(find.byKey(const Key('orders-search-field')), 'chest');
+    await tester.pumpAndSettle();
+
+    expect(find.text('Chest drain insertion'), findsOneWidget);
+    expect(find.text('Wound dressing change'), findsNothing);
+    expect(find.text('Serum Potassium'), findsNothing);
+
+    // Search for non-existent text
+    await tester.enterText(find.byKey(const Key('orders-search-field')), 'xyznonexistent');
+    await tester.pumpAndSettle();
+
+    expect(find.text('No orders matching "xyznonexistent"'), findsOneWidget);
+    expect(find.text('Clear search'), findsOneWidget);
+
+    // Clear search
+    await tester.tap(find.text('Clear search'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Chest drain insertion'), findsOneWidget);
+    expect(find.text('Wound dressing change'), findsOneWidget);
+  });
+
+  testWidgets('batch mode allows selecting and advancing multiple orders at once', (tester) async {
+    final db = _EncounterDb(
+      plans: [plan('plan1', 'Ward round')],
+      orders: [
+        procedure('proc1', 'plan1', 'Chest drain dressing', status: 'requested'),
+        order('bed1', 'plan1', ActionCategory.bedsideIntervention,
+            status: 'requested', fields: {'title': 'Catheter care'}),
+      ],
+    );
+    await pumpCentre(tester, role: 'doctor', db: db);
+
+    // Toggle batch mode
+    await tester.tap(find.byKey(const Key('batch-mode-toggle')));
+    await tester.pumpAndSettle();
+
+    // Checkboxes appear for orders
+    expect(find.byKey(const Key('order-select-proc1')), findsOneWidget);
+    expect(find.byKey(const Key('order-select-bed1')), findsOneWidget);
+
+    // Select all via batch bar
+    await tester.tap(find.byKey(const Key('batch-select-all-button')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('2 of 2 selected'), findsOneWidget);
+    expect(find.byKey(const Key('batch-advance-button')), findsOneWidget);
+
+    // Tap advance
+    await tester.tap(find.byKey(const Key('batch-advance-button')));
+    await tester.pumpAndSettle();
+
+    // Both orders advance to their next status
+    expect(
+      db.statusUpdates,
+      containsAll([
+        ('proc1', 'performed'),
+        ('bed1', 'completed'),
+      ]),
+    );
+  });
+
+  group('a standing order stays in view until the doctor stops it', () {
+    // "Mark done" put "Keep nil by mouth" among the completed orders, where
+    // the next nurse did not look.
+    ClinicalAction instruction(String id, {String status = 'ordered'}) => order(
+          id,
+          'plan1',
+          ActionCategory.nursingInstruction,
+          status: status,
+          fields: {'instruction': 'Keep nil by mouth'},
+        );
+
+    Finder stepText(String id, String label) =>
+        find.descendant(of: find.byKey(Key('action-step-$id')), matching: find.text(label));
+
+    testWidgets('a nurse acknowledges it', (tester) async {
+      final db = _EncounterDb(orders: [instruction('ni1')]);
+      await pumpCentre(tester, role: 'nurse', db: db);
+
+      expect(stepText('ni1', 'Acknowledge'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('action-step-ni1')));
+      await tester.pumpAndSettle();
+      expect(db.statusUpdates, [('ni1', 'acknowledged')]);
+    });
+
+    testWidgets('and the next nurse finds it In progress, under Ongoing', (tester) async {
+      await pumpCentre(
+        tester,
+        role: 'nurse',
+        db: _EncounterDb(orders: [instruction('ni1', status: 'acknowledged')]),
+      );
+      await chooseFilter(tester, 'Completed');
+      expect(row('ni1'), findsNothing);
+
+      await chooseFilter(tester, 'Ongoing');
+      expect(row('ni1'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('status-badge-ni1')),
+          matching: find.text('In progress'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('action-step-ni1')), findsNothing,
+          reason: 'there is no Mark done');
+    });
+
+    testWidgets('the doctor discontinues it, once they confirm', (tester) async {
+      final db = _EncounterDb(orders: [instruction('ni1', status: 'acknowledged')]);
+      await pumpCentre(tester, role: 'doctor', db: db);
+      await chooseFilter(tester, 'Ongoing');
+      expect(stepText('ni1', 'Discontinue'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('action-step-ni1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Keep'));
+      await tester.pumpAndSettle();
+      expect(db.statusUpdates, isEmpty);
+
+      await tester.tap(find.byKey(const Key('action-step-ni1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('confirm-discontinue')));
+      await tester.pumpAndSettle();
+      expect(db.statusUpdates, [('ni1', 'discontinued')]);
+    });
+
+    testWidgets('a batch never discontinues one', (tester) async {
+      final db = _EncounterDb(orders: [
+        instruction('ni1'),
+        procedure('proc1', 'plan1', 'Chest drain dressing', status: 'requested'),
+      ]);
+      await pumpCentre(tester, role: 'doctor', db: db);
+
+      await tester.tap(find.byKey(const Key('batch-mode-toggle')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('batch-select-all-button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('batch-advance-button')));
+      await tester.pumpAndSettle();
+
+      expect(db.statusUpdates, [('proc1', 'performed')]);
+    });
+  });
 }
+

@@ -13,6 +13,7 @@ void main() {
     'admin/views/user_management_view.dart': 1, // audit "update"
     'mci/widgets/mci_encounter_orders_disposition_tab.dart': 1, // fluid preset
     'patient/views/er_encounter_view.dart': 1, // triage: expectant
+    'patient/widgets/clinical_action_center_widget.dart': 3, // ongoing: filter, sections
     'patient/views/patient_timeline_view.dart': 1, // medication "resume"
     'patient/widgets/administer_medication_dialog.dart': 1, // dose tile
     'patient/widgets/clinical_plan_form.dart': 2, // "resume", elective
