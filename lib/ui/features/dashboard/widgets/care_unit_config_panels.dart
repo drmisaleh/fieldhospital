@@ -12,6 +12,7 @@ import '../../patient/controllers/patient_controller.dart';
 import 'master_data_audit_dialog.dart';
 import '../../../../data/models/clinical_module.dart';
 import '../../../../data/services/clinical_plan_templates.dart';
+import '../../../../app/theme/app_theme.dart';
 
 // Settings panels for the care-unit master data that is not a ward, clinic or
 // theatre: service lines (Maternity…) and ER rooms (Red, Yellow…). Both are
@@ -1156,7 +1157,7 @@ class ClinicalModulesConfigPanel extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Icon(LucideIcons.info, size: 18, color: Color(0xFF3B82F6)),
+                const Icon(LucideIcons.info, size: 18, color: AppTheme.actionBright),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(

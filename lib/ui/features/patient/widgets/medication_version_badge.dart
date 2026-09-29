@@ -575,7 +575,7 @@ class _MedicationVersionBadgeState extends State<MedicationVersionBadge> {
             decoration: BoxDecoration(
               color: const Color(0xFFEFF6FF),
               borderRadius: BorderRadius.circular(4),
-              border: Border.all(color: const Color(0xFF3B82F6), width: 1),
+              border: Border.all(color: AppTheme.actionBright, width: 1),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,

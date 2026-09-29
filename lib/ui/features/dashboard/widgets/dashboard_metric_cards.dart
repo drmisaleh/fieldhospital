@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import '../../../../app/theme/app_theme.dart';
 
 /// The metric cards on the dashboard home.
 ///
@@ -123,12 +124,12 @@ Widget buildDashboardInpatientMovementsCard(
             Container(
               padding: const EdgeInsets.all(6),
               decoration: BoxDecoration(
-                color: const Color(0xFF3B82F6).withValues(alpha: 0.1),
+                color: AppTheme.actionBright.withValues(alpha: 0.1),
                 shape: BoxShape.circle,
               ),
               child: const Icon(
                 LucideIcons.arrowLeftRight,
-                color: Color(0xFF3B82F6),
+                color: AppTheme.actionBright,
                 size: 16,
               ),
             ),

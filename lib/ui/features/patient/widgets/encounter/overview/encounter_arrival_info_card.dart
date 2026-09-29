@@ -3,6 +3,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../../../data/models/clinical_service.dart';
 import '../encounter_arrival_info_dialog.dart';
+import '../../../../../../app/theme/app_theme.dart';
 
 /// Arrival facts as a card of their own: referral source, mode of arrival,
 /// mobility, and whether anyone came with the patient.
@@ -45,13 +46,13 @@ Widget buildEncounterArrivalInfoCard(
           Container(
             padding: const EdgeInsets.all(6),
             decoration: BoxDecoration(
-              color: const Color(0xFF3B82F6).withValues(alpha: 0.12),
+              color: AppTheme.actionBright.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(8),
             ),
             child: const Icon(
               LucideIcons.truck,
               size: 16,
-              color: Color(0xFF3B82F6),
+              color: AppTheme.actionBright,
             ),
           ),
           const SizedBox(width: 8),

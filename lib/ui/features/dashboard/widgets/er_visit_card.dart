@@ -17,6 +17,7 @@ import 'care_unit_config_panels.dart';
 import '../../patient/widgets/maternity/maternity_views.dart';
 import '../../mci/widgets/merge_mci_patient_dialog.dart';
 import '../../../widgets/allergy_banner_chip.dart';
+import '../../../../app/theme/app_theme.dart';
 
 class ErVisitCard extends StatelessWidget {
   final ClinicalService visit;
@@ -532,9 +533,7 @@ class ErVisitCard extends StatelessWidget {
                                           style: TextStyle(fontSize: 12),
                                         ),
                                         style: ElevatedButton.styleFrom(
-                                          backgroundColor: const Color(
-                                            0xFF3B82F6,
-                                          ),
+                                          backgroundColor: AppTheme.actionBright,
                                           foregroundColor: Colors.white,
                                           padding: const EdgeInsets.symmetric(
                                             horizontal: 14,

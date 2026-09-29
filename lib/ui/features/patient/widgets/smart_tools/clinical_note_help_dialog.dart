@@ -741,7 +741,7 @@ class _ClinicalNoteHelpDialogState extends State<ClinicalNoteHelpDialog> {
                 const Icon(
                   LucideIcons.info,
                   size: 13,
-                  color: Color(0xFF3B82F6),
+                  color: AppTheme.actionBright,
                 ),
                 const SizedBox(width: 6),
                 Expanded(

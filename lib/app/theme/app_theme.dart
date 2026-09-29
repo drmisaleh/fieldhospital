@@ -24,6 +24,13 @@ class AppTheme {
   /// what those colours say.
   static const Color action = Color(0xFF2563EB);
 
+  /// The accent a shade lighter, where a screen was drawn with it: some
+  /// forms, cards and filters, and the pharmacy's filter chips in dark mode,
+  /// where it reads better on a dark card than [action] does. As with
+  /// [action], the same blue meaning scheduled, admitted, male or low keeps
+  /// its own literal.
+  static const Color actionBright = Color(0xFF3B82F6);
+
   static ThemeData get lightTheme {
     return ThemeData(
       useMaterial3: true,

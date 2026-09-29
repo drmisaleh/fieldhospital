@@ -12,6 +12,7 @@ import '../../../../data/models/clinical_action_models.dart';
 import '../../../../app/routes/app_routes.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../../../app/routes/app_links.dart';
+import '../../../../app/theme/app_theme.dart';
 
 enum PortalViewScope { allPending, singleDay }
 
@@ -485,9 +486,7 @@ class _RadiologyPortalTabState extends State<RadiologyPortalTab> {
                                           vertical: 2,
                                         ),
                                         decoration: BoxDecoration(
-                                          color: const Color(
-                                            0xFF3B82F6,
-                                          ).withValues(alpha: 0.1),
+                                          color: AppTheme.actionBright.withValues(alpha: 0.1),
                                           borderRadius: BorderRadius.circular(
                                             6,
                                           ),
@@ -495,7 +494,7 @@ class _RadiologyPortalTabState extends State<RadiologyPortalTab> {
                                         child: Text(
                                           'ICRC: ${order.encounter.icrcId}',
                                           style: const TextStyle(
-                                            color: Color(0xFF3B82F6),
+                                            color: AppTheme.actionBright,
                                             fontSize: 10,
                                             fontWeight: FontWeight.bold,
                                           ),
@@ -562,7 +561,7 @@ class _RadiologyPortalTabState extends State<RadiologyPortalTab> {
                                               Icon(
                                                 LucideIcons.scan,
                                                 size: 14,
-                                                color: Color(0xFF3B82F6),
+                                                color: AppTheme.actionBright,
                                               ),
                                               SizedBox(width: 6),
                                               Text(
@@ -570,7 +569,7 @@ class _RadiologyPortalTabState extends State<RadiologyPortalTab> {
                                                 style: TextStyle(
                                                   fontSize: 12,
                                                   fontWeight: FontWeight.bold,
-                                                  color: Color(0xFF3B82F6),
+                                                  color: AppTheme.actionBright,
                                                 ),
                                               ),
                                             ],

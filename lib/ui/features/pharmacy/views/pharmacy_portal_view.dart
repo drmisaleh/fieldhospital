@@ -617,7 +617,7 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> with TickerProvid
               backgroundColor: isDark ? const Color(0xFF1E293B) : const Color(0xFFF8FAFC),
               side: BorderSide(
                 color: _filter == f
-                    ? (isDark ? const Color(0xFF3B82F6) : AppTheme.action)
+                    ? (isDark ? AppTheme.actionBright : AppTheme.action)
                     : border,
               ),
               onSelected: (_) => setState(() => _filter = f),

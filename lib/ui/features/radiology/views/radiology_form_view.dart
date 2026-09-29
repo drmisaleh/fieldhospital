@@ -12,6 +12,7 @@ import '../../../../data/models/clinical_action_models.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../../../widgets/attachment_section.dart';
+import '../../../../app/theme/app_theme.dart';
 
 class RadiologyFormView extends StatefulWidget {
   final Map<String, dynamic>? extra;
@@ -256,7 +257,7 @@ class _RadiologyFormViewState extends State<RadiologyFormView> {
                   : const Icon(LucideIcons.check, size: 16),
               label: Text(isRequestingMode ? 'Submit Order' : 'Save Findings'),
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF3B82F6),
+                backgroundColor: AppTheme.actionBright,
                 foregroundColor: Colors.white,
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
               ),
@@ -278,16 +279,16 @@ class _RadiologyFormViewState extends State<RadiologyFormView> {
                     width: double.infinity,
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF3B82F6).withValues(alpha: 0.08),
+                      color: AppTheme.actionBright.withValues(alpha: 0.08),
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(
-                        color: const Color(0xFF3B82F6).withValues(alpha: 0.25),
+                        color: AppTheme.actionBright.withValues(alpha: 0.25),
                       ),
                     ),
                     child: Row(
                       children: [
                         const CircleAvatar(
-                          backgroundColor: Color(0xFF3B82F6),
+                          backgroundColor: AppTheme.actionBright,
                           foregroundColor: Colors.white,
                           radius: 20,
                           child: Icon(LucideIcons.scanLine, size: 20),
@@ -346,7 +347,7 @@ class _RadiologyFormViewState extends State<RadiologyFormView> {
                               style: TextStyle(
                                 fontSize: 15,
                                 fontWeight: FontWeight.bold,
-                                color: Color(0xFF3B82F6),
+                                color: AppTheme.actionBright,
                               ),
                             ),
                             const Divider(height: 24),
@@ -359,8 +360,8 @@ class _RadiologyFormViewState extends State<RadiologyFormView> {
                                   return FilterChip(
                                     label: Text(test, style: const TextStyle(fontSize: 12)),
                                     selected: isChecked,
-                                    selectedColor: const Color(0xFF3B82F6).withValues(alpha: 0.2),
-                                    checkmarkColor: const Color(0xFF3B82F6),
+                                    selectedColor: AppTheme.actionBright.withValues(alpha: 0.2),
+                                    checkmarkColor: AppTheme.actionBright,
                                     onSelected: (val) {
                                       if (val) {
                                         selectedTests.add(test);
@@ -406,7 +407,7 @@ class _RadiologyFormViewState extends State<RadiologyFormView> {
                               style: TextStyle(
                                 fontSize: 15,
                                 fontWeight: FontWeight.bold,
-                                color: Color(0xFF3B82F6),
+                                color: AppTheme.actionBright,
                               ),
                             ),
                             const SizedBox(height: 4),

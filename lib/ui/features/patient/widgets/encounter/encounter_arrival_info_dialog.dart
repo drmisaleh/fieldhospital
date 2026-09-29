@@ -120,12 +120,12 @@ void showEncounterEditArrivalInfoDialog(
                 Container(
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF3B82F6).withValues(alpha: 0.12),
+                    color: AppTheme.actionBright.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: const Icon(
                     LucideIcons.truck,
-                    color: Color(0xFF3B82F6),
+                    color: AppTheme.actionBright,
                     size: 20,
                   ),
                 ),
@@ -190,7 +190,7 @@ void showEncounterEditArrivalInfoDialog(
                             ],
                           ),
                           selected: isSelected,
-                          selectedColor: const Color(0xFF3B82F6),
+                          selectedColor: AppTheme.actionBright,
                           backgroundColor: isDark
                               ? const Color(0xFF1E293B)
                               : const Color(0xFFF1F5F9),
@@ -487,7 +487,7 @@ void showEncounterEditArrivalInfoDialog(
                 icon: const Icon(LucideIcons.check, size: 16),
                 label: const Text('Save Arrival Info'),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF3B82F6),
+                  backgroundColor: AppTheme.actionBright,
                   foregroundColor: Colors.white,
                 ),
                 onPressed: () async {

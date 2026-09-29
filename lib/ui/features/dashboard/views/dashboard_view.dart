@@ -40,6 +40,7 @@ import 'physio_portal_view.dart';
 import 'mhpss_portal_view.dart';
 import '../../bloodbank/views/blood_bank_portal_view.dart';
 import '../../mci/views/mci_portal_view.dart';
+import '../../../../app/theme/app_theme.dart';
 
 /// Names the body widget for each dashboard section.
 ///
@@ -736,10 +737,10 @@ class _SettingsTabState extends State<_SettingsTab> {
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF3B82F6).withValues(alpha: 0.1),
+                  color: AppTheme.actionBright.withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: const Icon(LucideIcons.bookOpen, color: Color(0xFF3B82F6), size: 24),
+                child: const Icon(LucideIcons.bookOpen, color: AppTheme.actionBright, size: 24),
               ),
               const SizedBox(width: 16),
               Expanded(

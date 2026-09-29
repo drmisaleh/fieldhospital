@@ -13,6 +13,7 @@ import '../../../../app/routes/app_routes.dart';
 import '../widgets/schedule_visit_dialog.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../../../app/routes/app_links.dart';
+import '../../../../app/theme/app_theme.dart';
 
 enum OpdGroupingMode {
   groupByClinic,
@@ -1043,11 +1044,11 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
               Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF3B82F6).withValues(alpha: isDark ? 0.12 : 0.05),
+                  color: AppTheme.actionBright.withValues(alpha: isDark ? 0.12 : 0.05),
                   borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
                   border: Border(
                     bottom: BorderSide(
-                      color: const Color(0xFF3B82F6).withValues(alpha: 0.2),
+                      color: AppTheme.actionBright.withValues(alpha: 0.2),
                     ),
                   ),
                 ),
@@ -1056,10 +1057,10 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
                     Container(
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF3B82F6).withValues(alpha: 0.15),
+                        color: AppTheme.actionBright.withValues(alpha: 0.15),
                         shape: BoxShape.circle,
                       ),
-                      child: const Icon(LucideIcons.calendarDays, color: Color(0xFF3B82F6), size: 20),
+                      child: const Icon(LucideIcons.calendarDays, color: AppTheme.actionBright, size: 20),
                     ),
                     const SizedBox(width: 14),
                     Expanded(
@@ -1074,7 +1075,7 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF3B82F6).withValues(alpha: 0.12),
+                        color: AppTheme.actionBright.withValues(alpha: 0.12),
                         borderRadius: BorderRadius.circular(20),
                       ),
                       child: Text(
@@ -1082,7 +1083,7 @@ class _OpdPortalTabState extends State<OpdPortalTab> {
                         style: const TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.bold,
-                          color: Color(0xFF3B82F6),
+                          color: AppTheme.actionBright,
                         ),
                       ),
                     ),

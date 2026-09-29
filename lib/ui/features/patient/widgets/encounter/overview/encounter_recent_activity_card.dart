@@ -4,6 +4,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../../../app/routes/app_links.dart';
 import '../../../models/encounter_timeline_models.dart';
+import '../../../../../../app/theme/app_theme.dart';
 
 /// The last few things that happened, as a way in to the timeline rather than a
 /// substitute for it — which is why it shows four entries and a link, and why it
@@ -38,7 +39,7 @@ Widget buildEncounterRecentActivityCard(
             Flexible(
               child: Row(
                 children: const [
-                  Icon(LucideIcons.history, size: 16, color: Color(0xFF3B82F6)),
+                  Icon(LucideIcons.history, size: 16, color: AppTheme.actionBright),
                   SizedBox(width: 8),
                   Flexible(
                     child: Text(

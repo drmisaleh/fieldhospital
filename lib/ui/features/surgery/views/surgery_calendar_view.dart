@@ -1571,12 +1571,10 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
                       vertical: 4,
                     ),
                     decoration: BoxDecoration(
-                      color: const Color(
-                        0xFF3B82F6,
-                      ).withValues(alpha: isDark ? 0.2 : 0.1),
+                      color: AppTheme.actionBright.withValues(alpha: isDark ? 0.2 : 0.1),
                       borderRadius: BorderRadius.circular(6),
                       border: Border.all(
-                        color: const Color(0xFF3B82F6).withValues(alpha: 0.35),
+                        color: AppTheme.actionBright.withValues(alpha: 0.35),
                         width: 0.8,
                       ),
                     ),
@@ -1585,7 +1583,7 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
                         Icon(
                           LucideIcons.arrowUpDown,
                           size: 11,
-                          color: Color(0xFF3B82F6),
+                          color: AppTheme.actionBright,
                         ),
                         SizedBox(width: 5),
                         Expanded(
@@ -1594,7 +1592,7 @@ class _SurgeryCalendarViewState extends State<SurgeryCalendarView> {
                             style: TextStyle(
                               fontSize: 10,
                               fontWeight: FontWeight.w700,
-                              color: Color(0xFF3B82F6),
+                              color: AppTheme.actionBright,
                             ),
                           ),
                         ),

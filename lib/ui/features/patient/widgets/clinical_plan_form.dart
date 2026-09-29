@@ -3760,7 +3760,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
             : const Color(0xFFEFF6FF),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: const Color(0xFF3B82F6).withValues(alpha: 0.3),
+          color: AppTheme.actionBright.withValues(alpha: 0.3),
         ),
       ),
       child: Column(
@@ -6432,7 +6432,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                     Icon(
                       LucideIcons.shieldCheck,
                       size: 16,
-                      color: Color(0xFF3B82F6),
+                      color: AppTheme.actionBright,
                     ),
                     SizedBox(width: 8),
                     Text(
@@ -6440,7 +6440,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.bold,
-                        color: Color(0xFF3B82F6),
+                        color: AppTheme.actionBright,
                       ),
                     ),
                   ],

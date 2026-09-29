@@ -15,6 +15,7 @@ import '../../dashboard/controllers/dashboard_controller.dart';
 import '../../../widgets/vitals_trend_chart.dart';
 import '../../workspace/widgets/patient_scope.dart';
 import '../../../../app/routes/app_links.dart';
+import '../../../../app/theme/app_theme.dart';
 
 class VitalsFormView extends StatefulWidget {
   final String? encounterIdParam;
@@ -2126,7 +2127,7 @@ class _VitalsFormViewState extends State<VitalsFormView> {
                                 size: 15,
                                 color: isSelected
                                     ? const Color(0xFFD97706)
-                                    : const Color(0xFF3B82F6),
+                                    : AppTheme.actionBright,
                               ),
                               onPressed: () {
                                 setState(() {

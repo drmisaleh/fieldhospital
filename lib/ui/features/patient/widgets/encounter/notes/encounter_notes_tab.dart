@@ -28,6 +28,7 @@ import '../../smart_tools/clinical_copy_forward_dialog.dart';
 import '../../../controllers/patient_controller.dart';
 import '../encounter_detail_shared.dart';
 import '../timeline/encounter_clinical_entry_card.dart';
+import '../../../../../../app/theme/app_theme.dart';
 
 /// Chronological relationship between an encounter and the currently viewed encounter.
 enum EncounterChronology { current, future, previous }
@@ -993,7 +994,7 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                             'Medical ($progressCount)',
                             activeFilter,
                             isDark,
-                            activeColor: const Color(0xFF3B82F6),
+                            activeColor: AppTheme.actionBright,
                           ),
                           const SizedBox(width: 6),
                           _buildFilterChip(
@@ -1936,7 +1937,7 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
               color: isCurrentlyEditing
                   ? const Color(0xFF0D9488)
                   : (isSelected
-                      ? const Color(0xFF3B82F6)
+                      ? AppTheme.actionBright
                       : (isDark
                             ? const Color(0xFF1E293B)
                             : const Color(0xFFE2E8F0))),
@@ -1953,7 +1954,7 @@ class _EncounterNotesTabState extends State<EncounterNotesTab> {
                 : (isSelected
                     ? [
                         BoxShadow(
-                          color: const Color(0xFF3B82F6).withValues(alpha: 0.1),
+                          color: AppTheme.actionBright.withValues(alpha: 0.1),
                           blurRadius: 6,
                           offset: const Offset(0, 2),
                         ),
@@ -3068,7 +3069,7 @@ class NoteNavigationControl extends StatelessWidget {
                                 color: isEditing
                                     ? const Color(0xFF0D9488)
                                     : (isCurrent
-                                        ? const Color(0xFF3B82F6)
+                                        ? AppTheme.actionBright
                                         : (isDark
                                             ? Colors.white
                                             : const Color(0xFF0F172A))),

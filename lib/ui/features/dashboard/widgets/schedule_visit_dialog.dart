@@ -1750,7 +1750,7 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
                     ],
                   ),
                   selected: isSelected,
-                  selectedColor: const Color(0xFF3B82F6),
+                  selectedColor: AppTheme.actionBright,
                   backgroundColor: isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
                   side: BorderSide(
                     color: isSelected

@@ -21,6 +21,7 @@ import '../../discharge_encounter_dialog.dart';
 import '../../printable_disposition_dialog.dart';
 import '../encounter_detail_shared.dart';
 import 'encounter_discharge_card.dart';
+import '../../../../../../app/theme/app_theme.dart';
 
 /// Where the patient went, and on whose order.
 ///
@@ -768,16 +769,16 @@ Widget buildEncounterPendingDispositionCard(
               return Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF3B82F6).withValues(alpha: 0.1),
+                  color: AppTheme.actionBright.withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: const Color(0xFF3B82F6).withValues(alpha: 0.3)),
+                  border: Border.all(color: AppTheme.actionBright.withValues(alpha: 0.3)),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(LucideIcons.check, size: 12, color: Color(0xFF3B82F6)),
+                    const Icon(LucideIcons.check, size: 12, color: AppTheme.actionBright),
                     const SizedBox(width: 4),
-                    Text(chk, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF3B82F6))),
+                    Text(chk, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppTheme.actionBright)),
                   ],
                 ),
               );
@@ -809,7 +810,7 @@ Widget buildEncounterPendingDispositionCard(
                   icon: const Icon(LucideIcons.ambulance, size: 14),
                   label: const Text('Mark Dispatched'),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF3B82F6),
+                    backgroundColor: AppTheme.actionBright,
                     foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                   ),
