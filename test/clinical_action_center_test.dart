@@ -72,6 +72,10 @@ class _EncounterDb extends MockDatabaseService {
   /// Held orders released from the tab, one call at a time.
   final released = <List<String>>[];
 
+  @override
+  Stream<List<LabResult>> getLabResultsForPatientStream(String patientId) =>
+      Stream.value(labResults);
+
   /// Verbal orders entered from the tab, and orders cosigned.
   final verbalOrders = <(ClinicalAction order, String mode, String doctorId)>[];
   final cosigned = <String>[];
@@ -1771,6 +1775,47 @@ void main() {
           findsOneWidget);
       expect(find.byKey(const Key('action-step-proc1')), findsNothing);
     });
+  });
+
+  testWidgets('a lab value opens its trend: every result of it, with its flags in words',
+      (tester) async {
+    LabResult k(String id, double v, LabResultFlag flag, DateTime at) => LabResult(
+          id: id,
+          actionId: 'lab1',
+          patientId: 'p1',
+          encounterId: 'e1',
+          componentCode: 'k',
+          componentName: 'Potassium',
+          unit: 'mmol/L',
+          numericValue: v,
+          textValue: '$v',
+          refRangeLow: 3.5,
+          refRangeHigh: 5.1,
+          flag: flag,
+          reportedAt: at,
+          createdAt: at,
+        );
+    await pumpCentre(
+      tester,
+      role: 'doctor',
+      db: _EncounterDb(orders: [resultedLab('lab1')], labResults: [
+        k('k1', 4.2, LabResultFlag.normal, DateTime.utc(2026, 9, 27, 8)),
+        k('k2', 5.6, LabResultFlag.high, DateTime.utc(2026, 9, 28, 8)),
+        k('k3', 6.8, LabResultFlag.criticalHigh, DateTime.utc(2026, 9, 29, 8)),
+      ]),
+    );
+    await tester.tap(find.byKey(const Key('lab-trend-open-lab1-k')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('lab-trend-k')), findsOneWidget);
+    expect(find.text('Potassium · mmol/L'), findsOneWidget);
+    expect(find.text('3 results'), findsOneWidget);
+    expect(find.byKey(const Key('lab-trend-chart')), findsOneWidget);
+    expect(find.text('↑ Critical High'), findsOneWidget);
+    expect(find.text('↑ High'), findsOneWidget);
+    expect(find.text('4.2'), findsOneWidget);
+    expect(find.byKey(const Key('order-history-lab1')), findsNothing,
+        reason: 'the value opens its trend, not the order');
   });
 }
 

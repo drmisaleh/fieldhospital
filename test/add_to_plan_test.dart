@@ -43,6 +43,13 @@ ClinicalAction _procedure(String name) => ProcedureActionOrder(
 /// Records whether the form made a plan or added to one.
 class _PlansDb extends MockDatabaseService {
   final added = <(String, List<ClinicalAction>)>[];
+
+  /// The encounter's orders already, for the duplicate check.
+  List<ClinicalAction> existing = const [];
+
+  @override
+  Stream<List<ClinicalAction>> getActionsForEncounterStream(String encounterId) =>
+      Stream.value(existing);
   final created = <ClinicalPlan>[];
 
   @override
@@ -108,8 +115,12 @@ void main() {
     });
     tearDown(Get.reset);
 
-    Future<(_PlansDb, List<PlanFormExit>)> openAdding(WidgetTester tester) async {
-      final db = _PlansDb();
+    Future<(_PlansDb, List<PlanFormExit>)> openAdding(
+      WidgetTester tester, {
+      List<ClinicalAction> existing = const [],
+      ActionCategory initialCategory = ActionCategory.disposition,
+    }) async {
+      final db = _PlansDb()..existing = existing;
       Get.put<DatabaseService>(db);
       final auth = Get.put(AuthController(AuthRepository(MockAuthService())));
       auth.user.value = UserProfile(uid: 'u1', name: 'Dr. Haddad', email: 'd@x.org', role: 'doctor');
@@ -127,7 +138,7 @@ void main() {
             encounterId: 'e1',
             // Disposition stages an order with nothing filled in: the
             // shortest way to something to add.
-            initialCategory: ActionCategory.disposition,
+            initialCategory: initialCategory,
             addingTo: _plan(id: 'plan1'),
             onExit: exits.add,
           ),
@@ -189,6 +200,51 @@ void main() {
       expect(saved.isHeld, isTrue);
       expect(saved.holdUntil, 'On arrival from theatre');
       expect(saved.releaseStatus, isNotNull);
+    });
+
+    testWidgets('asks before ordering what the patient already has', (tester) async {
+      final (db, _) = await openAdding(tester, existing: [
+        parseClinicalActionFromMap({
+          'id': 'old-disposition',
+          'patientId': 'p1',
+          'encounterId': 'e1',
+          'planId': 'plan1',
+          'actionCategory': ActionCategory.procedure.name,
+          'createdAt': DateTime.now().subtract(const Duration(hours: 2)).toUtc().toIso8601String(),
+          'updatedAt': DateTime.now().subtract(const Duration(hours: 2)).toUtc().toIso8601String(),
+          'procedureName': 'Chest drain',
+          'requestedBy': 'Dr. Haddad',
+        }),
+      ]);
+      // The form stages a disposition; a procedure is compared with
+      // procedures, so it goes through without asking.
+      await tester.tap(find.text('Add to plan'));
+      await settle(tester);
+      expect(find.byKey(const Key('confirm-duplicate-orders')), findsNothing);
+      expect(db.added, hasLength(1));
+    });
+
+    testWidgets('a chest drain already pending is named, and ordered again only if asked',
+        (tester) async {
+      final (db, _) = await openAdding(
+        tester,
+        initialCategory: ActionCategory.procedure,
+        existing: [_procedure('Chest drain')],
+      );
+      final name = find.widgetWithText(TextField, 'Procedure Name (e.g. Chest Tube, Suturing)');
+      await tester.enterText(name, 'chest drain');
+      await tester.tap(find.text('Add to plan'));
+      await tester.pumpAndSettle();
+      expect(find.text('Already ordered'), findsOneWidget);
+      await tester.tap(find.text('Go back'));
+      await tester.pumpAndSettle();
+      expect(db.added, isEmpty);
+
+      await tester.tap(find.text('Add to plan'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('confirm-duplicate-orders')));
+      await settle(tester);
+      expect(db.added, hasLength(1));
     });
 
     testWidgets('keeps its draft apart from a new plan\'s', (tester) async {

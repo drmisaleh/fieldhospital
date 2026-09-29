@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_step.dart';
 import 'package:icrc_fieldhospital/data/models/lab_worklist.dart';
+import 'package:icrc_fieldhospital/data/models/order_duplicates.dart';
 import 'package:icrc_fieldhospital/data/models/order_history.dart';
 import 'package:icrc_fieldhospital/data/models/standing_order_schedule.dart';
 import 'package:icrc_fieldhospital/data/models/order_repeat.dart';
@@ -166,6 +167,53 @@ void main() {
       final saved = heldUntil([med, obs], 'On arrival from theatre');
       expect(saved.first.isHeld, isFalse);
       expect(saved.last.isHeld, isTrue);
+    });
+  });
+
+  group('an order the patient already has is asked about', () {
+    ClinicalAction lab(String id, List<String> tests, {String status = 'requested', String? completedAt}) =>
+        parseClinicalActionFromMap({
+          'id': id,
+          'patientId': 'p1',
+          'encounterId': 'e1',
+          'planId': 'plan1',
+          'actionCategory': ActionCategory.laboratory.name,
+          'createdAt': '2026-09-30T02:00:00.000Z',
+          'updatedAt': completedAt ?? '2026-09-30T02:00:00.000Z',
+          'status': status,
+          'tests': tests,
+          'completedAt': ?completedAt,
+        });
+    final newFbc = lab('', ['FBC', 'CRP']);
+
+    test('pending, or done within the day', () {
+      expect(duplicateOrders([newFbc], [lab('a', ['FBC'])], now: _now).single.existing.id, 'a');
+      expect(
+        duplicateOrders([newFbc], [lab('b', ['fbc'], status: 'completed', completedAt: '2026-09-30T06:00:00.000Z')],
+            now: _now),
+        hasLength(1),
+        reason: 'resulted two hours ago',
+      );
+    });
+
+    test('not when it was done yesterday, cancelled, or is another test', () {
+      expect(
+        duplicateOrders([newFbc],
+            [lab('b', ['FBC'], status: 'completed', completedAt: '2026-09-28T06:00:00.000Z')], now: _now),
+        isEmpty,
+      );
+      expect(duplicateOrders([newFbc], [lab('c', ['FBC'], status: 'cancelled')], now: _now), isEmpty);
+      expect(duplicateOrders([newFbc], [lab('d', ['U&E'])], now: _now), isEmpty);
+    });
+
+    test('a standing order stopped is started again, not repeated', () {
+      final obs = _order(ActionCategory.monitoring,
+          {'status': 'discontinued', 'parameter': 'Neuro obs', 'frequency': 'q1h'});
+      final again = repeatOf(obs, planId: 'plan1', now: _now)!;
+      expect(duplicateOrders([again], [obs], now: _now), isEmpty);
+      final running = _order(ActionCategory.monitoring,
+          {'status': 'active', 'parameter': 'Neuro obs', 'frequency': 'q1h'});
+      expect(duplicateOrders([again], [running], now: _now), hasLength(1));
     });
   });
 }

@@ -20,6 +20,7 @@ import '../../common/widgets/app_toast.dart';
 import '../../dashboard/controllers/dashboard_controller.dart';
 import 'discharge_encounter_dialog.dart';
 import 'medication_action_trail_widget.dart';
+import 'lab_trend_sheet.dart';
 import 'order_history_sheet.dart';
 
 /// One order in the Orders & Plan tab, the same in the list of every order
@@ -546,10 +547,22 @@ class OrderRow extends StatelessWidget {
               spacing: 14,
               runSpacing: 4,
               children: [
+                // Each value opens its trend: this patient's results of it
+                // over time.
                 for (final value in labValues)
-                  _LabValue(
-                    key: Key('lab-value-${action.id}-${value.componentCode}'),
-                    result: value,
+                  InkWell(
+                    key: Key('lab-trend-open-${action.id}-${value.componentCode}'),
+                    borderRadius: BorderRadius.circular(4),
+                    onTap: () => LabTrendSheet.show(
+                      context,
+                      patientId: action.patientId,
+                      componentCode: value.componentCode,
+                      componentName: value.componentName,
+                    ),
+                    child: _LabValue(
+                      key: Key('lab-value-${action.id}-${value.componentCode}'),
+                      result: value,
+                    ),
                   ),
               ],
             ),

@@ -41,6 +41,8 @@ import '../../../../data/models/clinical_module.dart';
 import 'allergy_plan_gate.dart';
 import 'standing_frequency_hint.dart';
 import '../../../../data/models/order_repeat.dart';
+import '../../../../data/models/order_duplicates.dart';
+import '../../../../data/models/clinical_action_step.dart';
 import '../../../../app/theme/app_theme.dart';
 
 /// How the clinician left the plan form.
@@ -2834,6 +2836,23 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
               'the Disposition tab first. What you entered is kept.',
         );
         return;
+      }
+    }
+
+    // "FBC already pending": asked before a patient is bled twice for one
+    // test. Never refused - a second FBC after a transfusion is often right.
+    if (_stagedActions.isNotEmpty) {
+      final existing = await Get.find<DatabaseService>()
+          .getActionsForEncounterStream(widget.encounterId)
+          .first;
+      final duplicates = duplicateOrders(_stagedActions, existing, now: DateTime.now());
+      if (duplicates.isNotEmpty) {
+        if (!mounted) return;
+        final goAhead = await showDialog<bool>(
+          context: context,
+          builder: (_) => _DuplicateOrdersDialog(duplicates: duplicates),
+        );
+        if (goAhead != true) return;
       }
     }
 
@@ -7235,6 +7254,71 @@ class _HoldUntilDialogState extends State<_HoldUntilDialog> {
           key: const Key('confirm-hold-until'),
           onPressed: other.isEmpty ? null : () => Navigator.of(context).pop(other),
           child: const Text('Hold'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Names each new order the patient already has - pending, under way, or
+/// done in the last day - and asks whether to order it anyway.
+class _DuplicateOrdersDialog extends StatelessWidget {
+  final List<DuplicateOrder> duplicates;
+
+  const _DuplicateOrdersDialog({required this.duplicates});
+
+  String _ago(DateTime at) {
+    final d = DateTime.now().difference(at);
+    return d.inMinutes < 60
+        ? '${d.inMinutes}m ago'
+        : d.inHours < 24
+            ? '${d.inHours}h ago'
+            : '${d.inDays}d ago';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final auth = Get.isRegistered<AuthController>() ? Get.find<AuthController>() : null;
+    return AlertDialog(
+      icon: const Icon(LucideIcons.copy, size: 26),
+      title: Text(duplicates.length == 1
+          ? 'Already ordered'
+          : '${duplicates.length} of these are already ordered'),
+      content: SizedBox(
+        width: 460,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final d in duplicates)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Column(
+                  key: Key('duplicate-${d.existing.id}'),
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(d.staged.title, style: const TextStyle(fontWeight: FontWeight.bold)),
+                    Text(
+                      '${d.existing.title}: ${statusLabel(d.existing).toLowerCase()}, ordered '
+                      '${_ago(d.existing.createdAt)} by '
+                      '${auth?.getUserName(d.existing.requestedById, fallback: d.existing.requestedBy) ?? d.existing.requestedBy}',
+                      style: const TextStyle(fontSize: 13),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('Go back'),
+        ),
+        FilledButton(
+          key: const Key('confirm-duplicate-orders'),
+          onPressed: () => Navigator.of(context).pop(true),
+          child: const Text('Order anyway'),
         ),
       ],
     );
