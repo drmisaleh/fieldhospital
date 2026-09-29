@@ -20,6 +20,7 @@ import '../../common/widgets/app_toast.dart';
 import '../../dashboard/controllers/dashboard_controller.dart';
 import 'discharge_encounter_dialog.dart';
 import 'medication_action_trail_widget.dart';
+import 'order_history_sheet.dart';
 
 /// One order in the Orders & Plan tab, the same in the list of every order
 /// and inside a plan: what it is and how urgent, where it stands, who ordered
@@ -87,31 +88,12 @@ class OrderRow extends StatelessWidget {
   }
 
   /// Stopping a standing order takes it off every nurse's list, so it is
-  /// asked first.
-  Future<bool> _confirmDiscontinue(BuildContext context) async {
-    final yes = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Discontinue this order?'),
-        content: Text(
-          '"${action.title}" stops now, and is no longer shown to nurses as in '
-          'progress.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Keep'),
-          ),
-          FilledButton(
-            key: const Key('confirm-discontinue'),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Discontinue'),
-          ),
-        ],
-      ),
-    );
-    return yes ?? false;
-  }
+  /// asked first, and why: the reason stays on the order's history. Null
+  /// when the clinician keeps it.
+  Future<String?> _askDiscontinueReason(BuildContext context) => showDialog<String>(
+        context: context,
+        builder: (_) => _DiscontinueDialog(title: action.title),
+      );
 
   /// Where tapping opens the order, or null when there is nowhere this viewer
   /// may go. The lab and imaging record pages are where technicians enter
@@ -127,6 +109,10 @@ class OrderRow extends StatelessWidget {
           'isRequestingMode': false,
         };
 
+    // An order with no screen of its own to be worked on opens its history:
+    // who ordered it, took it on, carried it out or stopped it, and when.
+    void history() => OrderHistorySheet.show(context, action);
+
     switch (action.actionCategory) {
       case ActionCategory.surgery:
         if (!_can(AppPermissions.accessOtPortal)) return null;
@@ -136,12 +122,12 @@ class OrderRow extends StatelessWidget {
             );
       case ActionCategory.laboratory:
         if (!_can(AppPermissions.enterLabResults) || patient == null || encounter == null) {
-          return null;
+          return history;
         }
         return () => context.push('${Routes.LAB_PORTAL}/${action.id}', extra: recordExtra());
       case ActionCategory.radiology:
         if (!_can(AppPermissions.uploadImaging) || patient == null || encounter == null) {
-          return null;
+          return history;
         }
         return () =>
             context.push('${Routes.RADIOLOGY_PORTAL}/${action.id}', extra: recordExtra());
@@ -153,7 +139,7 @@ class OrderRow extends StatelessWidget {
         if (encounterId.isEmpty) return null;
         return () => toChartTab(EncounterTab.disposition);
       default:
-        return null;
+        return history;
     }
   }
 
@@ -164,8 +150,13 @@ class OrderRow extends StatelessWidget {
     ClinicalAction action,
     ActionStep step, {
     String? criticalResponse,
+    String? reason,
   }) async {
     final db = Get.find<DatabaseService>();
+    if (step.kind == ActionStepKind.discontinue) {
+      await db.discontinueOrder(action.id, reason ?? '');
+      return true;
+    }
     if (step.kind == ActionStepKind.review) {
       await db.reviewResult(action.id, criticalResponse: criticalResponse);
       return true;
@@ -211,10 +202,15 @@ class OrderRow extends StatelessWidget {
       case ActionStepKind.review:
       case ActionStepKind.check:
       case ActionStepKind.acknowledge:
+      case ActionStepKind.discontinue:
         break;
     }
-    final discontinuing = step.toStatus == ActionStep.discontinue.toStatus;
-    if (discontinuing && !await _confirmDiscontinue(context)) return;
+    final discontinuing = step.kind == ActionStepKind.discontinue;
+    String? reason;
+    if (discontinuing) {
+      reason = await _askDiscontinueReason(context);
+      if (reason == null) return;
+    }
     // A critical value is signed off with what was done about it, which
     // review_result refuses to go without.
     final criticalValues = step.kind == ActionStepKind.review
@@ -233,7 +229,12 @@ class OrderRow extends StatelessWidget {
       if (criticalResponse == null) return;
     }
     try {
-      final success = await executeStep(action, step, criticalResponse: criticalResponse);
+      final success = await executeStep(
+        action,
+        step,
+        criticalResponse: criticalResponse,
+        reason: reason,
+      );
       if (!success) return;
       if (step.kind == ActionStepKind.review) {
         AppToast.success(
@@ -603,6 +604,72 @@ class OrderRow extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Asks whether to stop an order, and why. Pops the reason, trimmed, or null
+/// when the clinician keeps it.
+class _DiscontinueDialog extends StatefulWidget {
+  final String title;
+
+  const _DiscontinueDialog({required this.title});
+
+  @override
+  State<_DiscontinueDialog> createState() => _DiscontinueDialogState();
+}
+
+class _DiscontinueDialogState extends State<_DiscontinueDialog> {
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final reason = _controller.text.trim();
+    return AlertDialog(
+      title: const Text('Discontinue this order?'),
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '"${widget.title}" stops now, and is no longer shown to nurses as in '
+              'progress.',
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              key: const Key('discontinue-reason-field'),
+              controller: _controller,
+              autofocus: true,
+              textCapitalization: TextCapitalization.sentences,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(
+                labelText: 'Reason',
+                hintText: 'e.g. GCS 15 for 24 h, mobilising',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Keep'),
+        ),
+        FilledButton(
+          key: const Key('confirm-discontinue'),
+          onPressed: reason.isEmpty ? null : () => Navigator.of(context).pop(reason),
+          child: const Text('Discontinue'),
+        ),
+      ],
     );
   }
 }

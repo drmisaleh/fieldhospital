@@ -45,6 +45,7 @@ import '../models/pharmacy_stock.dart';
 import '../models/stock_requisition.dart';
 import '../models/clinical_module.dart';
 import '../models/lab_models.dart';
+import '../models/order_history.dart';
 import '../models/standing_order_schedule.dart';
 import '../models/stoma_pathway.dart';
 import '../models/stoma_observation.dart';
@@ -826,6 +827,14 @@ class DelegatingDatabaseService implements DatabaseService {
   @override
   Stream<List<LabResult>> getLabResultsForActionsStream(List<String> actionIds) =>
       _sp.db.getLabResultsForActionsStream(actionIds);
+
+  @override
+  Future<List<ActionEvent>> getActionEvents(String actionId) =>
+      _sp.db.getActionEvents(actionId);
+
+  @override
+  Future<void> discontinueOrder(String actionId, String reason) =>
+      _sp.db.discontinueOrder(actionId, reason);
 
   @override
   Future<int> acknowledgeOrders(List<String> actionIds) =>

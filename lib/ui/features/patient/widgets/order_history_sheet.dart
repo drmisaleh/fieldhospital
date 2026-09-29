@@ -1,0 +1,178 @@
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+import 'package:intl/intl.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+
+import '../../../../app/theme/app_theme.dart';
+import '../../../../data/models/clinical_action_models.dart';
+import '../../../../data/models/clinical_action_step.dart';
+import '../../../../data/models/order_history.dart';
+import '../../../../data/models/standing_order_schedule.dart';
+import '../../../../data/services/database_service.dart';
+import '../../auth/controllers/auth_controller.dart';
+import 'order_row.dart';
+
+/// An order's history, oldest first: who ordered it, took it on, carried it
+/// out, signed its result off or stopped it - and why - and when. Tapping an
+/// order with no screen of its own to be worked on used to do nothing.
+class OrderHistorySheet extends StatelessWidget {
+  final ClinicalAction action;
+
+  const OrderHistorySheet({super.key, required this.action});
+
+  static Future<void> show(BuildContext context, ClinicalAction action) => showModalBottomSheet(
+        context: context,
+        isScrollControlled: true,
+        showDragHandle: true,
+        constraints: const BoxConstraints(maxWidth: 640),
+        builder: (_) => OrderHistorySheet(action: action),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final db = Get.find<DatabaseService>();
+    final surfaces = AppSurfaces.of(context);
+    final auth = Get.isRegistered<AuthController>() ? Get.find<AuthController>() : null;
+    String? name(String? by) => by == null ? null : auth?.getUserName(by, fallback: by) ?? by;
+    final checks = isStandingOrder(action)
+        ? db.getStandingOrderChecksForEncounterStream(action.encounterId)
+        : Stream<List<StandingOrderCheck>>.value(const []);
+
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.8),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          child: Column(
+            key: Key('order-history-${action.id}'),
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(action.actionCategory.icon, color: action.actionCategory.color, size: 20),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      action.title,
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
+                    ),
+                  ),
+                  ActionStatusBadge(action: action),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '${action.actionCategory.displayName} · ${action.priority.displayName}',
+                style: TextStyle(fontSize: 12, color: surfaces.mutedText),
+              ),
+              const SizedBox(height: 16),
+              Flexible(
+                child: FutureBuilder<List<ActionEvent>>(
+                  future: db.getActionEvents(action.id),
+                  builder: (context, events) => StreamBuilder<List<StandingOrderCheck>>(
+                    stream: checks,
+                    builder: (context, checked) {
+                      if (!events.hasData && !events.hasError) {
+                        return const Center(
+                          child: Padding(
+                            padding: EdgeInsets.all(24),
+                            child: CircularProgressIndicator(),
+                          ),
+                        );
+                      }
+                      final entries = orderHistory(
+                        action,
+                        events: events.data ?? const [],
+                        checks: checked.data ?? const [],
+                      );
+                      return ListView(
+                        shrinkWrap: true,
+                        children: [
+                          if (events.hasError)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 12),
+                              child: Text(
+                                'The full history could not be loaded; this is what the order itself records.',
+                                style: TextStyle(fontSize: 12, color: surfaces.mutedText),
+                              ),
+                            ),
+                          for (final (i, e) in entries.indexed)
+                            _Entry(
+                              entry: e,
+                              by: name(e.by),
+                              last: i == entries.length - 1,
+                            ),
+                        ],
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Entry extends StatelessWidget {
+  final OrderHistoryEntry entry;
+  final String? by;
+  final bool last;
+
+  const _Entry({required this.entry, required this.by, required this.last});
+
+  @override
+  Widget build(BuildContext context) {
+    final surfaces = AppSurfaces.of(context);
+    final dot = entry.closing ? ActionStanding.withdrawn.color : AppTheme.action;
+    final when = DateFormat('d MMM HH:mm').format(entry.at);
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            width: 20,
+            child: Column(
+              children: [
+                const SizedBox(height: 4),
+                Icon(
+                  entry.closing ? LucideIcons.circleSlash : LucideIcons.circleDot,
+                  size: 14,
+                  color: dot,
+                ),
+                if (!last)
+                  Expanded(
+                    child: Container(width: 2, color: surfaces.divider),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(entry.title, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                  Text(
+                    by == null ? when : '$when · $by',
+                    style: TextStyle(fontSize: 12, color: surfaces.mutedText),
+                  ),
+                  if (entry.note != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(entry.note!, style: const TextStyle(fontSize: 13)),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

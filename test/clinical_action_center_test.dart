@@ -8,6 +8,7 @@ import 'package:icrc_fieldhospital/data/models/clinical_action_step.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_plan_model.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
 import 'package:icrc_fieldhospital/data/models/lab_models.dart';
+import 'package:icrc_fieldhospital/data/models/order_history.dart';
 import 'package:icrc_fieldhospital/data/models/patient.dart';
 import 'package:icrc_fieldhospital/data/models/standing_order_schedule.dart';
 import 'package:icrc_fieldhospital/data/models/user_profile.dart';
@@ -41,6 +42,20 @@ class _EncounterDb extends MockDatabaseService {
 
   /// Orders acknowledged from the tab, one call at a time.
   final acknowledged = <List<String>>[];
+
+  /// Orders discontinued from the tab, and why.
+  final discontinued = <(String id, String reason)>[];
+
+  @override
+  Future<void> discontinueOrder(String actionId, String reason) async =>
+      discontinued.add((actionId, reason));
+
+  /// What action_events holds, by order.
+  final events = <ActionEvent>[];
+
+  @override
+  Future<List<ActionEvent>> getActionEvents(String actionId) async =>
+      [for (final e in events) if (e.actionId == actionId) e];
 
   @override
   Future<int> acknowledgeOrders(List<String> actionIds) async {
@@ -1123,9 +1138,17 @@ void main() {
 
       await tester.tap(find.byKey(const Key('action-step-ni1')));
       await tester.pumpAndSettle();
+      bool canConfirm() => tester
+          .widget<FilledButton>(find.byKey(const Key('confirm-discontinue')))
+          .onPressed != null;
+      expect(canConfirm(), isFalse, reason: 'not without a reason');
+      await tester.enterText(find.byKey(const Key('discontinue-reason-field')), '  Mobilising  ');
+      await tester.pump();
+      expect(canConfirm(), isTrue);
       await tester.tap(find.byKey(const Key('confirm-discontinue')));
       await tester.pumpAndSettle();
-      expect(db.statusUpdates, [('ni1', 'discontinued')]);
+      expect(db.discontinued, [('ni1', 'Mobilising')]);
+      expect(db.statusUpdates, isEmpty, reason: 'through discontinue_order');
     });
 
     testWidgets('a batch never discontinues one', (tester) async {
@@ -1432,6 +1455,61 @@ void main() {
         ]),
       );
       expect(find.byKey(const Key('new-orders-banner')), findsNothing);
+    });
+  });
+
+  group('tapping an order with no screen of its own shows its history', () {
+    testWidgets('who did what, and why it was stopped', (tester) async {
+      final ordered = DateTime.now().subtract(const Duration(hours: 5));
+      final db = _EncounterDb(orders: [
+        order('ni1', 'plan1', ActionCategory.nursingInstruction,
+            status: 'discontinued',
+            ago: const Duration(hours: 5),
+            fields: {'instruction': 'Keep nil by mouth'}),
+      ])
+        ..events.addAll([
+          ActionEvent(id: '1', actionId: 'ni1', at: ordered, kind: 'ordered', byName: 'Dr Haddad'),
+          ActionEvent(
+              id: '2',
+              actionId: 'ni1',
+              at: ordered.add(const Duration(minutes: 10)),
+              kind: 'acknowledged',
+              byName: 'Nurse Amal'),
+          ActionEvent(
+              id: '3',
+              actionId: 'ni1',
+              at: ordered.add(const Duration(hours: 4)),
+              kind: 'status',
+              fromStatus: 'acknowledged',
+              toStatus: 'discontinued',
+              byName: 'Dr Haddad',
+              note: 'Tolerating fluids'),
+        ]);
+      await pumpCentre(tester, role: 'doctor', db: db);
+      await chooseFilter(tester, 'Completed');
+      await tester.tap(row('ni1'));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('order-history-ni1')), findsOneWidget);
+      expect(find.text('Ordered'), findsOneWidget);
+      expect(find.text('Acknowledged by nursing'), findsOneWidget);
+      expect(find.text('Discontinued'), findsWidgets);
+      expect(find.text('Reason: Tolerating fluids'), findsOneWidget);
+      expect(find.textContaining('Nurse Amal'), findsOneWidget);
+    });
+
+    testWidgets('an order from before events were kept is rebuilt from its own times',
+        (tester) async {
+      final db = _EncounterDb(orders: [
+        lab('lab1', 'plan1', 'FBC', status: 'collected', extra: {
+          'collectedAt': DateTime.now().subtract(const Duration(minutes: 30)).toUtc().toIso8601String(),
+        }),
+      ]);
+      await pumpCentre(tester, role: 'doctor', db: db);
+      await tester.tap(row('lab1'));
+      await tester.pumpAndSettle();
+      expect(find.text('Ordered'), findsOneWidget);
+      expect(find.text('Specimen drawn'), findsOneWidget);
     });
   });
 }

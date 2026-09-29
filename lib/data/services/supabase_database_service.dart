@@ -60,6 +60,7 @@ import '../models/blood_unit.dart';
 import '../models/blood_compatibility.dart';
 import '../models/blood_donor.dart';
 import '../models/lab_models.dart';
+import '../models/order_history.dart';
 import '../models/standing_order_schedule.dart';
 import '../models/lab_worklist.dart';
 import '../models/mci_event.dart';
@@ -2196,6 +2197,28 @@ class SupabaseDatabaseService implements DatabaseService {
             .inFilter('action_id', chunk)
             .map((rows) => rows.map((r) => LabResult.fromMap(r)).toList()),
       );
+
+  @override
+  Future<List<ActionEvent>> getActionEvents(String actionId) async {
+    final rows = await _db
+        .from('action_events')
+        .select()
+        .eq('action_id', actionId)
+        .order('at');
+    return [for (final r in rows) ActionEvent.fromMap(r)];
+  }
+
+  @override
+  Future<void> discontinueOrder(String actionId, String reason) async {
+    try {
+      await _db.rpc('discontinue_order', params: {
+        'p_action_id': actionId,
+        'p_reason': reason,
+      });
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
+    }
+  }
 
   @override
   Future<int> acknowledgeOrders(List<String> actionIds) async {

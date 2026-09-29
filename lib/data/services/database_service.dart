@@ -32,6 +32,7 @@ import '../models/blood_compatibility.dart';
 import '../models/blood_donor.dart';
 import '../models/lab_worklist.dart';
 import '../models/lab_models.dart';
+import '../models/order_history.dart';
 import '../models/standing_order_schedule.dart';
 import '../models/roster_models.dart';
 import '../models/user_profile.dart';
@@ -1079,6 +1080,13 @@ abstract class DatabaseService {
   /// how many were acknowledged now; one already acknowledged stays as it
   /// was. Throws when the caller does not carry out nursing care.
   Future<int> acknowledgeOrders(List<String> actionIds);
+
+  /// Everything recorded on [actionId] (action_events), oldest first.
+  Future<List<ActionEvent>> getActionEvents(String actionId);
+
+  /// Stops [actionId] with [reason] (discontinue_order), for whoever may
+  /// place orders. Throws without a reason, or on an order already closed.
+  Future<void> discontinueOrder(String actionId, String reason);
 
   /// The orders (not medications) of [encounterIds], for the ward list to
   /// count what waits on each patient. Empty ids, an empty list.
@@ -5390,6 +5398,40 @@ class MockDatabaseService implements DatabaseService {
   Stream<List<LabResult>> getLabResultsForActionsStream(List<String> actionIds) {
     final ids = actionIds.toSet();
     return _watch([_labResults], () => _labResults.where((r) => ids.contains(r.actionId)).toList());
+  }
+
+  final List<ActionEvent> _actionEvents = [];
+
+  @override
+  Future<List<ActionEvent>> getActionEvents(String actionId) async =>
+      [for (final e in _actionEvents) if (e.actionId == actionId) e];
+
+  @override
+  Future<void> discontinueOrder(String actionId, String reason) async {
+    await Future.delayed(const Duration(milliseconds: 120));
+    // The same refusals as discontinue_order().
+    final why = reason.trim();
+    if (why.isEmpty) throw StateError('An order is discontinued with a reason.');
+    final i = _clinicalActions.indexWhere((a) => a.id == actionId);
+    if (i == -1) throw StateError('That order no longer exists.');
+    final action = _clinicalActions[i];
+    if (actionStanding(action).isClosed) throw StateError('This order is already closed.');
+    final user = Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
+    _clinicalActions[i] = parseClinicalActionFromMap({
+      ...action.toMap(),
+      'status': 'discontinued',
+      'discontinueReason': why,
+    });
+    _actionEvents.add(ActionEvent(
+      id: 'event_${DateTime.now().microsecondsSinceEpoch}',
+      actionId: actionId,
+      at: DateTime.now(),
+      kind: 'status',
+      fromStatus: action.status,
+      toStatus: 'discontinued',
+      byName: user?.name ?? 'Staff',
+      note: why,
+    ));
   }
 
   @override

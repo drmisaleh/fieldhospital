@@ -168,7 +168,9 @@ void main() {
             current = order(category, status: current.status, extra: reviewed());
             continue;
           }
-          expect(step.kind, ActionStepKind.status);
+          // Discontinue writes its status through discontinue_order, with
+          // a reason.
+          expect(step.kind, anyOf(ActionStepKind.status, ActionStepKind.discontinue));
           expect(
             visited.add(step.toStatus!),
             isTrue,

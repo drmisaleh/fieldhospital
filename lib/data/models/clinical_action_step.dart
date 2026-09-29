@@ -43,6 +43,10 @@ enum ActionStepKind {
   /// A nurse acknowledges the order through acknowledge_orders, which also
   /// puts a nursing instruction in force.
   acknowledge,
+
+  /// Whoever may place orders stops it with a reason, through
+  /// discontinue_order, which keeps the reason on its history.
+  discontinue,
 }
 
 class ActionStep {
@@ -81,8 +85,9 @@ class ActionStep {
   /// A nurse takes on a standing order: seen, and now carried out.
   static const acknowledge = ActionStep._(ActionStepKind.acknowledge, 'Acknowledge');
 
-  /// Whoever may place orders stops a standing order.
-  static const discontinue = ActionStep.status('Discontinue', 'discontinued');
+  /// Whoever may place orders stops a standing order, and says why.
+  static const discontinue =
+      ActionStep._(ActionStepKind.discontinue, 'Discontinue', toStatus: 'discontinued');
 
   /// A nurse records a scheduled standing order as carried out now.
   static const recordCheck = ActionStep._(ActionStepKind.check, 'Record done');
@@ -258,6 +263,9 @@ bool mayTakeActionStep(
     case ActionStepKind.acknowledge:
       // Nursing's receipt of the order (acknowledge_orders).
       return can(AppPermissions.nursingCarePlans);
+    case ActionStepKind.discontinue:
+      // The orderer's (discontinue_order, actions_guard_standing_order).
+      return can(AppPermissions.createClinicalPlan);
   }
 }
 
