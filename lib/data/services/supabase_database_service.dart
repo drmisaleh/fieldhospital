@@ -5361,13 +5361,23 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
+  Stream<List<MedicationOrderActionLog>> getMedicationOrderActionsForPlanStream(
+    String planId,
+  ) => _medicationOrderActionLogs('plan_id', planId);
+
+  @override
   Stream<List<MedicationOrderActionLog>> getMedicationOrderActionsStream(
     String medicationOrderId,
+  ) => _medicationOrderActionLogs('medication_order_id', medicationOrderId);
+
+  Stream<List<MedicationOrderActionLog>> _medicationOrderActionLogs(
+    String column,
+    String value,
   ) {
     return _db
         .from('medication_order_actions')
         .stream(primaryKey: ['id'])
-        .eq('medication_order_id', medicationOrderId)
+        .eq(column, value)
         .map((rows) {
           final list = rows
               .map(

@@ -9,6 +9,7 @@ import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/clinical_plan_model.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/clinical_action_step.dart';
+import '../../../../data/models/plan_orders.dart';
 import '../../../../data/models/user_profile.dart';
 import '../../../../data/services/database_service.dart';
 import '../../auth/controllers/auth_controller.dart';
@@ -20,7 +21,13 @@ import 'medication_action_trail_widget.dart';
 class ClinicalPlanCard extends StatefulWidget {
   final ClinicalPlan plan;
   final bool initiallyExpanded;
-  final VoidCallback? onRefresh;
+
+  /// The encounter's orders and medication orders, which the chart already
+  /// streams. The card lists this plan's share of them.
+  final List<ClinicalAction> encounterActions;
+
+  /// The encounter's plans, to name the plan a medication was started under.
+  final List<ClinicalPlan> plans;
 
   /// Which of the plan's orders to list: the action centre's filter applies
   /// inside a plan as well as to which plans are shown.
@@ -29,8 +36,9 @@ class ClinicalPlanCard extends StatefulWidget {
   const ClinicalPlanCard({
     super.key,
     required this.plan,
+    required this.encounterActions,
+    this.plans = const [],
     this.initiallyExpanded = true,
-    this.onRefresh,
     this.filter = ActionFilter.all,
   });
 
@@ -40,7 +48,11 @@ class ClinicalPlanCard extends StatefulWidget {
 
 class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
   late bool _isExpanded;
-  Stream<List<ClinicalAction>>? _actionsStream;
+
+  /// What was done to medications under this plan: the one thing the
+  /// encounter's lists do not hold. It used to be one of three live queries
+  /// per card, the other two repeating what the chart already had.
+  Stream<List<MedicationOrderActionLog>>? _logsStream;
   String? _planId;
 
   @override
@@ -49,11 +61,11 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
     _isExpanded = widget.initiallyExpanded;
   }
 
-  void _ensureActionsStream() {
-    if (_planId != widget.plan.id || _actionsStream == null) {
+  void _ensureLogsStream() {
+    if (_planId != widget.plan.id || _logsStream == null) {
       _planId = widget.plan.id;
-      final db = Get.find<DatabaseService>();
-      _actionsStream = db.getActionsForPlanStream(widget.plan.id);
+      _logsStream = Get.find<DatabaseService>()
+          .getMedicationOrderActionsForPlanStream(widget.plan.id);
     }
   }
 
@@ -95,7 +107,6 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
           newStatus: step.toStatus!,
         );
       }
-      widget.onRefresh?.call();
       AppToast.success(
         'Order updated',
         step.kind == ActionStepKind.specimen
@@ -130,7 +141,6 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
       patientId: action.patientId,
       pendingDispositionOrder: action,
     );
-    widget.onRefresh?.call();
   }
 
   /// Where this plan may go from its current status. Plans are written by
@@ -159,21 +169,13 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
     final db = Get.find<DatabaseService>();
 
     // A closed plan leaves the Pending view, and its orders go with it, so
-    // one is only closed once nothing in it is still open.
+    // one is only closed once nothing in it is still open. The encounter's
+    // list: the chart waits for every table before it has one, so orders not
+    // yet loaded are not taken for none.
     if (to != PlanStatus.active) {
-      final List<ClinicalAction> open;
-      try {
-        // The encounter's stream rather than the plan's: it holds its first
-        // list until every table has reported, so orders not yet loaded are
-        // not taken for none.
-        open = (await db.getActionsForEncounterStream(plan.encounterId).first)
-            .where((a) => a.planId == plan.id && isActionOpen(a))
-            .toList();
-      } catch (e) {
-        AppToast.error('Plan not changed', 'Its orders could not be checked: $e');
-        return;
-      }
-      if (!mounted) return;
+      final open = widget.encounterActions
+          .where((a) => a.planId == plan.id && isActionOpen(a))
+          .toList();
       if (open.isNotEmpty) {
         final names = open.take(3).map((a) => a.title).join(', ');
         final more = open.length > 3 ? ' and ${open.length - 3} more' : '';
@@ -226,7 +228,6 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
 
     try {
       await db.updateClinicalPlan(plan.copyWith(status: to));
-      widget.onRefresh?.call();
       AppToast.success('Plan updated', '${plan.title} is now ${to.displayName}.');
     } catch (e) {
       AppToast.error('Plan not changed', '$e'.replaceFirst('Bad state: ', ''));
@@ -235,7 +236,7 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
 
   @override
   Widget build(BuildContext context) {
-    _ensureActionsStream();
+    if (_isExpanded) _ensureLogsStream();
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final plan = widget.plan;
 
@@ -400,8 +401,8 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
 
           // Expandable Action List Stream
           if (_isExpanded)
-            StreamBuilder<List<ClinicalAction>>(
-              stream: _actionsStream,
+            StreamBuilder<List<MedicationOrderActionLog>>(
+              stream: _logsStream,
               builder: (context, snapshot) {
                 if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
                   return const Padding(
@@ -410,9 +411,12 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
                   );
                 }
 
-                final actions = (snapshot.data ?? const <ClinicalAction>[])
-                    .where(widget.filter.admits)
-                    .toList();
+                final actions = planOrders(
+                  planId: plan.id,
+                  encounterActions: widget.encounterActions,
+                  logs: snapshot.data ?? const [],
+                  plans: widget.plans,
+                ).where(widget.filter.admits).toList();
                 if (actions.isEmpty) {
                   return Padding(
                     padding: const EdgeInsets.all(16),
@@ -432,7 +436,7 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
                       shrinkWrap: true,
                       physics: const NeverScrollableScrollPhysics(),
                       itemCount: actions.length,
-                      separatorBuilder: (_, __) => Divider(
+                      separatorBuilder: (_, _) => Divider(
                         height: 1,
                         indent: 56,
                         color: isDark ? const Color(0xFF334155) : const Color(0xFFF1F5F9),

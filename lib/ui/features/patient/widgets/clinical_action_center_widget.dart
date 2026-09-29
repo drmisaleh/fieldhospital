@@ -9,28 +9,29 @@ import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/clinical_action_step.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/models/clinical_service.dart';
-import '../../../../data/services/database_service.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../views/clinical_plan_form_view.dart';
 import 'clinical_plan_card.dart';
 import '../../common/widgets/app_tab_bar.dart';
 
 class ClinicalActionCenterWidget extends StatefulWidget {
-  final String patientId;
   final String encounterId;
   final Patient? patient;
   final ClinicalService? encounter;
-  final List<String> activeDiagnoses;
-  final bool isErEncounter;
+
+  /// The encounter's plans and orders, from the chart's own live queries.
+  /// Null while they are still loading. This widget used to open the same
+  /// two queries again for itself.
+  final List<ClinicalPlan>? plans;
+  final List<ClinicalAction>? actions;
 
   const ClinicalActionCenterWidget({
     super.key,
-    required this.patientId,
     required this.encounterId,
+    required this.plans,
+    required this.actions,
     this.patient,
     this.encounter,
-    this.activeDiagnoses = const [],
-    this.isErEncounter = false,
   });
 
   @override
@@ -42,24 +43,11 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
   ActionCategory? _selectedCategoryFilter;
   ActionFilter _statusFilter = ActionFilter.all;
 
-  Stream<List<ClinicalPlan>>? _plansStream;
-  Stream<List<ClinicalAction>>? _actionsStream;
-  String? _encounterId;
-
   /// Every create button here opens the plan form, which is gated on this
   /// permission - so the buttons are hidden without it.
   bool get _canCreatePlan =>
       Get.isRegistered<AuthController>() &&
       Get.find<AuthController>().can(AppPermissions.createClinicalPlan);
-
-  void _initStreamsIfNeeded() {
-    if (_encounterId != widget.encounterId || _plansStream == null || _actionsStream == null) {
-      _encounterId = widget.encounterId;
-      final db = Get.find<DatabaseService>();
-      _plansStream = db.getPlansForEncounterStream(widget.encounterId);
-      _actionsStream = db.getActionsForEncounterStream(widget.encounterId);
-    }
-  }
 
   void _openCreatePlanDialog(BuildContext context, {ActionCategory initialCategory = ActionCategory.laboratory}) {
     ClinicalPlanFormView.open(
@@ -86,7 +74,6 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
 
   @override
   Widget build(BuildContext context) {
-    _initStreamsIfNeeded();
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Column(
@@ -246,31 +233,16 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
 
         const SizedBox(height: 16),
 
-        // Held for the life of the widget rather than per view, so switching
-        // views does not listen to the same streams again, and the plan view
-        // sees every order when it filters plans by them.
-        StreamBuilder<List<ClinicalPlan>>(
-          stream: _plansStream,
-          builder: (context, plansSnap) => StreamBuilder<List<ClinicalAction>>(
-            stream: _actionsStream,
-            builder: (context, actionsSnap) {
-              final plansLoading =
-                  plansSnap.connectionState == ConnectionState.waiting && !plansSnap.hasData;
-              final actionsLoading =
-                  actionsSnap.connectionState == ConnectionState.waiting && !actionsSnap.hasData;
-              final actions = actionsSnap.data ?? const <ClinicalAction>[];
-              if (_selectedViewMode == 'plans') {
-                // Under All, plans show without waiting for their orders.
-                if (plansLoading || (_statusFilter != ActionFilter.all && actionsLoading)) {
-                  return _loading();
-                }
-                return _buildPlanList(context, isDark, plansSnap.data ?? const [], actions);
-              }
-              if (actionsLoading) return _loading();
-              return _buildActionList(context, isDark, actions);
-            },
-          ),
-        ),
+        // Plan cards list their orders from the encounter's, so the plan view
+        // waits for both lists.
+        if (_selectedViewMode == 'plans')
+          widget.plans == null || widget.actions == null
+              ? _loading()
+              : _buildPlanList(context, isDark, widget.plans!, widget.actions!)
+        else
+          widget.actions == null
+              ? _loading()
+              : _buildActionList(context, isDark, widget.actions!),
       ],
     );
   }
@@ -368,7 +340,8 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
             initiallyExpanded:
                 _statusFilter != ActionFilter.all || plan.id == plans.first.id,
             filter: _statusFilter,
-            onRefresh: () => setState(() {}),
+            encounterActions: actions,
+            plans: allPlans,
           ),
       ],
     );

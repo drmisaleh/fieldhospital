@@ -1118,14 +1118,19 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                                       constraints: const BoxConstraints(
                                         maxWidth: 1400,
                                       ),
-                                      child:
-                                          _buildClinicalPlanActionCenterSection(
-                                            context,
-                                            activePatient,
-                                            encounter,
-                                            canEdit,
-                                            patientCtrl,
-                                          ),
+                                      // The chart's own plans and orders:
+                                      // the tab used to query both again.
+                                      child: ClinicalActionCenterWidget(
+                                        encounterId: encounter.id,
+                                        patient: activePatient,
+                                        encounter: encounter,
+                                        plans: plansSnapshot.hasData
+                                            ? plans
+                                            : null,
+                                        actions: actionsSnapshot.hasData
+                                            ? actions
+                                            : null,
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -1185,31 +1190,6 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
     return DiagnosisManagementWidget(
       patientId: patient.id,
       encounterId: encounter.id,
-    );
-  }
-
-  Widget _buildClinicalPlanActionCenterSection(
-    BuildContext context,
-    Patient patient,
-    ClinicalService encounter,
-    bool canEdit,
-    PatientController patientCtrl,
-  ) {
-    final activeDiagNames = PatientScope.sessionOrFocused(context)
-        .selectedEncounterClinicalEntries
-        .where(
-          (e) => e.type == ClinicalEntryType.diagnosis && e.diagnosis != null,
-        )
-        .map((e) => e.diagnosis!.diagnosisName)
-        .toList();
-
-    return ClinicalActionCenterWidget(
-      patientId: patient.id,
-      encounterId: encounter.id,
-      patient: patient,
-      encounter: encounter,
-      activeDiagnoses: activeDiagNames,
-      isErEncounter: encounter.type == ServiceType.er,
     );
   }
 }

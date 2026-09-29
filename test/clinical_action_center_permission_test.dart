@@ -39,13 +39,15 @@ void main() {
     await tester.pumpWidget(
       const MaterialApp(
         home: Scaffold(
-          body: ClinicalActionCenterWidget(patientId: 'p1', encounterId: 'e1'),
+          body: ClinicalActionCenterWidget(
+            encounterId: 'e1',
+            plans: [],
+            actions: [],
+          ),
         ),
       ),
     );
-    // Past the mock database's stream latency, so no timer is left pending.
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
   }
 
   testWidgets('a role without createClinicalPlan sees no way into the form', (

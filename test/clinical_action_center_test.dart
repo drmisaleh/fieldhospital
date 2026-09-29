@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
@@ -14,34 +12,46 @@ import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/clinical_action_center_widget.dart';
 
-/// Serves one encounter's plans and orders. [plans] may be pushed again
-/// through [pushPlans], the way a new plan arrives over realtime.
+/// Stands in for the chart and its database. It holds the encounter's plans
+/// and orders as the chart's streams do - [pushPlans] is a new plan arriving
+/// over realtime - and records every live query the action centre or its
+/// cards open for themselves.
 class _EncounterDb extends MockDatabaseService {
-  _EncounterDb({this.plans = const [], this.orders = const []});
+  _EncounterDb({
+    List<ClinicalPlan>? plans = const [],
+    List<ClinicalAction>? orders = const [],
+  }) : chart = ValueNotifier((plans, orders));
 
-  List<ClinicalPlan> plans;
-  final List<ClinicalAction> orders;
-  final _planUpdates = StreamController<List<ClinicalPlan>>.broadcast();
+  final ValueNotifier<(List<ClinicalPlan>?, List<ClinicalAction>?)> chart;
+  final opened = <String>[];
 
-  void pushPlans(List<ClinicalPlan> next) {
-    plans = next;
-    _planUpdates.add(next);
+  void pushPlans(List<ClinicalPlan> next) => chart.value = (next, chart.value.$2);
+
+  @override
+  Stream<List<ClinicalPlan>> getPlansForEncounterStream(String encounterId) {
+    opened.add('plans of the encounter');
+    return super.getPlansForEncounterStream(encounterId);
   }
 
   @override
-  Stream<List<ClinicalPlan>> getPlansForEncounterStream(String encounterId) async* {
-    yield plans;
-    yield* _planUpdates.stream;
+  Stream<List<ClinicalAction>> getActionsForEncounterStream(String encounterId) {
+    opened.add('orders of the encounter');
+    return super.getActionsForEncounterStream(encounterId);
   }
 
   @override
-  Stream<List<ClinicalAction>> getActionsForEncounterStream(
-    String encounterId,
-  ) => Stream.value(orders);
+  Stream<List<ClinicalAction>> getActionsForPlanStream(String planId) {
+    opened.add('orders of $planId');
+    return super.getActionsForPlanStream(planId);
+  }
 
   @override
-  Stream<List<ClinicalAction>> getActionsForPlanStream(String planId) =>
-      Stream.value(orders.where((o) => o.planId == planId).toList());
+  Stream<List<MedicationOrderActionLog>> getMedicationOrderActionsForPlanStream(
+    String planId,
+  ) {
+    opened.add('medication log of $planId');
+    return super.getMedicationOrderActionsForPlanStream(planId);
+  }
 }
 
 /// An order in [planId], as a row brings it back.
@@ -86,6 +96,7 @@ void main() {
     WidgetTester tester, {
     required String role,
     required _EncounterDb db,
+    bool settle = true,
   }) async {
     Get.put<DatabaseService>(db);
     final auth = Get.put(AuthController(AuthRepository(MockAuthService())));
@@ -108,11 +119,15 @@ void main() {
       routes: [
         GoRoute(
           path: '/',
-          builder: (_, _) => const Scaffold(
+          builder: (_, _) => Scaffold(
             body: SingleChildScrollView(
-              child: ClinicalActionCenterWidget(
-                patientId: 'p1',
-                encounterId: 'e1',
+              child: ValueListenableBuilder(
+                valueListenable: db.chart,
+                builder: (_, chart, _) => ClinicalActionCenterWidget(
+                  encounterId: 'e1',
+                  plans: chart.$1,
+                  actions: chart.$2,
+                ),
               ),
             ),
           ),
@@ -125,7 +140,8 @@ void main() {
       ],
     );
     await tester.pumpWidget(MaterialApp.router(routerConfig: router));
-    await tester.pumpAndSettle();
+    // A spinner never settles.
+    settle ? await tester.pumpAndSettle() : await tester.pump();
   }
 
   Future<void> chooseFilter(WidgetTester tester, String label) async {
@@ -254,6 +270,43 @@ void main() {
       expect(find.byKey(const Key('status-badge-lab1')), findsOneWidget);
       expect(find.byKey(const Key('status-badge-surg1')), findsNothing);
       expect(find.byKey(const Key('status-badge-mon1')), findsNothing);
+    });
+  });
+
+  group('the tab queries nothing the chart already holds', () {
+    testWidgets('only an open card asks for its medication log', (tester) async {
+      final db = _EncounterDb(
+        plans: [plan('plan1', 'Admission plan'), plan('plan2', 'Ward round')],
+        orders: [
+          order('proc1', 'plan1', ActionCategory.procedure,
+              fields: {'procedureName': 'Wound wash'}),
+          order('proc2', 'plan2', ActionCategory.procedure,
+              fields: {'procedureName': 'Chest drain'}),
+        ],
+      );
+      await pumpCentre(tester, role: 'doctor', db: db);
+      await tester.tap(find.text('All Actions'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Plan Milestones'));
+      await tester.pumpAndSettle();
+
+      // It used to open the encounter's plans and orders again, and each
+      // open card three queries of its own.
+      expect(find.text('Wound wash'), findsOneWidget);
+      expect(db.opened.toSet(), {'medication log of plan1'});
+    });
+
+    testWidgets('says it is loading until the chart has both lists', (
+      tester,
+    ) async {
+      await pumpCentre(
+        tester,
+        role: 'doctor',
+        db: _EncounterDb(plans: [plan('plan1', 'Admission plan')], orders: null),
+        settle: false,
+      );
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.text('No Clinical Management Plans Yet'), findsNothing);
     });
   });
 

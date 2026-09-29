@@ -13,7 +13,8 @@ import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.
 import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/clinical_plan_card.dart';
 
-/// Serves one plan's orders and records every write the card makes.
+/// Records every write the card makes. The card's orders come from the chart
+/// ([ClinicalPlanCard.encounterActions]), not from here.
 class _PlanDb extends MockDatabaseService {
   _PlanDb(this.orders);
 
@@ -24,15 +25,6 @@ class _PlanDb extends MockDatabaseService {
 
   /// When set, a status write fails the way a refused one does.
   bool refuseStatusWrites = false;
-
-  @override
-  Stream<List<ClinicalAction>> getActionsForPlanStream(String planId) =>
-      Stream.value(orders);
-
-  @override
-  Stream<List<ClinicalAction>> getActionsForEncounterStream(
-    String encounterId,
-  ) => Stream.value(orders);
 
   @override
   Future<void> advanceLabSpecimen({
@@ -125,7 +117,10 @@ void main() {
           path: '/',
           builder: (_, _) => Scaffold(
             body: SingleChildScrollView(
-              child: ClinicalPlanCard(plan: plan(status: status)),
+              child: ClinicalPlanCard(
+                plan: plan(status: status),
+                encounterActions: orders,
+              ),
             ),
           ),
         ),
