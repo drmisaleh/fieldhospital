@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -9,6 +11,7 @@ import '../../../../data/models/clinical_action_step.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/lab_models.dart';
+import '../../../../data/models/standing_order_schedule.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../views/clinical_plan_form_view.dart';
 import 'clinical_plan_card.dart';
@@ -31,12 +34,20 @@ class ClinicalActionCenterWidget extends StatefulWidget {
   /// Empty until they arrive; the rows show the order's own values till then.
   final List<LabResult> labResults;
 
+  /// Each time a standing order on the encounter was carried out, and when
+  /// its vitals were last taken: together they say when each standing order
+  /// is next due.
+  final List<StandingOrderCheck> standingChecks;
+  final DateTime? lastVitalsAt;
+
   const ClinicalActionCenterWidget({
     super.key,
     required this.encounterId,
     required this.plans,
     required this.actions,
     this.labResults = const [],
+    this.standingChecks = const [],
+    this.lastVitalsAt,
     this.patient,
     this.encounter,
   });
@@ -59,8 +70,24 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
   final Set<String> _selectedActionIds = {};
   bool _isExecutingBatch = false;
 
+  /// Obs fall due while nobody touches the screen, so the list is worked out
+  /// again every minute.
+  late final Timer _clock;
+
+  /// When each standing order is next due, as of this build.
+  StandingSchedule _schedule = StandingSchedule.none;
+
+  @override
+  void initState() {
+    super.initState();
+    _clock = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
   @override
   void dispose() {
+    _clock.cancel();
     _searchController.dispose();
     super.dispose();
   }
@@ -177,7 +204,13 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
   @override
   Widget build(BuildContext context) {
     final surfaces = AppSurfaces.of(context);
-    final counts = categoryCounts(widget.actions ?? const [], _statusFilter);
+    _schedule = StandingSchedule.of(
+      actions: widget.actions ?? const [],
+      checks: widget.standingChecks,
+      lastVitalsAt: widget.lastVitalsAt,
+      now: DateTime.now(),
+    );
+    final counts = categoryCounts(widget.actions ?? const [], _statusFilter, schedule: _schedule);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -277,7 +310,7 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
                                   borderRadius: BorderRadius.circular(10),
                                 ),
                                 child: Text(
-                                  '${(widget.actions ?? const []).where(f.admits).length}',
+                                  '${(widget.actions ?? const []).where((a) => f.admits(a, schedule: _schedule)).length}',
                                   style: TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.bold,
@@ -621,7 +654,8 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
           step.toStatus == ActionStep.discontinue.toStatus ||
           !(step.kind == ActionStepKind.status ||
               step.kind == ActionStepKind.specimen ||
-              step.kind == ActionStepKind.review)) {
+              step.kind == ActionStepKind.review ||
+              step.kind == ActionStepKind.check)) {
         continue;
       }
       // A critical value is read and acted on one at a time, never signed
@@ -781,7 +815,8 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
     var shown = _statusFilter == ActionFilter.all
         ? allPlans
         : allPlans
-            .where((p) => actions.any((a) => a.planId == p.id && _statusFilter.admits(a)))
+            .where((p) => actions.any(
+                (a) => a.planId == p.id && _statusFilter.admits(a, schedule: _schedule)))
             .toList();
 
     // Search query filter across plans & their contained orders.
@@ -802,7 +837,13 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
 
     // Most pressing first, as the list of every order runs: the plan with a
     // critical result nobody has read, or a STAT order, above a routine one.
-    final plans = plansByUrgency(shown, actions, widget.labResults, _statusFilter);
+    final plans = plansByUrgency(
+      shown,
+      actions,
+      widget.labResults,
+      _statusFilter,
+      schedule: _schedule,
+    );
     if (plans.isEmpty) {
       return _nothingMatches(
         surfaces,
@@ -826,6 +867,7 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
             patient: widget.patient,
             encounter: widget.encounter,
             labResults: widget.labResults,
+            schedule: _schedule,
           ),
       ],
     );
@@ -840,6 +882,7 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
   bool _isNeedsAttention(ClinicalAction a) {
     if (actionStanding(a).isClosed) return false;
     if (_awaitsCriticalReview(a)) return true;
+    if (_schedule.isOverdue(a)) return true;
     return a.priority == ActionPriority.emergency ||
         a.priority == ActionPriority.urgent;
   }
@@ -850,7 +893,7 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
   /// are in it.
   static const _needsAttentionTitle = 'Needs Attention';
   static const _needsAttentionSubtitle =
-      'Emergency or urgent orders, and critical results not yet reviewed';
+      'Emergency or urgent orders, overdue standing orders, and critical results not yet reviewed';
 
   Widget _buildOrderSectionCard({
     required BuildContext context,
@@ -939,6 +982,7 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
                 patient: widget.patient,
                 encounter: widget.encounter,
                 labResults: widget.labResults,
+                schedule: _schedule,
                 isSelectable: _batchMode,
                 isSelected: _selectedActionIds.contains(act.id),
                 onSelected: (val) {
@@ -966,7 +1010,7 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
     }
 
     // Status filter
-    actions = actions.where(_statusFilter.admits).toList();
+    actions = actions.where((a) => _statusFilter.admits(a, schedule: _schedule)).toList();
 
     // Search query filter
     if (_searchQuery.trim().isNotEmpty) {
@@ -983,7 +1027,7 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
     }
 
     // Sort: critical unread first, then by urgency & age
-    actions.sort(worklistOrder(widget.labResults));
+    actions.sort(worklistOrder(widget.labResults, schedule: _schedule));
 
     if (actions.isEmpty) {
       return _nothingMatches(

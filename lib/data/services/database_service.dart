@@ -32,6 +32,7 @@ import '../models/blood_compatibility.dart';
 import '../models/blood_donor.dart';
 import '../models/lab_worklist.dart';
 import '../models/lab_models.dart';
+import '../models/standing_order_schedule.dart';
 import '../models/roster_models.dart';
 import '../models/user_profile.dart';
 import '../models/roster_board.dart';
@@ -1060,6 +1061,18 @@ abstract class DatabaseService {
   /// without one. Signing it off also acknowledges the caller's own critical
   /// alerts for it.
   Future<void> reviewResult(String actionId, {String? criticalResponse});
+
+  /// Each time a standing order on [encounterId] was carried out, for the
+  /// Orders tab to work out when each is next due.
+  Stream<List<StandingOrderCheck>> getStandingOrderChecksForEncounterStream(
+    String encounterId,
+  );
+
+  /// Records that the standing order [actionId] was carried out now, by the
+  /// signed-in user (record_standing_order_check). Throws when it is not a
+  /// standing order in force, or the caller may neither carry out nursing
+  /// care nor place orders.
+  Future<void> recordStandingOrderCheck(String actionId, {String? note});
 
   /// Every transfusion observation of [patientId], across encounters - so a
   /// past reaction shows on later blood orders.
@@ -5295,6 +5308,43 @@ class MockDatabaseService implements DatabaseService {
     replaceIn(_labRequests);
     replaceIn(_radiologyRequests);
     replaceIn(_clinicalActions);
+  }
+
+  final RxList<StandingOrderCheck> _standingOrderChecks = <StandingOrderCheck>[].obs;
+
+  @override
+  Stream<List<StandingOrderCheck>> getStandingOrderChecksForEncounterStream(
+    String encounterId,
+  ) async* {
+    List<StandingOrderCheck> filter() =>
+        _standingOrderChecks.where((c) => c.encounterId == encounterId).toList();
+    yield filter();
+    await for (final _ in _standingOrderChecks.stream) {
+      yield filter();
+    }
+  }
+
+  @override
+  Future<void> recordStandingOrderCheck(String actionId, {String? note}) async {
+    await Future.delayed(const Duration(milliseconds: 120));
+    // The same refusals as record_standing_order_check().
+    final action = _clinicalActions.firstWhereOrNull((a) => a.id == actionId);
+    if (action == null) throw StateError('That order no longer exists.');
+    if (!isStandingOrder(action)) {
+      throw StateError('Only a nursing instruction or a monitoring order is recorded as done.');
+    }
+    if (actionStanding(action).isClosed) throw StateError('This order is no longer in force.');
+    final user = Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
+    final trimmed = note?.trim();
+    _standingOrderChecks.add(StandingOrderCheck(
+      id: 'check_${DateTime.now().microsecondsSinceEpoch}',
+      actionId: actionId,
+      encounterId: action.encounterId,
+      doneAt: DateTime.now(),
+      doneById: user?.uid,
+      doneByName: user?.name ?? 'Staff',
+      note: trimmed == null || trimmed.isEmpty ? null : trimmed,
+    ));
   }
 
   @override

@@ -39,6 +39,7 @@ import 'medication_action_trail_widget.dart';
 import '../../workspace/widgets/patient_scope.dart';
 import '../../../../data/models/clinical_module.dart';
 import 'allergy_plan_gate.dart';
+import 'standing_frequency_hint.dart';
 import '../../../../app/theme/app_theme.dart';
 
 /// How the clinician left the plan form.
@@ -236,6 +237,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
       case ActionCategory.nursingInstruction:
         _nursingInstructionController.text = 'NPO';
         _nursingNotesController.clear();
+        _nursingFreqController.clear();
         break;
       case ActionCategory.followUp:
         _followUpTitleController.clear();
@@ -385,6 +387,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
       } else if (act is NursingInstructionActionOrder) {
         _nursingInstructionController.text = act.instruction;
         _nursingNotesController.text = act.notes ?? '';
+        _nursingFreqController.text = act.frequency ?? '';
       } else if (act is FollowUpActionOrder) {
         _followUpTitleController.text = act.followUpTitle;
         _followUpTargetDate = act.targetDate;
@@ -439,6 +442,10 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
   // Nursing form controllers
   final _nursingInstructionController = TextEditingController(text: 'NPO');
   final _nursingNotesController = TextEditingController();
+
+  /// How often a repeated instruction is carried out ("q2h"); empty for one
+  /// that is simply kept to ("NPO").
+  final _nursingFreqController = TextEditingController();
 
   // Follow up form controllers
   final _followUpTitleController = TextEditingController();
@@ -562,6 +569,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         'monFreq': _monFreqController,
         'nursingInstruction': _nursingInstructionController,
         'nursingNotes': _nursingNotesController,
+        'nursingFreq': _nursingFreqController,
         'followUpTitle': _followUpTitleController,
         'dispositionInstructions': _dispositionInstructionsCtrl,
         'dispositionSummary': _dispositionSummaryCtrl,
@@ -987,6 +995,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     _monFreqController.dispose();
     _nursingInstructionController.dispose();
     _nursingNotesController.dispose();
+    _nursingFreqController.dispose();
     _followUpTitleController.dispose();
     _dispositionInstructionsCtrl.dispose();
     _dispositionSummaryCtrl.dispose();
@@ -2445,8 +2454,12 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
           notes: _nursingNotesController.text.trim().isEmpty
               ? null
               : _nursingNotesController.text.trim(),
+          frequency: _nursingFreqController.text.trim().isEmpty
+              ? null
+              : _nursingFreqController.text.trim(),
         );
         _nursingNotesController.clear();
+        _nursingFreqController.clear();
         break;
 
       case ActionCategory.followUp:
@@ -6015,12 +6028,19 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
             ),
             const SizedBox(width: 12),
             Expanded(
-              child: TextField(
-                controller: _monFreqController,
-                decoration: const InputDecoration(
-                  labelText: 'Frequency (e.g. q15m, q4h)',
-                  isDense: true,
-                ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextField(
+                    key: const Key('monitoring-frequency-field'),
+                    controller: _monFreqController,
+                    decoration: const InputDecoration(
+                      labelText: 'Frequency (e.g. q15m, q4h)',
+                      isDense: true,
+                    ),
+                  ),
+                  StandingFrequencyHint(controller: _monFreqController),
+                ],
               ),
             ),
           ],
@@ -6044,6 +6064,19 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                 labelText: 'Special Notes',
                 isDense: true,
               ),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              key: const Key('nursing-frequency-field'),
+              controller: _nursingFreqController,
+              decoration: const InputDecoration(
+                labelText: 'Frequency, if repeated (e.g. q2h, BD)',
+                isDense: true,
+              ),
+            ),
+            StandingFrequencyHint(
+              controller: _nursingFreqController,
+              fallback: _nursingInstructionController,
             ),
           ],
         );

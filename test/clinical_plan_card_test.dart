@@ -215,7 +215,12 @@ void main() {
 
     expect(find.text('In progress'), findsOneWidget);
     expect(find.text('Acknowledge'), findsNothing);
-    expect(stepOn('ni1'), findsNothing);
+    expect(find.text('Mark done'), findsNothing);
+    // Two-hourly: each turn is recorded, and the order stays in force.
+    expect(
+      find.descendant(of: stepOn('ni1'), matching: find.text('Record done')),
+      findsOneWidget,
+    );
     expect(db.statusWrites, isEmpty);
   });
 

@@ -139,7 +139,12 @@ void main() {
             reason: '${category.name} is still offering steps at '
                 '"${current.status}"',
           );
-          final step = nextActionStep(current);
+          var step = nextActionStep(current);
+          // Recording a standing order done leaves it in force: what closes
+          // it is the step after.
+          if (step?.kind == ActionStepKind.check) {
+            step = actionSteps(current).skip(1).firstOrNull;
+          }
           if (step == null) break;
           if (step.kind == ActionStepKind.review) {
             // Imaging ends with a clinician reading the report.
@@ -208,7 +213,10 @@ void main() {
 
     test('a nurse is never offered to close it', () {
       expect(offered(nurse, acknowledged), isNull);
-      expect(offered(nurse, monitoring), isNull);
+      // Four-hourly monitoring: the nurse records each round, and it stays
+      // in force.
+      expect(offered(nurse, monitoring), same(ActionStep.recordCheck));
+      expect(ActionStep.recordCheck.toStatus, isNull);
     });
 
     test('the doctor may discontinue it, acknowledged or not', () {
@@ -310,8 +318,8 @@ void main() {
       expect(may(nurse, ActionCategory.nursingInstruction), isTrue);
       expect(may(nurse, ActionCategory.bedsideIntervention), isTrue);
       expect(may(nurse, ActionCategory.followUp), isTrue);
-      expect(may(nurse, ActionCategory.monitoring), isFalse,
-          reason: 'written in force, so all that is left is discontinuing it');
+      expect(may(nurse, ActionCategory.monitoring), isTrue,
+          reason: 'written in force, four-hourly: the nurse records each round');
       expect(may(nurse, ActionCategory.radiology), isFalse);
       expect(may(nurse, ActionCategory.procedure), isFalse);
       expect(may(nurse, ActionCategory.consultation), isFalse);

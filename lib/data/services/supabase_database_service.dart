@@ -60,6 +60,7 @@ import '../models/blood_unit.dart';
 import '../models/blood_compatibility.dart';
 import '../models/blood_donor.dart';
 import '../models/lab_models.dart';
+import '../models/standing_order_schedule.dart';
 import '../models/lab_worklist.dart';
 import '../models/mci_event.dart';
 import '../models/mci_incident.dart';
@@ -2103,6 +2104,25 @@ class SupabaseDatabaseService implements DatabaseService {
       'p_reason': reason,
     });
     return BloodUnitStatus.fromName(status as String?);
+  }
+
+  @override
+  Stream<List<StandingOrderCheck>> getStandingOrderChecksForEncounterStream(
+    String encounterId,
+  ) {
+    return _db
+        .from('standing_order_checks')
+        .stream(primaryKey: ['id'])
+        .eq('encounter_id', encounterId)
+        .map((rows) => rows.map(StandingOrderCheck.fromMap).toList());
+  }
+
+  @override
+  Future<void> recordStandingOrderCheck(String actionId, {String? note}) async {
+    await _db.rpc('record_standing_order_check', params: {
+      'p_action_id': actionId,
+      'p_note': ?note,
+    });
   }
 
   @override

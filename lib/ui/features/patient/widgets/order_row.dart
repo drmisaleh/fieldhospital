@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../app/routes/app_links.dart';
@@ -12,6 +13,7 @@ import '../../../../data/models/clinical_action_step.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/lab_models.dart';
 import '../../../../data/models/patient.dart';
+import '../../../../data/models/standing_order_schedule.dart';
 import '../../../../data/services/database_service.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../common/widgets/app_toast.dart';
@@ -41,6 +43,10 @@ class OrderRow extends StatelessWidget {
   /// When "ago" is measured from. The clock, unless a test fixes it.
   final DateTime? now;
 
+  /// When each standing order on the encounter is next due. A standing
+  /// order with a frequency says when it was last done and is due again.
+  final StandingSchedule schedule;
+
   /// When true, row displays a selection checkbox for batch operations.
   final bool isSelectable;
 
@@ -58,6 +64,7 @@ class OrderRow extends StatelessWidget {
     this.labResults = const [],
     this.showMedicationTrail = false,
     this.now,
+    this.schedule = StandingSchedule.none,
     this.isSelectable = false,
     this.isSelected = false,
     this.onSelected,
@@ -167,6 +174,10 @@ class OrderRow extends StatelessWidget {
       await db.advanceLabSpecimen(labRequestId: action.id, to: step.toStage!);
       return true;
     }
+    if (step.kind == ActionStepKind.check) {
+      await db.recordStandingOrderCheck(action.id);
+      return true;
+    }
     if (step.kind == ActionStepKind.status && step.toStatus != null) {
       await db.updateActionStatus(
         collectionName: action.actionCategory.collectionName,
@@ -194,6 +205,7 @@ class OrderRow extends StatelessWidget {
       case ActionStepKind.specimen:
       case ActionStepKind.status:
       case ActionStepKind.review:
+      case ActionStepKind.check:
         break;
     }
     final discontinuing = step.toStatus == ActionStep.discontinue.toStatus;
@@ -229,6 +241,14 @@ class OrderRow extends StatelessWidget {
       if (discontinuing) {
         AppToast.success('Order discontinued', '${action.title} is no longer in force.',
             duration: const Duration(seconds: 2));
+        return;
+      }
+      if (step.kind == ActionStepKind.check) {
+        AppToast.success(
+          'Recorded',
+          '${action.title}: done at ${DateFormat.Hm().format(DateTime.now())}.',
+          duration: const Duration(seconds: 2),
+        );
         return;
       }
       AppToast.success(
@@ -290,6 +310,42 @@ class OrderRow extends StatelessWidget {
     return 'Ordered ${_ago(action.createdAt)} by $by';
   }
 
+  /// When a scheduled standing order was last done and is due again:
+  /// "Overdue by 45m · last done 09:30 by Amal". Null for any other order.
+  (String, DueState)? _dueLine() {
+    final due = schedule.dueOf(action);
+    if (due == null) return null;
+    final at = schedule.now;
+    final state = due.stateAt(at);
+    String clock(DateTime t) {
+      final sameDay = t.year == at.year && t.month == at.month && t.day == at.day;
+      return (sameDay ? DateFormat.Hm() : DateFormat('d MMM HH:mm')).format(t);
+    }
+
+    final when = switch (state) {
+      DueState.upcoming => 'Next due ${clock(due.dueAt)}',
+      DueState.due => 'Due now',
+      DueState.overdue => 'Overdue by ${_span(at.difference(due.dueAt))}',
+    };
+    final last = due.lastDoneAt;
+    final done = last == null
+        ? 'not yet done'
+        : due.lastDoneBy == 'vitals'
+            ? 'last vitals ${clock(last)}'
+            : 'last done ${clock(last)}${due.lastDoneBy == null ? '' : ' by ${due.lastDoneBy}'}';
+    return ('$when · every ${describeInterval(due.interval)} · $done', state);
+  }
+
+  /// "45m", "2h", "2h 10m", "3d".
+  static String _span(Duration d) {
+    if (d.inMinutes < 60) return '${d.inMinutes}m';
+    if (d.inHours < 24) {
+      final m = d.inMinutes % 60;
+      return m == 0 ? '${d.inHours}h' : '${d.inHours}h ${m}m';
+    }
+    return '${d.inDays}d';
+  }
+
   /// Who signed the result off, once someone has. Nothing while it waits:
   /// its badge says so.
   String? _reviewLine() {
@@ -341,6 +397,7 @@ class OrderRow extends StatelessWidget {
     final result = labValues.isEmpty ? _result() : null;
     final critical = labValues.any((r) => r.isCritical);
     final reviewLine = _reviewLine();
+    final dueLine = _dueLine();
     final criticalResponse =
         reviewLine == null ? null : resultReviewOf(action)?.criticalResponse?.trim();
     // A critical value is red whatever else is true of the row. Otherwise an
@@ -369,6 +426,11 @@ class OrderRow extends StatelessWidget {
             ActionStatusBadge(action: action),
             if (critical)
               _Pill(label: 'Critical result', color: LabResultFlag.criticalHigh.color),
+            if (dueLine?.$2 case final state? when state != DueState.upcoming)
+              _Pill(
+                label: state == DueState.overdue ? 'Overdue' : 'Due',
+                color: state.color,
+              ),
           ],
         ),
         const SizedBox(height: 4),
@@ -382,6 +444,19 @@ class OrderRow extends StatelessWidget {
         ),
         const SizedBox(height: 2),
         Text(_orderedLine(), style: TextStyle(fontSize: 12, color: muted)),
+        if (dueLine != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(
+              dueLine.$1,
+              key: Key('order-due-${action.id}'),
+              style: TextStyle(
+                fontSize: 12,
+                color: dueLine.$2 == DueState.upcoming ? muted : dueLine.$2.color,
+                fontWeight: dueLine.$2 == DueState.upcoming ? null : FontWeight.bold,
+              ),
+            ),
+          ),
         if (description != null && description.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 2),

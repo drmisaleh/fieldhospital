@@ -5,6 +5,7 @@ import 'clinical_action_models.dart';
 import 'clinical_plan_model.dart';
 import 'lab_models.dart';
 import 'lab_worklist.dart';
+import 'standing_order_schedule.dart';
 
 // The one step the action centre offers on an order, and who may take it.
 //
@@ -34,6 +35,10 @@ enum ActionStepKind {
 
   /// A clinician signs off a result through review_result.
   review,
+
+  /// A nurse records that a standing order was carried out, through
+  /// record_standing_order_check. It stays in force.
+  check,
 }
 
 class ActionStep {
@@ -74,6 +79,9 @@ class ActionStep {
 
   /// Whoever may place orders stops a standing order.
   static const discontinue = ActionStep.status('Discontinue', 'discontinued');
+
+  /// A nurse records a scheduled standing order as carried out now.
+  static const recordCheck = ActionStep._(ActionStepKind.check, 'Record done');
 }
 
 /// Closed without being done. Nothing follows either.
@@ -108,9 +116,10 @@ ActionStep? nextActionStep(ClinicalAction action) =>
     actionSteps(action).firstOrNull;
 
 /// The steps on [action], the one to offer first leading. Only a standing
-/// order has more than one: a nurse acknowledges it, and whoever may place
-/// orders may discontinue it at any time - each is offered the one they may
-/// take ([mayTakeActionStep]).
+/// order has more than one: a nurse acknowledges it and, when it is repeated
+/// on a schedule, records each time it is done; whoever may place orders may
+/// discontinue it at any time - each is offered the one they may take
+/// ([mayTakeActionStep]).
 List<ActionStep> actionSteps(ClinicalAction action) {
   if (action is MedicationActionOrder ||
       action.actionCategory == ActionCategory.medication) {
@@ -122,9 +131,10 @@ List<ActionStep> actionSteps(ClinicalAction action) {
   final status = action.status.toLowerCase();
   if (_withdrawnStatuses.contains(status)) return const [];
   if (isStandingOrder(action)) {
-    return _inForce(action)
+    if (!_inForce(action)) return const [ActionStep.acknowledge, ActionStep.discontinue];
+    return standingOrderInterval(action) == null
         ? const [ActionStep.discontinue]
-        : const [ActionStep.acknowledge, ActionStep.discontinue];
+        : const [ActionStep.recordCheck, ActionStep.discontinue];
   }
   final step = _nextStep(action, status);
   return step == null ? const [] : [step];
@@ -238,6 +248,10 @@ bool mayTakeActionStep(
     case ActionStepKind.review:
       // Whoever may place orders reviews what comes back (review_result).
       return can(AppPermissions.createClinicalPlan);
+    case ActionStepKind.check:
+      // The nurse carrying it out. record_standing_order_check lets whoever
+      // may place orders record one too, but a doctor is offered Discontinue.
+      return can(AppPermissions.nursingCarePlans);
   }
 }
 
@@ -339,12 +353,13 @@ List<ClinicalPlan> plansByUrgency(
   Iterable<ClinicalPlan> plans,
   Iterable<ClinicalAction> actions,
   Iterable<LabResult> labResults,
-  ActionFilter filter,
-) {
-  final order = worklistOrder(labResults);
+  ActionFilter filter, {
+  StandingSchedule? schedule,
+}) {
+  final order = worklistOrder(labResults, schedule: schedule);
   final head = <String, ClinicalAction>{};
   for (final a in actions) {
-    if (!filter.admits(a)) continue;
+    if (!filter.admits(a, schedule: schedule)) continue;
     final held = head[a.planId];
     if (held == null || order(a, held) < 0) head[a.planId] = a;
   }
@@ -372,11 +387,12 @@ ActionCategory filterCategory(ClinicalAction action) =>
 /// chips. A category with none is absent.
 Map<ActionCategory, int> categoryCounts(
   Iterable<ClinicalAction> actions,
-  ActionFilter filter,
-) {
+  ActionFilter filter, {
+  StandingSchedule? schedule,
+}) {
   final counts = <ActionCategory, int>{};
   for (final a in actions) {
-    if (!filter.admits(a)) continue;
+    if (!filter.admits(a, schedule: schedule)) continue;
     final category = filterCategory(a);
     counts[category] = (counts[category] ?? 0) + 1;
   }
@@ -431,8 +447,15 @@ String statusLabel(ClinicalAction action) {
 /// way, then what is finished. Open orders run most urgent first, and within
 /// the same urgency the one waiting longest first. Finished ones run most
 /// recent first.
-int compareForWorklist(ClinicalAction a, ClinicalAction b) {
-  final sa = actionStanding(a), sb = actionStanding(b);
+int compareForWorklist(ClinicalAction a, ClinicalAction b) =>
+    _compareForWorklist(a, b, actionStanding);
+
+int _compareForWorklist(
+  ClinicalAction a,
+  ClinicalAction b,
+  ActionStanding Function(ClinicalAction) standingOf,
+) {
+  final sa = standingOf(a), sb = standingOf(b);
   if (sa != sb) return sa.index.compareTo(sb.index);
   if (sa.isClosed) return b.updatedAt.compareTo(a.updatedAt);
   final byPriority = b.priority.level.compareTo(a.priority.level);
@@ -448,7 +471,14 @@ int compareForWorklist(ClinicalAction a, ClinicalAction b) {
 /// Only the latest entry counts, and only while unread: once a clinician
 /// signs it off, or the value is entered again and is no longer critical,
 /// the order goes back to its usual place.
-Comparator<ClinicalAction> worklistOrder(Iterable<LabResult> labResults) {
+///
+/// With a [schedule], an overdue standing order comes next - obs an hour
+/// late are the next thing to do - and one that is due waits with the
+/// pending orders rather than among those under way.
+Comparator<ClinicalAction> worklistOrder(
+  Iterable<LabResult> labResults, {
+  StandingSchedule? schedule,
+}) {
   final entries = <String, List<LabResult>>{};
   for (final r in labResults) {
     (entries[r.actionId] ??= []).add(r);
@@ -460,10 +490,15 @@ Comparator<ClinicalAction> worklistOrder(Iterable<LabResult> labResults) {
   bool first(ClinicalAction a) =>
       a is LabActionOrder && criticalLatest.contains(a.id) && awaitsResultReview(a);
 
+  final standingOf = schedule?.standingOf ?? actionStanding;
+  bool late(ClinicalAction a) => schedule?.isOverdue(a) ?? false;
+
   return (a, b) {
     final fa = first(a), fb = first(b);
     if (fa != fb) return fa ? -1 : 1;
-    return compareForWorklist(a, b);
+    final la = late(a), lb = late(b);
+    if (la != lb) return la ? -1 : 1;
+    return _compareForWorklist(a, b, standingOf);
   };
 }
 
@@ -479,10 +514,15 @@ enum ActionFilter {
 
   const ActionFilter(this.label);
 
-  bool admits(ClinicalAction action) => switch (this) {
-        ActionFilter.all => true,
-        ActionFilter.pending => actionStanding(action) == ActionStanding.pending,
-        ActionFilter.ongoing => actionStanding(action) == ActionStanding.ongoing,
-        ActionFilter.done => actionStanding(action) == ActionStanding.done,
-      };
+  /// With a [schedule], a standing order that is due is pending until it is
+  /// done, then ongoing again (StandingSchedule.standingOf).
+  bool admits(ClinicalAction action, {StandingSchedule? schedule}) {
+    final standing = schedule?.standingOf(action) ?? actionStanding(action);
+    return switch (this) {
+      ActionFilter.all => true,
+      ActionFilter.pending => standing == ActionStanding.pending,
+      ActionFilter.ongoing => standing == ActionStanding.ongoing,
+      ActionFilter.done => standing == ActionStanding.done,
+    };
+  }
 }

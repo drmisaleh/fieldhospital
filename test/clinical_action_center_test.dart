@@ -9,6 +9,7 @@ import 'package:icrc_fieldhospital/data/models/clinical_plan_model.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
 import 'package:icrc_fieldhospital/data/models/lab_models.dart';
 import 'package:icrc_fieldhospital/data/models/patient.dart';
+import 'package:icrc_fieldhospital/data/models/standing_order_schedule.dart';
 import 'package:icrc_fieldhospital/data/models/user_profile.dart';
 import 'package:icrc_fieldhospital/data/repositories/auth_repository.dart';
 import 'package:icrc_fieldhospital/data/services/auth_service.dart';
@@ -26,7 +27,21 @@ class _EncounterDb extends MockDatabaseService {
     List<ClinicalPlan>? plans = const [],
     List<ClinicalAction>? orders = const [],
     this.labResults = const [],
+    this.standingChecks = const [],
+    this.lastVitalsAt,
   }) : chart = ValueNotifier((plans, orders));
+
+  /// Each time a standing order was carried out, and when vitals were last
+  /// taken, as the chart hands them on.
+  final List<StandingOrderCheck> standingChecks;
+  final DateTime? lastVitalsAt;
+
+  /// Standing orders recorded as done from the tab.
+  final recordedChecks = <String>[];
+
+  @override
+  Future<void> recordStandingOrderCheck(String actionId, {String? note}) async =>
+      recordedChecks.add(actionId);
 
   /// The encounter's structured lab results, as the chart hands them on.
   final List<LabResult> labResults;
@@ -225,6 +240,8 @@ void main() {
                   plans: chart.$1,
                   actions: chart.$2,
                   labResults: db.labResults,
+                  standingChecks: db.standingChecks,
+                  lastVitalsAt: db.lastVitalsAt,
                 ),
               ),
             ),
@@ -779,7 +796,7 @@ void main() {
     // plan1: a lab waiting to be drawn and a procedure done.
     // plan2 (completed): a procedure done.
     // plan3: only a cancelled surgery.
-    // plan4: monitoring in force.
+    // plan4: continuous monitoring in force, never due.
     _EncounterDb encounter() => _EncounterDb(
       plans: [
         plan('plan1', 'Admission plan'),
@@ -792,7 +809,8 @@ void main() {
         procedure('proc1', 'plan1', 'Wound wash', status: 'performed'),
         procedure('proc2', 'plan2', 'Chest drain', status: 'performed'),
         surgery('surg1', planId: 'plan3', status: 'cancelled'),
-        order('mon1', 'plan4', ActionCategory.monitoring, fields: {'parameter': 'Neuro obs'}),
+        order('mon1', 'plan4', ActionCategory.monitoring,
+            fields: {'parameter': 'Cardiac monitor', 'frequency': 'continuous'}),
       ],
     );
 
@@ -834,7 +852,7 @@ void main() {
       await chooseFilter(tester, 'Ongoing');
 
       expect(find.text('Observation plan'), findsOneWidget);
-      expect(find.text('Neuro obs (q4h)'), findsOneWidget);
+      expect(find.text('Cardiac monitor (continuous)'), findsOneWidget);
       expect(find.text('Admission plan'), findsNothing);
     });
 
@@ -1228,7 +1246,8 @@ void main() {
         procedure('routine', 'plan1', 'Suture removal'),
       ]),
     );
-    const subtitle = 'Emergency or urgent orders, and critical results not yet reviewed';
+    const subtitle =
+        'Emergency or urgent orders, overdue standing orders, and critical results not yet reviewed';
     expect(find.text('Needs Attention'), findsOneWidget);
     expect(find.text(subtitle), findsOneWidget);
     expect(find.text('Immediate Attention'), findsNothing);
@@ -1236,6 +1255,100 @@ void main() {
     await chooseFilter(tester, 'All');
     expect(find.text('Needs Attention'), findsOneWidget);
     expect(find.text(subtitle), findsOneWidget);
+  });
+
+  group('a standing order on a schedule says when it is due', () {
+    ClinicalAction neuroObs({Duration ago = const Duration(hours: 3)}) => order(
+          'mon1',
+          'plan1',
+          ActionCategory.monitoring,
+          ago: ago,
+          fields: {'parameter': 'Neuro obs', 'frequency': 'q1h'},
+        );
+    StandingOrderCheck done(Duration ago, {String by = 'Nurse Amal'}) => StandingOrderCheck(
+          id: 'c-${ago.inMinutes}',
+          actionId: 'mon1',
+          encounterId: 'e1',
+          doneAt: DateTime.now().subtract(ago),
+          doneByName: by,
+        );
+    Finder dueLine() => find.byKey(const Key('order-due-mon1'));
+    String dueText(WidgetTester tester) => tester.widget<Text>(dueLine()).data!;
+
+    testWidgets('never done and three hours old, it is overdue - pending, and needs attention',
+        (tester) async {
+      final db = _EncounterDb(orders: [neuroObs()]);
+      await pumpCentre(tester, role: 'nurse', db: db);
+
+      // The tab opens on Pending: it is there, though it is in force.
+      expect(row('mon1'), findsOneWidget);
+      expect(find.text('Needs Attention'), findsOneWidget);
+      expect(find.text('Overdue'), findsOneWidget);
+      expect(dueText(tester), startsWith('Overdue by 3h'));
+      expect(dueText(tester), endsWith('every hour · not yet done'));
+
+      final step = find.byKey(const Key('action-step-mon1'));
+      expect(find.descendant(of: step, matching: find.text('Record done')), findsOneWidget);
+      await tester.tap(step);
+      await tester.pumpAndSettle();
+      expect(db.recordedChecks, ['mon1']);
+    });
+
+    testWidgets('done twenty minutes ago, it is under way until next due', (tester) async {
+      final db = _EncounterDb(
+        orders: [neuroObs()],
+        standingChecks: [done(const Duration(hours: 2)), done(const Duration(minutes: 20))],
+      );
+      await pumpCentre(tester, role: 'nurse', db: db);
+      expect(row('mon1'), findsNothing, reason: 'not due: not pending');
+
+      await chooseFilter(tester, 'Ongoing');
+      expect(row('mon1'), findsOneWidget);
+      expect(find.text('Overdue'), findsNothing);
+      expect(dueText(tester), startsWith('Next due '));
+      expect(dueText(tester), contains('last done'));
+      expect(dueText(tester), endsWith('by Nurse Amal'), reason: 'the latest of the two');
+    });
+
+    testWidgets('a vital-signs order is done when the vitals are taken', (tester) async {
+      await pumpCentre(
+        tester,
+        role: 'nurse',
+        db: _EncounterDb(
+          orders: [
+            order('mon1', 'plan1', ActionCategory.monitoring,
+                ago: const Duration(hours: 6),
+                fields: {'parameter': 'Vital signs (HR, BP, RR, SpO2)', 'frequency': 'q4h'}),
+          ],
+          lastVitalsAt: DateTime.now().subtract(const Duration(hours: 1)),
+        ),
+      );
+      expect(row('mon1'), findsNothing);
+      await chooseFilter(tester, 'Ongoing');
+      expect(dueText(tester), contains('last vitals'));
+    });
+
+    testWidgets('the doctor is offered Discontinue, not Record done', (tester) async {
+      await pumpCentre(tester, role: 'doctor', db: _EncounterDb(orders: [neuroObs()]));
+      final step = find.byKey(const Key('action-step-mon1'));
+      expect(find.descendant(of: step, matching: find.text('Discontinue')), findsOneWidget);
+    });
+
+    testWidgets('an instruction kept to, not repeated, is never due', (tester) async {
+      await pumpCentre(
+        tester,
+        role: 'nurse',
+        db: _EncounterDb(orders: [
+          order('ni1', 'plan1', ActionCategory.nursingInstruction,
+              status: 'acknowledged', ago: const Duration(hours: 8),
+              fields: {'instruction': 'Keep nil by mouth'}),
+        ]),
+      );
+      expect(row('ni1'), findsNothing);
+      await chooseFilter(tester, 'Ongoing');
+      expect(find.byKey(const Key('order-due-ni1')), findsNothing);
+      expect(find.byKey(const Key('action-step-ni1')), findsNothing);
+    });
   });
 }
 

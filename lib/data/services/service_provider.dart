@@ -45,6 +45,7 @@ import '../models/pharmacy_stock.dart';
 import '../models/stock_requisition.dart';
 import '../models/clinical_module.dart';
 import '../models/lab_models.dart';
+import '../models/standing_order_schedule.dart';
 import '../models/stoma_pathway.dart';
 import '../models/stoma_observation.dart';
 import '../models/stump_pathway.dart';
@@ -805,6 +806,16 @@ class DelegatingDatabaseService implements DatabaseService {
 
   @override
   Future<int> expireBloodUnits() => _sp.db.expireBloodUnits();
+
+  @override
+  Stream<List<StandingOrderCheck>> getStandingOrderChecksForEncounterStream(
+    String encounterId,
+  ) =>
+      _sp.db.getStandingOrderChecksForEncounterStream(encounterId);
+
+  @override
+  Future<void> recordStandingOrderCheck(String actionId, {String? note}) =>
+      _sp.db.recordStandingOrderCheck(actionId, note: note);
 
   @override
   Future<void> reviewResult(String actionId, {String? criticalResponse}) =>

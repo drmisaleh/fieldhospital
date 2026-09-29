@@ -12,6 +12,7 @@ import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/lab_models.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/models/plan_orders.dart';
+import '../../../../data/models/standing_order_schedule.dart';
 import '../../../../data/models/user_profile.dart';
 import '../../../../data/services/database_service.dart';
 import '../../auth/controllers/auth_controller.dart';
@@ -41,6 +42,10 @@ class ClinicalPlanCard extends StatefulWidget {
   /// The encounter's structured lab results, flags and all.
   final List<LabResult> labResults;
 
+  /// When each standing order is next due: one that is due is pending, and
+  /// its row says since when.
+  final StandingSchedule schedule;
+
   const ClinicalPlanCard({
     super.key,
     required this.plan,
@@ -51,6 +56,7 @@ class ClinicalPlanCard extends StatefulWidget {
     this.labResults = const [],
     this.initiallyExpanded = true,
     this.filter = ActionFilter.all,
+    this.schedule = StandingSchedule.none,
   });
 
   @override
@@ -436,8 +442,8 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
                   encounterActions: widget.encounterActions,
                   logs: snapshot.data ?? const [],
                   plans: widget.plans,
-                ).where(widget.filter.admits).toList()
-                  ..sort(worklistOrder(widget.labResults));
+                ).where((a) => widget.filter.admits(a, schedule: widget.schedule)).toList()
+                  ..sort(worklistOrder(widget.labResults, schedule: widget.schedule));
                 if (actions.isEmpty) {
                   return Padding(
                     padding: const EdgeInsets.all(16),
@@ -468,6 +474,7 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
                           patient: widget.patient,
                           encounter: widget.encounter,
                           labResults: widget.labResults,
+                          schedule: widget.schedule,
                           showMedicationTrail: true,
                         );
                       },

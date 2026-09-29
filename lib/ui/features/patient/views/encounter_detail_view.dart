@@ -18,6 +18,7 @@ import '../widgets/clinical_action_center_widget.dart';
 import '../../../../data/models/clinical_plan_model.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/lab_models.dart';
+import '../../../../data/models/standing_order_schedule.dart';
 import '../widgets/charts/charts_tab_widget.dart';
 import '../../workspace/widgets/patient_scope.dart';
 import '../../../../app/routes/app_links.dart';
@@ -94,6 +95,24 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
   /// listens, so there is a live query only while it is on screen.
   late Stream<List<LabResult>> _labResultsStream;
 
+  /// Each time a standing order on the encounter was carried out, for the
+  /// Orders tab to say when each is next due. Only that tab listens.
+  late Stream<List<StandingOrderCheck>> _standingChecksStream;
+
+  /// When vitals were last taken on [encounterId], from the session the
+  /// chart bound them on; null before any, or when that session holds
+  /// another encounter's.
+  DateTime? _lastVitalsAt(PatientSessionController session, String encounterId) {
+    // Read first, so an Obx around this always has the list to watch.
+    final vitals = session.selectedEncounterVitals.toList();
+    if (session.boundVitalsEncounterId != encounterId) return null;
+    DateTime? latest;
+    for (final v in vitals) {
+      if (latest == null || v.timestamp.isAfter(latest)) latest = v.timestamp;
+    }
+    return latest;
+  }
+
   void _bindChartStreams(PatientController patientCtrl, String encounterId) {
     if (_streamsEncounterId == encounterId) return;
     _streamsEncounterId = encounterId;
@@ -102,6 +121,7 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
     _actionsStream = db.getActionsForEncounterStream(encounterId);
     _marStream = db.getMedicationAdministrationsForEncounterStream(encounterId);
     _labResultsStream = db.getLabResultsForEncounterStream(encounterId);
+    _standingChecksStream = db.getStandingOrderChecksForEncounterStream(encounterId);
   }
 
   /// This encounter and this patient, republished only when their own row
@@ -1130,19 +1150,38 @@ class _EncounterDetailViewState extends State<EncounterDetailView>
                                       child: StreamBuilder<List<LabResult>>(
                                         stream: _labResultsStream,
                                         builder: (context, labResults) =>
-                                            ClinicalActionCenterWidget(
-                                              encounterId: encounter.id,
-                                              patient: activePatient,
-                                              encounter: encounter,
-                                              plans: plansSnapshot.hasData
-                                                  ? plans
-                                                  : null,
-                                              actions: actionsSnapshot.hasData
-                                                  ? actions
-                                                  : null,
-                                              labResults:
-                                                  labResults.data ?? const [],
-                                            ),
+                                            StreamBuilder<List<StandingOrderCheck>>(
+                                          stream: _standingChecksStream,
+                                          // The session's vitals are this
+                                          // encounter's: a vitals entry is a
+                                          // vital-signs order carried out.
+                                          builder: (context, checks) {
+                                            Widget centre(DateTime? lastVitalsAt) =>
+                                                ClinicalActionCenterWidget(
+                                                  encounterId: encounter.id,
+                                                  patient: activePatient,
+                                                  encounter: encounter,
+                                                  plans: plansSnapshot.hasData
+                                                      ? plans
+                                                      : null,
+                                                  actions: actionsSnapshot.hasData
+                                                      ? actions
+                                                      : null,
+                                                  labResults:
+                                                      labResults.data ?? const [],
+                                                  standingChecks:
+                                                      checks.data ?? const [],
+                                                  lastVitalsAt: lastVitalsAt,
+                                                );
+                                            final session = _boundSession;
+                                            if (session == null) return centre(null);
+                                            return Obx(
+                                              () => centre(
+                                                _lastVitalsAt(session, encounter.id),
+                                              ),
+                                            );
+                                          },
+                                        ),
                                       ),
                                     ),
                                   ),

@@ -2204,6 +2204,12 @@ class NursingInstructionActionOrder extends ClinicalAction {
   final String instruction;
   final String? notes;
 
+  /// How often it is carried out ("q2h", "BD"), when it is repeated rather
+  /// than simply kept to. Null for "Keep nil by mouth", which is in force and
+  /// never due; an instruction without one is read from its wording
+  /// (standingOrderInterval).
+  final String? frequency;
+
   NursingInstructionActionOrder({
     required super.id,
     required super.patientId,
@@ -2218,6 +2224,7 @@ class NursingInstructionActionOrder extends ClinicalAction {
     super.status = 'ordered',
     required this.instruction,
     this.notes,
+    this.frequency,
   }) : super(
          actionCategory: ActionCategory.nursingInstruction,
          title: instruction,
@@ -2241,6 +2248,7 @@ class NursingInstructionActionOrder extends ClinicalAction {
       'actionCategory': actionCategory.name,
       'instruction': instruction,
       'notes': notes,
+      if (frequency != null && frequency!.trim().isNotEmpty) 'frequency': frequency,
     };
   }
 
@@ -2262,6 +2270,7 @@ class NursingInstructionActionOrder extends ClinicalAction {
       status: map['status'] ?? 'ordered',
       instruction: map['instruction'] ?? '',
       notes: map['notes'],
+      frequency: map['frequency']?.toString(),
     );
   }
 }
