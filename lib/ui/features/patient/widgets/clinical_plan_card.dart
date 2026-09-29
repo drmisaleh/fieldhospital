@@ -22,11 +22,16 @@ class ClinicalPlanCard extends StatefulWidget {
   final bool initiallyExpanded;
   final VoidCallback? onRefresh;
 
+  /// Which of the plan's orders to list: the action centre's filter applies
+  /// inside a plan as well as to which plans are shown.
+  final ActionFilter filter;
+
   const ClinicalPlanCard({
     super.key,
     required this.plan,
     this.initiallyExpanded = true,
     this.onRefresh,
+    this.filter = ActionFilter.all,
   });
 
   @override
@@ -405,12 +410,16 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
                   );
                 }
 
-                final actions = snapshot.data ?? [];
+                final actions = (snapshot.data ?? const <ClinicalAction>[])
+                    .where(widget.filter.admits)
+                    .toList();
                 if (actions.isEmpty) {
                   return Padding(
                     padding: const EdgeInsets.all(16),
                     child: Text(
-                      'No associated actions found for this plan.',
+                      widget.filter == ActionFilter.all
+                          ? 'No associated actions found for this plan.'
+                          : 'No ${widget.filter.label.toLowerCase()} orders in this plan.',
                       style: TextStyle(color: isDark ? Colors.grey[400] : Colors.grey[600], fontSize: 12),
                     ),
                   );
@@ -500,7 +509,7 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
                       style: TextStyle(
                         fontWeight: FontWeight.bold,
                         fontSize: 13,
-                        decoration: action.isCompleted ? TextDecoration.lineThrough : null,
+                        decoration: actionStanding(action).isClosed ? TextDecoration.lineThrough : null,
                       ),
                     ),
                     if (action.description != null && action.description!.isNotEmpty)
@@ -515,23 +524,7 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
               // Status Badge and Lifecycle Quick Actions
               Row(
                 children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: action.isCompleted
-                          ? const Color(0xFF10B981).withValues(alpha: 0.15)
-                          : const Color(0xFFF59E0B).withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      action.status.toUpperCase(),
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.bold,
-                        color: action.isCompleted ? const Color(0xFF10B981) : const Color(0xFFD97706),
-                      ),
-                    ),
-                  ),
+                  ActionStatusBadge(action: action, fontSize: 10),
                   if (action.isCompleted && !isMedAction) ...[
                     const SizedBox(width: 6),
                     const Icon(LucideIcons.circleCheck, color: Color(0xFF10B981), size: 18),
@@ -564,6 +557,33 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
       ),
       child: Text(step.label, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold)),
+    );
+  }
+}
+
+/// An order's status, coloured by where it stands: amber waiting, blue under
+/// way, green done, grey cancelled. It used to be green for completed and
+/// amber for everything else, so a cancelled surgery looked outstanding.
+class ActionStatusBadge extends StatelessWidget {
+  final ClinicalAction action;
+  final double fontSize;
+
+  const ActionStatusBadge({super.key, required this.action, this.fontSize = 11});
+
+  @override
+  Widget build(BuildContext context) {
+    final color = actionStanding(action).color;
+    return Container(
+      key: Key('status-badge-${action.id}'),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.15),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(
+        action.status.toUpperCase(),
+        style: TextStyle(fontSize: fontSize, fontWeight: FontWeight.bold, color: color),
+      ),
     );
   }
 }

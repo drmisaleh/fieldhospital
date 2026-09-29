@@ -298,6 +298,77 @@ void main() {
     });
   });
 
+  group('where an order stands', () {
+    // Everything not completed used to count as pending: a cancelled surgery,
+    // a running antibiotic and a held one alike.
+    ActionStanding of(ActionCategory category, String status) =>
+        actionStanding(order(category, status: status));
+
+    ActionStanding medication(String status) => actionStanding(
+          order(
+            ActionCategory.medication,
+            status: status,
+            extra: {'medicationName': 'Ceftriaxone', 'orderType': 'start'},
+          ),
+        );
+
+    test('a medication being given, or held, is under way, not pending', () {
+      expect(medication('active'), ActionStanding.ongoing);
+      expect(medication('onHold'), ActionStanding.ongoing);
+      expect(of(ActionCategory.medication, 'on_hold'), ActionStanding.ongoing,
+          reason: 'the spelling an order-action log row carries');
+      expect(medication('draft'), ActionStanding.pending);
+    });
+
+    test('a medication course that ended, or was stopped, is done', () {
+      expect(medication('completed'), ActionStanding.done);
+      expect(medication('discontinued'), ActionStanding.done);
+    });
+
+    test('a cancelled order is withdrawn, whatever it was', () {
+      expect(medication('cancelled'), ActionStanding.withdrawn);
+      expect(of(ActionCategory.surgery, 'cancelled'), ActionStanding.withdrawn);
+      expect(of(ActionCategory.disposition, 'cancelled'), ActionStanding.withdrawn);
+    });
+
+    test('a lab stopped before its result is withdrawn, not done', () {
+      expect(of(ActionCategory.laboratory, 'discontinued'), ActionStanding.withdrawn);
+    });
+
+    test('a surgery waits until it is called, then is under way', () {
+      for (final s in ['pending', 'scheduled', 'postponed']) {
+        expect(of(ActionCategory.surgery, s), ActionStanding.pending, reason: s);
+      }
+      for (final s in ['called', 'preOpCheckedIn', 'inProgress', 'postOpRecovery']) {
+        expect(of(ActionCategory.surgery, s), ActionStanding.ongoing, reason: s);
+      }
+      expect(of(ActionCategory.surgery, 'completed'), ActionStanding.done);
+    });
+
+    test('monitoring in force is under way; a specimen on the bench waits', () {
+      expect(of(ActionCategory.monitoring, 'active'), ActionStanding.ongoing);
+      expect(of(ActionCategory.laboratory, 'received'), ActionStanding.pending);
+      expect(of(ActionCategory.nursingInstruction, 'acknowledged'), ActionStanding.pending);
+      expect(of(ActionCategory.procedure, 'performed'), ActionStanding.done);
+    });
+
+    test('each filter admits its own standing and All admits every one', () {
+      final samples = {
+        ActionStanding.pending: order(ActionCategory.procedure),
+        ActionStanding.ongoing: order(ActionCategory.monitoring),
+        ActionStanding.done: order(ActionCategory.procedure, status: 'performed'),
+        ActionStanding.withdrawn: order(ActionCategory.surgery, status: 'cancelled'),
+      };
+      for (final MapEntry(key: standing, value: sample) in samples.entries) {
+        expect(actionStanding(sample), standing);
+        expect(ActionFilter.all.admits(sample), isTrue);
+        expect(ActionFilter.pending.admits(sample), standing == ActionStanding.pending);
+        expect(ActionFilter.ongoing.admits(sample), standing == ActionStanding.ongoing);
+        expect(ActionFilter.done.admits(sample), standing == ActionStanding.done);
+      }
+    });
+  });
+
   test('done and withdrawn orders are closed; the rest are open', () {
     expect(isActionOpen(order(ActionCategory.procedure)), isTrue);
     expect(

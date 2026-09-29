@@ -1,3 +1,5 @@
+import 'package:flutter/painting.dart';
+
 import 'app_permissions.dart';
 import 'clinical_action_models.dart';
 import 'lab_worklist.dart';
@@ -177,8 +179,73 @@ bool mayTakeActionStep(
   }
 }
 
-/// Whether [action] is still open: not done, and not withdrawn. An active
+/// Where an order stands. The action centre used to split orders into
+/// completed and everything else, so a cancelled surgery and a running
+/// antibiotic both read as pending.
+enum ActionStanding {
+  /// Waiting for someone to do something.
+  pending(Color(0xFFD97706)),
+
+  /// Under way: a medication being given or paused, monitoring in force, a
+  /// surgery on its way through theatre.
+  ongoing(Color(0xFF2563EB)),
+
+  /// Done.
+  done(Color(0xFF10B981)),
+
+  /// Cancelled, or stopped before it was done.
+  withdrawn(Color(0xFF64748B));
+
+  /// Its badge's colour.
+  final Color color;
+
+  const ActionStanding(this.color);
+
+  /// Whether the order is finished with, one way or the other.
+  bool get isClosed => this == done || this == withdrawn;
+}
+
+/// Statuses, lower-cased, of an order that is under way.
+const _ongoingStatuses = {
+  // A medication being given, or held.
+  'active', 'onhold', 'on_hold',
+  // A surgery past scheduling: called, in pre-op holding, in theatre, in
+  // recovery (SurgeryStatus).
+  'called', 'preopcheckedin', 'inprogress', 'in_progress', 'postoprecovery',
+};
+
+ActionStanding actionStanding(ClinicalAction action) {
+  final status = action.status.toLowerCase();
+  if (status == 'cancelled') return ActionStanding.withdrawn;
+  if (action.isCompleted) return ActionStanding.done;
+  // Discontinued is done for most orders (a stopped medication has run);
+  // where an order's own isCompleted leaves it out - a lab, an imaging
+  // request - it was stopped before it was done.
+  if (status == 'discontinued') return ActionStanding.withdrawn;
+  if (_ongoingStatuses.contains(status)) return ActionStanding.ongoing;
+  return ActionStanding.pending;
+}
+
+/// Whether [action] is still open: pending or under way. An active
 /// medication is open - it is still being given.
-bool isActionOpen(ClinicalAction action) =>
-    !action.isCompleted &&
-    !_withdrawnStatuses.contains(action.status.toLowerCase());
+bool isActionOpen(ClinicalAction action) => !actionStanding(action).isClosed;
+
+/// The action centre's filter chips. Each chooses orders by where they stand,
+/// in the list of every order and inside each plan alike.
+enum ActionFilter {
+  all('All'),
+  pending('Pending'),
+  ongoing('Ongoing'),
+  done('Completed');
+
+  final String label;
+
+  const ActionFilter(this.label);
+
+  bool admits(ClinicalAction action) => switch (this) {
+        ActionFilter.all => true,
+        ActionFilter.pending => actionStanding(action) == ActionStanding.pending,
+        ActionFilter.ongoing => actionStanding(action) == ActionStanding.ongoing,
+        ActionFilter.done => actionStanding(action) == ActionStanding.done,
+      };
+}

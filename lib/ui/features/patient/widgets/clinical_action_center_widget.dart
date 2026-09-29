@@ -6,6 +6,7 @@ import '../../../../app/routes/app_links.dart';
 import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/clinical_plan_model.dart';
 import '../../../../data/models/clinical_action_models.dart';
+import '../../../../data/models/clinical_action_step.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/services/database_service.dart';
@@ -39,7 +40,7 @@ class ClinicalActionCenterWidget extends StatefulWidget {
 class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget> {
   String _selectedViewMode = 'plans'; // 'plans' or 'actions'
   ActionCategory? _selectedCategoryFilter;
-  String _statusFilter = 'all'; // 'all', 'pending', 'completed'
+  ActionFilter _statusFilter = ActionFilter.all;
 
   Stream<List<ClinicalPlan>>? _plansStream;
   Stream<List<ClinicalAction>>? _actionsStream;
@@ -191,21 +192,12 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
                   Wrap(
                     spacing: 6,
                     children: [
-                      ChoiceChip(
-                        label: const Text('All', style: TextStyle(fontSize: 11)),
-                        selected: _statusFilter == 'all',
-                        onSelected: (_) => setState(() => _statusFilter = 'all'),
-                      ),
-                      ChoiceChip(
-                        label: const Text('Pending', style: TextStyle(fontSize: 11)),
-                        selected: _statusFilter == 'pending',
-                        onSelected: (_) => setState(() => _statusFilter = 'pending'),
-                      ),
-                      ChoiceChip(
-                        label: const Text('Completed', style: TextStyle(fontSize: 11)),
-                        selected: _statusFilter == 'completed',
-                        onSelected: (_) => setState(() => _statusFilter = 'completed'),
-                      ),
+                      for (final f in ActionFilter.values)
+                        ChoiceChip(
+                          label: Text(f.label, style: const TextStyle(fontSize: 11)),
+                          selected: _statusFilter == f,
+                          onSelected: (_) => setState(() => _statusFilter = f),
+                        ),
                     ],
                   ),
                 ],
@@ -254,234 +246,234 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
 
         const SizedBox(height: 16),
 
-        // Main Stream Display
-        if (_selectedViewMode == 'plans')
-          StreamBuilder<List<ClinicalPlan>>(
-            stream: _plansStream,
-            builder: (context, snapshot) {
-              if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
-                return const Center(
-                  child: Padding(
-                    padding: EdgeInsets.all(32),
-                    child: CircularProgressIndicator(),
-                  ),
-                );
-              }
-
-              var plans = snapshot.data ?? [];
-              if (_statusFilter == 'pending') {
-                plans = plans.where((p) => p.status == PlanStatus.active || p.status == PlanStatus.draft).toList();
-              } else if (_statusFilter == 'completed') {
-                plans = plans.where((p) => p.status == PlanStatus.completed).toList();
-              }
-
-              if (plans.isEmpty) {
-                return Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(40),
-                  decoration: BoxDecoration(
-                    color: isDark ? const Color(0xFF1E293B) : Colors.white,
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: Column(
-                    children: [
-                      Icon(LucideIcons.clipboardList, size: 48, color: isDark ? Colors.grey[600] : Colors.grey[400]),
-                      const SizedBox(height: 12),
-                      const Text(
-                        'No Clinical Management Plans Yet',
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        'Create a structured Plan to group laboratory, radiology, medications, and clinical interventions.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: isDark ? Colors.grey[400] : Colors.grey[600], fontSize: 13),
-                      ),
-                      if (_canCreatePlan) const SizedBox(height: 16),
-                      if (_canCreatePlan)
-                      ElevatedButton.icon(
-                        onPressed: () => _openCreatePlanDialog(context),
-                        icon: const Icon(LucideIcons.plus, size: 16),
-                        label: const Text('Create Initial Plan'),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF2563EB),
-                          foregroundColor: Colors.white,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              }
-
-              return ListView.builder(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                itemCount: plans.length,
-                itemBuilder: (context, idx) {
-                  final plan = plans[idx];
-                  return ClinicalPlanCard(
-                    plan: plan,
-                    initiallyExpanded: idx == 0,
-                    onRefresh: () => setState(() {}),
-                  );
-                },
-              );
-            },
-          )
-        else
-          // All Executable Actions Flat List
-          StreamBuilder<List<ClinicalAction>>(
+        // Held for the life of the widget rather than per view, so switching
+        // views does not listen to the same streams again, and the plan view
+        // sees every order when it filters plans by them.
+        StreamBuilder<List<ClinicalPlan>>(
+          stream: _plansStream,
+          builder: (context, plansSnap) => StreamBuilder<List<ClinicalAction>>(
             stream: _actionsStream,
-            builder: (context, snapshot) {
-              if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
-                return const Center(
-                  child: Padding(
-                    padding: EdgeInsets.all(32),
-                    child: CircularProgressIndicator(),
-                  ),
-                );
+            builder: (context, actionsSnap) {
+              final plansLoading =
+                  plansSnap.connectionState == ConnectionState.waiting && !plansSnap.hasData;
+              final actionsLoading =
+                  actionsSnap.connectionState == ConnectionState.waiting && !actionsSnap.hasData;
+              final actions = actionsSnap.data ?? const <ClinicalAction>[];
+              if (_selectedViewMode == 'plans') {
+                // Under All, plans show without waiting for their orders.
+                if (plansLoading || (_statusFilter != ActionFilter.all && actionsLoading)) {
+                  return _loading();
+                }
+                return _buildPlanList(context, isDark, plansSnap.data ?? const [], actions);
               }
-
-              var actions = snapshot.data ?? [];
-
-              if (_selectedCategoryFilter != null) {
-                // Older referral orders keep their own category; they belong
-                // under Disposition / Referral with the rest.
-                actions = actions
-                    .where((a) =>
-                        a.actionCategory == _selectedCategoryFilter ||
-                        (_selectedCategoryFilter == ActionCategory.disposition &&
-                            a.actionCategory == ActionCategory.referral))
-                    .toList();
-              }
-
-              if (_statusFilter == 'pending') {
-                actions = actions.where((a) => !a.isCompleted).toList();
-              } else if (_statusFilter == 'completed') {
-                actions = actions.where((a) => a.isCompleted).toList();
-              }
-
-              if (actions.isEmpty) {
-                return Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(40),
-                  decoration: BoxDecoration(
-                    color: isDark ? const Color(0xFF1E293B) : Colors.white,
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: Center(
-                    child: Text(
-                      'No matching clinical actions found.',
-                      style: TextStyle(color: isDark ? Colors.grey[400] : Colors.grey[600]),
-                    ),
-                  ),
-                );
-              }
-
-              return Container(
-                decoration: BoxDecoration(
-                  color: isDark ? const Color(0xFF1E293B) : Colors.white,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0)),
-                ),
-                child: ListView.separated(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: actions.length,
-                  separatorBuilder: (_, __) => const Divider(height: 1),
-                  itemBuilder: (context, idx) {
-                    final act = actions[idx];
-                    return Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(
-                              color: act.actionCategory.color.withValues(alpha: 0.15),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Icon(act.actionCategory.icon, color: act.actionCategory.color, size: 20),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    Text(
-                                      act.actionCategory.displayName,
-                                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: act.actionCategory.color),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                                      decoration: BoxDecoration(
-                                        color: act.priority.color.withValues(alpha: 0.15),
-                                        borderRadius: BorderRadius.circular(4),
-                                      ),
-                                      child: Text(act.priority.displayName, style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: act.priority.color)),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  act.title,
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 14,
-                                    decoration: act.isCompleted ? TextDecoration.lineThrough : null,
-                                  ),
-                                ),
-                                if (act.description != null)
-                                  Text(act.description!, style: TextStyle(fontSize: 11, color: isDark ? Colors.grey[400] : Colors.grey[600])),
-                              ],
-                            ),
-                          ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: act.isCompleted
-                                  ? const Color(0xFF10B981).withValues(alpha: 0.15)
-                                  : const Color(0xFFF59E0B).withValues(alpha: 0.15),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(
-                              act.status.toUpperCase(),
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                                color: act.isCompleted ? const Color(0xFF10B981) : const Color(0xFFD97706),
-                              ),
-                            ),
-                          ),
-                          if (act.actionCategory == ActionCategory.surgery && _canOpenDossier) ...[
-                            const SizedBox(width: 8),
-                            OutlinedButton.icon(
-                              key: Key('open-dossier-${act.id}'),
-                              onPressed: () => _openDossier(context, act),
-                              icon: const Icon(LucideIcons.pencil, size: 12),
-                              label: const Text('Open dossier', style: TextStyle(fontSize: 11)),
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: const Color(0xFF7C3AED),
-                                side: const BorderSide(color: Color(0xFF7C3AED)),
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                minimumSize: Size.zero,
-                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    );
-                  },
-                ),
-              );
+              if (actionsLoading) return _loading();
+              return _buildActionList(context, isDark, actions);
             },
           ),
+        ),
       ],
+    );
+  }
+
+  Widget _loading() => const Center(
+        child: Padding(
+          padding: EdgeInsets.all(32),
+          child: CircularProgressIndicator(),
+        ),
+      );
+
+  Widget _nothingMatches(bool isDark, String message) => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(40),
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF1E293B) : Colors.white,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Center(
+          child: Text(
+            message,
+            style: TextStyle(color: isDark ? Colors.grey[400] : Colors.grey[600]),
+          ),
+        ),
+      );
+
+  Widget _buildPlanList(
+    BuildContext context,
+    bool isDark,
+    List<ClinicalPlan> allPlans,
+    List<ClinicalAction> actions,
+  ) {
+    if (allPlans.isEmpty) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(40),
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF1E293B) : Colors.white,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Column(
+          children: [
+            Icon(LucideIcons.clipboardList, size: 48, color: isDark ? Colors.grey[600] : Colors.grey[400]),
+            const SizedBox(height: 12),
+            const Text(
+              'No Clinical Management Plans Yet',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Create a structured Plan to group laboratory, radiology, medications, and clinical interventions.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: isDark ? Colors.grey[400] : Colors.grey[600], fontSize: 13),
+            ),
+            if (_canCreatePlan) const SizedBox(height: 16),
+            if (_canCreatePlan)
+            ElevatedButton.icon(
+              onPressed: () => _openCreatePlanDialog(context),
+              icon: const Icon(LucideIcons.plus, size: 16),
+              label: const Text('Create Initial Plan'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF2563EB),
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    // A filter chooses orders, not plans: a plan shows when some order in it
+    // matches, and its card then lists only those. Choosing plans by their
+    // own status left Pending listing orders long done.
+    final plans = _statusFilter == ActionFilter.all
+        ? allPlans
+        : allPlans
+            .where((p) => actions.any((a) => a.planId == p.id && _statusFilter.admits(a)))
+            .toList();
+    if (plans.isEmpty) {
+      return _nothingMatches(isDark, 'No ${_statusFilter.label.toLowerCase()} orders in any plan.');
+    }
+
+    return Column(
+      children: [
+        for (final plan in plans)
+          // Keyed by plan, so each card keeps its own open or closed state.
+          // By position, a plan arriving above passed the top card's state to
+          // whichever plan came to sit there. The filter is in the key too:
+          // choosing one is a new view, and under it every card opens, since
+          // each lists only the orders asked for.
+          ClinicalPlanCard(
+            key: ValueKey((plan.id, _statusFilter)),
+            plan: plan,
+            initiallyExpanded:
+                _statusFilter != ActionFilter.all || plan.id == plans.first.id,
+            filter: _statusFilter,
+            onRefresh: () => setState(() {}),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildActionList(BuildContext context, bool isDark, List<ClinicalAction> actions) {
+    if (_selectedCategoryFilter != null) {
+      // Older referral orders keep their own category; they belong
+      // under Disposition / Referral with the rest.
+      actions = actions
+          .where((a) =>
+              a.actionCategory == _selectedCategoryFilter ||
+              (_selectedCategoryFilter == ActionCategory.disposition &&
+                  a.actionCategory == ActionCategory.referral))
+          .toList();
+    }
+    actions = actions.where(_statusFilter.admits).toList();
+
+    if (actions.isEmpty) {
+      return _nothingMatches(isDark, 'No matching clinical actions found.');
+    }
+
+    return Container(
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF1E293B) : Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0)),
+      ),
+      child: ListView.separated(
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        itemCount: actions.length,
+        separatorBuilder: (_, _) => const Divider(height: 1),
+        itemBuilder: (context, idx) {
+        final act = actions[idx];
+        return Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: act.actionCategory.color.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(act.actionCategory.icon, color: act.actionCategory.color, size: 20),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Text(
+                          act.actionCategory.displayName,
+                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: act.actionCategory.color),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                          decoration: BoxDecoration(
+                            color: act.priority.color.withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Text(act.priority.displayName, style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: act.priority.color)),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      act.title,
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 14,
+                        decoration: actionStanding(act).isClosed ? TextDecoration.lineThrough : null,
+                      ),
+                    ),
+                    if (act.description != null)
+                      Text(act.description!, style: TextStyle(fontSize: 11, color: isDark ? Colors.grey[400] : Colors.grey[600])),
+                  ],
+                ),
+              ),
+              ActionStatusBadge(action: act),
+              if (act.actionCategory == ActionCategory.surgery && _canOpenDossier) ...[
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  key: Key('open-dossier-${act.id}'),
+                  onPressed: () => _openDossier(context, act),
+                  icon: const Icon(LucideIcons.pencil, size: 12),
+                  label: const Text('Open dossier', style: TextStyle(fontSize: 11)),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: const Color(0xFF7C3AED),
+                    side: const BorderSide(color: Color(0xFF7C3AED)),
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        );
+        },
+      ),
     );
   }
 }
