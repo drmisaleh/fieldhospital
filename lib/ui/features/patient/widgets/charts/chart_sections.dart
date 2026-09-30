@@ -13,6 +13,7 @@ import 'fluid_balance_widget.dart';
 import 'quick_look_widget.dart';
 import 'stump_measurement_chart_widget.dart';
 import 'vitals_chart_widget.dart';
+import 'lab_flowsheet_widget.dart';
 
 /// What a section of the Charts tab is handed.
 class ChartSectionArgs {
@@ -106,6 +107,17 @@ abstract class ChartSections {
       build: (a) => BloodGlucoseChartWidget(
         patient: a.patient,
         encounter: a.encounter,
+        patientCtrl: a.patientCtrl,
+      ),
+    ),
+    ChartSection(
+      id: 'lab_results',
+      label: 'Lab Flowsheet',
+      icon: LucideIcons.flaskConical,
+      build: (a) => LabFlowsheetWidget(
+        patient: a.patient,
+        encounter: a.encounter,
+        canEdit: a.canEdit,
         patientCtrl: a.patientCtrl,
       ),
     ),

@@ -1,0 +1,190 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:icrc_fieldhospital/data/models/lab_models.dart';
+import 'package:icrc_fieldhospital/data/services/smart_tools/smart_link_resolver.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/models/lab_flowsheet_models.dart';
+
+void main() {
+  final now = DateTime(2026, 9, 30, 14, 0);
+
+  LabResult createResult({
+    required String id,
+    required String code,
+    required String name,
+    double? numVal,
+    String textVal = '',
+    String? unit,
+    double? low,
+    double? high,
+    LabResultFlag flag = LabResultFlag.normal,
+    DateTime? reportedAt,
+    String actionId = 'act1',
+  }) {
+    return LabResult(
+      id: id,
+      actionId: actionId,
+      patientId: 'pat1',
+      encounterId: 'enc1',
+      componentCode: code,
+      componentName: name,
+      numericValue: numVal,
+      textValue: textVal,
+      unit: unit,
+      refRangeLow: low,
+      refRangeHigh: high,
+      flag: flag,
+      reportedAt: reportedAt ?? now,
+      createdAt: reportedAt ?? now,
+    );
+  }
+
+  group('LabFlowsheetMatrix', () {
+    test('groups results into columns by collection/reported timestamp (newest first)', () {
+      final t1 = now.subtract(const Duration(hours: 12));
+      final t2 = now.subtract(const Duration(hours: 2));
+
+      final results = [
+        createResult(id: 'r1', code: 'na', name: 'Sodium', numVal: 138, reportedAt: t1),
+        createResult(id: 'r2', code: 'k', name: 'Potassium', numVal: 4.5, reportedAt: t1),
+        createResult(id: 'r3', code: 'na', name: 'Sodium', numVal: 140, reportedAt: t2),
+        createResult(id: 'r4', code: 'k', name: 'Potassium', numVal: 5.8, flag: LabResultFlag.high, reportedAt: t2),
+      ];
+
+      final matrix = LabFlowsheetMatrix.build(
+        allResults: results,
+        now: now,
+      );
+
+      expect(matrix.columns.length, 2);
+      // Newest first
+      expect(matrix.columns[0].timestamp, t2);
+      expect(matrix.columns[1].timestamp, t1);
+
+      // Verify panels
+      expect(matrix.panels, isNotEmpty);
+      final electrolytesPanel = matrix.panels.firstWhere((p) => p.category.contains('electrolytes') || p.category.contains('chemistry'));
+      final potRow = electrolytesPanel.rows.firstWhere((r) => r.componentCode == 'k');
+      expect(potRow.hasAnyAbnormal, isTrue);
+      expect(potRow.cells[matrix.columns[0]]?.displayValue, '5.8');
+      expect(potRow.cells[matrix.columns[1]]?.displayValue, '4.5');
+    });
+
+    test('abnormalOnly filters out rows with only normal values', () {
+      final results = [
+        createResult(id: 'r1', code: 'na', name: 'Sodium', numVal: 140, flag: LabResultFlag.normal),
+        createResult(id: 'r2', code: 'k', name: 'Potassium', numVal: 6.5, flag: LabResultFlag.criticalHigh),
+      ];
+
+      final normalMatrix = LabFlowsheetMatrix.build(
+        allResults: results,
+        abnormalOnly: false,
+        now: now,
+      );
+      final allRows = normalMatrix.panels.expand((p) => p.rows).toList();
+      expect(allRows.any((r) => r.componentCode == 'na'), isTrue);
+      expect(allRows.any((r) => r.componentCode == 'k'), isTrue);
+
+      final abnormalMatrix = LabFlowsheetMatrix.build(
+        allResults: results,
+        abnormalOnly: true,
+        now: now,
+      );
+      final abnormalRows = abnormalMatrix.panels.expand((p) => p.rows).toList();
+      expect(abnormalRows.any((r) => r.componentCode == 'na'), isFalse);
+      expect(abnormalRows.any((r) => r.componentCode == 'k'), isTrue);
+    });
+
+    test('timeRange filters out results older than duration', () {
+      final tRecent = now.subtract(const Duration(hours: 4));
+      final tOld = now.subtract(const Duration(hours: 36));
+
+      final results = [
+        createResult(id: 'r1', code: 'hb', name: 'Hemoglobin', numVal: 13.5, reportedAt: tRecent),
+        createResult(id: 'r2', code: 'hb', name: 'Hemoglobin', numVal: 12.0, reportedAt: tOld),
+      ];
+
+      final matrix24h = LabFlowsheetMatrix.build(
+        allResults: results,
+        timeRange: LabFlowsheetTimeRange.h24,
+        now: now,
+      );
+      expect(matrix24h.columns.length, 1);
+      expect(matrix24h.columns.first.timestamp, tRecent);
+
+      final matrixAll = LabFlowsheetMatrix.build(
+        allResults: results,
+        timeRange: LabFlowsheetTimeRange.all,
+        now: now,
+      );
+      expect(matrixAll.columns.length, 2);
+    });
+
+    test('searchQuery filters components by name or code', () {
+      final results = [
+        createResult(id: 'r1', code: 'hb', name: 'Hemoglobin', numVal: 13.5),
+        createResult(id: 'r2', code: 'plt', name: 'Platelets', numVal: 250),
+        createResult(id: 'r3', code: 'creat', name: 'Creatinine', numVal: 1.1),
+      ];
+
+      final matrix = LabFlowsheetMatrix.build(
+        allResults: results,
+        searchQuery: 'Plate',
+        now: now,
+      );
+      final rows = matrix.panels.expand((p) => p.rows).toList();
+      expect(rows.length, 1);
+      expect(rows.first.componentCode, 'plt');
+    });
+  });
+
+  group('Fishbone Shorthand & SmartLinks', () {
+    test('renders BMP Fishbone with standard clinical shorthand and abnormal markers', () {
+      final labs = [
+        createResult(id: '1', code: 'na', name: 'Sodium', numVal: 138),
+        createResult(id: '2', code: 'cl', name: 'Chloride', numVal: 102),
+        createResult(id: '3', code: 'bun', name: 'BUN', numVal: 34, flag: LabResultFlag.high),
+        createResult(id: '4', code: 'k', name: 'Potassium', numVal: 5.8, flag: LabResultFlag.criticalHigh),
+        createResult(id: '5', code: 'hco3', name: 'Bicarbonate', numVal: 21, flag: LabResultFlag.low),
+        createResult(id: '6', code: 'creatinine', name: 'Creatinine', numVal: 1.9, flag: LabResultFlag.high),
+        createResult(id: '7', code: 'glucose', name: 'Glucose', numVal: 185, flag: LabResultFlag.high),
+      ];
+
+      final context = SmartLinkContext(
+        recentLabs: labs,
+        now: now,
+      );
+
+      final resolved = SmartLinkResolver.resolve('@BMP_FISHBONE@', context);
+
+      expect(resolved, contains('BMP Fishbone'));
+      expect(resolved, contains('138'));
+      expect(resolved, contains('102'));
+      expect(resolved, contains('34*')); // high
+      expect(resolved, contains('5.8!!')); // critical high
+      expect(resolved, contains('21*'));
+      expect(resolved, contains('1.9*'));
+      expect(resolved, contains('185*'));
+    });
+
+    test('renders CBC Fishbone with WBC, Hgb, Hct, and Plt', () {
+      final labs = [
+        createResult(id: '1', code: 'wbc', name: 'WBC', numVal: 7.4),
+        createResult(id: '2', code: 'hb', name: 'Hemoglobin', numVal: 12.1),
+        createResult(id: '3', code: 'hct', name: 'Hematocrit', numVal: 36.2),
+        createResult(id: '4', code: 'plt', name: 'Platelets', numVal: 240),
+      ];
+
+      final context = SmartLinkContext(
+        recentLabs: labs,
+        now: now,
+      );
+
+      final resolved = SmartLinkResolver.resolve('@CBC_FISHBONE@', context);
+
+      expect(resolved, contains('CBC Fishbone'));
+      expect(resolved, contains('7.4'));
+      expect(resolved, contains('12.1'));
+      expect(resolved, contains('36.2'));
+      expect(resolved, contains('240'));
+    });
+  });
+}

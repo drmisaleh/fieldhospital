@@ -1,0 +1,327 @@
+import 'package:intl/intl.dart';
+
+import '../../../../data/models/lab_models.dart';
+
+/// Predefined time ranges for filtering the lab flowsheet matrix.
+enum LabFlowsheetTimeRange {
+  h24('24 Hours', Duration(hours: 24)),
+  h48('48 Hours', Duration(hours: 48)),
+  d7('7 Days', Duration(days: 7)),
+  admission('Admission', null),
+  all('All Time', null);
+
+  final String label;
+  final Duration? duration;
+
+  const LabFlowsheetTimeRange(this.label, this.duration);
+}
+
+/// A timestamp column in the flowsheet matrix.
+class LabFlowsheetColumn {
+  final DateTime timestamp;
+  final String? actionId;
+
+  LabFlowsheetColumn({
+    required this.timestamp,
+    this.actionId,
+  });
+
+  String get formattedDateTime => DateFormat('d MMM HH:mm').format(timestamp);
+  String get formattedDate => DateFormat('d MMM').format(timestamp);
+  String get formattedTime => DateFormat('HH:mm').format(timestamp);
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is LabFlowsheetColumn &&
+          runtimeType == other.runtimeType &&
+          timestamp.difference(other.timestamp).abs().inMinutes < 2 &&
+          (actionId == null || other.actionId == null || actionId == other.actionId);
+
+  @override
+  int get hashCode => timestamp.year ^ timestamp.month ^ timestamp.day ^ timestamp.hour ^ (timestamp.minute ~/ 2);
+}
+
+/// An individual cell containing a result for a specific component and column.
+class LabFlowsheetCell {
+  final LabResult? result;
+
+  const LabFlowsheetCell({this.result});
+
+  bool get hasValue => result != null;
+  LabResultFlag get flag => result?.flag ?? LabResultFlag.normal;
+  bool get isAbnormal => flag.isAbnormal;
+  bool get isCritical => flag.isCritical;
+
+  String get displayValue {
+    if (result == null) return '—';
+    if (result!.numericValue != null) {
+      final v = result!.numericValue!;
+      return v.truncateToDouble() == v ? v.toStringAsFixed(0) : v.toStringAsFixed(1);
+    }
+    return result!.textValue.trim().isEmpty ? '—' : result!.textValue;
+  }
+}
+
+/// A row representing an analyte / component across time columns.
+class LabFlowsheetRow {
+  final String componentCode;
+  final String componentName;
+  final String? unit;
+  final double? refRangeLow;
+  final double? refRangeHigh;
+  final String? refRangeText;
+  final Map<LabFlowsheetColumn, LabFlowsheetCell> cells;
+
+  LabFlowsheetRow({
+    required this.componentCode,
+    required this.componentName,
+    this.unit,
+    this.refRangeLow,
+    this.refRangeHigh,
+    this.refRangeText,
+    required this.cells,
+  });
+
+  bool get hasAnyAbnormal =>
+      cells.values.any((c) => c.hasValue && c.isAbnormal);
+
+  bool get hasAnyCritical =>
+      cells.values.any((c) => c.hasValue && c.isCritical);
+
+  String get displayRefRange {
+    if (refRangeText != null && refRangeText!.isNotEmpty) {
+      return refRangeText!;
+    }
+    if (refRangeLow != null && refRangeHigh != null) {
+      return '$refRangeLow - $refRangeHigh';
+    }
+    if (refRangeLow != null) return '≥ $refRangeLow';
+    if (refRangeHigh != null) return '≤ $refRangeHigh';
+    return '—';
+  }
+
+  /// Extracts chronological numeric values for trend graphing.
+  List<LabResult> get numericResultsChronological {
+    final list = cells.values
+        .map((c) => c.result)
+        .whereType<LabResult>()
+        .where((r) => r.numericValue != null)
+        .toList();
+    list.sort((a, b) => a.reportedAt.compareTo(b.reportedAt));
+    return list;
+  }
+}
+
+/// A category panel grouping multiple analyte rows (e.g. Hematology, Chemistry).
+class LabFlowsheetPanel {
+  final String category;
+  final String title;
+  final int sortOrder;
+  final List<LabFlowsheetRow> rows;
+
+  const LabFlowsheetPanel({
+    required this.category,
+    required this.title,
+    required this.sortOrder,
+    required this.rows,
+  });
+
+  bool get hasAbnormal => rows.any((r) => r.hasAnyAbnormal);
+  bool get hasCritical => rows.any((r) => r.hasAnyCritical);
+
+  int get abnormalCount =>
+      rows.where((r) => r.hasAnyAbnormal).length;
+}
+
+/// The entire flowsheet matrix data model.
+class LabFlowsheetMatrix {
+  final List<LabFlowsheetColumn> columns;
+  final List<LabFlowsheetPanel> panels;
+  final int totalResultCount;
+
+  const LabFlowsheetMatrix({
+    required this.columns,
+    required this.panels,
+    required this.totalResultCount,
+  });
+
+  bool get isEmpty => panels.isEmpty || columns.isEmpty;
+
+  /// Builds a 2D flowsheet matrix from raw [allResults].
+  factory LabFlowsheetMatrix.build({
+    required List<LabResult> allResults,
+    LabFlowsheetTimeRange timeRange = LabFlowsheetTimeRange.all,
+    bool abnormalOnly = false,
+    String searchQuery = '',
+    DateTime? admissionDate,
+    DateTime? now,
+  }) {
+    if (allResults.isEmpty) {
+      return const LabFlowsheetMatrix(columns: [], panels: [], totalResultCount: 0);
+    }
+
+    final currentTime = now ?? DateTime.now();
+
+    // 1. Time range filtering
+    final filteredByTime = allResults.where((r) {
+      if (timeRange.duration != null) {
+        final cutoff = currentTime.subtract(timeRange.duration!);
+        return r.reportedAt.isAfter(cutoff);
+      }
+      if (timeRange == LabFlowsheetTimeRange.admission && admissionDate != null) {
+        return r.reportedAt.isAfter(admissionDate) ||
+            r.reportedAt.isAtSameMomentAs(admissionDate);
+      }
+      return true;
+    }).toList();
+
+    if (filteredByTime.isEmpty) {
+      return const LabFlowsheetMatrix(columns: [], panels: [], totalResultCount: 0);
+    }
+
+    // 2. Build unique columns (reverse chronological: newest first)
+    final columnList = <LabFlowsheetColumn>[];
+    // Sort all results newest first
+    final sortedByTimeDesc = [...filteredByTime]
+      ..sort((a, b) => b.reportedAt.compareTo(a.reportedAt));
+
+    for (final r in sortedByTimeDesc) {
+      final col = LabFlowsheetColumn(
+        timestamp: r.reportedAt,
+        actionId: r.actionId.isNotEmpty ? r.actionId : null,
+      );
+      if (!columnList.contains(col)) {
+        columnList.add(col);
+      }
+    }
+
+    // 3. Search query filter
+    final cleanQuery = searchQuery.trim().toLowerCase();
+    final resultsToUse = cleanQuery.isEmpty
+        ? filteredByTime
+        : filteredByTime.where((r) {
+            return r.componentName.toLowerCase().contains(cleanQuery) ||
+                r.componentCode.toLowerCase().contains(cleanQuery);
+          }).toList();
+
+    // 4. Group results by component code
+    final componentMap = <String, List<LabResult>>{};
+    for (final r in resultsToUse) {
+      final key = r.componentCode.toLowerCase();
+      componentMap.putIfAbsent(key, () => []).add(r);
+    }
+
+    // Build catalog lookup for categories, units, reference ranges, and sort orders
+    final catalogComponents = <String, ({LabTest test, LabTestComponent component})>{};
+    for (final test in BuiltInLabCatalog.standard) {
+      for (final comp in test.components) {
+        catalogComponents[comp.code.toLowerCase()] = (test: test, component: comp);
+      }
+    }
+
+    // Category sorting order
+    const categorySortOrder = {
+      'hematology': 10,
+      'electrolytes': 20,
+      'chemistry': 30,
+      'coagulation': 40,
+      'blood gas': 50,
+      'urinalysis': 60,
+      'microbiology': 70,
+      'other': 99,
+    };
+
+    final panelBuckets = <String, List<LabFlowsheetRow>>{};
+    final panelTitles = <String, String>{};
+    final panelOrders = <String, int>{};
+
+    for (final entry in componentMap.entries) {
+      final code = entry.key;
+      final results = entry.value;
+      final catalogMatch = catalogComponents[code];
+
+      final componentName = catalogMatch?.component.name ??
+          results.first.componentName.ifEmpty(code.toUpperCase());
+      final unit = catalogMatch?.component.unit ?? results.first.unit;
+      final refRangeLow =
+          catalogMatch?.component.refRangeLow ?? results.first.refRangeLow;
+      final refRangeHigh =
+          catalogMatch?.component.refRangeHigh ?? results.first.refRangeHigh;
+      final refRangeText =
+          catalogMatch?.component.refRangeText ?? results.first.refRangeText;
+
+      final category = catalogMatch?.test.category.toLowerCase() ?? 'other';
+      final categoryTitle = catalogMatch?.test.category ?? 'Other Analytes';
+
+      panelTitles[category] = categoryTitle;
+      panelOrders[category] = catalogMatch?.test.sortOrder ??
+          (categorySortOrder[category] ?? 99);
+
+      // Populate cells for every column
+      final rowCells = <LabFlowsheetColumn, LabFlowsheetCell>{};
+      for (final col in columnList) {
+        // Find result matching this column
+        final matching = results.where((r) {
+          final diff = r.reportedAt.difference(col.timestamp).abs().inMinutes;
+          if (col.actionId != null && r.actionId.isNotEmpty) {
+            return r.actionId == col.actionId && diff < 5;
+          }
+          return diff < 5;
+        }).firstOrNull;
+
+        rowCells[col] = LabFlowsheetCell(result: matching);
+      }
+
+      final row = LabFlowsheetRow(
+        componentCode: code,
+        componentName: componentName,
+        unit: unit,
+        refRangeLow: refRangeLow,
+        refRangeHigh: refRangeHigh,
+        refRangeText: refRangeText,
+        cells: rowCells,
+      );
+
+      // If abnormalOnly is enabled, filter out rows that have NO abnormal values in the matrix
+      if (abnormalOnly && !row.hasAnyAbnormal) {
+        continue;
+      }
+
+      panelBuckets.putIfAbsent(category, () => []).add(row);
+    }
+
+    // Sort rows within each panel according to catalog component sortOrder
+    final panels = <LabFlowsheetPanel>[];
+    for (final catEntry in panelBuckets.entries) {
+      final category = catEntry.key;
+      final rows = catEntry.value;
+
+      rows.sort((a, b) {
+        final aComp = catalogComponents[a.componentCode]?.component.sortOrder ?? 999;
+        final bComp = catalogComponents[b.componentCode]?.component.sortOrder ?? 999;
+        final cmp = aComp.compareTo(bComp);
+        return cmp != 0 ? cmp : a.componentName.compareTo(b.componentName);
+      });
+
+      panels.add(LabFlowsheetPanel(
+        category: category,
+        title: panelTitles[category] ?? category.toUpperCase(),
+        sortOrder: panelOrders[category] ?? 99,
+        rows: rows,
+      ));
+    }
+
+    panels.sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+
+    return LabFlowsheetMatrix(
+      columns: columnList,
+      panels: panels,
+      totalResultCount: filteredByTime.length,
+    );
+  }
+}
+
+extension on String {
+  String ifEmpty(String fallback) => trim().isEmpty ? fallback : this;
+}
