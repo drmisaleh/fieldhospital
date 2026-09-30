@@ -40,16 +40,8 @@ String? labComponentValue({
 /// "ALT: 42 U/L | AST: 38 U/L": the test's parameters as one line, for the
 /// request's plain-text values. Empty when nothing has been entered.
 @visibleForTesting
-String labComponentSummary(LabTest test, Map<String, String> valuesByCode) {
-  final parts = <String>[];
-  for (final c in test.components) {
-    final v = (valuesByCode[c.code] ?? '').trim();
-    if (v.isEmpty) continue;
-    final unit = c.unit == null || c.unit!.isEmpty || c.resultType != LabResultTypes.numeric ? '' : ' ${c.unit}';
-    parts.add('${labShortName(c.name)}: $v$unit');
-  }
-  return parts.join(' | ');
-}
+String labComponentSummary(LabTest test, Map<String, String> valuesByCode) =>
+    test.summaryLine(valuesByCode);
 
 /// Reads a summary line back into values by parameter code: the reverse of
 /// [labComponentSummary], and lenient enough for the lines older versions
@@ -59,44 +51,11 @@ String labComponentSummary(LabTest test, Map<String, String> valuesByCode) {
 /// full name, ignoring case; the value keeps only what a number needs, or
 /// the whole text for a non-numeric parameter.
 @visibleForTesting
-Map<String, String> labParseSummary(LabTest test, String summary) {
-  final out = <String, String>{};
-  if (summary.trim().isEmpty || summary == 'N/A' || summary == 'NA') return out;
-  for (final pair in summary.split(RegExp(r'[|,]'))) {
-    final idx = pair.indexOf(':');
-    if (idx <= 0) continue;
-    final key = pair.substring(0, idx).trim().toLowerCase();
-    final raw = pair.substring(idx + 1).trim();
-    if (key.isEmpty || raw.isEmpty) continue;
-    for (final c in test.components) {
-      if (out.containsKey(c.code)) continue;
-      final names = {
-        c.code.toLowerCase(),
-        c.name.toLowerCase(),
-        labShortName(c.name).toLowerCase(),
-      };
-      if (!names.contains(key)) continue;
-      if (c.resultType == LabResultTypes.numeric) {
-        // The leading number only: "250 x10³/µL" is 250, not 25010.
-        final number = RegExp(r'^-?\d+(\.\d+)?').firstMatch(raw)?.group(0);
-        if (number == null) continue;
-        out[c.code] = number;
-      } else {
-        out[c.code] = raw;
-      }
-      break;
-    }
-  }
-  return out;
-}
+Map<String, String> labParseSummary(LabTest test, String summary) =>
+    test.parseSummaryLine(summary);
 
-/// "Hemoglobin (Hb)" reads as "Hb" on one line; a name without a bracketed
-/// short form is used whole.
 @visibleForTesting
-String labShortName(String name) {
-  final m = RegExp(r'\(([^)]+)\)\s*$').firstMatch(name);
-  return m?.group(1) ?? name;
-}
+String labShortName(String name) => LabTest.shortName(name);
 
 /// Whether [test] answers the picker's query: by name, code, category, or
 /// one of its parameters, so "potassium" finds the electrolytes panel.
@@ -208,10 +167,7 @@ class _LabFormViewState extends State<LabFormView> {
   bool _usesComponentForm(String orderedTest, LabTest? match) =>
       match != null && match.components.isNotEmpty && !_isBloodGroupTest(orderedTest);
 
-  static bool _isBloodGroupTest(String test) {
-    final t = test.toLowerCase();
-    return t.contains('blood group') || t.contains('blood type') || t.contains('abo');
-  }
+  static bool _isBloodGroupTest(String test) => LabTest.isBloodGroupTest(test);
 
   @override
   void didChangeDependencies() {

@@ -513,6 +513,70 @@ class LabTest {
   static String labelFor(String orderedTest, Iterable<LabTest> catalog) =>
       forOrderedTest(orderedTest, catalog)?.name ?? orderedTest;
 
+  /// "Hemoglobin (Hb)" reads as "Hb" on one line; a name without a
+  /// bracketed short form is used whole.
+  static String shortName(String name) {
+    final m = RegExp(r'\(([^)]+)\)\s*$').firstMatch(name);
+    return m?.group(1) ?? name;
+  }
+
+  /// "ALT: 42 U/L | AST: 38 U/L": the parameters as one line, for the
+  /// request's plain-text values. Empty when nothing has been entered.
+  String summaryLine(Map<String, String> valuesByCode) {
+    final parts = <String>[];
+    for (final c in components) {
+      final v = (valuesByCode[c.code] ?? '').trim();
+      if (v.isEmpty) continue;
+      final unit = c.unit == null || c.unit!.isEmpty || c.resultType != LabResultTypes.numeric
+          ? ''
+          : ' ${c.unit}';
+      parts.add('${shortName(c.name)}: $v$unit');
+    }
+    return parts.join(' | ');
+  }
+
+  /// Reads a summary line back into values by parameter code: the reverse
+  /// of [summaryLine], and lenient enough for the lines older versions of
+  /// the form wrote ("Hb: 9.2 g/dL", "Diff: Neut: 60%, Lymp: 30%").
+  ///
+  /// A pair is matched to a parameter by its short name, its code, or its
+  /// full name, ignoring case; a numeric parameter keeps the leading number
+  /// ("250 x10³/µL" is 250), any other the whole text.
+  Map<String, String> parseSummaryLine(String summary) {
+    final out = <String, String>{};
+    if (summary.trim().isEmpty || summary == 'N/A' || summary == 'NA') return out;
+    for (final pair in summary.split(RegExp(r'[|,]'))) {
+      final idx = pair.indexOf(':');
+      if (idx <= 0) continue;
+      final key = pair.substring(0, idx).trim().toLowerCase();
+      final raw = pair.substring(idx + 1).trim();
+      if (key.isEmpty || raw.isEmpty) continue;
+      for (final c in components) {
+        if (out.containsKey(c.code)) continue;
+        final names = {c.code.toLowerCase(), c.name.toLowerCase(), shortName(c.name).toLowerCase()};
+        if (!names.contains(key)) continue;
+        if (c.resultType == LabResultTypes.numeric) {
+          final number = RegExp(r'^-?\d+(\.\d+)?').firstMatch(raw)?.group(0);
+          if (number != null) out[c.code] = number;
+        } else {
+          out[c.code] = raw;
+        }
+        break;
+      }
+    }
+    return out;
+  }
+
+  /// Whether results for this test are entered one parameter at a time. A
+  /// blood group keeps its text selector, because the blood bank reads
+  /// that text.
+  bool get entersByParameter => components.isNotEmpty && !isBloodGroupTest(code) && !isBloodGroupTest(name);
+
+  static bool isBloodGroupTest(String test) {
+    final t = test.toLowerCase();
+    return t.contains('blood group') || t.contains('blood type') || t.contains('abo');
+  }
+
   const LabTest({
     required this.id,
     required this.code,

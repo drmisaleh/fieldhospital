@@ -1,6 +1,7 @@
 import 'clinical_action_models.dart';
 import 'lab_models.dart';
 import 'lab_worklist.dart';
+import 'patient.dart';
 
 // Entering a run of results at once.
 //
@@ -32,6 +33,10 @@ class LabBatchRow {
     final value = item.request.testResults[test];
     return (value == null || value.trim().isEmpty) ? null : value;
   }
+
+  /// The previous values by parameter code, read back from [existing].
+  Map<String, String> existingByCode(LabTest catalogTest) =>
+      catalogTest.parseSummaryLine(existing ?? '');
 }
 
 class LabBatch {
@@ -126,6 +131,74 @@ class LabBatch {
     return byRequest.values.toList();
   }
 
+  /// The catalog test a batch row's values are entered against, parameter
+  /// by parameter; null when the row takes one plain value.
+  static LabTest? parameterTestFor(String test, Iterable<LabTest> catalog) {
+    final match = LabTest.forOrderedTest(test, catalog);
+    return match != null && match.entersByParameter ? match : null;
+  }
+
+  /// [byParameter] as the one-line values [apply] takes: each row's
+  /// parameters summarised as the lab form would, so the request's text
+  /// reads the same whichever screen entered it. A row with nothing
+  /// entered is an empty string, which [apply] skips.
+  static Map<LabBatchRow, String> summaries(
+    Map<LabBatchRow, Map<String, String>> byParameter,
+    Iterable<LabTest> catalog,
+  ) {
+    return {
+      for (final e in byParameter.entries)
+        e.key: parameterTestFor(e.key.test, catalog)?.summaryLine(e.value) ?? '',
+    };
+  }
+
+  /// [byParameter] as structured results, one per parameter entered, each
+  /// flagged against the range that applies to the patient when [patients]
+  /// knows them (age and sex), else the adult range. The server works the
+  /// flag out again and keeps its own.
+  static List<LabResult> parameterResults(
+    Map<LabBatchRow, Map<String, String>> byParameter,
+    Iterable<LabTest> catalog, {
+    DateTime? now,
+    Map<String, Patient> patients = const {},
+  }) {
+    final at = now ?? DateTime.now();
+    final results = <LabResult>[];
+    for (final entry in byParameter.entries) {
+      final test = parameterTestFor(entry.key.test, catalog);
+      if (test == null) continue;
+      final request = entry.key.item.request;
+      final patient = patients[request.patientId];
+      final gender = patient?.gender.name;
+      final ageDays = patient == null ? null : at.difference(patient.dateOfBirth).inDays;
+      for (final c in test.components) {
+        final value = (entry.value[c.code] ?? '').trim();
+        if (value.isEmpty || value == 'N/A' || value == 'NA') continue;
+        final number = double.tryParse(value);
+        final range = c.rangeFor(gender: gender, ageDays: ageDays);
+        results.add(LabResult(
+          id: '',
+          actionId: request.id,
+          patientId: request.patientId,
+          encounterId: request.encounterId,
+          componentId: c.id,
+          componentCode: c.code,
+          componentName: c.name,
+          unit: c.unit,
+          numericValue: number,
+          textValue: value,
+          refRangeLow: range.low,
+          refRangeHigh: range.high,
+          refRangeText: range.label == null ? c.displayRefRange : '${range.label}: ${range.displayRange}',
+          flag: c.evaluateFlag(number, gender: gender, ageDays: ageDays),
+          reportedAt: at,
+          createdAt: at,
+        ));
+      }
+    }
+    return results;
+  }
+
   /// [entries] as structured results, one per value, each flagged against its
   /// test - what the lab form saves for a value entered on its own. Batch
   /// entry used to save only the request's text, so nothing it entered was
@@ -133,9 +206,8 @@ class LabBatch {
   ///
   /// A test the catalog gives a single component is saved as that component,
   /// flagged by its ranges; a test the catalog does not know is saved as
-  /// itself, unflagged. A panel - a blood count, electrolytes - has one value
-  /// here for several components and cannot be split, so it is left to the
-  /// request's text as before.
+  /// itself, unflagged. A test with several parameters is entered through
+  /// [parameterResults] instead, so it is skipped here.
   ///
   /// The patient's sex is not known here, so the flag is worked out on the
   /// standard range; the server works it out again, sex and all, and keeps

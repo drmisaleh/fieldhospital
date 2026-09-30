@@ -389,6 +389,7 @@ class _LabPortalTabState extends State<LabPortalTab> {
               if (currentMode == LabPortalMode.batchEntry)
                 LabBatchEntry(
                   items: displayOrders,
+                  patientsById: patientsById,
                   onSaid: (message, {bool isError = false}) =>
                       _say(message, isError: isError),
                 )
