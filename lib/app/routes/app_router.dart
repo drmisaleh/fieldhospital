@@ -93,6 +93,17 @@ class AppRouter {
   static Widget _guard(String permission, Widget child) =>
       Authorized.page(permission: permission, child: child);
 
+  /// One page per lab request. go_router's own page key is the route
+  /// pattern, which every request shares.
+  @visibleForTesting
+  static ValueKey<String> labRequestPageKey(String? requestId) =>
+      ValueKey('lab_request_${requestId ?? ''}');
+
+  /// One page per radiology request, likewise.
+  @visibleForTesting
+  static ValueKey<String> radiologyRequestPageKey(String? requestId) =>
+      ValueKey('radiology_request_${requestId ?? ''}');
+
   /// A portal page's key suffix for its `?line=` (a service line's menu
   /// entry). The portals read their filters from the URL once, when they
   /// open, so moving between a line's entry and the general one must open a
@@ -570,24 +581,30 @@ class AppRouter {
         ),
 
         // Lab Request Detail (from Lab Portal)
+        //
+        // Keyed by the request, not the route pattern: state.pageKey is the
+        // same for every request, so two of a patient's requests open in two
+        // tabs shared one page, and the form - which reads its request once,
+        // when it is first built - showed whichever had been opened last in
+        // both.
         GoRoute(
           path: '${Routes.LAB_PORTAL}/:requestId',
           pageBuilder: (context, state) {
             final extra = state.extra as Map<String, dynamic>?;
             return NoTransitionPage<void>(
-              key: state.pageKey,
+              key: labRequestPageKey(state.pathParameters['requestId']),
               child: _guard(AppPermissions.enterLabResults, LabFormView(extra: extra)),
             );
           },
         ),
 
-        // Radiology Request Detail (from Radiology Portal)
+        // Radiology Request Detail (from Radiology Portal); keyed the same way.
         GoRoute(
           path: '${Routes.RADIOLOGY_PORTAL}/:requestId',
           pageBuilder: (context, state) {
             final extra = state.extra as Map<String, dynamic>?;
             return NoTransitionPage<void>(
-              key: state.pageKey,
+              key: radiologyRequestPageKey(state.pathParameters['requestId']),
               child: _guard(AppPermissions.uploadImaging, RadiologyFormView(extra: extra)),
             );
           },
