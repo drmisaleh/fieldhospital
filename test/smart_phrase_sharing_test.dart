@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:icrc_fieldhospital/data/models/smart_tools/smart_phrase.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
+import 'package:icrc_fieldhospital/ui/features/common/widgets/app_tab_bar.dart';
 import 'package:icrc_fieldhospital/ui/features/dashboard/widgets/smart_phrases_panel.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/smart_tools/smart_phrase_library.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/smart_tools/smart_phrase_management_dialog.dart';
@@ -512,10 +513,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('SmartPhrases'), findsOneWidget);
       expect(find.text('.burn'), findsOneWidget);
-      final filter = tester.widget<SegmentedButton<SmartPhraseFilter>>(
+      final filter = tester.widget<AppTabBar<SmartPhraseFilter>>(
         find.byKey(const Key('smart-phrase-filter')),
       );
-      expect(filter.selected, {SmartPhraseFilter.hospital});
+      expect(filter.selectedValue, SmartPhraseFilter.hospital);
     });
   });
 }

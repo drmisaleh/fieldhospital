@@ -19,6 +19,7 @@ import '../models/clinical_note_type.dart';
 import '../models/clinical_authorship.dart';
 import '../models/clinical_note_version.dart';
 import '../models/clinical_plan_model.dart';
+import '../models/clinical_plan_template.dart';
 import '../models/clinical_value_interpretation.dart';
 import '../models/clinical_service.dart';
 import '../models/diagnosis_model.dart' hide DiagnosisPriority;
@@ -6556,5 +6557,61 @@ class SupabaseDatabaseService implements DatabaseService {
         .delete()
         .eq('surface_key', surfaceKey)
         .eq('created_by', user.id);
+  }
+
+  // ===========================================================================
+  // Clinical plan templates / order sets (20261012200000_dynamic_clinical_plan_templates.sql)
+  // ===========================================================================
+
+  @override
+  Stream<List<ClinicalPlanTemplate>> getClinicalPlanTemplatesStream() {
+    return _db
+        .from('clinical_plan_templates')
+        .stream(primaryKey: ['id'])
+        .order('title')
+        .map(
+          (rows) => rows
+              .map((r) => ClinicalPlanTemplate.fromMap(Map<String, dynamic>.from(r)))
+              .toList(),
+        );
+  }
+
+  @override
+  Future<List<ClinicalPlanTemplate>> getClinicalPlanTemplatesOnce() async {
+    final rows = await _db
+        .from('clinical_plan_templates')
+        .select()
+        .order('title');
+    return (rows as List)
+        .map((r) => ClinicalPlanTemplate.fromMap(Map<String, dynamic>.from(r as Map)))
+        .toList();
+  }
+
+  @override
+  Future<String> addClinicalPlanTemplate(ClinicalPlanTemplate template) async {
+    final map = template.toMap();
+    if (template.id.isEmpty) {
+      map.remove('id');
+    }
+    final res = await _db
+        .from('clinical_plan_templates')
+        .insert(map)
+        .select('id')
+        .single();
+    return res['id'] as String;
+  }
+
+  @override
+  Future<void> updateClinicalPlanTemplate(ClinicalPlanTemplate template) async {
+    final map = template.toMap();
+    await _db
+        .from('clinical_plan_templates')
+        .update(map)
+        .eq('id', template.id);
+  }
+
+  @override
+  Future<void> deleteClinicalPlanTemplate(String id) async {
+    await _db.from('clinical_plan_templates').delete().eq('id', id);
   }
 }

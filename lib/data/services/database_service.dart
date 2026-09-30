@@ -19,6 +19,7 @@ import '../models/clinical_note_type.dart';
 import '../models/clinical_note_version.dart';
 import '../models/diagnosis_model.dart' hide DiagnosisPriority;
 import '../models/clinical_plan_model.dart';
+import '../models/clinical_plan_template.dart';
 import '../models/clinical_action_models.dart';
 import '../models/clinical_action_step.dart';
 import '../models/surgical_dossier_models.dart';
@@ -173,6 +174,12 @@ abstract class DatabaseService {
   Future<String> addSmartPhrase(SmartPhrase phrase);
   Future<void> updateSmartPhrase(SmartPhrase phrase);
   Future<void> deleteSmartPhrase(String id);
+
+  Stream<List<ClinicalPlanTemplate>> getClinicalPlanTemplatesStream();
+  Future<List<ClinicalPlanTemplate>> getClinicalPlanTemplatesOnce();
+  Future<String> addClinicalPlanTemplate(ClinicalPlanTemplate template);
+  Future<void> updateClinicalPlanTemplate(ClinicalPlanTemplate template);
+  Future<void> deleteClinicalPlanTemplate(String id);
 
   /// The spellcheck words this user may see: their own personal ones and
   /// the hospital's shared ones.
@@ -1334,6 +1341,8 @@ class MockDatabaseService implements DatabaseService {
   final RxList<ClinicalEntry> _clinicalEntries = <ClinicalEntry>[].obs;
   final RxList<SmartPhrase> _smartPhrases =
       <SmartPhrase>[...SmartPhraseCatalog.defaults].obs;
+  final RxList<ClinicalPlanTemplate> _clinicalPlanTemplates =
+      <ClinicalPlanTemplate>[].obs;
   final RxList<VitalEntry> _vitals = <VitalEntry>[].obs;
   final RxList<SurgeryActionOrder> _surgicalRecords =
       <SurgeryActionOrder>[].obs;
@@ -2777,6 +2786,63 @@ class MockDatabaseService implements DatabaseService {
   Future<void> deleteSmartPhrase(String id) async {
     _smartPhrases.removeWhere((p) => p.id == id);
     _smartPhrases.refresh();
+  }
+
+  int _templateSeq = 0;
+
+  List<ClinicalPlanTemplate> _visiblePlanTemplates() {
+    final me = _mockUserId;
+    return List.unmodifiable(
+      _clinicalPlanTemplates.where(
+        (t) => t.isSystem || t.shared || me == null || t.createdBy == me,
+      ),
+    );
+  }
+
+  @override
+  Stream<List<ClinicalPlanTemplate>> getClinicalPlanTemplatesStream() async* {
+    yield _visiblePlanTemplates();
+    await for (final _ in _clinicalPlanTemplates.stream) {
+      yield _visiblePlanTemplates();
+    }
+  }
+
+  @override
+  Future<List<ClinicalPlanTemplate>> getClinicalPlanTemplatesOnce() async =>
+      _visiblePlanTemplates();
+
+  @override
+  Future<String> addClinicalPlanTemplate(ClinicalPlanTemplate template) async {
+    final id = template.id.isNotEmpty
+        ? template.id
+        : 'tpl-${++_templateSeq}-${DateTime.now().millisecondsSinceEpoch}';
+    final now = DateTime.now();
+    final created = template.copyWith(
+      id: id,
+      createdBy: template.createdBy ?? _mockUserId,
+      authorName: template.authorName ?? 'Mock Clinician',
+      createdAt: now,
+      updatedAt: now,
+    );
+    _clinicalPlanTemplates.add(created);
+    _clinicalPlanTemplates.refresh();
+    return id;
+  }
+
+  @override
+  Future<void> updateClinicalPlanTemplate(ClinicalPlanTemplate template) async {
+    final index = _clinicalPlanTemplates.indexWhere((t) => t.id == template.id);
+    if (index != -1) {
+      final updated = template.copyWith(updatedAt: DateTime.now());
+      _clinicalPlanTemplates[index] = updated;
+      _clinicalPlanTemplates.refresh();
+    }
+  }
+
+  @override
+  Future<void> deleteClinicalPlanTemplate(String id) async {
+    _clinicalPlanTemplates.removeWhere((t) => t.id == id);
+    _clinicalPlanTemplates.refresh();
   }
 
   final RxList<DictionaryWord> _dictionaryWords = <DictionaryWord>[].obs;

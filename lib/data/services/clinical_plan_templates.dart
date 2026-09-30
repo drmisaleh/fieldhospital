@@ -3,6 +3,8 @@ import '../models/clinical_plan_model.dart';
 import '../models/staged_medication_change.dart';
 import '../models/clinical_module.dart';
 
+import '../models/clinical_plan_template.dart';
+
 class OrderSetTemplate {
   final String title;
   final String description;
@@ -22,6 +24,39 @@ class OrderSetTemplate {
     required this.matchingDiagnoses,
     required this.actionBuilder,
   });
+
+  factory OrderSetTemplate.fromPlanTemplate(ClinicalPlanTemplate t) {
+    return OrderSetTemplate(
+      title: t.title,
+      description: t.description ?? '',
+      planType: t.planType,
+      matchingDiagnoses: t.matchingDiagnoses,
+      actionBuilder: ({
+        required patientId,
+        required encounterId,
+        required planId,
+        required clinicianName,
+      }) => t.instantiateActions(
+        patientId: patientId,
+        encounterId: encounterId,
+        planId: planId,
+        clinicianName: clinicianName,
+      ),
+    );
+  }
+
+  static List<Map<String, dynamic>> actionsToTemplateJson(List<ClinicalAction> actions) {
+    return actions.map((a) {
+      final map = a.toMap();
+      map.remove('id');
+      map.remove('patientId');
+      map.remove('encounterId');
+      map.remove('planId');
+      map.remove('createdAt');
+      map.remove('updatedAt');
+      return map;
+    }).toList();
+  }
 }
 
 class ClinicalPlanTemplates {

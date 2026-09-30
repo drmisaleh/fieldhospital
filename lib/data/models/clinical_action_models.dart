@@ -472,9 +472,12 @@ class LabActionOrder extends ClinicalAction {
     this.sentAt,
     this.receivedAt,
     this.resultReview,
+    String? title,
   }) : super(
          actionCategory: ActionCategory.laboratory,
-         title: tests.isEmpty ? 'Laboratory Test' : tests.join(', '),
+         title: (title != null && title.isNotEmpty)
+             ? title
+             : (tests.isEmpty ? 'Laboratory Test' : tests.join(', ')),
          description: clinicalNotes ?? specimenSource,
        );
 
@@ -589,6 +592,7 @@ class LabActionOrder extends ClinicalAction {
       sentAt: AppDateTimeUtils.parseToLocal(map['sentAt']),
       receivedAt: AppDateTimeUtils.parseToLocal(map['receivedAt']),
       resultReview: ResultReview.fromMap(map),
+      title: map['title']?.toString(),
     );
   }
 }

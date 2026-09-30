@@ -31,6 +31,7 @@ import '../models/clinical_note_type.dart';
 import '../models/clinical_note_version.dart';
 import '../models/diagnosis_model.dart' hide DiagnosisPriority;
 import '../models/clinical_plan_model.dart';
+import '../models/clinical_plan_template.dart';
 import '../models/clinical_action_models.dart';
 import '../models/surgical_dossier_models.dart';
 import '../models/fluid_record.dart';
@@ -2047,6 +2048,26 @@ class DelegatingDatabaseService implements DatabaseService {
   @override
   Future<List<PopularWord>> getPopularPersonalWords() =>
       _sp.db.getPopularPersonalWords();
+
+  @override
+  Stream<List<ClinicalPlanTemplate>> getClinicalPlanTemplatesStream() =>
+      _sp.db.getClinicalPlanTemplatesStream();
+
+  @override
+  Future<List<ClinicalPlanTemplate>> getClinicalPlanTemplatesOnce() =>
+      _sp.db.getClinicalPlanTemplatesOnce();
+
+  @override
+  Future<String> addClinicalPlanTemplate(ClinicalPlanTemplate template) =>
+      _sp.db.addClinicalPlanTemplate(template);
+
+  @override
+  Future<void> updateClinicalPlanTemplate(ClinicalPlanTemplate template) =>
+      _sp.db.updateClinicalPlanTemplate(template);
+
+  @override
+  Future<void> deleteClinicalPlanTemplate(String id) =>
+      _sp.db.deleteClinicalPlanTemplate(id);
 }
 
 class DelegatingStorageService implements StorageService {

@@ -21,7 +21,8 @@ import '../../../../data/models/care_unit_routing.dart';
 import '../../dashboard/widgets/care_unit_pickers.dart';
 import '../../../../data/models/user_profile.dart';
 import '../../../../data/repositories/auth_repository.dart';
-import '../../../../data/repositories/patient_repository.dart';
+import '../../../../data/models/clinical_plan_template.dart';
+import '../../dashboard/widgets/template_editor_dialog.dart';
 import '../../../../data/services/clinical_plan_templates.dart';
 import '../../../../data/services/database_service.dart';
 import '../../../../data/services/service_provider.dart';
@@ -132,6 +133,8 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
   bool _isNarrativeCustomized = false;
 
   final List<ClinicalAction> _stagedActions = [];
+  StreamSubscription? _templatesSub;
+  List<ClinicalPlanTemplate> _dynamicTemplates = [];
 
   /// What this plan's orders wait for before they start - "On arrival from
   /// theatre" - or null when they start as saved. Medications start as
@@ -815,9 +818,6 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     if (Get.isRegistered<ServiceProvider>()) {
       return Get.find<ServiceProvider>().db;
     }
-    if (Get.isRegistered<PatientRepository>()) {
-      return Get.find<PatientRepository>().db;
-    }
     return null;
   }
 
@@ -985,13 +985,18 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     _pristine = _snapshot();
     final draft = _draft.value<Map<String, Object?>>('state');
     if (draft != null) _apply(draft);
-    for (final field in _textFields.values) {
-      field.addListener(_syncDraft);
+    if (Get.isRegistered<DatabaseService>()) {
+      _templatesSub = Get.find<DatabaseService>()
+          .getClinicalPlanTemplatesStream()
+          .listen((list) {
+        if (mounted) setState(() => _dynamicTemplates = list);
+      });
     }
   }
 
   @override
   void dispose() {
+    _templatesSub?.cancel();
     // Leaving by any route but Save or Discard: keep what was typed.
     _syncDraft();
     _plansPatientSub?.cancel();
@@ -2268,6 +2273,26 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
       if (matching.isNotEmpty) grouped[module] = matching;
     }
     return grouped;
+  }
+
+  Future<void> _saveAsTemplate() async {
+    final actionsJson = OrderSetTemplate.actionsToTemplateJson(_stagedActions);
+    final initial = ClinicalPlanTemplate(
+      id: '',
+      title: _titleController.text.trim().isNotEmpty
+          ? _titleController.text.trim()
+          : 'Custom Order Set',
+      description: _narrativeController.text.trim().isNotEmpty
+          ? _narrativeController.text.trim()
+          : null,
+      planType: _selectedPlanType,
+      matchingDiagnoses: widget.activeDiagnoses,
+      actions: actionsJson,
+      createdAt: DateTime.now(),
+      updatedAt: DateTime.now(),
+    );
+
+    await TemplateEditorDialog.show(context, template: initial);
   }
 
   void _applyOrderSet(OrderSetTemplate template) {
@@ -3909,9 +3934,15 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final suggestedTemplates = ClinicalPlanTemplates.getSuggestedOrderSets(
-      widget.activeDiagnoses,
-    );
+    final convertedDynamic = _dynamicTemplates
+        .map((t) => OrderSetTemplate.fromPlanTemplate(t))
+        .toList();
+    final suggestedTemplates = [
+      ...convertedDynamic,
+      ...ClinicalPlanTemplates.getSuggestedOrderSets(
+        widget.activeDiagnoses,
+      ),
+    ];
     // The modules attached to this chart, if there is a chart and a
     // controller: a plain read, no mutation, and the isRegistered guard keeps
     // widget tests that pump this form bare working.
@@ -4225,6 +4256,20 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                         : () => setState(() => _holdUntil = null),
                   ),
                 ),
+              if (_stagedActions.isNotEmpty) ...[
+                OutlinedButton.icon(
+                  onPressed: _isSaving ? null : _saveAsTemplate,
+                  icon: const Icon(LucideIcons.bookmarkPlus, size: 16),
+                  label: const Text('Save as Template'),
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+              ],
               // Discard, not Cancel: closing already keeps the draft, so
               // this button is the one that throws it away.
               TextButton(
