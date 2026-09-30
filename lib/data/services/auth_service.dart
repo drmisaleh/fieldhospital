@@ -241,6 +241,7 @@ class MockAuthService implements AuthService {
         AppPermissions.accessLabPortal,
         AppPermissions.enterLabResults,
         AppPermissions.collectSpecimen,
+        AppPermissions.manageLabCatalog,
       ],
     ),
     const RoleDefinition(

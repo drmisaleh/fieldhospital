@@ -10,7 +10,9 @@ import '../../common/widgets/app_tab_bar.dart';
 
 /// Settings panel for the Laboratory Test & Diagnostic Catalog.
 /// Allows staff to view orderable tests, subcategories, active/send-out routing,
-/// and parameters with their normal ranges and units. Facility admins can add/edit tests.
+/// and parameters with their normal ranges and units. Adding and editing tests
+/// needs `manage_lab_catalog`, the same permission the table policies check,
+/// so the button appears exactly when the server would accept the write.
 class LabCatalogPanel extends StatefulWidget {
   const LabCatalogPanel({super.key});
 
@@ -68,7 +70,7 @@ class _LabCatalogPanelState extends State<LabCatalogPanel> {
     final isDark = theme.brightness == Brightness.dark;
     final patientCtrl = Get.find<PatientController>();
     final canEdit = Get.isRegistered<AuthController>() &&
-        Get.find<AuthController>().canAny([AppPermissions.configureFacility]);
+        Get.find<AuthController>().can(AppPermissions.manageLabCatalog);
 
     return Container(
       padding: const EdgeInsets.all(24),

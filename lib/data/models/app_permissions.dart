@@ -93,6 +93,19 @@ class AppPermissions {
   /// [enterLabResults]: the person holding the tube is rarely the person who
   /// will run it, and receiving it stays the laboratory's to record.
   static const collectSpecimen = 'collect_specimen';
+
+  /// Maintain the laboratory's test catalog: which tests are orderable, their
+  /// components, reference ranges, panic thresholds, specimen types and
+  /// send-out routing.
+  ///
+  /// Deliberately not [configureFacility]: the catalog is the laboratory's
+  /// vocabulary, and a reference range is a clinical fact the laboratory
+  /// owns. A facility administrator who manages wards and beds should not
+  /// need, nor automatically hold, the power to change what "normal
+  /// potassium" means. And not [enterLabResults] either: entering a value is
+  /// routine bench work, while changing the range every value is flagged
+  /// against reshapes every future result.
+  static const manageLabCatalog = 'manage_lab_catalog';
   static const accessRadiologyPortal = 'access_radiology_portal';
   static const uploadImaging = 'upload_imaging';
   static const accessPharmacyPortal = 'access_pharmacy_portal';
@@ -379,6 +392,14 @@ class AppPermissions {
       label: 'Collect Specimens',
       category: 'Portals & Diagnostics',
       description: 'Mark a laboratory specimen drawn and sent to the lab',
+    ),
+    AppPermissionItem(
+      code: manageLabCatalog,
+      label: 'Maintain Test Catalog',
+      category: 'Portals & Diagnostics',
+      description:
+          'Add and edit orderable tests, their components, reference ranges, '
+          'panic thresholds, specimen types and send-out routing',
     ),
     AppPermissionItem(
       code: accessRadiologyPortal,

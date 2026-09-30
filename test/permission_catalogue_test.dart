@@ -61,6 +61,21 @@ void main() {
     );
   });
 
+  test('maintaining the test catalog is its own permission', () {
+    final codes = AppPermissions.all.map((p) => p.code).toSet();
+    expect(codes, contains(AppPermissions.manageLabCatalog));
+    // Owning the building, running the bench, and deciding what "normal"
+    // means are three different powers on purpose.
+    expect(
+      {
+        AppPermissions.manageLabCatalog,
+        AppPermissions.configureFacility,
+        AppPermissions.enterLabResults,
+      },
+      hasLength(3),
+    );
+  });
+
   test('the blood bank permissions are all three, and all distinct', () {
     final codes = AppPermissions.all.map((p) => p.code).toList();
     for (final code in [
