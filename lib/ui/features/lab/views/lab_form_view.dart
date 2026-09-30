@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:get/get.dart';
@@ -5,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../../app/routes/app_routes.dart';
 import '../../dashboard/controllers/dashboard_controller.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/models/clinical_service.dart';
@@ -133,6 +136,14 @@ class _LabFormViewState extends State<LabFormView> {
   bool isInitialized = false;
   bool _isSaving = false;
 
+  /// The request named in the URL, while the lists it is looked up in are
+  /// still loading. Opened from the address bar, the form arrives with no
+  /// patient or request in hand, only an id; it used to give up at once and
+  /// show a blank ordering form for "Unknown Patient".
+  String? _pendingRequestId;
+  bool _lookupTimedOut = false;
+  Timer? _lookupTimer;
+
   /// The registered database, or the provider's when nothing is registered.
   DatabaseService get _db =>
       Get.isRegistered<DatabaseService>() ? Get.find<DatabaseService>() : ServiceProvider.to.db;
@@ -169,86 +180,189 @@ class _LabFormViewState extends State<LabFormView> {
 
   static bool _isBloodGroupTest(String test) => LabTest.isBloodGroupTest(test);
 
+  Map<String, dynamic> _args() {
+    GoRouterState? routerState;
+    try {
+      routerState = GoRouterState.of(context);
+    } catch (_) {}
+    final routerExtra = routerState?.extra as Map<String, dynamic>?;
+    final navArgs = ModalRoute.of(context)?.settings.arguments as Map<String, dynamic>?;
+    return widget.extra ?? routerExtra ?? navArgs ?? (Get.arguments as Map<String, dynamic>? ?? {});
+  }
+
+  String? _requestIdFromPath() {
+    GoRouterState? routerState;
+    try {
+      routerState = GoRouterState.of(context);
+    } catch (_) {}
+    final id = widget.requestId ?? routerState?.pathParameters['requestId'];
+    return id == null || id.isEmpty || id == 'new' ? null : id;
+  }
+
+  /// The request [id] names, with its encounter and patient, from what the
+  /// controllers hold so far; null until all three have arrived.
+  ({LabActionOrder request, ClinicalService encounter, Patient patient})? _lookup(String id) {
+    if (!Get.isRegistered<DashboardController>() || !Get.isRegistered<PatientController>()) {
+      return null;
+    }
+    final dashCtrl = Get.find<DashboardController>();
+    final patientCtrl = Get.find<PatientController>();
+    final request = dashCtrl.allLabRequests.firstWhereOrNull((r) => r.id == id);
+    if (request == null) return null;
+    final encounter = dashCtrl.allEncounters.firstWhereOrNull((e) => e.id == request.encounterId);
+    final patient = patientCtrl.patients.firstWhereOrNull((p) => p.id == request.patientId);
+    if (encounter == null || patient == null) return null;
+    return (request: request, encounter: encounter, patient: patient);
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (!isInitialized) {
-      // Priority: constructor extra → GoRouter extra → Navigator RouteSettings → Get.arguments
-      GoRouterState? routerState;
-      try {
-        routerState = GoRouterState.of(context);
-      } catch (_) {}
-      final routerExtra = routerState?.extra as Map<String, dynamic>?;
-      final navArgs = ModalRoute.of(context)?.settings.arguments as Map<String, dynamic>?;
-      final Map<String, dynamic> args =
-          widget.extra ?? routerExtra ?? navArgs ?? (Get.arguments as Map<String, dynamic>? ?? {});
+    if (isInitialized || _pendingRequestId != null) return;
 
-      final reqIdFromPath = widget.requestId ?? routerState?.pathParameters['requestId'];
+    final args = _args();
+    final argPatient = args['patient'] as Patient?;
+    final argEncounter = args['encounter'] as ClinicalService?;
+    final argRequest = args['existingRequest'] as LabActionOrder?;
+    final requestId = _requestIdFromPath();
 
-      Patient? resolvedPatient = args['patient'] as Patient?;
-      ClinicalService? resolvedEncounter = args['encounter'] as ClinicalService?;
-      LabActionOrder? resolvedExistingRequest = args['existingRequest'] as LabActionOrder?;
-      bool resolvedRequestingMode = args['isRequestingMode'] as bool? ?? (resolvedExistingRequest == null);
-
-      if ((resolvedPatient == null || resolvedEncounter == null) && reqIdFromPath != null && reqIdFromPath != 'new') {
-        final dashCtrl = Get.find<DashboardController>();
-        final patientCtrl = Get.find<PatientController>();
-
-        final foundReq = dashCtrl.allLabRequests.firstWhereOrNull((r) => r.id == reqIdFromPath);
-        if (foundReq != null) {
-          resolvedExistingRequest = foundReq;
-          resolvedEncounter = dashCtrl.allEncounters.firstWhereOrNull((e) => e.id == foundReq.encounterId);
-          resolvedPatient = patientCtrl.patients.firstWhereOrNull((p) => p.id == foundReq.patientId);
-          resolvedRequestingMode = false;
-        }
+    if ((argPatient == null || argEncounter == null) && requestId != null) {
+      final found = _lookup(requestId);
+      if (found != null) {
+        _initialise(
+          patient: found.patient,
+          encounter: found.encounter,
+          request: found.request,
+          requesting: false,
+        );
+        return;
       }
-
-      patient = resolvedPatient ??
-          Patient(
-            id: 'unknown',
-            name: 'Unknown Patient',
-            gender: Gender.other,
-            dateOfBirth: DateTime.now(),
-            nationalId: '',
-            phoneNumbers: const [],
-            createdAt: DateTime.now(),
-            updatedAt: DateTime.now(),
-          );
-
-      encounter = resolvedEncounter ??
-          ClinicalService(
-            id: 'unknown',
-            patientId: patient.id,
-            type: ServiceType.opd,
-            timestamp: DateTime.now(),
-            createdBy: 'unknown',
-          );
-
-      existingRequest = resolvedExistingRequest;
-      isRequestingMode = resolvedRequestingMode;
-
-      if (existingRequest != null) {
-        selectedTests.assignAll(existingRequest!.tests);
-        resultSummaryCtrl.text = existingRequest!.result ?? '';
-        techNotesCtrl.text = existingRequest!.technicianNotes ?? '';
-        attachments = List<String>.from(existingRequest!.attachments);
-
-        for (final test in existingRequest!.tests) {
-          final existingVal = existingRequest!.testResults[test] ?? '';
-          final initialVal = (existingVal.isEmpty && _isBloodGroupTest(test) && patient.bloodGroup != null)
-              ? patient.bloodGroup!
-              : existingVal;
-          testValueCtrls[test] = TextEditingController(text: initialVal);
-        }
-      }
-
-      _loadCatalog();
-      if (existingRequest != null) {
-        _loadExistingResults(existingRequest!.id);
-      }
-
-      isInitialized = true;
+      // Wait for the lists rather than open a form for nobody. The build
+      // watches them; the timer says when to stop hoping.
+      _pendingRequestId = requestId;
+      _lookupTimer = Timer(const Duration(seconds: 8), () {
+        if (mounted && !isInitialized) setState(() => _lookupTimedOut = true);
+      });
+      return;
     }
+
+    _initialise(
+      patient: argPatient,
+      encounter: argEncounter,
+      request: argRequest,
+      requesting: args['isRequestingMode'] as bool? ?? (argRequest == null),
+    );
+  }
+
+  void _initialise({
+    required Patient? patient,
+    required ClinicalService? encounter,
+    required LabActionOrder? request,
+    required bool requesting,
+  }) {
+    this.patient = patient ??
+        Patient(
+          id: 'unknown',
+          name: 'Unknown Patient',
+          gender: Gender.other,
+          dateOfBirth: DateTime.now(),
+          nationalId: '',
+          phoneNumbers: const [],
+          createdAt: DateTime.now(),
+          updatedAt: DateTime.now(),
+        );
+
+    this.encounter = encounter ??
+        ClinicalService(
+          id: 'unknown',
+          patientId: this.patient.id,
+          type: ServiceType.opd,
+          timestamp: DateTime.now(),
+          createdBy: 'unknown',
+        );
+
+    existingRequest = request;
+    isRequestingMode = requesting;
+
+    if (existingRequest != null) {
+      selectedTests.assignAll(existingRequest!.tests);
+      resultSummaryCtrl.text = existingRequest!.result ?? '';
+      techNotesCtrl.text = existingRequest!.technicianNotes ?? '';
+      attachments = List<String>.from(existingRequest!.attachments);
+
+      for (final test in existingRequest!.tests) {
+        final existingVal = existingRequest!.testResults[test] ?? '';
+        final initialVal = (existingVal.isEmpty && _isBloodGroupTest(test) && this.patient.bloodGroup != null)
+            ? this.patient.bloodGroup!
+            : existingVal;
+        testValueCtrls[test] = TextEditingController(text: initialVal);
+      }
+    }
+
+    _pendingRequestId = null;
+    _lookupTimer?.cancel();
+    isInitialized = true;
+    _loadCatalog();
+    if (existingRequest != null) {
+      _loadExistingResults(existingRequest!.id);
+    }
+  }
+
+  /// While the request named in the URL is being looked up: a spinner, and
+  /// after a while a plain "not found" with a way back. Never an ordering
+  /// form for an unknown patient.
+  Widget _buildLookup() {
+    final id = _pendingRequestId!;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Lab Order & Results'), centerTitle: false),
+      body: Obx(() {
+        final found = _lookup(id);
+        if (found != null) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted || isInitialized) return;
+            setState(() => _initialise(
+                  patient: found.patient,
+                  encounter: found.encounter,
+                  request: found.request,
+                  requesting: false,
+                ));
+          });
+        }
+        if (_lookupTimedOut) {
+          return Center(
+            key: const Key('lab-request-not-found'),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(LucideIcons.searchX, size: 40, color: Colors.grey),
+                const SizedBox(height: 12),
+                const Text('This laboratory request could not be found.',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 4),
+                Text('Request $id', style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                const SizedBox(height: 16),
+                OutlinedButton.icon(
+                  onPressed: () => context.go(Routes.LAB_PORTAL),
+                  icon: const Icon(LucideIcons.arrowLeft, size: 14),
+                  label: const Text('Back to the laboratory portal'),
+                ),
+              ],
+            ),
+          );
+        }
+        return const Center(
+          key: Key('lab-request-loading'),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 2)),
+              SizedBox(height: 12),
+              Text('Opening the request…', style: TextStyle(color: Colors.grey)),
+            ],
+          ),
+        );
+      }),
+    );
   }
 
   Future<void> _loadCatalog() async {
@@ -314,6 +428,7 @@ class _LabFormViewState extends State<LabFormView> {
 
   @override
   void dispose() {
+    _lookupTimer?.cancel();
     pickerQueryCtrl.dispose();
     customTestCtrl.dispose();
     clinicalNotesCtrl.dispose();
@@ -362,15 +477,7 @@ class _LabFormViewState extends State<LabFormView> {
           attachments: attachments,
         );
 
-        GoRouterState? routerState;
-        try {
-          routerState = GoRouterState.of(context);
-        } catch (_) {}
-        final routerExtra = routerState?.extra as Map<String, dynamic>?;
-        final navArgs = ModalRoute.of(context)?.settings.arguments as Map<String, dynamic>?;
-        final Map<String, dynamic> args = widget.extra ?? routerExtra ?? navArgs ?? (Get.arguments as Map<String, dynamic>? ?? {});
-
-        if (args['returnStagedAction'] == true) {
+        if (_args()['returnStagedAction'] == true) {
           if (mounted) Navigator.of(context).pop(newRequest);
           return;
         }
@@ -544,6 +651,7 @@ class _LabFormViewState extends State<LabFormView> {
 
   @override
   Widget build(BuildContext context) {
+    if (!isInitialized) return _buildLookup();
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
