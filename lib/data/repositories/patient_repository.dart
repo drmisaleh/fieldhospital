@@ -335,6 +335,8 @@ class PatientRepository {
   Future<List<LabTest>> getLabCatalog({bool activeOnly = false}) =>
       _db.getLabCatalog(activeOnly: activeOnly);
 
+  Future<String> saveLabTest(LabTest test) => _db.saveLabTest(test);
+
   Stream<List<AnthropometricMeasurement>> getAnthropometricsStream(String patientId) {
     return _db.getAnthropometricsStream(patientId);
   }

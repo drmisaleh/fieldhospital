@@ -145,21 +145,23 @@ class _LabCatalogPanelState extends State<LabCatalogPanel> {
                   onChanged: (_) => setState(() {}),
                 ),
               ),
-              DropdownButton<String>(
-                value: _categoryFilter,
-                underline: const SizedBox(),
-                isDense: true,
-                items: const [
-                  DropdownMenuItem(value: 'all', child: Text('All Categories')),
-                  DropdownMenuItem(value: 'hematology', child: Text('Hematology')),
-                  DropdownMenuItem(value: 'electrolytes', child: Text('Electrolytes')),
-                  DropdownMenuItem(value: 'chemistry', child: Text('Chemistry')),
-                  DropdownMenuItem(value: 'coagulation', child: Text('Coagulation')),
-                  DropdownMenuItem(value: 'microbiology', child: Text('Microbiology')),
-                  DropdownMenuItem(value: 'pathology', child: Text('Pathology')),
-                ],
-                onChanged: (v) => setState(() => _categoryFilter = v ?? 'all'),
-              ),
+              Obx(() {
+                final categories = LabTestCategories.withExtras(
+                  patientCtrl.labCatalog.map((t) => t.category),
+                );
+                return DropdownButton<String>(
+                  key: const Key('lab-catalog-category-filter'),
+                  value: _categoryFilter,
+                  underline: const SizedBox(),
+                  isDense: true,
+                  items: [
+                    const DropdownMenuItem(value: 'all', child: Text('All Categories')),
+                    for (final c in categories)
+                      DropdownMenuItem(value: c.toLowerCase(), child: Text(c)),
+                  ],
+                  onChanged: (v) => setState(() => _categoryFilter = v ?? 'all'),
+                );
+              }),
               DropdownButton<String>(
                 value: _locationFilter,
                 underline: const SizedBox(),
@@ -552,234 +554,668 @@ class _LabCatalogPanelState extends State<LabCatalogPanel> {
     );
   }
 
-  void _showEditDialog(BuildContext context, LabTest? existing) {
-    final codeCtrl = TextEditingController(text: existing?.code ?? '');
-    final nameCtrl = TextEditingController(text: existing?.name ?? '');
-    final categoryCtrl = TextEditingController(text: existing?.category ?? 'Hematology');
-    final subcategoryCtrl = TextEditingController(text: existing?.subcategory ?? '');
-    final specimenCtrl = TextEditingController(text: existing?.specimenType ?? 'EDTA Whole Blood');
-    final facilityCtrl = TextEditingController(text: existing?.sendOutFacility ?? '');
-    final turnaroundCtrl = TextEditingController(text: (existing?.turnaroundHours ?? 2).toString());
-    final instructionsCtrl = TextEditingController(text: existing?.instructions ?? '');
-    bool isActive = existing?.isActive ?? true;
-    LabProcessingType location = existing?.processingLocation ?? LabProcessingType.inHouse;
-
-    showDialog(
+  Future<void> _showEditDialog(BuildContext context, LabTest? existing) async {
+    final patientCtrl = Get.find<PatientController>();
+    final result = await showDialog<LabTest>(
       context: context,
-      builder: (dialogCtx) {
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            return AlertDialog(
-              title: Text(existing == null ? 'Add Laboratory Test' : 'Edit ${existing.name}'),
-              content: SizedBox(
-                width: 520,
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            flex: 2,
-                            child: TextField(
-                              controller: nameCtrl,
-                              decoration: const InputDecoration(
-                                labelText: 'Test / Panel Name *',
-                                hintText: 'e.g. Complete Blood Count',
-                                border: OutlineInputBorder(),
-                                isDense: true,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: TextField(
-                              controller: codeCtrl,
-                              decoration: const InputDecoration(
-                                labelText: 'Code *',
-                                hintText: 'e.g. CBC',
-                                border: OutlineInputBorder(),
-                                isDense: true,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: categoryCtrl,
-                              decoration: const InputDecoration(
-                                labelText: 'Category *',
-                                hintText: 'Hematology, Chemistry…',
-                                border: OutlineInputBorder(),
-                                isDense: true,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: TextField(
-                              controller: subcategoryCtrl,
-                              decoration: const InputDecoration(
-                                labelText: 'Subcategory',
-                                hintText: 'CBC, Electrolytes…',
-                                border: OutlineInputBorder(),
-                                isDense: true,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: specimenCtrl,
-                              decoration: const InputDecoration(
-                                labelText: 'Specimen Type',
-                                hintText: 'EDTA Blood, Serum…',
-                                border: OutlineInputBorder(),
-                                isDense: true,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: TextField(
-                              controller: turnaroundCtrl,
-                              keyboardType: TextInputType.number,
-                              decoration: const InputDecoration(
-                                labelText: 'Turnaround (Hours)',
-                                border: OutlineInputBorder(),
-                                isDense: true,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-                      // Location Selector (In-House vs Send-Out)
-                      const Text(
-                        'Processing Location & Routing',
-                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                      ),
-                      const SizedBox(height: 6),
-                      AppTabBar<LabProcessingType>(
-                        selectedValue: location,
-                        items: const [
-                          AppTabItem(
-                            value: LabProcessingType.inHouse,
-                            label: 'In-House',
-                            icon: LucideIcons.building,
-                          ),
-                          AppTabItem(
-                            value: LabProcessingType.sendOut,
-                            label: 'Send-Out',
-                            icon: LucideIcons.truck,
-                          ),
-                          AppTabItem(
-                            value: LabProcessingType.pointOfCare,
-                            label: 'Point of Care',
-                            icon: LucideIcons.activity,
-                          ),
-                        ],
-                        onSelected: (val) {
-                          setDialogState(() => location = val);
-                        },
-                      ),
-                      if (location.isSendOut) ...[
-                        const SizedBox(height: 12),
-                        TextField(
-                          controller: facilityCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Destination Facility / Reference Lab',
-                            hintText: 'e.g. Regional Reference Hospital',
-                            border: OutlineInputBorder(),
-                            isDense: true,
-                          ),
-                        ),
-                      ],
-                      const SizedBox(height: 14),
-                      TextField(
-                        controller: instructionsCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Clinical Instructions',
-                          hintText: 'e.g. Fasting 8h, Keep on ice',
-                          border: OutlineInputBorder(),
-                          isDense: true,
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('Active (offered in ordering menus)'),
-                        value: isActive,
-                        activeThumbColor: const Color(0xFF0D9488),
-                        onChanged: (val) => setDialogState(() => isActive = val),
-                      ),
-                    ],
+      builder: (_) => LabTestEditDialog(
+        existing: existing,
+        categories: LabTestCategories.withExtras([
+          ...patientCtrl.labCatalog.map((t) => t.category),
+          if (existing != null) existing.category,
+        ]),
+      ),
+    );
+    if (result == null) return;
+    await patientCtrl.saveLabTest(result);
+  }
+}
+
+/// Adds or edits one catalog test: its identity, routing, and the parameters
+/// (analytes) it reports. Pops with the [LabTest] to save, or null.
+class LabTestEditDialog extends StatefulWidget {
+  const LabTestEditDialog({super.key, this.existing, required this.categories});
+
+  final LabTest? existing;
+  final List<String> categories;
+
+  @override
+  State<LabTestEditDialog> createState() => _LabTestEditDialogState();
+}
+
+class _LabTestEditDialogState extends State<LabTestEditDialog> {
+  late final TextEditingController _code;
+  late final TextEditingController _name;
+  late final TextEditingController _subcategory;
+  late final TextEditingController _specimen;
+  late final TextEditingController _facility;
+  late final TextEditingController _turnaround;
+  late final TextEditingController _instructions;
+  late String _category;
+  late bool _isActive;
+  late LabProcessingType _location;
+  late List<LabTestComponent> _components;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    final e = widget.existing;
+    _code = TextEditingController(text: e?.code ?? '');
+    _name = TextEditingController(text: e?.name ?? '');
+    _subcategory = TextEditingController(text: e?.subcategory ?? '');
+    _specimen = TextEditingController(text: e?.specimenType ?? 'EDTA Whole Blood');
+    _facility = TextEditingController(text: e?.sendOutFacility ?? '');
+    _turnaround = TextEditingController(text: (e?.turnaroundHours ?? 2).toString());
+    _instructions = TextEditingController(text: e?.instructions ?? '');
+    _category = e?.category ?? widget.categories.first;
+    if (!widget.categories.contains(_category)) _category = widget.categories.first;
+    _isActive = e?.isActive ?? true;
+    _location = e?.processingLocation ?? LabProcessingType.inHouse;
+    _components = [...?e?.components]..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+  }
+
+  @override
+  void dispose() {
+    for (final c in [_code, _name, _subcategory, _specimen, _facility, _turnaround, _instructions]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _editComponent(LabTestComponent? existing, int? index) async {
+    final result = await showDialog<LabTestComponent>(
+      context: context,
+      builder: (_) => LabComponentEditDialog(
+        existing: existing,
+        takenCodes: {
+          for (var i = 0; i < _components.length; i++)
+            if (i != index) _components[i].code.toLowerCase(),
+        },
+      ),
+    );
+    if (result == null) return;
+    setState(() {
+      if (index == null) {
+        _components.add(result);
+      } else {
+        _components[index] = result;
+      }
+    });
+  }
+
+  void _move(int index, int delta) {
+    final to = index + delta;
+    if (to < 0 || to >= _components.length) return;
+    setState(() {
+      final c = _components.removeAt(index);
+      _components.insert(to, c);
+    });
+  }
+
+  void _save() {
+    final name = _name.text.trim();
+    final code = _code.text.trim();
+    if (name.isEmpty || code.isEmpty) {
+      setState(() => _error = 'A test needs a name and a code.');
+      return;
+    }
+    if (_location.isSendOut && _facility.text.trim().isEmpty) {
+      setState(() => _error = 'A send-out test needs a destination facility.');
+      return;
+    }
+    final e = widget.existing;
+    var order = 0;
+    Navigator.of(context).pop(LabTest(
+      id: e?.id ?? '',
+      code: code,
+      name: name,
+      category: _category,
+      subcategory: _subcategory.text.trim().isEmpty ? null : _subcategory.text.trim(),
+      specimenType: _specimen.text.trim().isEmpty ? 'Blood (EDTA)' : _specimen.text.trim(),
+      isActive: _isActive,
+      processingLocation: _location,
+      sendOutFacility: _location.isSendOut ? _facility.text.trim() : null,
+      turnaroundHours: int.tryParse(_turnaround.text.trim()) ?? 2,
+      isPanel: _components.length > 1,
+      sortOrder: e?.sortOrder ?? 0,
+      instructions: _instructions.text.trim().isEmpty ? null : _instructions.text.trim(),
+      components: [
+        for (final c in _components)
+          c.copyWith(labTestId: e?.id ?? '', sortOrder: order++),
+      ],
+    ));
+  }
+
+  InputDecoration _dec(String label, {String? hint}) => InputDecoration(
+        labelText: label,
+        hintText: hint,
+        border: const OutlineInputBorder(),
+        isDense: true,
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final existing = widget.existing;
+    const accent = Color(0xFF0D9488);
+    return AlertDialog(
+      title: Text(existing == null ? 'Add Laboratory Test' : 'Edit ${existing.name}'),
+      content: SizedBox(
+        width: 620,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    flex: 2,
+                    child: TextField(
+                      key: const Key('lt-name'),
+                      controller: _name,
+                      decoration: _dec('Test / Panel Name *', hint: 'e.g. Complete Blood Count'),
+                    ),
                   ),
-                ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextField(
+                      key: const Key('lt-code'),
+                      controller: _code,
+                      decoration: _dec('Code *', hint: 'e.g. CBC'),
+                    ),
+                  ),
+                ],
               ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(dialogCtx).pop(),
-                  child: const Text('Cancel'),
-                ),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF0D9488),
-                    foregroundColor: Colors.white,
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      key: const Key('lt-category'),
+                      isExpanded: true,
+                      initialValue: _category,
+                      decoration: _dec('Category *'),
+                      items: [
+                        for (final c in widget.categories)
+                          DropdownMenuItem(value: c, child: Text(c)),
+                      ],
+                      onChanged: (v) => setState(() => _category = v ?? _category),
+                    ),
                   ),
-                  onPressed: () {
-                    final name = nameCtrl.text.trim();
-                    final code = codeCtrl.text.trim();
-                    final cat = categoryCtrl.text.trim();
-                    if (name.isEmpty || code.isEmpty || cat.isEmpty) return;
-
-                    final updated = LabTest(
-                      id: existing?.id ?? 'lt_${DateTime.now().millisecondsSinceEpoch}',
-                      code: code,
-                      name: name,
-                      category: cat,
-                      subcategory: subcategoryCtrl.text.trim().isNotEmpty
-                          ? subcategoryCtrl.text.trim()
-                          : null,
-                      specimenType: specimenCtrl.text.trim().isNotEmpty
-                          ? specimenCtrl.text.trim()
-                          : 'Blood (EDTA)',
-                      isActive: isActive,
-                      processingLocation: location,
-                      sendOutFacility: location.isSendOut ? facilityCtrl.text.trim() : null,
-                      turnaroundHours: int.tryParse(turnaroundCtrl.text.trim()) ?? 2,
-                      instructions: instructionsCtrl.text.trim().isNotEmpty
-                          ? instructionsCtrl.text.trim()
-                          : null,
-                      components: existing?.components ?? const [],
-                    );
-
-                    final patientCtrl = Get.find<PatientController>();
-                    final idx = patientCtrl.labCatalog.indexWhere((t) => t.id == updated.id);
-                    if (idx != -1) {
-                      patientCtrl.labCatalog[idx] = updated;
-                    } else {
-                      patientCtrl.labCatalog.add(updated);
-                    }
-
-                    Navigator.of(dialogCtx).pop();
-                  },
-                  child: const Text('Save Test'),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextField(
+                      controller: _subcategory,
+                      decoration: _dec('Subcategory', hint: 'CBC, Liver…'),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _specimen,
+                      decoration: _dec('Specimen Type', hint: 'EDTA Blood, Serum…'),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextField(
+                      controller: _turnaround,
+                      keyboardType: TextInputType.number,
+                      decoration: _dec('Turnaround (Hours)'),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              const Text(
+                'Processing Location & Routing',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 6),
+              AppTabBar<LabProcessingType>(
+                selectedValue: _location,
+                items: const [
+                  AppTabItem(
+                    value: LabProcessingType.inHouse,
+                    label: 'In-House',
+                    icon: LucideIcons.building,
+                  ),
+                  AppTabItem(
+                    value: LabProcessingType.sendOut,
+                    label: 'Send-Out',
+                    icon: LucideIcons.truck,
+                  ),
+                  AppTabItem(
+                    value: LabProcessingType.pointOfCare,
+                    label: 'Point of Care',
+                    icon: LucideIcons.activity,
+                  ),
+                ],
+                onSelected: (val) => setState(() => _location = val),
+              ),
+              if (_location.isSendOut) ...[
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _facility,
+                  decoration: _dec(
+                    'Destination Facility / Reference Lab',
+                    hint: 'e.g. Regional Reference Hospital',
+                  ),
                 ),
               ],
-            );
-          },
-        );
-      },
+              const SizedBox(height: 14),
+              TextField(
+                controller: _instructions,
+                decoration: _dec('Clinical Instructions', hint: 'e.g. Fasting 8h, Keep on ice'),
+              ),
+              const SizedBox(height: 14),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Active (offered in ordering menus)'),
+                value: _isActive,
+                activeThumbColor: accent,
+                onChanged: (val) => setState(() => _isActive = val),
+              ),
+              const Divider(height: 24),
+              Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Parameters / Analytes',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                  TextButton.icon(
+                    key: const Key('lt-add-parameter'),
+                    icon: const Icon(LucideIcons.plus, size: 14),
+                    label: const Text('Add parameter'),
+                    onPressed: () => _editComponent(null, null),
+                  ),
+                ],
+              ),
+              if (_components.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 8),
+                  child: Text(
+                    'No parameters yet. A test with none takes a single free-text '
+                    'result; add one per value the laboratory reports.',
+                    style: TextStyle(fontSize: 12, color: Colors.grey),
+                  ),
+                )
+              else
+                for (var i = 0; i < _components.length; i++)
+                  _componentRow(i, _components[i]),
+              if (_error != null) ...[
+                const SizedBox(height: 8),
+                Text(_error!, style: const TextStyle(color: Colors.red, fontSize: 12)),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        ElevatedButton(
+          key: const Key('lt-save'),
+          style: ElevatedButton.styleFrom(backgroundColor: accent, foregroundColor: Colors.white),
+          onPressed: _save,
+          child: const Text('Save Test'),
+        ),
+      ],
+    );
+  }
+
+  Widget _componentRow(int i, LabTestComponent c) {
+    final range = c.resultType == LabResultTypes.select
+        ? c.options.join(' / ')
+        : c.resultType == LabResultTypes.text
+            ? (c.refRangeText ?? 'free text')
+            : c.displayRefRange;
+    final critical = [
+      if (c.criticalLow != null) '< ${c.criticalLow}',
+      if (c.criticalHigh != null) '> ${c.criticalHigh}',
+    ].join(', ');
+    return ListTile(
+      key: Key('lt-parameter-${c.code}'),
+      dense: true,
+      contentPadding: EdgeInsets.zero,
+      title: Text('${c.name}  (${c.code})',
+          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+      subtitle: Text(
+        [
+          if (c.unit != null && c.unit!.isNotEmpty) c.unit!,
+          range,
+          if (critical.isNotEmpty) 'critical $critical',
+        ].join(' · '),
+        style: const TextStyle(fontSize: 11),
+      ),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            icon: const Icon(LucideIcons.chevronUp, size: 16),
+            tooltip: 'Move up',
+            onPressed: i == 0 ? null : () => _move(i, -1),
+          ),
+          IconButton(
+            icon: const Icon(LucideIcons.chevronDown, size: 16),
+            tooltip: 'Move down',
+            onPressed: i == _components.length - 1 ? null : () => _move(i, 1),
+          ),
+          IconButton(
+            icon: const Icon(LucideIcons.edit, size: 16),
+            tooltip: 'Edit parameter',
+            onPressed: () => _editComponent(c, i),
+          ),
+          IconButton(
+            icon: const Icon(LucideIcons.trash2, size: 16),
+            tooltip: 'Remove parameter',
+            onPressed: () => setState(() => _components.removeAt(i)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Adds or edits one parameter of a test: its code, unit, how it is
+/// entered, and the ranges a value is flagged against. Pops with the
+/// [LabTestComponent], or null.
+class LabComponentEditDialog extends StatefulWidget {
+  const LabComponentEditDialog({super.key, this.existing, this.takenCodes = const {}});
+
+  final LabTestComponent? existing;
+
+  /// Lower-cased codes already used by the test's other parameters.
+  final Set<String> takenCodes;
+
+  @override
+  State<LabComponentEditDialog> createState() => _LabComponentEditDialogState();
+}
+
+class _LabComponentEditDialogState extends State<LabComponentEditDialog> {
+  late final TextEditingController _code;
+  late final TextEditingController _name;
+  late final TextEditingController _unit;
+  late final TextEditingController _low;
+  late final TextEditingController _high;
+  late final TextEditingController _maleLow;
+  late final TextEditingController _maleHigh;
+  late final TextEditingController _femaleLow;
+  late final TextEditingController _femaleHigh;
+  late final TextEditingController _criticalLow;
+  late final TextEditingController _criticalHigh;
+  late final TextEditingController _refText;
+  late final TextEditingController _options;
+  late final TextEditingController _decimals;
+  late String _resultType;
+  late bool _required;
+  String? _error;
+
+  static String _num(double? v) => v == null ? '' : (v == v.roundToDouble() ? v.toInt().toString() : v.toString());
+
+  @override
+  void initState() {
+    super.initState();
+    final e = widget.existing;
+    _code = TextEditingController(text: e?.code ?? '');
+    _name = TextEditingController(text: e?.name ?? '');
+    _unit = TextEditingController(text: e?.unit ?? '');
+    _low = TextEditingController(text: _num(e?.refRangeLow));
+    _high = TextEditingController(text: _num(e?.refRangeHigh));
+    _maleLow = TextEditingController(text: _num(e?.refMaleLow));
+    _maleHigh = TextEditingController(text: _num(e?.refMaleHigh));
+    _femaleLow = TextEditingController(text: _num(e?.refFemaleLow));
+    _femaleHigh = TextEditingController(text: _num(e?.refFemaleHigh));
+    _criticalLow = TextEditingController(text: _num(e?.criticalLow));
+    _criticalHigh = TextEditingController(text: _num(e?.criticalHigh));
+    _refText = TextEditingController(text: e?.refRangeText ?? '');
+    _options = TextEditingController(text: e?.options.join(', ') ?? '');
+    _decimals = TextEditingController(text: (e?.decimalPlaces ?? 1).toString());
+    _resultType = e?.resultType ?? LabResultTypes.numeric;
+    if (!LabResultTypes.all.contains(_resultType)) _resultType = LabResultTypes.numeric;
+    _required = e?.isRequired ?? true;
+  }
+
+  @override
+  void dispose() {
+    for (final c in [
+      _code, _name, _unit, _low, _high, _maleLow, _maleHigh, _femaleLow,
+      _femaleHigh, _criticalLow, _criticalHigh, _refText, _options, _decimals,
+    ]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  double? _parse(TextEditingController c) {
+    final t = c.text.trim();
+    return t.isEmpty ? null : double.tryParse(t);
+  }
+
+  void _save() {
+    final code = _code.text.trim().toLowerCase();
+    final name = _name.text.trim();
+    if (code.isEmpty || name.isEmpty) {
+      setState(() => _error = 'A parameter needs a name and a code.');
+      return;
+    }
+    if (widget.takenCodes.contains(code)) {
+      setState(() => _error = 'Code $code is already used by another parameter of this test.');
+      return;
+    }
+    final numeric = _resultType == LabResultTypes.numeric;
+    if (numeric) {
+      for (final c in [_low, _high, _maleLow, _maleHigh, _femaleLow, _femaleHigh, _criticalLow, _criticalHigh]) {
+        if (c.text.trim().isNotEmpty && double.tryParse(c.text.trim()) == null) {
+          setState(() => _error = 'Ranges must be numbers.');
+          return;
+        }
+      }
+      final low = _parse(_low), high = _parse(_high);
+      if (low != null && high != null && low > high) {
+        setState(() => _error = 'The low end of the range is above the high end.');
+        return;
+      }
+    }
+    final options = [
+      for (final o in _options.text.split(RegExp(r'[,\n]')))
+        if (o.trim().isNotEmpty) o.trim(),
+    ];
+    if (_resultType == LabResultTypes.select && options.length < 2) {
+      setState(() => _error = 'A choice needs at least two options, separated by commas.');
+      return;
+    }
+    final e = widget.existing;
+    Navigator.of(context).pop(LabTestComponent(
+      id: e?.id ?? '',
+      labTestId: e?.labTestId ?? '',
+      code: code,
+      name: name,
+      unit: _unit.text.trim().isEmpty ? null : _unit.text.trim(),
+      refRangeLow: numeric ? _parse(_low) : null,
+      refRangeHigh: numeric ? _parse(_high) : null,
+      refRangeText: _refText.text.trim().isEmpty ? null : _refText.text.trim(),
+      refMaleLow: numeric ? _parse(_maleLow) : null,
+      refMaleHigh: numeric ? _parse(_maleHigh) : null,
+      refFemaleLow: numeric ? _parse(_femaleLow) : null,
+      refFemaleHigh: numeric ? _parse(_femaleHigh) : null,
+      criticalLow: numeric ? _parse(_criticalLow) : null,
+      criticalHigh: numeric ? _parse(_criticalHigh) : null,
+      resultType: _resultType,
+      options: _resultType == LabResultTypes.select ? options : const [],
+      decimalPlaces: int.tryParse(_decimals.text.trim()) ?? 1,
+      sortOrder: e?.sortOrder ?? 0,
+      isRequired: _required,
+    ));
+  }
+
+  InputDecoration _dec(String label, {String? hint}) => InputDecoration(
+        labelText: label,
+        hintText: hint,
+        border: const OutlineInputBorder(),
+        isDense: true,
+      );
+
+  Widget _pair(TextEditingController low, TextEditingController high, String label) => Row(
+        children: [
+          Expanded(
+            child: TextField(
+              controller: low,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: _dec('$label low'),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: TextField(
+              controller: high,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: _dec('$label high'),
+            ),
+          ),
+        ],
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final numeric = _resultType == LabResultTypes.numeric;
+    return AlertDialog(
+      title: Text(widget.existing == null ? 'Add Parameter' : 'Edit ${widget.existing!.name}'),
+      content: SizedBox(
+        width: 520,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    flex: 2,
+                    child: TextField(
+                      key: const Key('lc-name'),
+                      controller: _name,
+                      decoration: _dec('Parameter Name *', hint: 'e.g. Hemoglobin (Hb)'),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextField(
+                      key: const Key('lc-code'),
+                      controller: _code,
+                      decoration: _dec('Code *', hint: 'e.g. hb'),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      key: const Key('lc-result-type'),
+                      isExpanded: true,
+                      initialValue: _resultType,
+                      decoration: _dec('Entered as'),
+                      items: const [
+                        DropdownMenuItem(value: LabResultTypes.numeric, child: Text('Number')),
+                        DropdownMenuItem(value: LabResultTypes.text, child: Text('Free text')),
+                        DropdownMenuItem(value: LabResultTypes.select, child: Text('One of a list')),
+                      ],
+                      onChanged: (v) => setState(() => _resultType = v ?? _resultType),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextField(
+                      controller: _unit,
+                      decoration: _dec('Unit', hint: 'g/dL, mmol/L…'),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              if (numeric) ...[
+                _pair(_low, _high, 'Normal'),
+                const SizedBox(height: 14),
+                _pair(_maleLow, _maleHigh, '♂ Male'),
+                const SizedBox(height: 14),
+                _pair(_femaleLow, _femaleHigh, '♀ Female'),
+                const SizedBox(height: 14),
+                _pair(_criticalLow, _criticalHigh, 'Critical'),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _decimals,
+                        keyboardType: TextInputType.number,
+                        decoration: _dec('Decimal places'),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: TextField(
+                        controller: _refText,
+                        decoration: _dec('Range shown as', hint: 'overrides the numbers'),
+                      ),
+                    ),
+                  ],
+                ),
+              ] else ...[
+                if (_resultType == LabResultTypes.select) ...[
+                  TextField(
+                    key: const Key('lc-options'),
+                    controller: _options,
+                    decoration: _dec('Options (comma separated)', hint: 'Negative, Positive'),
+                  ),
+                  const SizedBox(height: 14),
+                ],
+                TextField(
+                  controller: _refText,
+                  decoration: _dec('Expected result', hint: 'e.g. Negative'),
+                ),
+              ],
+              const SizedBox(height: 8),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Required to report the test'),
+                value: _required,
+                activeThumbColor: const Color(0xFF0D9488),
+                onChanged: (v) => setState(() => _required = v),
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 8),
+                Text(_error!, style: const TextStyle(color: Colors.red, fontSize: 12)),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        ElevatedButton(
+          key: const Key('lc-save'),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: const Color(0xFF0D9488),
+            foregroundColor: Colors.white,
+          ),
+          onPressed: _save,
+          child: const Text('Save Parameter'),
+        ),
+      ],
     );
   }
 }

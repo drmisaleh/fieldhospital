@@ -787,6 +787,12 @@ abstract class DatabaseService {
   Stream<List<LabTest>> getLabCatalogStream({bool activeOnly = true});
   Future<List<LabTest>> getLabCatalog({bool activeOnly = true});
 
+  /// Writes [test] and its components to the catalog and returns the test's
+  /// id. A test without an id is created; one with an id is replaced, its
+  /// component set becoming exactly [LabTest.components]. A component that
+  /// has results recorded against it cannot be removed.
+  Future<String> saveLabTest(LabTest test);
+
   /// Why the last catalog read served the built-in list instead of the
   /// site's own, or null when it was the site's. A screen that orders from
   /// the catalog shows this, so a generic list is never mistaken for the
@@ -5292,6 +5298,44 @@ class MockDatabaseService implements DatabaseService {
   @override
   Future<List<LabTest>> getLabCatalog({bool activeOnly = true}) async {
     return activeOnly ? _labCatalog.where((t) => t.isActive).toList() : _labCatalog.toList();
+  }
+
+  @override
+  Future<String> saveLabTest(LabTest test) async {
+    await Future.delayed(const Duration(milliseconds: 100));
+    final id = test.id.isEmpty ? 'lt_${DateTime.now().microsecondsSinceEpoch}' : test.id;
+    final clash = _labCatalog.firstWhereOrNull(
+      (t) => t.id != id && t.code.toLowerCase() == test.code.toLowerCase(),
+    );
+    if (clash != null) {
+      throw StateError('Code ${test.code} is already used by ${clash.name}.');
+    }
+    final before = _labCatalog.firstWhereOrNull((t) => t.id == id);
+    for (final old in before?.components ?? const <LabTestComponent>[]) {
+      final kept = test.components.any((c) => c.code == old.code);
+      if (!kept && _labResults.any((r) => r.componentId == old.id)) {
+        throw StateError('${old.name} has results recorded against it and cannot be removed.');
+      }
+    }
+    var order = 0;
+    final saved = test.copyWith(
+      id: id,
+      components: [
+        for (final c in test.components)
+          c.copyWith(
+            id: c.id.isEmpty ? 'cmp_${id}_${c.code}' : c.id,
+            labTestId: id,
+            sortOrder: order++,
+          ),
+      ],
+    );
+    final idx = _labCatalog.indexWhere((t) => t.id == id);
+    if (idx == -1) {
+      _labCatalog.add(saved);
+    } else {
+      _labCatalog[idx] = saved;
+    }
+    return id;
   }
 
   @override

@@ -1470,6 +1470,25 @@ class PatientController extends GetxController {
     }
   }
 
+  /// Writes [test] and its parameters to the laboratory catalog. Returns
+  /// whether it was saved; the catalog stream carries the change back.
+  Future<bool> saveLabTest(LabTest test) async {
+    try {
+      await _patientRepo.saveLabTest(test);
+      _showNotification(
+        test.id.isEmpty ? 'Test Added' : 'Test Saved',
+        '${test.name} (${test.code}) is in the laboratory catalog.',
+      );
+      return true;
+    } catch (e) {
+      _showNotification(
+        'Error',
+        'Failed to save ${test.name}: ${e is StateError ? e.message : e}',
+      );
+      return false;
+    }
+  }
+
   /// Adds [product] to the drug formulary, tagged with [allergenCodes].
   /// Returns whether it was saved.
   Future<bool> addDrugProduct(DrugProduct product, {List<String>? allergenCodes}) async {

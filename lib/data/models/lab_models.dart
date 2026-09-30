@@ -141,6 +141,50 @@ class LabTestComponent {
     return 'N/A';
   }
 
+  LabTestComponent copyWith({
+    String? id,
+    String? labTestId,
+    String? code,
+    String? name,
+    String? unit,
+    double? refRangeLow,
+    double? refRangeHigh,
+    String? refRangeText,
+    double? refMaleLow,
+    double? refMaleHigh,
+    double? refFemaleLow,
+    double? refFemaleHigh,
+    double? criticalLow,
+    double? criticalHigh,
+    String? resultType,
+    List<String>? options,
+    int? decimalPlaces,
+    int? sortOrder,
+    bool? isRequired,
+  }) {
+    return LabTestComponent(
+      id: id ?? this.id,
+      labTestId: labTestId ?? this.labTestId,
+      code: code ?? this.code,
+      name: name ?? this.name,
+      unit: unit ?? this.unit,
+      refRangeLow: refRangeLow ?? this.refRangeLow,
+      refRangeHigh: refRangeHigh ?? this.refRangeHigh,
+      refRangeText: refRangeText ?? this.refRangeText,
+      refMaleLow: refMaleLow ?? this.refMaleLow,
+      refMaleHigh: refMaleHigh ?? this.refMaleHigh,
+      refFemaleLow: refFemaleLow ?? this.refFemaleLow,
+      refFemaleHigh: refFemaleHigh ?? this.refFemaleHigh,
+      criticalLow: criticalLow ?? this.criticalLow,
+      criticalHigh: criticalHigh ?? this.criticalHigh,
+      resultType: resultType ?? this.resultType,
+      options: options ?? this.options,
+      decimalPlaces: decimalPlaces ?? this.decimalPlaces,
+      sortOrder: sortOrder ?? this.sortOrder,
+      isRequired: isRequired ?? this.isRequired,
+    );
+  }
+
   factory LabTestComponent.fromMap(Map<String, dynamic> map) {
     return LabTestComponent(
       id: map['id']?.toString() ?? '',
@@ -191,6 +235,75 @@ class LabTestComponent {
 }
 
 /// An orderable laboratory test or battery/panel.
+/// The sections of the laboratory catalog.
+///
+/// A category is a `text` column on `lab_tests`, not an enum, so a facility's
+/// data may hold a name that is not listed here; the editor keeps such a
+/// value selectable rather than silently moving the test. New tests choose
+/// from this list so that the ordering form, the flowsheet and the catalog
+/// filter all group the same way.
+class LabTestCategories {
+  LabTestCategories._();
+
+  static const hematology = 'Hematology';
+  static const coagulation = 'Coagulation';
+  static const chemistry = 'Chemistry';
+  static const electrolytes = 'Electrolytes';
+  static const endocrinology = 'Endocrinology';
+  static const cardiacMarkers = 'Cardiac Markers';
+  static const bloodGas = 'Blood Gas & Point of Care';
+  static const urinalysis = 'Urinalysis';
+  static const microbiology = 'Microbiology';
+  static const serology = 'Serology & Immunology';
+  static const parasitology = 'Parasitology';
+  static const bloodBank = 'Blood Bank';
+  static const bodyFluids = 'Body Fluids';
+  static const pathology = 'Pathology';
+  static const toxicology = 'Toxicology & Drug Levels';
+
+  static const List<String> all = [
+    hematology,
+    coagulation,
+    chemistry,
+    electrolytes,
+    endocrinology,
+    cardiacMarkers,
+    bloodGas,
+    urinalysis,
+    microbiology,
+    serology,
+    parasitology,
+    bloodBank,
+    bodyFluids,
+    pathology,
+    toxicology,
+  ];
+
+  /// [all], plus any name in [present] it does not know, in order of
+  /// appearance, so an editor never offers fewer choices than the data has.
+  static List<String> withExtras(Iterable<String> present) {
+    final out = [...all];
+    for (final c in present) {
+      final trimmed = c.trim();
+      if (trimmed.isEmpty) continue;
+      if (!out.any((o) => o.toLowerCase() == trimmed.toLowerCase())) {
+        out.add(trimmed);
+      }
+    }
+    return out;
+  }
+}
+
+/// How a component's value is entered: a number checked against a range,
+/// free text, or one of a fixed set of options.
+class LabResultTypes {
+  LabResultTypes._();
+  static const numeric = 'numeric';
+  static const text = 'text';
+  static const select = 'select';
+  static const all = [numeric, text, select];
+}
+
 class LabTest {
   final String id;
   final String code;

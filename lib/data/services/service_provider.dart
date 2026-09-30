@@ -1312,6 +1312,9 @@ class DelegatingDatabaseService implements DatabaseService {
       _sp.db.getLabCatalog(activeOnly: activeOnly);
 
   @override
+  Future<String> saveLabTest(LabTest test) => _sp.db.saveLabTest(test);
+
+  @override
   Stream<List<LabResult>> getLabResultsForActionStream(String actionId) =>
       _sp.db.getLabResultsForActionStream(actionId);
 

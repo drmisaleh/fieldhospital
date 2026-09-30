@@ -3675,6 +3675,67 @@ class SupabaseDatabaseService implements DatabaseService {
     }
   }
 
+  @override
+  Future<String> saveLabTest(LabTest test) async {
+    final row = test.toMap()..remove('id');
+    try {
+      String id;
+      if (test.id.isEmpty) {
+        final inserted =
+            await _db.from('lab_tests').insert(row).select('id').single();
+        id = inserted['id'] as String;
+      } else {
+        id = test.id;
+        // Touched even when only a component changed: the catalog stream
+        // watches lab_tests, so this is what tells every open screen.
+        row['updated_at'] = DateTime.now().toUtc().toIso8601String();
+        await _db.from('lab_tests').update(row).eq('id', id);
+      }
+
+      final keep = {for (final c in test.components) c.code};
+      final existing = await _db
+          .from('lab_test_components')
+          .select('id, code, name')
+          .eq('lab_test_id', id);
+      for (final r in existing) {
+        if (keep.contains(r['code'])) continue;
+        try {
+          await _db.from('lab_test_components').delete().eq('id', r['id'] as String);
+        } on PostgrestException catch (e) {
+          if (e.code == '23503') {
+            throw StateError(
+              '${r['name']} has results recorded against it and cannot be '
+              'removed. Keep it in the test, or add a new test without it.',
+            );
+          }
+          rethrow;
+        }
+      }
+
+      var order = 0;
+      final rows = [
+        for (final c in test.components)
+          (c.toMap()
+            ..remove('id')
+            ..['lab_test_id'] = id
+            ..['sort_order'] = order++
+            ..['options'] = c.options.isEmpty ? null : c.options),
+      ];
+      if (rows.isNotEmpty) {
+        await _db
+            .from('lab_test_components')
+            .upsert(rows, onConflict: 'lab_test_id,code');
+      }
+      return id;
+    } on PostgrestException catch (e) {
+      throw StateError(
+        e.code == '23505'
+            ? 'Code ${test.code} is already used by another test.'
+            : e.message,
+      );
+    }
+  }
+
   String? _labCatalogFallbackReason;
 
   @override
