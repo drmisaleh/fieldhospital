@@ -52,7 +52,8 @@ class LabBatch {
   ) {
     final byTest = <String, List<LabBatchRow>>{};
     for (final item in items) {
-      if (item.isCompleted) continue;
+      // A refused specimen has no result to enter until it is redrawn.
+      if (item.isCompleted || item.isRejected) continue;
       for (final test in item.request.tests) {
         final name = test.trim();
         if (name.isEmpty) continue;

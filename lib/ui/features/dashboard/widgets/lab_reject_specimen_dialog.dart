@@ -16,16 +16,7 @@ class LabRejectSpecimenDialog extends StatefulWidget {
 }
 
 class _LabRejectSpecimenDialogState extends State<LabRejectSpecimenDialog> {
-  static const List<String> standardReasons = [
-    'Hemolyzed specimen',
-    'Clotted specimen',
-    'Quantity Not Sufficient (QNS)',
-    'Wrong container / Contaminated',
-    'Label discrepancy / Unlabeled tube',
-    'Tube broken / Leaking in transit',
-  ];
-
-  String _selectedReason = standardReasons.first;
+  LabRejectionReason _selectedReason = LabRejectionReason.hemolyzed;
   final TextEditingController _notesCtrl = TextEditingController();
   bool _submitting = false;
 
@@ -40,7 +31,7 @@ class _LabRejectSpecimenDialogState extends State<LabRejectSpecimenDialog> {
     try {
       await Get.find<DatabaseService>().rejectLabSpecimen(
         labRequestId: widget.order.request.id,
-        reason: _selectedReason,
+        reason: _selectedReason.code,
         notes: _notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim(),
       );
       if (!mounted) return;
@@ -123,7 +114,8 @@ class _LabRejectSpecimenDialogState extends State<LabRejectSpecimenDialog> {
                 style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: 8),
-              DropdownButtonFormField<String>(
+              DropdownButtonFormField<LabRejectionReason>(
+                key: const Key('lab-reject-reason'),
                 initialValue: _selectedReason,
                 decoration: InputDecoration(
                   contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -131,9 +123,10 @@ class _LabRejectSpecimenDialogState extends State<LabRejectSpecimenDialog> {
                   filled: true,
                   fillColor: isDark ? const Color(0xFF1E293B) : Colors.white,
                 ),
-                items: standardReasons.map((r) {
-                  return DropdownMenuItem(value: r, child: Text(r, style: const TextStyle(fontSize: 13)));
-                }).toList(),
+                items: [
+                  for (final r in LabRejectionReason.values)
+                    DropdownMenuItem(value: r, child: Text(r.label, style: const TextStyle(fontSize: 13))),
+                ],
                 onChanged: (val) {
                   if (val != null) setState(() => _selectedReason = val);
                 },
@@ -166,6 +159,7 @@ class _LabRejectSpecimenDialogState extends State<LabRejectSpecimenDialog> {
           child: const Text('Cancel'),
         ),
         ElevatedButton.icon(
+          key: const Key('lab-reject-submit'),
           onPressed: _submitting ? null : _submit,
           style: ElevatedButton.styleFrom(
             backgroundColor: const Color(0xFFDC2626),

@@ -968,7 +968,8 @@ class _LabPortalTabState extends State<LabPortalTab> {
                                                   crossAxisAlignment: CrossAxisAlignment.start,
                                                   children: [
                                                     Text(
-                                                      'SPECIMEN REJECTED — REDRAW REQUIRED (${order.request.rejectionReason?.replaceAll("_", " ").toUpperCase() ?? "REJECTED"})',
+                                                      'SPECIMEN REJECTED — REDRAW REQUIRED (${LabRejectionReason.labelOf(order.request.rejectionReason).toUpperCase()})'
+                                                      '${order.request.previousRejections > 0 ? ' · ${_ordinal(order.request.previousRejections + 1)} REJECTION' : ''}',
                                                       style: const TextStyle(
                                                         fontSize: 11,
                                                         fontWeight: FontWeight.bold,
@@ -1085,7 +1086,15 @@ class _LabPortalTabState extends State<LabPortalTab> {
                             ),
                           ),
                           const SizedBox(width: 16),
-                          if (order.stage.next != null && !order.isRejected)
+                          // A refused specimen's next step is to be drawn
+                          // again; the button says so.
+                          if (order.isRejected)
+                            TextButton(
+                              key: Key('lab-redraw-${order.request.id}'),
+                              onPressed: () => _redraw(order),
+                              child: const Text('Mark redrawn'),
+                            )
+                          else if (order.stage.next != null)
                             TextButton(
                               key: Key('lab-advance-${order.request.id}'),
                               onPressed: () => _advance(order),
@@ -1164,6 +1173,15 @@ class _LabPortalTabState extends State<LabPortalTab> {
     });
   }
 
+  /// "2ND", "3RD", "4TH": how many times this order's specimen has been
+  /// refused, for a banner that should worry more each time.
+  static String _ordinal(int n) {
+    final suffix = (n % 100 >= 11 && n % 100 <= 13)
+        ? 'TH'
+        : switch (n % 10) { 1 => 'ST', 2 => 'ND', 3 => 'RD', _ => 'TH' };
+    return '$n$suffix';
+  }
+
   /// What the next step is called to the person doing it.
   static String _advanceLabel(LabSpecimenStage next) => switch (next) {
         LabSpecimenStage.collected => 'Mark drawn',
@@ -1171,6 +1189,20 @@ class _LabPortalTabState extends State<LabPortalTab> {
         LabSpecimenStage.received => 'Mark received',
         _ => 'Advance',
       };
+
+  Future<void> _redraw(LabWorklistItem order) async {
+    try {
+      await Get.find<DatabaseService>().advanceLabSpecimen(
+        labRequestId: order.request.id,
+        to: LabSpecimenStage.collected,
+      );
+      if (!mounted) return;
+      _say('${order.patientName}: specimen redrawn.');
+    } catch (e) {
+      if (!mounted) return;
+      _say('$e'.replaceFirst('Bad state: ', ''), isError: true);
+    }
+  }
 
   Future<void> _advance(LabWorklistItem order) async {
     final next = order.stage.next;

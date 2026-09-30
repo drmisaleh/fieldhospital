@@ -32,6 +32,36 @@ enum LabWorklistFilter {
   }
 }
 
+/// Why a specimen was refused: a code the database checks, and the words
+/// for it. A code can be counted; "Grossly haemolysed, please redraw" cannot.
+enum LabRejectionReason {
+  hemolyzed('hemolyzed', 'Haemolysed'),
+  clotted('clotted', 'Clotted'),
+  qns('qns', 'Quantity not sufficient (QNS)'),
+  wrongContainer('wrong_container', 'Wrong container or contaminated'),
+  unlabeled('unlabeled', 'Unlabelled or label discrepancy'),
+  damaged('damaged', 'Tube broken or leaked in transit'),
+  other('other', 'Other (see notes)');
+
+  final String code;
+  final String label;
+
+  const LabRejectionReason(this.code, this.label);
+
+  static LabRejectionReason? fromCode(String? code) {
+    if (code == null) return null;
+    for (final r in LabRejectionReason.values) {
+      if (r.code == code) return r;
+    }
+    return null;
+  }
+
+  /// The words for [code], or the code itself when it is not one of ours
+  /// (a reason recorded before the codes existed).
+  static String labelOf(String? code) =>
+      fromCode(code)?.label ?? (code ?? 'Rejected').replaceAll('_', ' ');
+}
+
 /// Bench or laboratory analytical section.
 enum LabBenchCategory {
   all('All Benches'),

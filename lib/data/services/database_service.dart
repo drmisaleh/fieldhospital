@@ -5744,11 +5744,25 @@ class MockDatabaseService implements DatabaseService {
         'That request is already ${request.status}, so its specimen cannot be moved.',
       );
     }
+    final now = DateTime.now();
+    if (request.isRejected) {
+      // A refused specimen is drawn again, and only that.
+      if (to != LabSpecimenStage.collected) {
+        throw StateError('A rejected specimen must be redrawn before it is ${to.label.toLowerCase()}.');
+      }
+      _labRequests[idx] = request.copyWith(
+        status: to.name,
+        updatedAt: now,
+        collectedAt: now,
+        clearRejection: true,
+        previousRejections: request.previousRejections + 1,
+      );
+      return;
+    }
     final from = LabSpecimenStage.of(request);
     if (to.index <= from.index) {
       throw StateError('That specimen is already ${from.label.toLowerCase()}.');
     }
-    final now = DateTime.now();
     _labRequests[idx] = request.copyWith(
       status: to.name,
       updatedAt: now,
@@ -5768,7 +5782,10 @@ class MockDatabaseService implements DatabaseService {
     final idx = _labRequests.indexWhere((r) => r.id == labRequestId);
     if (idx == -1) throw StateError('That request no longer exists.');
     final request = _labRequests[idx];
-    if (request.isCompleted) {
+    if (LabRejectionReason.fromCode(reason) == null) {
+      throw StateError('$reason is not a rejection reason.');
+    }
+    if (request.isCompleted || request.isRejected) {
       throw StateError(
         'That request is already ${request.status}, so its specimen cannot be rejected.',
       );

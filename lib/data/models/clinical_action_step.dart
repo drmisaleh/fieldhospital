@@ -72,11 +72,11 @@ class ActionStep {
 
   /// The lab portal's words for the same steps, so a nurse sees one name for
   /// one thing wherever they press it.
-  ActionStep.specimen(LabSpecimenStage to)
+  ActionStep.specimen(LabSpecimenStage to, {bool redraw = false})
       : this._(
           ActionStepKind.specimen,
           switch (to) {
-            LabSpecimenStage.collected => 'Mark drawn',
+            LabSpecimenStage.collected => redraw ? 'Mark redrawn' : 'Mark drawn',
             LabSpecimenStage.sent => 'Mark sent',
             LabSpecimenStage.received => 'Mark received',
             _ => 'Advance',
@@ -182,6 +182,10 @@ ActionStep? _nextStep(ClinicalAction action, String status) {
   switch (action.actionCategory) {
     case ActionCategory.laboratory:
       if (action is! LabActionOrder) return null;
+      // A refused specimen is drawn again; that is the ward's next move.
+      if (action.isRejected) {
+        return ActionStep.specimen(LabSpecimenStage.collected, redraw: true);
+      }
       // Once the laboratory has the specimen, what remains is its result,
       // which is entered in the lab portal - never a status set from here.
       final next = LabSpecimenStage.of(action).next;
@@ -497,6 +501,9 @@ String statusLabel(ClinicalAction action) {
     return 'Reviewed';
   }
   if (action is LabActionOrder) {
+    if (action.isRejected) {
+      return 'Rejected: ${LabRejectionReason.labelOf(action.rejectionReason)}';
+    }
     // The lab portal's words for where the specimen is.
     return LabSpecimenStage.of(action).label;
   }

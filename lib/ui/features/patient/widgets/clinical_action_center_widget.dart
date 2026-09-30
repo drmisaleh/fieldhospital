@@ -1097,6 +1097,8 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
   bool _isNeedsAttention(ClinicalAction a) {
     if (actionStanding(a).isClosed || a.isHeld) return false;
     if (_awaitsCriticalReview(a)) return true;
+    // A refused specimen is a redraw somebody has to do.
+    if (a is LabActionOrder && a.isRejected) return true;
     if (_schedule.isOverdue(a)) return true;
     // STAT ranks above urgent, so it cannot wait below it.
     return a.priority.level >= ActionPriority.urgent.level;

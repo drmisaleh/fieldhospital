@@ -13,6 +13,7 @@ import '../../../../data/models/patient.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/lab_models.dart';
+import '../../../../data/models/lab_worklist.dart';
 import '../../../../data/services/database_service.dart';
 import '../../../../data/services/service_provider.dart';
 import '../../auth/controllers/auth_controller.dart';
@@ -152,6 +153,9 @@ class _LabFormViewState extends State<LabFormView> {
   int get _ageDays => DateTime.now().difference(patient.dateOfBirth).inDays;
 
   String get _gender => patient.gender.name;
+
+  /// A refused specimen has nothing to result until it is drawn again.
+  bool get _isRejectedRequest => !isRequestingMode && (existingRequest?.isRejected ?? false);
 
   /// The field for [componentCode] of [orderedTest], as [labComponentValue]
   /// reads it back.
@@ -663,7 +667,8 @@ class _LabFormViewState extends State<LabFormView> {
           Padding(
             padding: const EdgeInsets.only(right: 16.0),
             child: ElevatedButton.icon(
-              onPressed: _isSaving ? null : _submitForm,
+              key: const Key('lab-form-submit'),
+              onPressed: _isSaving || _isRejectedRequest ? null : _submitForm,
               icon: _isSaving
                   ? const SizedBox(
                       width: 16,
@@ -1112,6 +1117,34 @@ class _LabFormViewState extends State<LabFormView> {
                   Text('Specimen: ${request.specimenSource}', style: const TextStyle(fontSize: 12, color: Colors.grey)),
               ],
             ),
+            if (request.isRejected) ...[
+              const SizedBox(height: 8),
+              Container(
+                key: const Key('lab-request-rejected'),
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFDC2626).withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: const Color(0xFFDC2626).withValues(alpha: 0.4)),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(LucideIcons.ban, size: 16, color: Color(0xFFDC2626)),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Specimen rejected: ${LabRejectionReason.labelOf(request.rejectionReason)}'
+                        '${request.rejectionNotes == null || request.rejectionNotes!.isEmpty ? '' : ' — ${request.rejectionNotes}'}'
+                        '. No result can be entered until it is marked redrawn from the portal.',
+                        style: const TextStyle(fontSize: 12, color: Color(0xFF991B1B), fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             if (request.clinicalNotes != null && request.clinicalNotes!.isNotEmpty) ...[
               const SizedBox(height: 8),
               Container(

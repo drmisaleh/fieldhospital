@@ -447,6 +447,7 @@ class LabActionOrder extends ClinicalAction {
 
   /// Specimen rejection details (e.g. hemolyzed, clotted, QNS, mislabeled).
   final String? rejectionReason;
+  final int _previousRejections;
   final String? rejectionNotes;
   final DateTime? rejectedAt;
   final String? rejectedBy;
@@ -488,6 +489,7 @@ class LabActionOrder extends ClinicalAction {
     this.rejectionNotes,
     this.rejectedAt,
     this.rejectedBy,
+    int previousRejections = 0,
     this.criticalCallbackTo,
     this.criticalCallbackAt,
     this.criticalCallbackBy,
@@ -495,7 +497,8 @@ class LabActionOrder extends ClinicalAction {
     this.criticalCallbackNotes,
     this.resultReview,
     String? title,
-  }) : super(
+  }) : _previousRejections = previousRejections,
+       super(
          actionCategory: ActionCategory.laboratory,
          title: (title != null && title.isNotEmpty)
              ? title
@@ -508,8 +511,13 @@ class LabActionOrder extends ClinicalAction {
       ['completed', 'reported'].contains(status.toLowerCase()) ||
       completedAt != null;
 
-  bool get isRejected =>
-      status.toLowerCase() == 'rejected' || rejectionReason != null;
+  /// Refused by the laboratory and waiting to be drawn again. A redraw
+  /// (advance_lab_specimen to collected) moves the order on and files the
+  /// rejection under [previousRejections].
+  bool get isRejected => status.toLowerCase() == 'rejected';
+
+  /// How many specimens for this order were refused before the current one.
+  int get previousRejections => _previousRejections;
 
   DateTime get timestamp => createdAt;
 
@@ -543,6 +551,7 @@ class LabActionOrder extends ClinicalAction {
       'rejectionNotes': rejectionNotes,
       'rejectedAt': AppDateTimeUtils.toUtcIso(rejectedAt),
       'rejectedBy': rejectedBy,
+      'previousRejections': _previousRejections,
       'criticalCallbackTo': criticalCallbackTo,
       'criticalCallbackAt': AppDateTimeUtils.toUtcIso(criticalCallbackAt),
       'criticalCallbackBy': criticalCallbackBy,
@@ -578,6 +587,8 @@ class LabActionOrder extends ClinicalAction {
     String? rejectionNotes,
     DateTime? rejectedAt,
     String? rejectedBy,
+    bool clearRejection = false,
+    int? previousRejections,
     String? criticalCallbackTo,
     DateTime? criticalCallbackAt,
     String? criticalCallbackBy,
@@ -607,10 +618,11 @@ class LabActionOrder extends ClinicalAction {
       collectedAt: collectedAt ?? this.collectedAt,
       sentAt: sentAt ?? this.sentAt,
       receivedAt: receivedAt ?? this.receivedAt,
-      rejectionReason: rejectionReason ?? this.rejectionReason,
-      rejectionNotes: rejectionNotes ?? this.rejectionNotes,
-      rejectedAt: rejectedAt ?? this.rejectedAt,
-      rejectedBy: rejectedBy ?? this.rejectedBy,
+      rejectionReason: clearRejection ? null : (rejectionReason ?? this.rejectionReason),
+      rejectionNotes: clearRejection ? null : (rejectionNotes ?? this.rejectionNotes),
+      rejectedAt: clearRejection ? null : (rejectedAt ?? this.rejectedAt),
+      rejectedBy: clearRejection ? null : (rejectedBy ?? this.rejectedBy),
+      previousRejections: previousRejections ?? _previousRejections,
       criticalCallbackTo: criticalCallbackTo ?? this.criticalCallbackTo,
       criticalCallbackAt: criticalCallbackAt ?? this.criticalCallbackAt,
       criticalCallbackBy: criticalCallbackBy ?? this.criticalCallbackBy,
@@ -663,6 +675,9 @@ class LabActionOrder extends ClinicalAction {
       ),
       rejectedBy:
           map['rejectedBy']?.toString() ?? details?['rejectedBy']?.toString(),
+      previousRejections: (map['previousRejections'] as num?)?.toInt() ??
+          ((map['rejectionHistory'] ?? details?['rejectionHistory']) as List?)?.length ??
+          0,
       criticalCallbackTo:
           map['criticalCallbackTo']?.toString() ?? details?['criticalCallbackTo']?.toString(),
       criticalCallbackAt: AppDateTimeUtils.parseToLocal(
