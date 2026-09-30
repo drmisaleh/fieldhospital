@@ -75,32 +75,28 @@ void main() {
         };
 
     String? valueOf(String catalogCode, String test, String code, {
-      Map<String, String> cbc = const {},
-      Map<String, String> lytes = const {},
       Map<String, String> values = const {},
     }) =>
         labComponentValue(
           catalogCode: catalogCode,
           orderedTest: test,
           componentCode: code,
-          cbc: fields(cbc),
-          lytes: fields(lytes),
           values: fields(values),
         );
 
     test('an electrolytes panel, from its per-value fields', () {
       // Missed before: potassium was never saved with a flag.
       expect(
-        valueOf('LYTES', 'Electrolytes Panel', 'k', lytes: {'Electrolytes Panel_k': ' 6.8 '}),
+        valueOf('LYTES', 'Electrolytes Panel', 'k', values: {'Electrolytes Panel_k': ' 6.8 '}),
         '6.8',
       );
-      expect(valueOf('LYTES', 'U&E', 'na', lytes: {'LYTES_na': '139'}), '139',
+      expect(valueOf('LYTES', 'U&E', 'na', values: {'LYTES_na': '139'}), '139',
           reason: 'or under the panel\'s own code');
     });
 
-    test('a blood count, as it always was', () {
-      expect(valueOf('CBC', 'CBC', 'hb', cbc: {'CBC_hb': '9.2'}), '9.2');
-      expect(valueOf('CBC', 'Full Blood Count', 'hb', cbc: {'Full Blood Count_hb': '', 'CBC_hb': '9.4'}), '9.4');
+    test('a blood count, by the same rule as every other test', () {
+      expect(valueOf('CBC', 'CBC', 'hb', values: {'CBC_hb': '9.2'}), '9.2');
+      expect(valueOf('CBC', 'Full Blood Count', 'hb', values: {'Full Blood Count_hb': '', 'CBC_hb': '9.4'}), '9.4');
     });
 
     test('any other panel, from the ordinary fields', () {

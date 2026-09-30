@@ -116,6 +116,39 @@ void main() {
     expect(find.textContaining('already used by another parameter'), findsOneWidget);
   });
 
+  testWidgets('an age band is added to a parameter and saved with the test', (tester) async {
+    await pump(tester);
+    await tester.tap(find.byTooltip('Edit Test').first);
+    await tester.pumpAndSettle();
+    // The first parameter of the first test (the CBC's haemoglobin).
+    await tester.tap(find.byTooltip('Edit parameter').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('lc-add-band')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('lr-label')), 'Child (1–12 y)');
+    await tester.enterText(find.widgetWithText(TextField, 'From age'), '1');
+    await tester.enterText(find.widgetWithText(TextField, 'To age (exclusive, blank for none)'), '12');
+    await tester.enterText(find.byKey(const Key('lr-low')), '11');
+    await tester.enterText(find.byKey(const Key('lr-high')), '15');
+    await tester.tap(find.byKey(const Key('lr-save')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('lc-band-0')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('lc-save')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('lt-save')));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+
+    final cbc = (await db.getLabCatalog(activeOnly: false)).firstWhere((t) => t.code == 'CBC');
+    final hb = cbc.components.first;
+    expect(hb.ranges, hasLength(1));
+    expect(hb.ranges.single.minAgeDays, 365);
+    expect(hb.ranges.single.maxAgeDays, 12 * 365);
+    expect(hb.ranges.single.componentId, hb.id);
+    expect(hb.evaluateFlag(11.5, gender: 'male', ageDays: 5 * 365), LabResultFlag.normal);
+    expect(hb.evaluateFlag(11.5, gender: 'male', ageDays: 30 * 365), LabResultFlag.low);
+  });
+
   test('a category the data holds but the list does not stays selectable', () {
     final all = LabTestCategories.withExtras(['Hematology', 'Veterinary', '']);
     expect(all, contains('Veterinary'));

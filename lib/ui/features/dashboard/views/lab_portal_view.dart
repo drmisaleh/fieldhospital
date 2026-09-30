@@ -7,6 +7,8 @@ import 'package:board_datetime_picker/board_datetime_picker.dart';
 
 import '../controllers/dashboard_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
+import '../../../../data/models/app_permissions.dart';
+import '../../../../data/models/lab_models.dart';
 import '../../../../data/models/lab_worklist.dart';
 import '../../../../data/services/database_service.dart';
 import '../../bloodbank/widgets/blood_group_dialog.dart';
@@ -135,6 +137,10 @@ class _LabPortalTabState extends State<LabPortalTab> {
       _updateUrl();
     }
   }
+
+  bool get _canEnterResults =>
+      Get.isRegistered<AuthController>() &&
+      Get.find<AuthController>().can(AppPermissions.enterLabResults);
 
   void _showSubmitResultsDialog(
     BuildContext context,
@@ -311,18 +317,21 @@ class _LabPortalTabState extends State<LabPortalTab> {
             AppTabBar<LabPortalMode>(
               tabKey: const Key('lab-mode'),
               selectedValue: currentMode,
-              items: const [
-                AppTabItem(
+              items: [
+                const AppTabItem(
                   value: LabPortalMode.requests,
                   label: 'Requests',
                   icon: LucideIcons.clipboardList,
                 ),
-                AppTabItem(
-                  value: LabPortalMode.batchEntry,
-                  label: 'Batch entry',
-                  icon: LucideIcons.listChecks,
-                ),
-                AppTabItem(
+                // Entering a run of results is bench work; the server refuses
+                // it without enter_lab_results, so the tab is not offered.
+                if (_canEnterResults)
+                  const AppTabItem(
+                    value: LabPortalMode.batchEntry,
+                    label: 'Batch entry',
+                    icon: LucideIcons.listChecks,
+                  ),
+                const AppTabItem(
                   value: LabPortalMode.catalog,
                   label: 'Test Catalog',
                   icon: LucideIcons.flaskConical,
@@ -629,12 +638,32 @@ class _LabPortalTabState extends State<LabPortalTab> {
                                             ? LucideIcons.timerOff
                                             : LucideIcons.timer,
                                       ),
+                                    // Whoever asked for it, not whoever
+                                    // opened the encounter: that is who the
+                                    // bench rings about a critical value.
                                     _buildMeta(
                                       LucideIcons.user,
-                                      'Created By: ${Get.isRegistered<AuthController>() ? Get.find<AuthController>().getUserName(order.encounter.createdBy) : (order.encounter.createdBy ?? "N/A")} (${order.encounter.type.displayName})',
+                                      'Requested by: ${Get.isRegistered<AuthController>() ? Get.find<AuthController>().getUserName(order.request.requestedBy, fallback: order.request.requestedBy) : order.request.requestedBy} (${order.encounter.type.displayName})',
                                     ),
                                   ],
                                 ),
+                                if ((order.request.clinicalNotes ?? '').isNotEmpty ||
+                                    (order.request.specimenSource ?? '').isNotEmpty) ...[
+                                  const SizedBox(height: 6),
+                                  Wrap(
+                                    spacing: 16,
+                                    runSpacing: 4,
+                                    children: [
+                                      if ((order.request.specimenSource ?? '').isNotEmpty)
+                                        _buildMeta(LucideIcons.testTube, order.request.specimenSource!),
+                                      if ((order.request.clinicalNotes ?? '').isNotEmpty)
+                                        _buildMeta(
+                                          LucideIcons.messageSquare,
+                                          'Clinician: ${order.request.clinicalNotes}',
+                                        ),
+                                    ],
+                                  ),
+                                ],
                                 const SizedBox(height: 12),
                                 Container(
                                   padding: const EdgeInsets.all(12),
@@ -744,9 +773,19 @@ class _LabPortalTabState extends State<LabPortalTab> {
                                         children: order.request.tests.map((
                                           test,
                                         ) {
+                                          // The catalog's name for what was
+                                          // ordered by code: "CKMB" reads as
+                                          // CK-MB, and a send-out says so.
+                                          final catalogTest = LabTest.forOrderedTest(
+                                            test,
+                                            patientCtrl.labCatalog,
+                                          );
                                           return Chip(
+                                            avatar: catalogTest != null && catalogTest.isSendOut
+                                                ? const Icon(LucideIcons.truck, size: 12, color: Color(0xFFD97706))
+                                                : null,
                                             label: Text(
-                                              test,
+                                              catalogTest?.name ?? test,
                                               style: const TextStyle(
                                                 fontSize: 11,
                                               ),
@@ -784,6 +823,10 @@ class _LabPortalTabState extends State<LabPortalTab> {
                                             ),
                                           ),
                                           const SizedBox(height: 4),
+                                          _LabResultFlags(
+                                            actionId: order.request.id,
+                                            isDark: isDark,
+                                          ),
                                           ...order.request.testResults.entries
                                               .map((res) {
                                                 return Padding(
@@ -1040,6 +1083,80 @@ class _LabPortalTabState extends State<LabPortalTab> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// The latest structured value of each parameter of one order, as pills
+/// coloured by flag, critical ones first. The card's plain-text lines say
+/// what was typed; this says which of it the bench should ring about.
+class _LabResultFlags extends StatelessWidget {
+  const _LabResultFlags({required this.actionId, required this.isDark});
+
+  final String actionId;
+  final bool isDark;
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<List<LabResult>>(
+      stream: Get.find<DatabaseService>().getLabResultsForActionStream(actionId),
+      builder: (context, snap) {
+        final results = LabResult.latestFor(actionId, snap.data ?? const [])
+          ..sort((a, b) {
+            int rank(LabResultFlag f) => f.isCritical ? 0 : (f.isAbnormal ? 1 : 2);
+            return rank(a.flag).compareTo(rank(b.flag));
+          });
+        if (results.isEmpty) return const SizedBox.shrink();
+        return Padding(
+          key: Key('lab-flags-$actionId'),
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final r in results)
+                Container(
+                  key: Key('lab-flag-$actionId-${r.componentCode}'),
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: r.flag.color.withValues(alpha: r.flag.isAbnormal ? 0.14 : 0.06),
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(
+                      color: r.flag.color.withValues(alpha: r.flag.isAbnormal ? 0.6 : 0.2),
+                      width: r.flag.isCritical ? 1.5 : 1,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (r.flag.isCritical) ...[
+                        Icon(LucideIcons.triangleAlert, size: 11, color: r.flag.color),
+                        const SizedBox(width: 4),
+                      ],
+                      Text(
+                        '${r.componentName}: ${r.textValue}${r.unit == null || r.unit!.isEmpty || r.numericValue == null ? '' : ' ${r.unit}'}',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: r.flag.isAbnormal ? FontWeight.bold : FontWeight.w500,
+                          color: r.flag.isAbnormal
+                              ? r.flag.color
+                              : (isDark ? Colors.white70 : Colors.black87),
+                        ),
+                      ),
+                      if (r.flag.isAbnormal) ...[
+                        const SizedBox(width: 4),
+                        Text(
+                          r.flag.label.toUpperCase(),
+                          style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: r.flag.color),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

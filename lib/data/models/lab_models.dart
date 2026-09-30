@@ -52,6 +52,146 @@ enum LabResultFlag {
   }
 }
 
+/// A reference range that applies to one age band, and optionally one sex.
+///
+/// The columns on [LabTestComponent] are the adult ranges; a band overrides
+/// them for a patient whose age falls in [minAgeDays, maxAgeDays). A band
+/// with a sex applies only to that sex and beats one without, so "child" and
+/// "adolescent female" can coexist. The server picks the band the same way
+/// (evaluate_lab_flag, 20261020100000) and keeps its own answer.
+class LabReferenceRange {
+  final String id;
+  final String componentId;
+
+  /// "Neonate", "Infant", "Child 1–12 y": what the form shows beside the range.
+  final String label;
+  final int minAgeDays;
+
+  /// Exclusive; null means no upper bound.
+  final int? maxAgeDays;
+
+  /// 'male', 'female', or null for either.
+  final String? sex;
+  final double? low;
+  final double? high;
+  final double? criticalLow;
+  final double? criticalHigh;
+
+  const LabReferenceRange({
+    required this.id,
+    required this.componentId,
+    required this.label,
+    required this.minAgeDays,
+    this.maxAgeDays,
+    this.sex,
+    this.low,
+    this.high,
+    this.criticalLow,
+    this.criticalHigh,
+  });
+
+  bool appliesTo({String? gender, required int ageDays}) {
+    if (ageDays < minAgeDays) return false;
+    if (maxAgeDays != null && ageDays >= maxAgeDays!) return false;
+    if (sex != null && sex!.toLowerCase() != gender?.toLowerCase()) return false;
+    return true;
+  }
+
+  /// Narrower and sex-specific bands are more specific.
+  int get specificity =>
+      (sex == null ? 0 : 1000000000) - ((maxAgeDays ?? 100000) - minAgeDays);
+
+  String get displayRange {
+    if (low != null && high != null) return '$low - $high';
+    if (low != null) return '≥ $low';
+    if (high != null) return '≤ $high';
+    return 'N/A';
+  }
+
+  LabReferenceRange copyWith({
+    String? id,
+    String? componentId,
+    String? label,
+    int? minAgeDays,
+    int? maxAgeDays,
+    bool clearMaxAge = false,
+    String? sex,
+    bool clearSex = false,
+    double? low,
+    double? high,
+    double? criticalLow,
+    double? criticalHigh,
+  }) {
+    return LabReferenceRange(
+      id: id ?? this.id,
+      componentId: componentId ?? this.componentId,
+      label: label ?? this.label,
+      minAgeDays: minAgeDays ?? this.minAgeDays,
+      maxAgeDays: clearMaxAge ? null : (maxAgeDays ?? this.maxAgeDays),
+      sex: clearSex ? null : (sex ?? this.sex),
+      low: low ?? this.low,
+      high: high ?? this.high,
+      criticalLow: criticalLow ?? this.criticalLow,
+      criticalHigh: criticalHigh ?? this.criticalHigh,
+    );
+  }
+
+  factory LabReferenceRange.fromMap(Map<String, dynamic> map) => LabReferenceRange(
+        id: map['id']?.toString() ?? '',
+        componentId: map['component_id']?.toString() ?? '',
+        label: map['label']?.toString() ?? '',
+        minAgeDays: (map['min_age_days'] as num?)?.toInt() ?? 0,
+        maxAgeDays: (map['max_age_days'] as num?)?.toInt(),
+        sex: map['sex']?.toString(),
+        low: (map['low'] as num?)?.toDouble(),
+        high: (map['high'] as num?)?.toDouble(),
+        criticalLow: (map['critical_low'] as num?)?.toDouble(),
+        criticalHigh: (map['critical_high'] as num?)?.toDouble(),
+      );
+
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'component_id': componentId,
+        'label': label,
+        'min_age_days': minAgeDays,
+        'max_age_days': maxAgeDays,
+        'sex': sex,
+        'low': low,
+        'high': high,
+        'critical_low': criticalLow,
+        'critical_high': criticalHigh,
+      };
+
+  /// "3 y", "28 d", "6 m": an age in days, for a band's bounds.
+  static String describeAgeDays(int days) {
+    if (days == 0) return 'birth';
+    if (days % 365 == 0) return '${days ~/ 365} y';
+    if (days % 30 == 0) return '${days ~/ 30} m';
+    return '$days d';
+  }
+}
+
+/// The range a value is judged against once the patient is known: a band's
+/// when one applies, else the component's own, sex-specific if it has one.
+class LabEffectiveRange {
+  final double? low;
+  final double? high;
+  final double? criticalLow;
+  final double? criticalHigh;
+
+  /// The band's label, or null for the component's own range.
+  final String? label;
+
+  const LabEffectiveRange({this.low, this.high, this.criticalLow, this.criticalHigh, this.label});
+
+  String get displayRange {
+    if (low != null && high != null) return '$low - $high';
+    if (low != null) return '≥ $low';
+    if (high != null) return '≤ $high';
+    return 'N/A';
+  }
+}
+
 /// Specification of an individual measurable parameter/analyte within a lab test or panel.
 class LabTestComponent {
   final String id;
@@ -74,6 +214,9 @@ class LabTestComponent {
   final int sortOrder;
   final bool isRequired;
 
+  /// Age-band (and sex) overrides of the adult range; see [LabReferenceRange].
+  final List<LabReferenceRange> ranges;
+
   const LabTestComponent({
     required this.id,
     required this.labTestId,
@@ -94,37 +237,54 @@ class LabTestComponent {
     this.decimalPlaces = 1,
     this.sortOrder = 0,
     this.isRequired = true,
+    this.ranges = const [],
   });
 
-  /// Evaluates an entered numeric value against the component's reference ranges and panic thresholds.
-  LabResultFlag evaluateFlag(num? val, {String? gender}) {
-    if (val == null) return LabResultFlag.normal;
-    final d = val.toDouble();
-
-    // Check critical panic limits first
-    if (criticalLow != null && d <= criticalLow!) {
-      return LabResultFlag.criticalLow;
+  /// The band for a patient of [ageDays] and [gender], if one applies: the
+  /// most specific of those that do.
+  LabReferenceRange? bandFor({String? gender, int? ageDays}) {
+    if (ageDays == null) return null;
+    LabReferenceRange? best;
+    for (final r in ranges) {
+      if (!r.appliesTo(gender: gender, ageDays: ageDays)) continue;
+      if (best == null || r.specificity > best.specificity) best = r;
     }
-    if (criticalHigh != null && d >= criticalHigh!) {
-      return LabResultFlag.criticalHigh;
-    }
+    return best;
+  }
 
-    // Gender-stratified range if available
+  /// The range a value is judged against for this patient.
+  LabEffectiveRange rangeFor({String? gender, int? ageDays}) {
+    final band = bandFor(gender: gender, ageDays: ageDays);
+    if (band != null) {
+      return LabEffectiveRange(
+        low: band.low,
+        high: band.high,
+        criticalLow: band.criticalLow ?? criticalLow,
+        criticalHigh: band.criticalHigh ?? criticalHigh,
+        label: band.label,
+      );
+    }
     final g = gender?.toLowerCase();
     if (g == 'male' && refMaleLow != null && refMaleHigh != null) {
-      if (d < refMaleLow!) return LabResultFlag.low;
-      if (d > refMaleHigh!) return LabResultFlag.high;
-      return LabResultFlag.normal;
-    } else if (g == 'female' && refFemaleLow != null && refFemaleHigh != null) {
-      if (d < refFemaleLow!) return LabResultFlag.low;
-      if (d > refFemaleHigh!) return LabResultFlag.high;
-      return LabResultFlag.normal;
+      return LabEffectiveRange(low: refMaleLow, high: refMaleHigh, criticalLow: criticalLow, criticalHigh: criticalHigh);
     }
+    if (g == 'female' && refFemaleLow != null && refFemaleHigh != null) {
+      return LabEffectiveRange(low: refFemaleLow, high: refFemaleHigh, criticalLow: criticalLow, criticalHigh: criticalHigh);
+    }
+    return LabEffectiveRange(low: refRangeLow, high: refRangeHigh, criticalLow: criticalLow, criticalHigh: criticalHigh);
+  }
 
-    // Standard reference range
-    if (refRangeLow != null && d < refRangeLow!) return LabResultFlag.low;
-    if (refRangeHigh != null && d > refRangeHigh!) return LabResultFlag.high;
-
+  /// Evaluates an entered numeric value against the range that applies to
+  /// the patient: an age band's where one does, else the sex's, else the
+  /// standard one. Panic limits are checked first.
+  LabResultFlag evaluateFlag(num? val, {String? gender, int? ageDays}) {
+    if (val == null) return LabResultFlag.normal;
+    final d = val.toDouble();
+    final range = rangeFor(gender: gender, ageDays: ageDays);
+    if (range.criticalLow != null && d <= range.criticalLow!) return LabResultFlag.criticalLow;
+    if (range.criticalHigh != null && d >= range.criticalHigh!) return LabResultFlag.criticalHigh;
+    if (range.low != null && d < range.low!) return LabResultFlag.low;
+    if (range.high != null && d > range.high!) return LabResultFlag.high;
     return LabResultFlag.normal;
   }
 
@@ -161,6 +321,7 @@ class LabTestComponent {
     int? decimalPlaces,
     int? sortOrder,
     bool? isRequired,
+    List<LabReferenceRange>? ranges,
   }) {
     return LabTestComponent(
       id: id ?? this.id,
@@ -182,6 +343,7 @@ class LabTestComponent {
       decimalPlaces: decimalPlaces ?? this.decimalPlaces,
       sortOrder: sortOrder ?? this.sortOrder,
       isRequired: isRequired ?? this.isRequired,
+      ranges: ranges ?? this.ranges,
     );
   }
 
@@ -206,6 +368,10 @@ class LabTestComponent {
       decimalPlaces: (map['decimal_places'] as num?)?.toInt() ?? 1,
       sortOrder: (map['sort_order'] as num?)?.toInt() ?? 0,
       isRequired: map['is_required'] != false,
+      ranges: [
+        for (final r in (map['lab_component_ranges'] as List?) ?? const [])
+          LabReferenceRange.fromMap(Map<String, dynamic>.from(r as Map)),
+      ]..sort((a, b) => a.minAgeDays.compareTo(b.minAgeDays)),
     );
   }
 
@@ -324,16 +490,28 @@ class LabTest {
   /// that contains its code ("CBC with differential"). The lab form's rule,
   /// shared with batch entry so a value is saved against the same test
   /// whichever way it was entered.
+  ///
+  /// An exact code or name wins over a containing one, and among containing
+  /// codes the longest wins: "CKMB" is CK-MB, not CK, and "GLUC_POC" is the
+  /// glucometer, not the bench glucose, whatever order the catalog is in.
   static LabTest? forOrderedTest(String orderedTest, Iterable<LabTest> catalog) {
     final name = orderedTest.trim().toLowerCase();
+    if (name.isEmpty) return null;
+    LabTest? partial;
     for (final test in catalog) {
       final code = test.code.toLowerCase();
-      if (code == name || test.name.toLowerCase() == name || name.contains(code)) {
-        return test;
+      if (code == name || test.name.toLowerCase() == name) return test;
+      if (name.contains(code) && (partial == null || code.length > partial.code.length)) {
+        partial = test;
       }
     }
-    return null;
+    return partial;
   }
+
+  /// What to call [orderedTest] on a screen: the catalog test's name when
+  /// the order names one, else the text as it was ordered.
+  static String labelFor(String orderedTest, Iterable<LabTest> catalog) =>
+      forOrderedTest(orderedTest, catalog)?.name ?? orderedTest;
 
   const LabTest({
     required this.id,

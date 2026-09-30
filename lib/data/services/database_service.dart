@@ -5326,6 +5326,13 @@ class MockDatabaseService implements DatabaseService {
             id: c.id.isEmpty ? 'cmp_${id}_${c.code}' : c.id,
             labTestId: id,
             sortOrder: order++,
+            ranges: [
+              for (var i = 0; i < c.ranges.length; i++)
+                c.ranges[i].copyWith(
+                  id: c.ranges[i].id.isEmpty ? 'rng_${id}_${c.code}_$i' : c.ranges[i].id,
+                  componentId: c.id.isEmpty ? 'cmp_${id}_${c.code}' : c.id,
+                ),
+            ],
           ),
       ],
     );

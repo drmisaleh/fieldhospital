@@ -691,30 +691,3 @@ class RadiologyRequest {
   }
 }
 
-const Map<String, List<String>> labCategories = {
-  'Hematology': ['CBC', 'Hb', 'WBC', 'Blood group'],
-  'Electrolytes': [
-    'Electrolytes (Full Panel)',
-    'Sodium (Na+)',
-    'Potassium (K+)',
-    'Chloride (Cl-)',
-    'Bicarbonate (HCO3-)',
-    'Calcium (Ca2+)',
-    'Magnesium (Mg2+)',
-    'Phosphate (PO4)',
-  ],
-  'Chemistry': [
-    'AST',
-    'ALT',
-    'Amylase',
-    'Total Bilirubin',
-    'Direct Bilirubin',
-    'Random and Fasting Blood Sugar',
-    'HbA1c',
-    'Creatinine',
-    'BUN / Urea',
-  ],
-  'Coagulation': ['PT', 'PTT', 'INR'],
-  'Urine Analysis': ['Urine Analysis'],
-  'Stool Analysis': ['Stool Analysis'],
-};

@@ -3726,6 +3726,33 @@ class SupabaseDatabaseService implements DatabaseService {
             .from('lab_test_components')
             .upsert(rows, onConflict: 'lab_test_id,code');
       }
+
+      // The age bands: replaced as a set, keyed by the component's code so
+      // a band survives its component being re-created.
+      final saved = await _db
+          .from('lab_test_components')
+          .select('id, code')
+          .eq('lab_test_id', id);
+      final idByCode = {for (final r in saved) r['code'] as String: r['id'] as String};
+      final bandRows = <Map<String, dynamic>>[];
+      for (final c in test.components) {
+        final componentId = idByCode[c.code];
+        if (componentId == null) continue;
+        for (final r in c.ranges) {
+          bandRows.add(r.toMap()
+            ..remove('id')
+            ..['component_id'] = componentId);
+        }
+      }
+      if (idByCode.isNotEmpty) {
+        await _db
+            .from('lab_component_ranges')
+            .delete()
+            .inFilter('component_id', idByCode.values.toList());
+      }
+      if (bandRows.isNotEmpty) {
+        await _db.from('lab_component_ranges').insert(bandRows);
+      }
       return id;
     } on PostgrestException catch (e) {
       throw StateError(
@@ -3744,7 +3771,7 @@ class SupabaseDatabaseService implements DatabaseService {
   @override
   Future<List<LabTest>> getLabCatalog({bool activeOnly = true}) async {
     try {
-      var query = _db.from('lab_tests').select('*, lab_test_components(*)');
+      var query = _db.from('lab_tests').select('*, lab_test_components(*, lab_component_ranges(*))');
       if (activeOnly) {
         query = query.eq('is_active', true);
       }

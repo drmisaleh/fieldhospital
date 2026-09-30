@@ -490,6 +490,12 @@ class _LabCatalogPanelState extends State<LabCatalogPanel> {
                                     '♂ ${comp.refMaleLow ?? "-"}-${comp.refMaleHigh ?? "-"} | ♀ ${comp.refFemaleLow ?? "-"}-${comp.refFemaleHigh ?? "-"}',
                                     style: const TextStyle(fontSize: 10, color: Colors.grey),
                                   ),
+                                if (comp.ranges.isNotEmpty)
+                                  Text(
+                                    '${comp.ranges.length} age band${comp.ranges.length == 1 ? '' : 's'}: '
+                                    '${comp.ranges.map((r) => '${r.label} ${r.displayRange}').join('; ')}',
+                                    style: const TextStyle(fontSize: 10, color: Colors.grey),
+                                  ),
                               ],
                             ),
                           ),
@@ -958,6 +964,7 @@ class _LabComponentEditDialogState extends State<LabComponentEditDialog> {
   late final TextEditingController _decimals;
   late String _resultType;
   late bool _required;
+  late List<LabReferenceRange> _ranges;
   String? _error;
 
   static String _num(double? v) => v == null ? '' : (v == v.roundToDouble() ? v.toInt().toString() : v.toString());
@@ -983,6 +990,23 @@ class _LabComponentEditDialogState extends State<LabComponentEditDialog> {
     _resultType = e?.resultType ?? LabResultTypes.numeric;
     if (!LabResultTypes.all.contains(_resultType)) _resultType = LabResultTypes.numeric;
     _required = e?.isRequired ?? true;
+    _ranges = [...?e?.ranges]..sort((a, b) => a.minAgeDays.compareTo(b.minAgeDays));
+  }
+
+  Future<void> _editRange(LabReferenceRange? existing, int? index) async {
+    final result = await showDialog<LabReferenceRange>(
+      context: context,
+      builder: (_) => LabRangeEditDialog(existing: existing, unit: _unit.text.trim()),
+    );
+    if (result == null) return;
+    setState(() {
+      if (index == null) {
+        _ranges.add(result);
+      } else {
+        _ranges[index] = result;
+      }
+      _ranges.sort((a, b) => a.minAgeDays.compareTo(b.minAgeDays));
+    });
   }
 
   @override
@@ -1055,6 +1079,7 @@ class _LabComponentEditDialogState extends State<LabComponentEditDialog> {
       decimalPlaces: int.tryParse(_decimals.text.trim()) ?? 1,
       sortOrder: e?.sortOrder ?? 0,
       isRequired: _required,
+      ranges: numeric ? _ranges : const [],
     ));
   }
 
@@ -1171,6 +1196,66 @@ class _LabComponentEditDialogState extends State<LabComponentEditDialog> {
                     ),
                   ],
                 ),
+                const Divider(height: 24),
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Age bands',
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                    TextButton.icon(
+                      key: const Key('lc-add-band'),
+                      icon: const Icon(LucideIcons.plus, size: 14),
+                      label: const Text('Add band'),
+                      onPressed: () => _editRange(null, null),
+                    ),
+                  ],
+                ),
+                if (_ranges.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 4),
+                    child: Text(
+                      'The ranges above are adult ranges. A band gives a different '
+                      'range for an age (and, if needed, a sex); the most specific '
+                      'band that fits the patient is used.',
+                      style: TextStyle(fontSize: 12, color: Colors.grey),
+                    ),
+                  )
+                else
+                  for (var i = 0; i < _ranges.length; i++)
+                    ListTile(
+                      key: Key('lc-band-$i'),
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        '${_ranges[i].label}${_ranges[i].sex == null ? '' : ' · ${_ranges[i].sex}'}',
+                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                      ),
+                      subtitle: Text(
+                        '${LabReferenceRange.describeAgeDays(_ranges[i].minAgeDays)} to '
+                        '${_ranges[i].maxAgeDays == null ? 'any age' : LabReferenceRange.describeAgeDays(_ranges[i].maxAgeDays!)}'
+                        ' · ${_ranges[i].displayRange}'
+                        '${_ranges[i].criticalLow == null && _ranges[i].criticalHigh == null ? '' : ' · critical ${[if (_ranges[i].criticalLow != null) '< ${_ranges[i].criticalLow}', if (_ranges[i].criticalHigh != null) '> ${_ranges[i].criticalHigh}'].join(', ')}'}',
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            icon: const Icon(LucideIcons.edit, size: 16),
+                            tooltip: 'Edit band',
+                            onPressed: () => _editRange(_ranges[i], i),
+                          ),
+                          IconButton(
+                            icon: const Icon(LucideIcons.trash2, size: 16),
+                            tooltip: 'Remove band',
+                            onPressed: () => setState(() => _ranges.removeAt(i)),
+                          ),
+                        ],
+                      ),
+                    ),
               ] else ...[
                 if (_resultType == LabResultTypes.select) ...[
                   TextField(
@@ -1214,6 +1299,267 @@ class _LabComponentEditDialogState extends State<LabComponentEditDialog> {
           ),
           onPressed: _save,
           child: const Text('Save Parameter'),
+        ),
+      ],
+    );
+  }
+}
+
+/// One age band of a parameter's reference range. Pops with the
+/// [LabReferenceRange], or null.
+class LabRangeEditDialog extends StatefulWidget {
+  const LabRangeEditDialog({super.key, this.existing, this.unit = ''});
+
+  final LabReferenceRange? existing;
+  final String unit;
+
+  @override
+  State<LabRangeEditDialog> createState() => _LabRangeEditDialogState();
+}
+
+class _LabRangeEditDialogState extends State<LabRangeEditDialog> {
+  static const _units = {'days': 1, 'months': 30, 'years': 365};
+
+  late final TextEditingController _label;
+  late final TextEditingController _from;
+  late final TextEditingController _to;
+  late final TextEditingController _low;
+  late final TextEditingController _high;
+  late final TextEditingController _criticalLow;
+  late final TextEditingController _criticalHigh;
+  late String _fromUnit;
+  late String _toUnit;
+  String? _sex;
+  String? _error;
+
+  static (String, String) _split(int? days) {
+    if (days == null) return ('', 'years');
+    if (days == 0) return ('0', 'years');
+    if (days % 365 == 0) return ('${days ~/ 365}', 'years');
+    if (days % 30 == 0) return ('${days ~/ 30}', 'months');
+    return ('$days', 'days');
+  }
+
+  static String _num(double? v) =>
+      v == null ? '' : (v == v.roundToDouble() ? v.toInt().toString() : v.toString());
+
+  @override
+  void initState() {
+    super.initState();
+    final e = widget.existing;
+    _label = TextEditingController(text: e?.label ?? '');
+    final from = _split(e?.minAgeDays ?? 0);
+    final to = _split(e?.maxAgeDays);
+    _from = TextEditingController(text: from.$1);
+    _fromUnit = from.$2;
+    _to = TextEditingController(text: to.$1);
+    _toUnit = to.$2;
+    _low = TextEditingController(text: _num(e?.low));
+    _high = TextEditingController(text: _num(e?.high));
+    _criticalLow = TextEditingController(text: _num(e?.criticalLow));
+    _criticalHigh = TextEditingController(text: _num(e?.criticalHigh));
+    _sex = e?.sex;
+  }
+
+  @override
+  void dispose() {
+    for (final c in [_label, _from, _to, _low, _high, _criticalLow, _criticalHigh]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  int? _days(TextEditingController c, String unit) {
+    final t = c.text.trim();
+    if (t.isEmpty) return null;
+    final n = double.tryParse(t);
+    if (n == null) return null;
+    return (n * _units[unit]!).round();
+  }
+
+  double? _parse(TextEditingController c) {
+    final t = c.text.trim();
+    return t.isEmpty ? null : double.tryParse(t);
+  }
+
+  void _save() {
+    final label = _label.text.trim();
+    if (label.isEmpty) {
+      setState(() => _error = 'A band needs a name, such as "Child 1–12 y".');
+      return;
+    }
+    final min = _days(_from, _fromUnit);
+    if (min == null) {
+      setState(() => _error = 'The band needs an age it starts at (0 for birth).');
+      return;
+    }
+    final max = _to.text.trim().isEmpty ? null : _days(_to, _toUnit);
+    if (_to.text.trim().isNotEmpty && max == null) {
+      setState(() => _error = 'The age it ends at must be a number.');
+      return;
+    }
+    if (max != null && max <= min) {
+      setState(() => _error = 'The band ends before it starts.');
+      return;
+    }
+    for (final c in [_low, _high, _criticalLow, _criticalHigh]) {
+      if (c.text.trim().isNotEmpty && double.tryParse(c.text.trim()) == null) {
+        setState(() => _error = 'Ranges must be numbers.');
+        return;
+      }
+    }
+    final low = _parse(_low), high = _parse(_high);
+    if (low == null && high == null) {
+      setState(() => _error = 'A band needs a low or a high value.');
+      return;
+    }
+    if (low != null && high != null && low > high) {
+      setState(() => _error = 'The low end of the range is above the high end.');
+      return;
+    }
+    final e = widget.existing;
+    Navigator.of(context).pop(LabReferenceRange(
+      id: e?.id ?? '',
+      componentId: e?.componentId ?? '',
+      label: label,
+      minAgeDays: min,
+      maxAgeDays: max,
+      sex: _sex,
+      low: low,
+      high: high,
+      criticalLow: _parse(_criticalLow),
+      criticalHigh: _parse(_criticalHigh),
+    ));
+  }
+
+  InputDecoration _dec(String label, {String? hint, String? suffix}) => InputDecoration(
+        labelText: label,
+        hintText: hint,
+        suffixText: suffix,
+        border: const OutlineInputBorder(),
+        isDense: true,
+      );
+
+  Widget _age(String label, TextEditingController c, String unit, void Function(String) onUnit) => Row(
+        children: [
+          Expanded(
+            child: TextField(
+              controller: c,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: _dec(label),
+            ),
+          ),
+          const SizedBox(width: 8),
+          SizedBox(
+            width: 110,
+            child: DropdownButtonFormField<String>(
+              initialValue: unit,
+              isExpanded: true,
+              decoration: _dec(''),
+              items: [for (final u in _units.keys) DropdownMenuItem(value: u, child: Text(u))],
+              onChanged: (v) => onUnit(v ?? unit),
+            ),
+          ),
+        ],
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final unit = widget.unit.isEmpty ? null : widget.unit;
+    return AlertDialog(
+      title: Text(widget.existing == null ? 'Add Age Band' : 'Edit ${widget.existing!.label}'),
+      content: SizedBox(
+        width: 480,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                key: const Key('lr-label'),
+                controller: _label,
+                decoration: _dec('Band name *', hint: 'e.g. Child (1–12 y)'),
+              ),
+              const SizedBox(height: 14),
+              _age('From age', _from, _fromUnit, (u) => setState(() => _fromUnit = u)),
+              const SizedBox(height: 14),
+              _age('To age (exclusive, blank for none)', _to, _toUnit, (u) => setState(() => _toUnit = u)),
+              const SizedBox(height: 14),
+              DropdownButtonFormField<String?>(
+                key: const Key('lr-sex'),
+                initialValue: _sex,
+                isExpanded: true,
+                decoration: _dec('Applies to'),
+                items: const [
+                  DropdownMenuItem(value: null, child: Text('Either sex')),
+                  DropdownMenuItem(value: 'male', child: Text('Male only')),
+                  DropdownMenuItem(value: 'female', child: Text('Female only')),
+                ],
+                onChanged: (v) => setState(() => _sex = v),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      key: const Key('lr-low'),
+                      controller: _low,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      decoration: _dec('Normal low', suffix: unit),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextField(
+                      key: const Key('lr-high'),
+                      controller: _high,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      decoration: _dec('Normal high', suffix: unit),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _criticalLow,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      decoration: _dec('Critical low', hint: "parameter's if blank"),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextField(
+                      controller: _criticalHigh,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      decoration: _dec('Critical high', hint: "parameter's if blank"),
+                    ),
+                  ),
+                ],
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 8),
+                Text(_error!, style: const TextStyle(color: Colors.red, fontSize: 12)),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        ElevatedButton(
+          key: const Key('lr-save'),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: const Color(0xFF0D9488),
+            foregroundColor: Colors.white,
+          ),
+          onPressed: _save,
+          child: const Text('Save Band'),
         ),
       ],
     );
