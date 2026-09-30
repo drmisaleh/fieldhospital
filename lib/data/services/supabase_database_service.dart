@@ -2322,11 +2322,43 @@ class SupabaseDatabaseService implements DatabaseService {
     required String reason,
     String? notes,
   }) async {
-    await _pharmacyRpc('reject_lab_specimen', {
-      'p_action_id': labRequestId,
-      'p_reason': reason,
-      'p_notes': notes,
-    });
+    try {
+      await _pharmacyRpc('reject_lab_specimen', {
+        'p_action_id': labRequestId,
+        'p_reason': reason,
+        'p_notes': notes,
+      });
+    } catch (e) {
+      final msg = e.toString().toLowerCase();
+      if (msg.contains('notify_users') || msg.contains('does not exist')) {
+        final now = DateTime.now().toUtc().toIso8601String();
+        final current = await _db
+            .from('actions')
+            .select('details')
+            .eq('id', labRequestId)
+            .maybeSingle();
+        final details = (current != null && current['details'] is Map)
+            ? Map<String, dynamic>.from(current['details'] as Map)
+            : <String, dynamic>{};
+        final user = _db.auth.currentUser;
+        details['rejectedAt'] = now;
+        details['rejectedBy'] = user?.email ?? 'Staff';
+        if (user?.id != null) {
+          details['rejectedById'] = user!.id;
+        }
+        details['rejectionReason'] = reason.trim();
+        if (notes != null && notes.trim().isNotEmpty) {
+          details['rejectionNotes'] = notes.trim();
+        }
+        await _db.from('actions').update({
+          'status': 'rejected',
+          'updated_at': now,
+          'details': details,
+        }).eq('id', labRequestId);
+        return;
+      }
+      rethrow;
+    }
   }
 
   @override

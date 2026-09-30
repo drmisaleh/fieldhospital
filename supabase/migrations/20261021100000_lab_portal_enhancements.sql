@@ -15,9 +15,10 @@ security definer
 set search_path = public
 as $$
 declare
-  v_action public.actions;
-  v_name   text;
-  v_now    timestamptz := now();
+  v_action  public.actions;
+  v_name    text;
+  v_orderer uuid;
+  v_now     timestamptz := now();
 begin
   if nullif(trim(coalesce(p_reason, '')), '') is null then
     raise exception 'A rejection reason is required.' using errcode = '22023';
@@ -57,14 +58,24 @@ begin
 
   -- Notify the ordering clinician if known
   if v_action.requested_by_id is not null then
-    perform public.notify_users(
-      p_recipients    => array[public.try_uuid(v_action.requested_by_id)],
-      p_title         => 'Lab Specimen Rejected: Redraw Needed',
-      p_body          => coalesce(v_action.title, 'Laboratory Order') || ' specimen rejected (' || trim(p_reason) || '). A redraw is required.',
-      p_severity      => 'warning',
-      p_source_table  => 'actions',
-      p_source_id     => v_action.id
-    );
+    v_orderer := public.try_uuid(v_action.requested_by_id);
+    if v_orderer is not null then
+      perform public.notify_users(
+        p_recipients    => array[v_orderer],
+        p_category      => 'lab_order',
+        p_severity      => 'warning',
+        p_title         => 'Lab Specimen Rejected: Redraw Needed',
+        p_body          => coalesce(v_action.title, 'Laboratory Order') || ' specimen rejected (' || trim(p_reason) || '). A redraw is required.',
+        p_dedupe_suffix => 'rejected:' || v_action.id::text || ':' || extract(epoch from v_now)::text,
+        p_patient_id    => v_action.patient_id,
+        p_encounter_id  => v_action.encounter_id,
+        p_source_table  => 'actions',
+        p_source_id     => v_action.id,
+        p_action_route  => case when v_action.encounter_id is not null
+                             then '/encounters/' || v_action.encounter_id::text
+                             else null end
+      );
+    end if;
   end if;
 end;
 $$;
