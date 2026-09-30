@@ -14,6 +14,10 @@ import '../../../../data/services/database_service.dart';
 import '../../bloodbank/widgets/blood_group_dialog.dart';
 import '../widgets/lab_batch_entry.dart';
 import '../widgets/lab_catalog_panel.dart';
+import '../widgets/lab_reject_specimen_dialog.dart';
+import '../widgets/lab_critical_callback_dialog.dart';
+import '../widgets/lab_quick_result_dialog.dart';
+import '../widgets/lab_bench_sheet_dialog.dart';
 import '../../../../app/routes/app_routes.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../../../app/routes/app_links.dart';
@@ -39,6 +43,8 @@ class _LabPortalTabState extends State<LabPortalTab> {
   PortalViewScope viewScope = PortalViewScope.allPending;
   PortalStatusFilter statusFilter = PortalStatusFilter.both;
   LabWorklistFilter worklistFilter = LabWorklistFilter.all;
+  LabBenchCategory selectedBench = LabBenchCategory.all;
+  LabLocationFilter selectedLocation = LabLocationFilter.all;
 
   /// View mode: requests worklist, batch entry, or test catalog.
   LabPortalMode currentMode = LabPortalMode.requests;
@@ -88,6 +94,12 @@ class _LabPortalTabState extends State<LabPortalTab> {
         if (queryParams.containsKey('filter')) {
           worklistFilter = LabWorklistFilter.fromName(queryParams['filter']);
         }
+        if (queryParams.containsKey('bench')) {
+          selectedBench = LabBenchCategory.fromName(queryParams['bench']);
+        }
+        if (queryParams.containsKey('loc')) {
+          selectedLocation = LabLocationFilter.fromName(queryParams['loc']);
+        }
         if (queryParams.containsKey('q')) {
           _searchQuery = queryParams['q']!;
           _searchCtrl.text = _searchQuery;
@@ -108,6 +120,12 @@ class _LabPortalTabState extends State<LabPortalTab> {
     params['date'] = DateFormat('yyyy-MM-dd').format(selectedDate);
     if (worklistFilter != LabWorklistFilter.all) {
       params['filter'] = worklistFilter.name;
+    }
+    if (selectedBench != LabBenchCategory.all) {
+      params['bench'] = selectedBench.name;
+    }
+    if (selectedLocation != LabLocationFilter.all) {
+      params['loc'] = selectedLocation.name;
     }
     if (_searchQuery.isNotEmpty) {
       params['q'] = _searchQuery;
@@ -240,8 +258,23 @@ class _LabPortalTabState extends State<LabPortalTab> {
       final finalOrders = LabWorklist.apply(
         displayOrders,
         filter: worklistFilter,
+        bench: selectedBench,
+        location: selectedLocation,
         query: _searchQuery,
       );
+
+      // Median turnaround time for completed orders on the selected date
+      final completedTodayWithDurations = dateOrders
+          .where((o) => o.isCompleted && o.request.completedAt != null)
+          .map((o) => o.request.completedAt!.difference(o.request.timestamp))
+          .where((d) => !d.isNegative)
+          .toList()
+        ..sort();
+      final String tatDisplay = completedTodayWithDurations.isEmpty
+          ? '—'
+          : LabWorklistItem.formatWaited(
+              completedTodayWithDurations[completedTodayWithDurations.length ~/ 2],
+            );
 
       return SingleChildScrollView(
         padding: const EdgeInsets.all(24),
@@ -286,6 +319,29 @@ class _LabPortalTabState extends State<LabPortalTab> {
                   ),
                 );
 
+                final sheetBtn = OutlinedButton.icon(
+                  key: const Key('lab-bench-sheet-btn'),
+                  onPressed: () => showDialog(
+                    context: context,
+                    builder: (_) => LabBenchSheetDialog(
+                      items: finalOrders,
+                      date: selectedDate,
+                      bench: selectedBench,
+                    ),
+                  ),
+                  icon: const Icon(LucideIcons.sheet, size: 16),
+                  label: const Text('Bench Sheet'),
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+                );
+
                 if (isMobile) {
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -293,7 +349,13 @@ class _LabPortalTabState extends State<LabPortalTab> {
                       titleCol,
                       if (currentMode != LabPortalMode.catalog) ...[
                         const SizedBox(height: 16),
-                        SizedBox(width: double.infinity, child: dateBtn),
+                        Row(
+                          children: [
+                            Expanded(child: dateBtn),
+                            const SizedBox(width: 8),
+                            sheetBtn,
+                          ],
+                        ),
                       ],
                     ],
                   );
@@ -306,6 +368,8 @@ class _LabPortalTabState extends State<LabPortalTab> {
                     Expanded(child: titleCol),
                     if (currentMode != LabPortalMode.catalog) ...[
                       const SizedBox(width: 16),
+                      sheetBtn,
+                      const SizedBox(width: 8),
                       dateBtn,
                     ],
                   ],
@@ -408,6 +472,8 @@ class _LabPortalTabState extends State<LabPortalTab> {
                   LabWorklistFilter.urgent => const Color(0xFFEF4444),
                   LabWorklistFilter.blood => const Color(0xFFB91C1C),
                   LabWorklistFilter.overdue => const Color(0xFFF59E0B),
+                  LabWorklistFilter.critical => const Color(0xFFDC2626),
+                  LabWorklistFilter.rejected => const Color(0xFF991B1B),
                   LabWorklistFilter.all => const Color(0xFF0D9488),
                 };
                 return FilterChip(
@@ -446,12 +512,59 @@ class _LabPortalTabState extends State<LabPortalTab> {
                 );
               }).toList(),
             ),
+            const SizedBox(height: 12),
+
+            // Secondary filters: Bench/Department and Origin Location
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(LucideIcons.beaker, size: 14, color: Colors.grey),
+                    SizedBox(width: 4),
+                    Text('Bench:', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.grey)),
+                  ],
+                ),
+                for (final b in LabBenchCategory.values)
+                  ChoiceChip(
+                    key: Key('lab-bench-${b.name}'),
+                    selected: selectedBench == b,
+                    label: Text(b.label, style: const TextStyle(fontSize: 11)),
+                    onSelected: (sel) {
+                      setState(() => selectedBench = sel ? b : LabBenchCategory.all);
+                      _updateUrl();
+                    },
+                  ),
+                const SizedBox(width: 8),
+                const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(LucideIcons.mapPin, size: 14, color: Colors.grey),
+                    SizedBox(width: 4),
+                    Text('Location:', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.grey)),
+                  ],
+                ),
+                for (final loc in LabLocationFilter.values)
+                  ChoiceChip(
+                    key: Key('lab-loc-${loc.name}'),
+                    selected: selectedLocation == loc,
+                    label: Text(loc.label, style: const TextStyle(fontSize: 11)),
+                    onSelected: (sel) {
+                      setState(() => selectedLocation = sel ? loc : LabLocationFilter.all);
+                      _updateUrl();
+                    },
+                  ),
+              ],
+            ),
             const Divider(height: 36),
 
             // Metrics Summary Row
             LayoutBuilder(
               builder: (context, constraints) {
-                final isMobile = constraints.maxWidth < 640;
+                final isMobile = constraints.maxWidth < 720;
                 final card1 = InkWell(
                   onTap: () {
                     setState(() {
@@ -515,16 +628,31 @@ class _LabPortalTabState extends State<LabPortalTab> {
                   ),
                 );
 
+                final card4 = _buildMetricCard(
+                  theme,
+                  isDark,
+                  title: 'Day Median TAT',
+                  value: tatDisplay,
+                  icon: LucideIcons.gauge,
+                  color: const Color(0xFF6366F1),
+                );
+
                 if (isMobile) {
                   return Column(
                     children: [
-                      card1,
+                      Row(
+                        children: [
+                          Expanded(child: card1),
+                          const SizedBox(width: 12),
+                          Expanded(child: card2),
+                        ],
+                      ),
                       const SizedBox(height: 12),
                       Row(
                         children: [
-                          Expanded(child: card2),
-                          const SizedBox(width: 12),
                           Expanded(child: card3),
+                          const SizedBox(width: 12),
+                          Expanded(child: card4),
                         ],
                       ),
                     ],
@@ -538,6 +666,8 @@ class _LabPortalTabState extends State<LabPortalTab> {
                     Expanded(child: card2),
                     const SizedBox(width: 16),
                     Expanded(child: card3),
+                    const SizedBox(width: 16),
+                    Expanded(child: card4),
                   ],
                 );
               },
@@ -711,55 +841,53 @@ class _LabPortalTabState extends State<LabPortalTab> {
                                               vertical: 4,
                                             ),
                                             decoration: BoxDecoration(
-                                              color:
-                                                  (isCompleted
-                                                          ? const Color(
-                                                              0xFF10B981,
-                                                            )
-                                                          : const Color(
-                                                              0xFFF59E0B,
-                                                            ))
-                                                      .withValues(alpha: 0.1),
+                                              color: (order.isRejected
+                                                      ? const Color(0xFFDC2626)
+                                                      : (isCompleted
+                                                          ? const Color(0xFF10B981)
+                                                          : const Color(0xFFF59E0B)))
+                                                  .withValues(alpha: 0.1),
                                               borderRadius:
                                                   BorderRadius.circular(20),
                                               border: Border.all(
-                                                color:
-                                                    (isCompleted
-                                                            ? const Color(
-                                                                0xFF10B981,
-                                                              )
-                                                            : const Color(
-                                                                0xFFF59E0B,
-                                                              ))
-                                                        .withValues(alpha: 0.2),
+                                                color: (order.isRejected
+                                                        ? const Color(0xFFDC2626)
+                                                        : (isCompleted
+                                                            ? const Color(0xFF10B981)
+                                                            : const Color(0xFFF59E0B)))
+                                                    .withValues(alpha: 0.2),
                                               ),
                                             ),
                                             child: Row(
                                               children: [
                                                 Icon(
-                                                  isCompleted
-                                                      ? LucideIcons.check
-                                                      : LucideIcons.clock,
+                                                  order.isRejected
+                                                      ? LucideIcons.ban
+                                                      : (isCompleted
+                                                          ? LucideIcons.check
+                                                          : LucideIcons.clock),
                                                   size: 12,
-                                                  color: isCompleted
-                                                      ? const Color(0xFF10B981)
-                                                      : const Color(0xFFF59E0B),
+                                                  color: order.isRejected
+                                                      ? const Color(0xFFDC2626)
+                                                      : (isCompleted
+                                                          ? const Color(0xFF10B981)
+                                                          : const Color(0xFFF59E0B)),
                                                 ),
                                                 const SizedBox(width: 4),
                                                 Text(
-                                                  isCompleted
-                                                      ? 'Completed'
-                                                      : order.stage.label,
+                                                  order.isRejected
+                                                      ? 'Rejected (Redraw)'
+                                                      : (isCompleted
+                                                          ? 'Completed'
+                                                          : order.stage.label),
                                                   style: TextStyle(
                                                     fontSize: 11,
                                                     fontWeight: FontWeight.bold,
-                                                    color: isCompleted
-                                                        ? const Color(
-                                                            0xFF10B981,
-                                                          )
-                                                        : const Color(
-                                                            0xFFF59E0B,
-                                                          ),
+                                                    color: order.isRejected
+                                                        ? const Color(0xFFDC2626)
+                                                        : (isCompleted
+                                                            ? const Color(0xFF10B981)
+                                                            : const Color(0xFFF59E0B)),
                                                   ),
                                                 ),
                                               ],
@@ -774,38 +902,124 @@ class _LabPortalTabState extends State<LabPortalTab> {
                                         children: order.request.tests.map((
                                           test,
                                         ) {
-                                          // The catalog's name for what was
-                                          // ordered by code: "CKMB" reads as
-                                          // CK-MB, and a send-out says so.
                                           final catalogTest = LabTest.forOrderedTest(
                                             test,
                                             patientCtrl.labCatalog,
                                           );
-                                          return Chip(
-                                            avatar: catalogTest != null && catalogTest.isSendOut
-                                                ? const Icon(LucideIcons.truck, size: 12, color: Color(0xFFD97706))
-                                                : null,
-                                            label: Text(
-                                              catalogTest?.name ?? test,
-                                              style: const TextStyle(
-                                                fontSize: 11,
+                                          final tube = LabTubeHelper.forTest(
+                                            test,
+                                            specimenSource: order.request.specimenSource,
+                                          );
+                                          return Tooltip(
+                                            message: '${tube.label} (${tube.colorName})',
+                                            child: Chip(
+                                              avatar: catalogTest != null && catalogTest.isSendOut
+                                                  ? const Icon(LucideIcons.truck, size: 12, color: Color(0xFFD97706))
+                                                  : Container(
+                                                      width: 9,
+                                                      height: 9,
+                                                      decoration: BoxDecoration(
+                                                        color: Color(tube.colorHex),
+                                                        shape: BoxShape.circle,
+                                                        border: Border.all(
+                                                          color: Colors.black26,
+                                                          width: 0.5,
+                                                        ),
+                                                      ),
+                                                    ),
+                                              label: Text(
+                                                catalogTest?.name ?? test,
+                                                style: const TextStyle(
+                                                  fontSize: 11,
+                                                ),
                                               ),
-                                            ),
-                                            padding: EdgeInsets.zero,
-                                            materialTapTargetSize:
-                                                MaterialTapTargetSize
-                                                    .shrinkWrap,
-                                            backgroundColor: isDark
-                                                ? const Color(0xFF334155)
-                                                : Colors.white,
-                                            side: BorderSide(
-                                              color: isDark
-                                                  ? Colors.transparent
-                                                  : Colors.grey.shade300,
+                                              padding: EdgeInsets.zero,
+                                              materialTapTargetSize:
+                                                  MaterialTapTargetSize
+                                                      .shrinkWrap,
+                                              backgroundColor: isDark
+                                                  ? const Color(0xFF334155)
+                                                  : Colors.white,
+                                              side: BorderSide(
+                                                color: isDark
+                                                    ? Colors.transparent
+                                                    : Colors.grey.shade300,
+                                              ),
                                             ),
                                           );
                                         }).toList(),
                                       ),
+                                      if (order.isRejected) ...[
+                                        const SizedBox(height: 8),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFFFEF2F2),
+                                            borderRadius: BorderRadius.circular(6),
+                                            border: Border.all(color: const Color(0xFFFCA5A5)),
+                                          ),
+                                          child: Row(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              const Icon(LucideIcons.triangleAlert, size: 16, color: Color(0xFFDC2626)),
+                                              const SizedBox(width: 8),
+                                              Expanded(
+                                                child: Column(
+                                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                                  children: [
+                                                    Text(
+                                                      'SPECIMEN REJECTED — REDRAW REQUIRED (${order.request.rejectionReason?.replaceAll("_", " ").toUpperCase() ?? "REJECTED"})',
+                                                      style: const TextStyle(
+                                                        fontSize: 11,
+                                                        fontWeight: FontWeight.bold,
+                                                        color: Color(0xFF991B1B),
+                                                      ),
+                                                    ),
+                                                    if (order.request.rejectionNotes != null &&
+                                                        order.request.rejectionNotes!.isNotEmpty) ...[
+                                                      const SizedBox(height: 2),
+                                                      Text(
+                                                        order.request.rejectionNotes!,
+                                                        style: const TextStyle(fontSize: 11, color: Color(0xFF7F1D1D)),
+                                                      ),
+                                                    ],
+                                                    if (order.request.rejectedBy != null || order.request.rejectedAt != null) ...[
+                                                      const SizedBox(height: 2),
+                                                      Text(
+                                                        'Logged by ${order.request.rejectedBy ?? "Lab Staff"} • ${order.request.rejectedAt != null ? DateFormat("HH:mm").format(order.request.rejectedAt!) : ""}',
+                                                        style: const TextStyle(fontSize: 10, color: Color(0xFF991B1B)),
+                                                      ),
+                                                    ],
+                                                  ],
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                      if (order.request.criticalCallbackAt != null) ...[
+                                        const SizedBox(height: 6),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFFECFDF5),
+                                            borderRadius: BorderRadius.circular(6),
+                                            border: Border.all(color: const Color(0xFF6EE7B7)),
+                                          ),
+                                          child: Row(
+                                            children: [
+                                              const Icon(LucideIcons.phoneCall, size: 14, color: Color(0xFF059669)),
+                                              const SizedBox(width: 8),
+                                              Expanded(
+                                                child: Text(
+                                                  'Critical callback documented to ${order.request.criticalCallbackTo ?? "clinician"}${order.request.criticalCallbackReadBack == true ? " (read-back verified)" : ""}${order.request.criticalCallbackAt != null ? " at ${DateFormat('HH:mm').format(order.request.criticalCallbackAt!)}" : ""}',
+                                                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF065F46)),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
                                       if (isCompleted) ...[
                                         if (order
                                                 .request
@@ -825,7 +1039,7 @@ class _LabPortalTabState extends State<LabPortalTab> {
                                           ),
                                           const SizedBox(height: 4),
                                           _LabResultFlags(
-                                            actionId: order.request.id,
+                                            order: order,
                                             isDark: isDark,
                                           ),
                                           ...order.request.testResults.entries
@@ -871,18 +1085,40 @@ class _LabPortalTabState extends State<LabPortalTab> {
                             ),
                           ),
                           const SizedBox(width: 16),
-                          // Whoever is looking at the order is usually the
-                          // person who can move it on, so the next step is
-                          // one tap rather than a form.
-                          if (order.stage.next != null)
+                          if (order.stage.next != null && !order.isRejected)
                             TextButton(
                               key: Key('lab-advance-${order.request.id}'),
                               onPressed: () => _advance(order),
                               child: Text(_advanceLabel(order.stage.next!)),
                             ),
-                          // Grouping is the blood bank's work but the bench's
-                          // specimen, so it is reachable from the order that
-                          // asked for it rather than only from the registry.
+                          if (!isCompleted && !order.isRejected) ...[
+                            IconButton(
+                              key: Key('lab-quick-result-${order.request.id}'),
+                              icon: const Icon(
+                                LucideIcons.zap,
+                                size: 18,
+                                color: Color(0xFF0284C7),
+                              ),
+                              tooltip: 'Quick Result Entry (Rapid Test / POC)',
+                              onPressed: () => showDialog<bool>(
+                                context: context,
+                                builder: (_) => LabQuickResultDialog(order: order),
+                              ),
+                            ),
+                            IconButton(
+                              key: Key('lab-reject-${order.request.id}'),
+                              icon: const Icon(
+                                LucideIcons.ban,
+                                size: 18,
+                                color: Color(0xFFDC2626),
+                              ),
+                              tooltip: 'Reject Specimen / Request Redraw',
+                              onPressed: () => showDialog<bool>(
+                                context: context,
+                                builder: (_) => LabRejectSpecimenDialog(order: order),
+                              ),
+                            ),
+                          ],
                           if (order.isBloodBank)
                             IconButton(
                               key: Key('lab-group-${order.request.id}'),
@@ -1091,16 +1327,43 @@ class _LabPortalTabState extends State<LabPortalTab> {
 /// The latest structured value of each parameter of one order, as pills
 /// coloured by flag, critical ones first. The card's plain-text lines say
 /// what was typed; this says which of it the bench should ring about.
-class _LabResultFlags extends StatelessWidget {
-  const _LabResultFlags({required this.actionId, required this.isDark});
+class _LabResultFlags extends StatefulWidget {
+  const _LabResultFlags({
+    required this.order,
+    required this.isDark,
+  });
 
-  final String actionId;
+  final LabWorklistItem order;
   final bool isDark;
 
   @override
+  State<_LabResultFlags> createState() => _LabResultFlagsState();
+}
+
+class _LabResultFlagsState extends State<_LabResultFlags> {
+  late Stream<List<LabResult>> _resultsStream;
+
+  @override
+  void initState() {
+    super.initState();
+    _resultsStream = Get.find<DatabaseService>()
+        .getLabResultsForActionStream(widget.order.request.id);
+  }
+
+  @override
+  void didUpdateWidget(covariant _LabResultFlags oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.order.request.id != widget.order.request.id) {
+      _resultsStream = Get.find<DatabaseService>()
+          .getLabResultsForActionStream(widget.order.request.id);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final actionId = widget.order.request.id;
     return StreamBuilder<List<LabResult>>(
-      stream: Get.find<DatabaseService>().getLabResultsForActionStream(actionId),
+      stream: _resultsStream,
       builder: (context, snap) {
         final results = LabResult.latestFor(actionId, snap.data ?? const [])
           ..sort((a, b) {
@@ -1108,12 +1371,16 @@ class _LabResultFlags extends StatelessWidget {
             return rank(a.flag).compareTo(rank(b.flag));
           });
         if (results.isEmpty) return const SizedBox.shrink();
+        final hasCritical = results.any((r) => r.isCritical);
+        final callbackDone = widget.order.request.criticalCallbackAt != null;
+
         return Padding(
           key: Key('lab-flags-$actionId'),
           padding: const EdgeInsets.only(bottom: 8),
           child: Wrap(
             spacing: 6,
             runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               for (final r in results)
                 Container(
@@ -1141,7 +1408,7 @@ class _LabResultFlags extends StatelessWidget {
                           fontWeight: r.flag.isAbnormal ? FontWeight.bold : FontWeight.w500,
                           color: r.flag.isAbnormal
                               ? r.flag.color
-                              : (isDark ? Colors.white70 : Colors.black87),
+                              : (widget.isDark ? Colors.white70 : Colors.black87),
                         ),
                       ),
                       if (r.flag.isAbnormal) ...[
@@ -1153,6 +1420,48 @@ class _LabResultFlags extends StatelessWidget {
                       ],
                     ],
                   ),
+                ),
+              if (hasCritical)
+                ActionChip(
+                  key: Key('lab-critical-call-$actionId'),
+                  avatar: Icon(
+                    callbackDone ? LucideIcons.checkCheck : LucideIcons.phoneCall,
+                    size: 12,
+                    color: callbackDone ? const Color(0xFF10B981) : const Color(0xFFDC2626),
+                  ),
+                  label: Text(
+                    callbackDone
+                        ? 'Callback Logged: ${widget.order.request.criticalCallbackTo}'
+                        : 'Log Critical Call-Back',
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.bold,
+                      color: callbackDone ? const Color(0xFF10B981) : const Color(0xFFDC2626),
+                    ),
+                  ),
+                  backgroundColor: (callbackDone
+                          ? const Color(0xFF10B981)
+                          : const Color(0xFFDC2626))
+                      .withValues(alpha: 0.1),
+                  side: BorderSide(
+                    color: (callbackDone
+                            ? const Color(0xFF10B981)
+                            : const Color(0xFFDC2626))
+                        .withValues(alpha: 0.4),
+                  ),
+                  onPressed: () async {
+                    final criticalSummary = results
+                        .where((r) => r.isCritical)
+                        .map((r) => '${r.componentName}: ${r.textValue} ${r.unit ?? ''}')
+                        .join(' · ');
+                    await showDialog<bool>(
+                      context: context,
+                      builder: (_) => LabCriticalCallbackDialog(
+                        order: widget.order,
+                        criticalSummary: criticalSummary,
+                      ),
+                    );
+                  },
                 ),
             ],
           ),

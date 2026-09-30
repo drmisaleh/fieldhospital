@@ -1065,6 +1065,24 @@ abstract class DatabaseService {
     String? notes,
   });
 
+  /// Rejects a laboratory specimen with a documented reason (e.g. hemolyzed,
+  /// clotted, QNS, broken tube, mislabeled), notifying the ward that a redraw
+  /// is needed.
+  Future<void> rejectLabSpecimen({
+    required String labRequestId,
+    required String reason,
+    String? notes,
+  });
+
+  /// Records laboratory critical value telephone call-back, recipient identity,
+  /// read-back confirmation, and notes.
+  Future<void> recordLabCriticalCallback({
+    required String labRequestId,
+    required String recipientName,
+    required bool readBackConfirmed,
+    String? notes,
+  });
+
   /// Signs off a laboratory or imaging result as the signed-in clinician
   /// (review_result). A result already signed off stays as it was; one entered
   /// again since is signed off afresh. Throws when there is no result yet, or
@@ -5737,6 +5755,54 @@ class MockDatabaseService implements DatabaseService {
       collectedAt: to == LabSpecimenStage.collected ? now : null,
       sentAt: to == LabSpecimenStage.sent ? now : null,
       receivedAt: to == LabSpecimenStage.received ? now : null,
+    );
+  }
+
+  @override
+  Future<void> rejectLabSpecimen({
+    required String labRequestId,
+    required String reason,
+    String? notes,
+  }) async {
+    await Future.delayed(const Duration(milliseconds: 120));
+    final idx = _labRequests.indexWhere((r) => r.id == labRequestId);
+    if (idx == -1) throw StateError('That request no longer exists.');
+    final request = _labRequests[idx];
+    if (request.isCompleted) {
+      throw StateError(
+        'That request is already ${request.status}, so its specimen cannot be rejected.',
+      );
+    }
+    final now = DateTime.now();
+    _labRequests[idx] = request.copyWith(
+      status: 'rejected',
+      updatedAt: now,
+      rejectionReason: reason,
+      rejectionNotes: notes,
+      rejectedAt: now,
+      rejectedBy: 'Staff',
+    );
+  }
+
+  @override
+  Future<void> recordLabCriticalCallback({
+    required String labRequestId,
+    required String recipientName,
+    required bool readBackConfirmed,
+    String? notes,
+  }) async {
+    await Future.delayed(const Duration(milliseconds: 120));
+    final idx = _labRequests.indexWhere((r) => r.id == labRequestId);
+    if (idx == -1) throw StateError('That request no longer exists.');
+    final request = _labRequests[idx];
+    final now = DateTime.now();
+    _labRequests[idx] = request.copyWith(
+      updatedAt: now,
+      criticalCallbackTo: recipientName,
+      criticalCallbackReadBack: readBackConfirmed,
+      criticalCallbackNotes: notes,
+      criticalCallbackAt: now,
+      criticalCallbackBy: 'Staff',
     );
   }
 

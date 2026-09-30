@@ -2317,6 +2317,34 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
+  Future<void> rejectLabSpecimen({
+    required String labRequestId,
+    required String reason,
+    String? notes,
+  }) async {
+    await _pharmacyRpc('reject_lab_specimen', {
+      'p_action_id': labRequestId,
+      'p_reason': reason,
+      'p_notes': notes,
+    });
+  }
+
+  @override
+  Future<void> recordLabCriticalCallback({
+    required String labRequestId,
+    required String recipientName,
+    required bool readBackConfirmed,
+    String? notes,
+  }) async {
+    await _pharmacyRpc('record_lab_critical_callback', {
+      'p_action_id': labRequestId,
+      'p_recipient_name': recipientName,
+      'p_read_back_confirmed': readBackConfirmed,
+      'p_notes': notes,
+    });
+  }
+
+  @override
   Stream<List<BloodDonor>> getBloodDonorsStream() => _combineLatest2(
     _db.from('blood_donors').stream(primaryKey: ['id']),
     _db.from('blood_donations').stream(primaryKey: ['id']),

@@ -883,6 +883,32 @@ class DelegatingDatabaseService implements DatabaseService {
           labRequestId: labRequestId, to: to, notes: notes);
 
   @override
+  Future<void> rejectLabSpecimen({
+    required String labRequestId,
+    required String reason,
+    String? notes,
+  }) =>
+      _sp.db.rejectLabSpecimen(
+        labRequestId: labRequestId,
+        reason: reason,
+        notes: notes,
+      );
+
+  @override
+  Future<void> recordLabCriticalCallback({
+    required String labRequestId,
+    required String recipientName,
+    required bool readBackConfirmed,
+    String? notes,
+  }) =>
+      _sp.db.recordLabCriticalCallback(
+        labRequestId: labRequestId,
+        recipientName: recipientName,
+        readBackConfirmed: readBackConfirmed,
+        notes: notes,
+      );
+
+  @override
   Stream<List<BloodDonor>> getBloodDonorsStream() =>
       _sp.db.getBloodDonorsStream();
 

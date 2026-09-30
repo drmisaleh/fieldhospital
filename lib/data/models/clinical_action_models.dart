@@ -445,6 +445,19 @@ class LabActionOrder extends ClinicalAction {
   final DateTime? sentAt;
   final DateTime? receivedAt;
 
+  /// Specimen rejection details (e.g. hemolyzed, clotted, QNS, mislabeled).
+  final String? rejectionReason;
+  final String? rejectionNotes;
+  final DateTime? rejectedAt;
+  final String? rejectedBy;
+
+  /// Critical value call-back documentation.
+  final String? criticalCallbackTo;
+  final DateTime? criticalCallbackAt;
+  final String? criticalCallbackBy;
+  final bool? criticalCallbackReadBack;
+  final String? criticalCallbackNotes;
+
   /// A clinician's sign-off of the result, once there is one.
   final ResultReview? resultReview;
 
@@ -471,6 +484,15 @@ class LabActionOrder extends ClinicalAction {
     this.collectedAt,
     this.sentAt,
     this.receivedAt,
+    this.rejectionReason,
+    this.rejectionNotes,
+    this.rejectedAt,
+    this.rejectedBy,
+    this.criticalCallbackTo,
+    this.criticalCallbackAt,
+    this.criticalCallbackBy,
+    this.criticalCallbackReadBack,
+    this.criticalCallbackNotes,
     this.resultReview,
     String? title,
   }) : super(
@@ -485,6 +507,9 @@ class LabActionOrder extends ClinicalAction {
   bool get isCompleted =>
       ['completed', 'reported'].contains(status.toLowerCase()) ||
       completedAt != null;
+
+  bool get isRejected =>
+      status.toLowerCase() == 'rejected' || rejectionReason != null;
 
   DateTime get timestamp => createdAt;
 
@@ -514,6 +539,15 @@ class LabActionOrder extends ClinicalAction {
       'collectedAt': AppDateTimeUtils.toUtcIso(collectedAt),
       'sentAt': AppDateTimeUtils.toUtcIso(sentAt),
       'receivedAt': AppDateTimeUtils.toUtcIso(receivedAt),
+      'rejectionReason': rejectionReason,
+      'rejectionNotes': rejectionNotes,
+      'rejectedAt': AppDateTimeUtils.toUtcIso(rejectedAt),
+      'rejectedBy': rejectedBy,
+      'criticalCallbackTo': criticalCallbackTo,
+      'criticalCallbackAt': AppDateTimeUtils.toUtcIso(criticalCallbackAt),
+      'criticalCallbackBy': criticalCallbackBy,
+      'criticalCallbackReadBack': criticalCallbackReadBack,
+      'criticalCallbackNotes': criticalCallbackNotes,
     };
   }
 
@@ -540,6 +574,15 @@ class LabActionOrder extends ClinicalAction {
     DateTime? collectedAt,
     DateTime? sentAt,
     DateTime? receivedAt,
+    String? rejectionReason,
+    String? rejectionNotes,
+    DateTime? rejectedAt,
+    String? rejectedBy,
+    String? criticalCallbackTo,
+    DateTime? criticalCallbackAt,
+    String? criticalCallbackBy,
+    bool? criticalCallbackReadBack,
+    String? criticalCallbackNotes,
   }) {
     return LabActionOrder(
       id: id ?? this.id,
@@ -564,10 +607,24 @@ class LabActionOrder extends ClinicalAction {
       collectedAt: collectedAt ?? this.collectedAt,
       sentAt: sentAt ?? this.sentAt,
       receivedAt: receivedAt ?? this.receivedAt,
+      rejectionReason: rejectionReason ?? this.rejectionReason,
+      rejectionNotes: rejectionNotes ?? this.rejectionNotes,
+      rejectedAt: rejectedAt ?? this.rejectedAt,
+      rejectedBy: rejectedBy ?? this.rejectedBy,
+      criticalCallbackTo: criticalCallbackTo ?? this.criticalCallbackTo,
+      criticalCallbackAt: criticalCallbackAt ?? this.criticalCallbackAt,
+      criticalCallbackBy: criticalCallbackBy ?? this.criticalCallbackBy,
+      criticalCallbackReadBack:
+          criticalCallbackReadBack ?? this.criticalCallbackReadBack,
+      criticalCallbackNotes: criticalCallbackNotes ?? this.criticalCallbackNotes,
     );
   }
 
   factory LabActionOrder.fromMap(Map<String, dynamic> map, {String? docId}) {
+    final details = map['details'] is Map<String, dynamic>
+        ? map['details'] as Map<String, dynamic>
+        : (map['details'] is Map ? Map<String, dynamic>.from(map['details'] as Map) : null);
+
     return LabActionOrder(
       id: docId ?? map['id'] ?? '',
       patientId: map['patientId'] ?? '',
@@ -588,9 +645,36 @@ class LabActionOrder extends ClinicalAction {
       completedAt: AppDateTimeUtils.parseToLocal(map['completedAt']),
       result: map['result'],
       attachments: List<String>.from(map['attachments'] ?? []),
-      collectedAt: AppDateTimeUtils.parseToLocal(map['collectedAt']),
-      sentAt: AppDateTimeUtils.parseToLocal(map['sentAt']),
-      receivedAt: AppDateTimeUtils.parseToLocal(map['receivedAt']),
+      collectedAt: AppDateTimeUtils.parseToLocal(
+        map['collectedAt'] ?? details?['collectedAt'],
+      ),
+      sentAt: AppDateTimeUtils.parseToLocal(
+        map['sentAt'] ?? details?['sentAt'],
+      ),
+      receivedAt: AppDateTimeUtils.parseToLocal(
+        map['receivedAt'] ?? details?['receivedAt'],
+      ),
+      rejectionReason:
+          map['rejectionReason']?.toString() ?? details?['rejectionReason']?.toString(),
+      rejectionNotes:
+          map['rejectionNotes']?.toString() ?? details?['rejectionNotes']?.toString(),
+      rejectedAt: AppDateTimeUtils.parseToLocal(
+        map['rejectedAt'] ?? details?['rejectedAt'],
+      ),
+      rejectedBy:
+          map['rejectedBy']?.toString() ?? details?['rejectedBy']?.toString(),
+      criticalCallbackTo:
+          map['criticalCallbackTo']?.toString() ?? details?['criticalCallbackTo']?.toString(),
+      criticalCallbackAt: AppDateTimeUtils.parseToLocal(
+        map['criticalCallbackAt'] ?? details?['criticalCallbackAt'],
+      ),
+      criticalCallbackBy:
+          map['criticalCallbackBy']?.toString() ?? details?['criticalCallbackBy']?.toString(),
+      criticalCallbackReadBack:
+          map['criticalCallbackReadBack'] as bool? ??
+          details?['criticalCallbackReadBack'] as bool?,
+      criticalCallbackNotes:
+          map['criticalCallbackNotes']?.toString() ?? details?['criticalCallbackNotes']?.toString(),
       resultReview: ResultReview.fromMap(map),
       title: map['title']?.toString(),
     );

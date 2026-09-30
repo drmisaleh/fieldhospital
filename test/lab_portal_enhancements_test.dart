@@ -1,0 +1,272 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
+import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
+import 'package:icrc_fieldhospital/data/models/lab_worklist.dart';
+import 'package:icrc_fieldhospital/data/services/database_service.dart';
+
+final DateTime testNow = DateTime(2026, 9, 20, 14, 0);
+
+LabActionOrder makeOrder(
+  String id, {
+  List<String> tests = const ['CBC'],
+  String status = 'requested',
+  ActionPriority priority = ActionPriority.routine,
+  DateTime? createdAt,
+  DateTime? completedAt,
+  String? rejectionReason,
+  String? rejectionNotes,
+  DateTime? rejectedAt,
+  String? criticalCallbackTo,
+  DateTime? criticalCallbackAt,
+  bool? criticalCallbackReadBack,
+  Map<String, String> testResults = const {},
+}) {
+  final t = createdAt ?? testNow;
+  return LabActionOrder(
+    id: id,
+    patientId: 'patient-1',
+    encounterId: 'encounter-1',
+    planId: 'plan-1',
+    createdAt: t,
+    updatedAt: t,
+    priority: priority,
+    status: status,
+    tests: tests,
+    completedAt: completedAt,
+    rejectionReason: rejectionReason,
+    rejectionNotes: rejectionNotes,
+    rejectedAt: rejectedAt,
+    criticalCallbackTo: criticalCallbackTo,
+    criticalCallbackAt: criticalCallbackAt,
+    criticalCallbackReadBack: criticalCallbackReadBack,
+    testResults: testResults,
+  );
+}
+
+ClinicalService makeEncounter(String id, {ServiceType type = ServiceType.opd}) {
+  return ClinicalService(
+    id: id,
+    patientId: 'patient-1',
+    type: type,
+    timestamp: testNow,
+  );
+}
+
+void main() {
+  group('LabPortalEnhancements - Filters and Categories', () {
+    test('critical filter matches orders with critical result or callback', () {
+      final enc = makeEncounter('encounter-1');
+      final normalOrder = makeOrder('ord-1', tests: ['Glucose']);
+      final criticalResultOrder = makeOrder(
+        'ord-2',
+        tests: ['Potassium'],
+        testResults: {'K': '7.2 mmol/L (Critical High)'},
+      );
+      final callbackOrder = makeOrder(
+        'ord-3',
+        tests: ['Troponin'],
+        criticalCallbackTo: 'Dr. Sarah',
+        criticalCallbackAt: testNow,
+      );
+
+      final items = LabWorklist.build(
+        requests: [normalOrder, criticalResultOrder, callbackOrder],
+        patientNames: {'patient-1': 'Patient One'},
+        encounters: [enc],
+        now: testNow,
+      );
+
+      final criticalItems = LabWorklist.apply(
+        items,
+        filter: LabWorklistFilter.critical,
+      );
+
+      expect(criticalItems.map((i) => i.request.id).toList(), [
+        'ord-2',
+        'ord-3',
+      ]);
+    });
+
+    test('rejected filter matches orders with rejected status and isRejected flag', () {
+      final enc = makeEncounter('encounter-1');
+      final activeOrder = makeOrder('ord-1', status: 'collected');
+      final rejectedOrder = makeOrder(
+        'ord-2',
+        status: 'rejected',
+        rejectionReason: 'hemolyzed',
+        rejectionNotes: 'Grossly hemolyzed on inspection',
+        rejectedAt: testNow,
+      );
+
+      final items = LabWorklist.build(
+        requests: [activeOrder, rejectedOrder],
+        patientNames: {'patient-1': 'Patient One'},
+        encounters: [enc],
+        now: testNow,
+      );
+
+      expect(items[0].isRejected, false);
+      expect(items[1].isRejected, true);
+
+      final rejectedItems = LabWorklist.apply(
+        items,
+        filter: LabWorklistFilter.rejected,
+      );
+
+      expect(rejectedItems.length, 1);
+      expect(rejectedItems.first.request.id, 'ord-2');
+      expect(rejectedItems.first.request.rejectionReason, 'hemolyzed');
+    });
+
+    test('bench category filter segments work to appropriate laboratory bench', () {
+      final enc = makeEncounter('encounter-1');
+      final cbc = makeOrder('cbc-1', tests: ['CBC with Differential']);
+      final lft = makeOrder('lft-1', tests: ['Liver Function Panel (LFT)']);
+      final malaria = makeOrder('mal-1', tests: ['Malaria Antigen RDT']);
+      final coag = makeOrder('coag-1', tests: ['Coagulation PT / INR']);
+      final bloodGroup = makeOrder('bb-1', tests: ['Blood Group & Crossmatch']);
+      final urine = makeOrder('uri-1', tests: ['Urinalysis Dipstick']);
+
+      final items = LabWorklist.build(
+        requests: [cbc, lft, malaria, coag, bloodGroup, urine],
+        patientNames: {'patient-1': 'Patient One'},
+        encounters: [enc],
+        now: testNow,
+      );
+
+      expect(
+        LabWorklist.apply(items, bench: LabBenchCategory.hematology).map((i) => i.request.id).toList(),
+        ['cbc-1'],
+      );
+      expect(
+        LabWorklist.apply(items, bench: LabBenchCategory.biochemistry).map((i) => i.request.id).toList(),
+        ['lft-1'],
+      );
+      expect(
+        LabWorklist.apply(items, bench: LabBenchCategory.microbiology).map((i) => i.request.id).toList(),
+        ['mal-1'],
+      );
+      expect(
+        LabWorklist.apply(items, bench: LabBenchCategory.coagulation).map((i) => i.request.id).toList(),
+        ['coag-1'],
+      );
+      expect(
+        LabWorklist.apply(items, bench: LabBenchCategory.bloodBank).map((i) => i.request.id).toList(),
+        ['bb-1'],
+      );
+      expect(
+        LabWorklist.apply(items, bench: LabBenchCategory.urinalysis).map((i) => i.request.id).toList(),
+        ['uri-1'],
+      );
+    });
+
+    test('care unit location filter narrows orders by service origin', () {
+      final opdEnc = makeEncounter('enc-opd', type: ServiceType.opd);
+      final erEnc = makeEncounter('enc-er', type: ServiceType.er);
+      final inpatientEnc = makeEncounter('enc-ward', type: ServiceType.admission);
+
+      final opdOrder = LabActionOrder(
+        id: 'ord-opd',
+        patientId: 'patient-1',
+        encounterId: 'enc-opd',
+        planId: 'plan-1',
+        createdAt: testNow,
+        updatedAt: testNow,
+        tests: ['CBC'],
+      );
+      final erOrder = LabActionOrder(
+        id: 'ord-er',
+        patientId: 'patient-1',
+        encounterId: 'enc-er',
+        planId: 'plan-1',
+        createdAt: testNow,
+        updatedAt: testNow,
+        tests: ['Troponin'],
+      );
+      final wardOrder = LabActionOrder(
+        id: 'ord-ward',
+        patientId: 'patient-1',
+        encounterId: 'enc-ward',
+        planId: 'plan-1',
+        createdAt: testNow,
+        updatedAt: testNow,
+        tests: ['Electrolytes'],
+      );
+
+      final items = LabWorklist.build(
+        requests: [opdOrder, erOrder, wardOrder],
+        patientNames: {'patient-1': 'Patient One'},
+        encounters: [opdEnc, erEnc, inpatientEnc],
+        now: testNow,
+      );
+
+      expect(
+        LabWorklist.apply(items, location: LabLocationFilter.outpatient).map((i) => i.request.id).toList(),
+        ['ord-opd'],
+      );
+      expect(
+        LabWorklist.apply(items, location: LabLocationFilter.emergency).map((i) => i.request.id).toList(),
+        ['ord-er'],
+      );
+      expect(
+        LabWorklist.apply(items, location: LabLocationFilter.inpatient).map((i) => i.request.id).toList(),
+        ['ord-ward'],
+      );
+    });
+  });
+
+  group('LabTubeHelper', () {
+    test('maps clinical tests to standard phlebotomy collection containers', () {
+      expect(LabTubeHelper.forTest('CBC').colorName, 'Lavender');
+      expect(LabTubeHelper.forTest('PT/INR').colorName, 'Light Blue');
+      expect(LabTubeHelper.forTest('Electrolytes').colorName, 'Gold');
+      expect(LabTubeHelper.forTest('Blood Group').colorName, 'Pink');
+      expect(LabTubeHelper.forTest('Urinalysis').colorName, 'Yellow');
+      expect(LabTubeHelper.forTest('Blood Gas').colorName, 'Green');
+    });
+  });
+
+  group('MockDatabaseService - Specimen Rejection & Critical Callback', () {
+    test('rejectLabSpecimen sets status, reason, and notes on order', () async {
+      final db = MockDatabaseService();
+      final order = makeOrder('reject-test-order', status: 'collected');
+      await db.addLabRequest(order);
+
+      await db.rejectLabSpecimen(
+        labRequestId: 'reject-test-order',
+        reason: 'clotted',
+        notes: 'Specimen in EDTA microtube clotted on arrival',
+      );
+
+      final list = await db.getAllLabRequestsStream().first;
+      final updated = list.firstWhere((r) => r.id == 'reject-test-order');
+      expect(updated.status, 'rejected');
+      expect(updated.isRejected, true);
+      expect(updated.rejectionReason, 'clotted');
+      expect(updated.rejectionNotes, 'Specimen in EDTA microtube clotted on arrival');
+      expect(updated.rejectedBy, 'Staff');
+      expect(updated.rejectedAt, isNotNull);
+    });
+
+    test('recordLabCriticalCallback logs clinician communication and readback', () async {
+      final db = MockDatabaseService();
+      final order = makeOrder('callback-test-order', status: 'completed');
+      await db.addLabRequest(order);
+
+      await db.recordLabCriticalCallback(
+        labRequestId: 'callback-test-order',
+        recipientName: 'Dr. Emily Watson (ER Attendee)',
+        readBackConfirmed: true,
+        notes: 'K=7.1 communicated immediately. Insulin/dextrose protocol advised.',
+      );
+
+      final list = await db.getAllLabRequestsStream().first;
+      final updated = list.firstWhere((r) => r.id == 'callback-test-order');
+      expect(updated.criticalCallbackTo, 'Dr. Emily Watson (ER Attendee)');
+      expect(updated.criticalCallbackReadBack, true);
+      expect(updated.criticalCallbackNotes, 'K=7.1 communicated immediately. Insulin/dextrose protocol advised.');
+      expect(updated.criticalCallbackBy, 'Staff');
+      expect(updated.criticalCallbackAt, isNotNull);
+    });
+  });
+}
