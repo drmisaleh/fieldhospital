@@ -158,6 +158,14 @@ abstract final class SmartLinkResolver {
         case 'LABS_TABLE':
           return context.formatLabsTable();
 
+        case 'BMP_FISHBONE':
+        case 'FISHBONE_BMP':
+          return context.formatFishboneBmp();
+
+        case 'CBC_FISHBONE':
+        case 'FISHBONE_CBC':
+          return context.formatFishboneCbc();
+
         case 'BP':
           return context.latestVitals?.bloodPressure ?? 'BP pending';
 

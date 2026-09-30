@@ -19,6 +19,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
+import '../../../../data/models/smart_tools/fishbone.dart';
 import '../../../../data/services/smart_tools/clinical_markdown_parser.dart';
 
 /// Arabic script: a run with any in it reads right to left.
@@ -178,6 +179,8 @@ class _PdfBuilder {
         );
 
       case 'pre':
+        final fishbone = Fishbone.fromCodeBlock(node);
+        if (fishbone != null) return _fishbone(fishbone);
         return pw.Container(
           width: double.infinity,
           margin: const pw.EdgeInsets.symmetric(vertical: 4),
@@ -197,6 +200,102 @@ class _PdfBuilder {
         final text = node.textContent.trim();
         return text.isEmpty ? null : _paragraph([_span(text, const _Run())]);
     }
+  }
+
+  /// The diagram on paper, from the same layout the screen uses. The lines
+  /// are painted on a canvas whose origin is the bottom left, so y is
+  /// flipped; the text sits on a stack over it, laid out from the top.
+  pw.Widget _fishbone(Fishbone fishbone) {
+    final layout = fishbone.kind.layout;
+    final w = layout.width;
+    final h = layout.height;
+    final labels = <pw.Widget>[];
+    for (final slot in layout.slots) {
+      labels.add(
+        _fishboneText(
+          slot.key,
+          slot.x,
+          slot.labelY,
+          w,
+          const _Run(color: _muted),
+          fontSize * 0.7,
+        ),
+      );
+      final v = fishbone[slot.key];
+      final run = switch (v?.flag) {
+        null || FishboneFlag.normal => const _Run(bold: true),
+        FishboneFlag.abnormal => const _Run(
+          bold: true,
+          color: PdfColors.orange800,
+        ),
+        FishboneFlag.critical => const _Run(
+          bold: true,
+          color: PdfColors.red800,
+        ),
+      };
+      labels.add(
+        _fishboneText(v?.encoded ?? '-', slot.x, slot.y, w, run, fontSize),
+      );
+    }
+
+    // Built from single- and multi-child widgets only, so a test can walk
+    // the tree to the painter the way it walks to a table.
+    return pw.Padding(
+      padding: const pw.EdgeInsets.symmetric(vertical: 4),
+      child: pw.Align(
+        alignment: pw.Alignment.centerLeft,
+        child: pw.DecoratedBox(
+          decoration: pw.BoxDecoration(
+            border: pw.Border.all(color: PdfColors.grey500, width: 0.5),
+          ),
+          child: pw.Padding(
+            padding: const pw.EdgeInsets.all(4),
+            child: pw.ConstrainedBox(
+              constraints: pw.BoxConstraints.tightFor(width: w, height: h),
+              child: pw.CustomPaint(
+                painter: (canvas, size) {
+                  canvas
+                    ..setStrokeColor(PdfColors.grey700)
+                    ..setLineWidth(0.8);
+                  for (final s in layout.segments) {
+                    canvas
+                      ..moveTo(s.x1, h - s.y1)
+                      ..lineTo(s.x2, h - s.y2);
+                  }
+                  canvas.strokePath();
+                },
+                child: pw.Stack(children: labels),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// [text] centred on ([x], [y]) inside a stack [width] wide: a full-width
+  /// row at that height, with the text centred in a box around [x].
+  pw.Widget _fishboneText(
+    String text,
+    double x,
+    double y,
+    double width,
+    _Run run,
+    double size,
+  ) {
+    const half = 36.0;
+    return pw.Positioned(
+      left: (x - half).clamp(0, width - 2 * half),
+      top: y - size * 0.6,
+      child: pw.ConstrainedBox(
+        constraints: const pw.BoxConstraints.tightFor(width: 2 * half),
+        child: pw.Text(
+          text,
+          textAlign: pw.TextAlign.center,
+          style: _style(text, run).copyWith(fontSize: size),
+        ),
+      ),
+    );
   }
 
   double _headingScale(int level) => switch (level) {

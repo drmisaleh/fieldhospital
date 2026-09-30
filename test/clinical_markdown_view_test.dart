@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:icrc_fieldhospital/data/models/vital_entry.dart';
 import 'package:icrc_fieldhospital/data/services/smart_tools/smart_link_resolver.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/smart_tools/clinical_markdown_view.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/widgets/smart_tools/fishbone_widget.dart';
 
 Future<void> pumpView(
   WidgetTester tester,
@@ -250,6 +251,47 @@ void main() {
       // The as-at line has to reach the reader too, not just the source.
       expect(texts.join(' '), contains('inserted'));
       expect(texts.any((t) => t.contains('|')), isFalse);
+    });
+  });
+
+  group('fishbones draw as diagrams', () {
+    const fence = '''
+```fishbone bmp
+Na: 138
+K: 5.9*
+Cl: 101
+HCO3: 24
+BUN: 12
+Cr: 0.9
+Glu: 2.1!!
+```''';
+
+    testWidgets('a fishbone fence becomes the widget, not a code box', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      await pumpView(tester, fence);
+      expect(find.byType(FishboneWidget), findsOneWidget);
+      expect(renderedText(tester), isNot(contains(contains('Na: 138'))));
+      expect(
+        tester.getSemantics(find.byType(FishboneWidget)).label,
+        contains('K 5.9 abnormal'),
+      );
+      semantics.dispose();
+    });
+
+    testWidgets('an ordinary fence is still a code box', (tester) async {
+      await pumpView(tester, '```text\nNa: 138\n```');
+      expect(find.byType(FishboneWidget), findsNothing);
+      expect(renderedText(tester), contains(contains('Na: 138')));
+    });
+
+    testWidgets('a fishbone nothing can be read from shows its text', (
+      tester,
+    ) async {
+      await pumpView(tester, '```fishbone bmp\nno values here\n```');
+      expect(find.byType(FishboneWidget), findsNothing);
+      expect(renderedText(tester), contains(contains('no values here')));
     });
   });
 }

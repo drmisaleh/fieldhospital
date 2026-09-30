@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:icrc_fieldhospital/data/models/lab_models.dart';
 import 'package:icrc_fieldhospital/data/models/vital_entry.dart';
 import 'package:icrc_fieldhospital/data/services/smart_tools/smart_link_resolver.dart';
+import 'package:icrc_fieldhospital/data/services/smart_tools/smart_link_tables.dart';
 
 final _now = DateTime(2026, 9, 24, 14, 20);
 
@@ -177,6 +178,74 @@ void main() {
 
     test('no labs is a sentence, not an empty grid', () {
       expect(resolveLabs(const []), 'No results reported');
+    });
+  });
+
+  group('fishbones', () {
+    test('a BMP fishbone is a fence of the most recent value per slot', () {
+      final ctx = SmartLinkContext(
+        now: _now,
+        recentLabs: [
+          lab(
+            name: 'Sodium',
+            value: 131,
+            flag: LabResultFlag.low,
+            at: DateTime(2026, 9, 24, 8),
+          ),
+          lab(name: 'Sodium', value: 138, at: DateTime(2026, 9, 24, 12)),
+          lab(name: 'Potassium', value: 6.4, flag: LabResultFlag.criticalHigh),
+          lab(name: 'Creatinine', value: 90),
+        ],
+      );
+
+      final out = ctx.formatFishboneBmp();
+      expect(
+        out,
+        startsWith('**BMP Fishbone** (24 Sep, inserted 24 Sep 14:20)'),
+      );
+      expect(out, contains('```fishbone bmp\n'));
+      expect(out, contains('Na: 138\n'));
+      expect(out, contains('K: 6.4!!\n'));
+      expect(out, contains('Cr: 90\n'));
+      expect(out, contains('Glu: -\n'));
+    });
+
+    test(
+      'a CBC fishbone matches by code or name and marks abnormal values',
+      () {
+        final ctx = SmartLinkContext(
+          now: _now,
+          recentLabs: [
+            lab(name: 'Hgb', value: 9.2, flag: LabResultFlag.low),
+            lab(name: 'Platelets', value: 410, flag: LabResultFlag.high),
+          ],
+        );
+
+        final out = ctx.formatFishboneCbc();
+        expect(out, contains('```fishbone cbc\n'));
+        expect(out, contains('Hb: 9.2*\n'));
+        expect(out, contains('Plt: 410*\n'));
+        expect(out, contains('WBC: -\n'));
+      },
+    );
+
+    test('with nothing to draw it says so instead of drawing blanks', () {
+      final ctx = SmartLinkContext(
+        now: _now,
+        recentLabs: [lab(name: 'CRP', value: 12)],
+      );
+      expect(ctx.formatFishboneBmp(), 'No results reported');
+    });
+
+    test('the tokens resolve to the fence', () {
+      final ctx = SmartLinkContext(
+        now: _now,
+        recentLabs: [lab(name: 'Sodium', value: 138)],
+      );
+      expect(
+        SmartLinkResolver.resolve('@BMP_FISHBONE@', ctx),
+        contains('```fishbone bmp'),
+      );
     });
   });
 }

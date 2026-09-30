@@ -127,6 +127,18 @@ abstract final class SmartLinkCatalog {
       description: 'Reported lab results as a table',
     ),
     SmartLinkToken(
+      code: 'BMP_FISHBONE',
+      title: 'BMP Fishbone',
+      category: 'Results',
+      description: 'Clinical shorthand diagram for Basic Metabolic Panel (Chem-7)',
+    ),
+    SmartLinkToken(
+      code: 'CBC_FISHBONE',
+      title: 'CBC Fishbone',
+      category: 'Results',
+      description: 'Clinical shorthand diagram for Complete Blood Count',
+    ),
+    SmartLinkToken(
       code: 'DATE',
       title: "Today's Date",
       category: 'Now',

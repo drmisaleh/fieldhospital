@@ -273,6 +273,33 @@ Patient instructed to return immediately if experiencing: high fever, progressiv
 Follow-up: {Return to Outpatient Clinic in 3 days|Community health team follow-up|No scheduled follow-up required}.''',
   );
 
+  static const SmartPhrase bmp = SmartPhrase(
+    id: 'sys-bmp',
+    code: 'bmp',
+    title: 'BMP Fishbone Shorthand',
+    category: 'Results & Diagnostics',
+    description: 'Basic Metabolic Panel (Chem-7) in clinical fishbone format',
+    content: '@BMP_FISHBONE@',
+  );
+
+  static const SmartPhrase cbc = SmartPhrase(
+    id: 'sys-cbc',
+    code: 'cbc',
+    title: 'CBC Fishbone Shorthand',
+    category: 'Results & Diagnostics',
+    description: 'Complete Blood Count in clinical fishbone format',
+    content: '@CBC_FISHBONE@',
+  );
+
+  static const SmartPhrase labs = SmartPhrase(
+    id: 'sys-labs',
+    code: 'labs',
+    title: 'Recent Laboratory Results',
+    category: 'Results & Diagnostics',
+    description: 'Table of recently resulted laboratory tests and flags',
+    content: '@LABS_TABLE@',
+  );
+
   /// Default collection of all system phrases.
   static const List<SmartPhrase> defaults = [
     vitals,
@@ -281,6 +308,9 @@ Follow-up: {Return to Outpatient Clinic in 3 days|Community health team follow-u
     normexam,
     burn,
     discharge,
+    bmp,
+    cbc,
+    labs,
   ];
 
   /// The phrases [userId] can type, one per code, in the order a menu

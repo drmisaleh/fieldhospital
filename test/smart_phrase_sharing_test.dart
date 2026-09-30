@@ -447,8 +447,15 @@ void main() {
     ) async {
       await db.addSmartPhrase(personal('mine-soap', 'soap'));
       await pumpLibrary(tester, filter: SmartPhraseFilter.hospital);
-      await tester.ensureVisible(
+      // The list is lazy, so the card is scrolled to rather than assumed
+      // built: where .soap sits depends on how many phrases the hospital has.
+      await tester.scrollUntilVisible(
         find.byKey(const Key('smart-phrase-card-sys-soap')),
+        200,
+        scrollable: find.descendant(
+          of: find.byType(ListView),
+          matching: find.byType(Scrollable),
+        ),
       );
       await tester.pumpAndSettle();
       expect(

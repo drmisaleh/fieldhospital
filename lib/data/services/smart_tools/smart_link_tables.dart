@@ -18,6 +18,7 @@ library;
 import 'package:intl/intl.dart';
 
 import '../../models/lab_models.dart';
+import '../../models/smart_tools/fishbone.dart';
 import '../../models/vital_entry.dart';
 import 'smart_link_resolver.dart';
 
@@ -76,6 +77,68 @@ extension SmartLinkTables on SmartLinkContext {
 
     return '${_heading('Labs', recent.map((r) => r.reportedAt), now)}\n\n'
         '${_table(columns, recent)}';
+  }
+
+  /// The metabolic panel as a fishbone fence (see `Fishbone`).
+  String formatFishboneBmp() => _fishbone(FishboneKind.bmp, const {
+    'Na': ['na', 'cmp_na', 'sodium'],
+    'K': ['k', 'cmp_k', 'potassium'],
+    'Cl': ['cl', 'cmp_cl', 'chloride'],
+    'HCO3': ['hco3', 'cmp_hco3', 'co2', 'bicarbonate'],
+    'BUN': ['bun', 'cmp_bun', 'urea'],
+    'Cr': ['creatinine', 'creat', 'cmp_creat'],
+    'Glu': ['glucose', 'glu', 'cmp_glu', 'bg'],
+  });
+
+  /// The blood count as a fishbone fence (see `Fishbone`).
+  String formatFishboneCbc() => _fishbone(FishboneKind.cbc, const {
+    'WBC': ['wbc', 'cmp_wbc', 'white blood cells'],
+    'Hb': ['hb', 'hgb', 'cmp_hb', 'hemoglobin', 'haemoglobin'],
+    'Hct': ['hct', 'cmp_hct', 'hematocrit', 'haematocrit'],
+    'Plt': ['plt', 'cmp_plt', 'platelets'],
+  });
+
+  /// Fills each slot from the most recent result its aliases match, and
+  /// stamps the window like every other generated block. A fishbone with
+  /// nothing on it says so in words instead.
+  String _fishbone(FishboneKind kind, Map<String, List<String>> aliases) {
+    final found = <String, LabResult>{};
+    for (final entry in aliases.entries) {
+      final r = _findRecentLab(entry.value);
+      if (r != null) found[entry.key] = r;
+    }
+    if (found.isEmpty) return 'No results reported';
+
+    final fishbone = Fishbone(kind, {
+      for (final e in found.entries) e.key: _fishboneValue(e.value),
+    });
+    final title = '${kind.title} Fishbone';
+    return '${_heading(title, found.values.map((r) => r.reportedAt), now)}\n\n'
+        '${fishbone.toFence()}';
+  }
+
+  LabResult? _findRecentLab(Iterable<String> aliases) {
+    final lowerAliases = aliases.map((a) => a.toLowerCase()).toSet();
+    final matches = recentLabs.where((r) {
+      final code = r.componentCode.toLowerCase();
+      final name = r.componentName.toLowerCase();
+      return lowerAliases.contains(code) ||
+          lowerAliases.any((a) => name.contains(a));
+    }).toList();
+    if (matches.isEmpty) return null;
+    matches.sort((a, b) => b.reportedAt.compareTo(a.reportedAt));
+    return matches.first;
+  }
+
+  FishboneValue? _fishboneValue(LabResult r) {
+    final text = r.numericValue != null
+        ? _trimZeros(r.numericValue!)
+        : _blank(r.textValue);
+    if (text == null) return null;
+    final flag = r.flag.isCritical
+        ? FishboneFlag.critical
+        : (r.flag.isAbnormal ? FishboneFlag.abnormal : FishboneFlag.normal);
+    return FishboneValue(text, flag);
   }
 }
 

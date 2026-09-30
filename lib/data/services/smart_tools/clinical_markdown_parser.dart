@@ -44,8 +44,11 @@ final List<md.InlineSyntax> clinicalInlineSyntaxes = [
 
 /// Parses [source] into the document tree the renderers walk.
 ///
-/// The extension set adds tables, task lists, and the inline marks in
-/// [clinicalInlineSyntaxes]. It cannot *remove* anything:
+/// The extension set adds tables, task lists, fenced code blocks and the
+/// inline marks in [clinicalInlineSyntaxes]. Fences matter because they are
+/// how a note carries a widget: a fence whose info string names one (see
+/// `Fishbone`) is drawn by the reader and the PDF and shown as text by
+/// everything else. It cannot *remove* anything:
 /// the parser always applies a standard set that includes raw HTML blocks and
 /// autolinks, and there is no subtract. So the narrative whitelist is not
 /// enforced here — it is enforced by what each renderer agrees to draw, which
@@ -58,6 +61,7 @@ List<md.Node> parseClinicalMarkdown(String source) {
     encodeHtml: false,
     extensionSet: md.ExtensionSet(<md.BlockSyntax>[
       const md.TableSyntax(),
+      const md.FencedCodeBlockSyntax(),
       const md.UnorderedListWithCheckboxSyntax(),
       const md.OrderedListWithCheckboxSyntax(),
     ], clinicalInlineSyntaxes),

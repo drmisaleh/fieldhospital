@@ -505,6 +505,7 @@ class _SmartPhrasesPanelState extends State<SmartPhrasesPanel> {
         _latestPhrases.any((other) => other.isSystem && other.code.toLowerCase() == phrase.code.toLowerCase());
 
     return Container(
+      key: ValueKey('smart-phrases-panel-card-${phrase.id}'),
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
         borderRadius: BorderRadius.circular(12),

@@ -217,6 +217,32 @@ void main() {
       expect(bytes, isNotEmpty);
     });
   });
+  group('fishbones on paper', () {
+    const fence = '''
+**CBC Fishbone** (24 Sep)
+
+```fishbone cbc
+WBC: 14.2*
+Hb: 7.1!!
+Hct: 22
+Plt: 210
+```''';
+
+    test('a fishbone fence is drawn, not set as code', () {
+      final widgets = build(fence);
+      expect(hasWidget<pw.CustomPaint>(widgets), isTrue);
+    });
+
+    test('and the page lays out and saves', () async {
+      final bytes = await render(fence);
+      expect(bytes, isNotEmpty);
+    });
+
+    test('an ordinary fence is still monospaced text', () {
+      final widgets = build('```text\nNa: 138\n```');
+      expect(hasWidget<pw.CustomPaint>(widgets), isFalse);
+    });
+  });
 }
 
 /// The first text span in a built tree, for checking which face it got.

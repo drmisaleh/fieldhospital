@@ -19,10 +19,12 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:markdown/markdown.dart' as md;
 
 import '../../../../../data/models/patient.dart';
+import '../../../../../data/models/smart_tools/fishbone.dart';
 import '../../../../../data/services/smart_tools/clinical_markdown_parser.dart';
 import '../../../workspace/widgets/patient_scope.dart';
 import '../../controllers/patient_controller.dart';
 import '../allergies/patient_allergy_panel.dart';
+import 'fishbone_widget.dart';
 
 class _CollapsibleGroup {
   final int index;
@@ -77,18 +79,20 @@ class ClinicalMarkdownView extends StatefulWidget {
   });
 
   /// Resolves the semantic category accent color and icon for a section heading.
-  static ({Color color, IconData icon}) getHeadingMeta(String title, bool isDark) {
+  static ({Color color, IconData icon}) getHeadingMeta(
+    String title,
+    bool isDark,
+  ) {
     final norm = title.trim().toLowerCase();
 
     // Allergies
     if (norm.contains('allerg')) {
-      return (
-        color: const Color(0xFFEF4444),
-        icon: LucideIcons.shieldAlert,
-      );
+      return (color: const Color(0xFFEF4444), icon: LucideIcons.shieldAlert);
     }
     // Subjective / History / CC / HPI
-    if (RegExp(r'\b(subjective|chief complaint|cc|hpi|history|pmh|symptom|symptoms|complaint|social|family|interval)\b').hasMatch(norm)) {
+    if (RegExp(
+      r'\b(subjective|chief complaint|cc|hpi|history|pmh|symptom|symptoms|complaint|social|family|interval)\b',
+    ).hasMatch(norm)) {
       return (
         color: const Color(0xFF0D9488),
         icon: norm.contains('history') || norm.contains('interval')
@@ -97,60 +101,57 @@ class ClinicalMarkdownView extends StatefulWidget {
       );
     }
     // Objective / Exam / Vitals / Systems / ROS
-    if (RegExp(r'\b(objective|physical|exam|examination|pe|vital|vitals|ros|system|systems|appearance|findings)\b').hasMatch(norm)) {
+    if (RegExp(
+      r'\b(objective|physical|exam|examination|pe|vital|vitals|ros|system|systems|appearance|findings)\b',
+    ).hasMatch(norm)) {
       return (
         color: const Color(0xFFD97706),
-        icon: norm.contains('vital') ? LucideIcons.activity : LucideIcons.stethoscope,
+        icon: norm.contains('vital')
+            ? LucideIcons.activity
+            : LucideIcons.stethoscope,
       );
     }
     // Investigations / Labs / Imaging / Diagnostics
-    if (RegExp(r'\b(investigation|investigations|lab|labs|imaging|x-ray|radiology|ct|mri|ultrasound|test|blood|diagnostic)\b').hasMatch(norm)) {
-      return (
-        color: const Color(0xFF0284C7),
-        icon: LucideIcons.flaskConical,
-      );
+    if (RegExp(
+      r'\b(investigation|investigations|lab|labs|imaging|x-ray|radiology|ct|mri|ultrasound|test|blood|diagnostic)\b',
+    ).hasMatch(norm)) {
+      return (color: const Color(0xFF0284C7), icon: LucideIcons.flaskConical);
     }
     // Assessment / Impression / Diagnosis / DDx
-    if (RegExp(r'\b(assessment|impression|diagnosis|ddx|evaluation|summary|status)\b').hasMatch(norm)) {
-      return (
-        color: const Color(0xFF6366F1),
-        icon: LucideIcons.brain,
-      );
+    if (RegExp(
+      r'\b(assessment|impression|diagnosis|ddx|evaluation|summary|status)\b',
+    ).hasMatch(norm)) {
+      return (color: const Color(0xFF6366F1), icon: LucideIcons.brain);
     }
     // Plan / Orders / Disposition / Recommendations
-    if (RegExp(r'\b(plan|order|orders|treatment|management|disposition|admission|discharge|recommendation|recommendations|follow-up)\b').hasMatch(norm)) {
-      return (
-        color: const Color(0xFF10B981),
-        icon: LucideIcons.clipboardCheck,
-      );
+    if (RegExp(
+      r'\b(plan|order|orders|treatment|management|disposition|admission|discharge|recommendation|recommendations|follow-up)\b',
+    ).hasMatch(norm)) {
+      return (color: const Color(0xFF10B981), icon: LucideIcons.clipboardCheck);
     }
     // Medications / Rx
-    if (RegExp(r'\b(medication|medications|meds|rx|prescriptions|drug|drugs)\b').hasMatch(norm)) {
-      return (
-        color: const Color(0xFF8B5CF6),
-        icon: LucideIcons.pill,
-      );
+    if (RegExp(
+      r'\b(medication|medications|meds|rx|prescriptions|drug|drugs)\b',
+    ).hasMatch(norm)) {
+      return (color: const Color(0xFF8B5CF6), icon: LucideIcons.pill);
     }
     // Nursing / Handover / Lines / Drains / Care / Wounds
-    if (RegExp(r'\b(nurse|nursing|shift|care|handover|wound|dressing|lines|drains|drain)\b').hasMatch(norm)) {
-      return (
-        color: const Color(0xFFF43F5E),
-        icon: LucideIcons.heartPulse,
-      );
+    if (RegExp(
+      r'\b(nurse|nursing|shift|care|handover|wound|dressing|lines|drains|drain)\b',
+    ).hasMatch(norm)) {
+      return (color: const Color(0xFFF43F5E), icon: LucideIcons.heartPulse);
     }
     // Consultation
-    if (RegExp(r'\b(consult|consultation|specialist|referral)\b').hasMatch(norm)) {
-      return (
-        color: const Color(0xFF0284C7),
-        icon: LucideIcons.userCheck,
-      );
+    if (RegExp(
+      r'\b(consult|consultation|specialist|referral)\b',
+    ).hasMatch(norm)) {
+      return (color: const Color(0xFF0284C7), icon: LucideIcons.userCheck);
     }
     // Procedures / Surgery
-    if (RegExp(r'\b(procedure|procedures|operation|operative|surgery|surgical)\b').hasMatch(norm)) {
-      return (
-        color: const Color(0xFFEC4899),
-        icon: LucideIcons.activity,
-      );
+    if (RegExp(
+      r'\b(procedure|procedures|operation|operative|surgery|surgical)\b',
+    ).hasMatch(norm)) {
+      return (color: const Color(0xFFEC4899), icon: LucideIcons.activity);
     }
 
     // Default / Custom heading
@@ -190,7 +191,10 @@ class _ClinicalMarkdownViewState extends State<ClinicalMarkdownView> {
   }
 
   bool _isAllergiesHeader(String rawTitle) {
-    final norm = rawTitle.trim().toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+    final norm = rawTitle.trim().toLowerCase().replaceAll(
+      RegExp(r'[^a-z0-9]'),
+      '',
+    );
     return norm == 'allergies' || norm == 'allergy' || norm == 'knownallergies';
   }
 
@@ -375,8 +379,10 @@ class _ClinicalMarkdownViewState extends State<ClinicalMarkdownView> {
               if (isCollapsed) ...[
                 const SizedBox(width: 8),
                 Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 1.5,
+                  ),
                   decoration: BoxDecoration(
                     color: isDark
                         ? const Color(0xFF334155)
@@ -415,8 +421,9 @@ class _ClinicalMarkdownViewState extends State<ClinicalMarkdownView> {
     final builder = _MarkdownBuilder(
       theme: theme,
       base: base,
-      onHeaderActions: (title) =>
-          _isAllergiesHeader(title) ? _buildAllergiesActions(theme, isDark) : null,
+      onHeaderActions: (title) => _isAllergiesHeader(title)
+          ? _buildAllergiesActions(theme, isDark)
+          : null,
     );
 
     Widget content;
@@ -459,8 +466,9 @@ class _ClinicalMarkdownViewState extends State<ClinicalMarkdownView> {
         );
       }
 
-      final headingSectionsCount =
-          sections.where((s) => s.heading != null).length;
+      final headingSectionsCount = sections
+          .where((s) => s.heading != null)
+          .length;
 
       content = Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -698,6 +706,13 @@ class _MarkdownBuilder {
         );
 
       case 'pre':
+        // A fence whose info string names a widget draws as that widget;
+        // any other fence, or a fishbone body that cannot be read, stays
+        // the monospaced text the note actually holds.
+        final fishbone = Fishbone.fromCodeBlock(node);
+        if (fishbone != null) {
+          return FishboneWidget(fishbone: fishbone, base: base);
+        }
         return Container(
           width: double.infinity,
           margin: const EdgeInsets.symmetric(vertical: 6),
