@@ -7,6 +7,7 @@ import '../../patient/controllers/patient_controller.dart';
 import '../../surgery/controllers/surgery_controller.dart';
 import '../../../../data/models/ward.dart';
 import '../../../../data/models/patient.dart';
+import '../../../../data/models/vital_entry.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../app/routes/app_routes.dart';
@@ -1934,7 +1935,7 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
   ) {
     final adm = item['admission'] as ClinicalService;
     final patient = item['patient'] as Patient?;
-    final latestVital = item['latestVital'];
+    final latestVital = item['latestVital'] as VitalEntry?;
     final hoursElapsed = item['hoursElapsed'] as int;
 
     return Container(
@@ -2016,7 +2017,7 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
                 const SizedBox(height: 4),
                 Text(
                   latestVital != null
-                      ? 'Last: BP ${latestVital.bloodPressure ?? "-"} • HR ${latestVital.heartRate ?? "-"} bpm • Temp ${latestVital.temperature ?? "-"}°C • SpO2 ${latestVital.oxygenSaturation ?? "-"}%'
+                      ? 'Last: BP ${latestVital.bloodPressure ?? "-"} • HR ${latestVital.heartRate ?? "-"} bpm • Temp ${latestVital.temperature ?? "-"}°C • SpO2 ${latestVital.spo2 ?? "-"}%'
                       : 'No vital signs logged for this active admission.',
                   style: const TextStyle(color: Colors.grey, fontSize: 12),
                 ),
