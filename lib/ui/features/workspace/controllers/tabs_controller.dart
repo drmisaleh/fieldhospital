@@ -6,6 +6,7 @@ import '../../../../app/routes/app_links.dart';
 import '../../../../app/routes/app_routes.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/patient.dart';
+import '../../auth/controllers/auth_controller.dart';
 import '../../dashboard/controllers/dashboard_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../../patient/controllers/patient_session_registry.dart';
@@ -128,6 +129,14 @@ class TabsController extends GetxController {
     }
     if (Get.isRegistered<SurgeryController>()) {
       ever(Get.find<SurgeryController>().surgeries, (_) => _resolveOwners());
+    }
+    // A sign-out passes through "nobody signed in"; a badge switch on a shared
+    // device does not, and keeping the charts open is the point of that flow.
+    // So this fires only for a real sign-out, whichever path called it.
+    if (Get.isRegistered<AuthController>()) {
+      ever(Get.find<AuthController>().user, (user) {
+        if (user == null) clearForSignOut();
+      });
     }
   }
 
@@ -270,6 +279,26 @@ class TabsController extends GetxController {
       _focusSession(null);
       _navigate(Routes.PATIENTS);
     }
+  }
+
+  /// Empty the strip because the person who opened these charts has signed
+  /// out. Not [closeAll]: that one spares pinned and dirty tabs and routes to
+  /// the registry, and neither is right here. The drafts behind a dirty tab
+  /// were already destroyed with the session, pinning was the outgoing
+  /// user's preference, and the router is on its way to the login screen.
+  ///
+  /// The on-disk memory of the strip was cleared by the sign-out too; emptying
+  /// the live list here is what stops the next tab change from writing the old
+  /// set straight back under the new user.
+  void clearForSignOut() {
+    if (tabs.isEmpty && activeId.value == null) return;
+    final removed = tabs.toList();
+    tabs.clear();
+    activeId.value = null;
+    for (final tab in removed) {
+      _dispose(tab);
+    }
+    _focusSession(null);
   }
 
   /// Move [tabId] so it ends up at [targetIndex] in the strip.

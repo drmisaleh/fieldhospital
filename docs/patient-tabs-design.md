@@ -398,5 +398,5 @@ Only a record *under* a portal opens a tab, never the portal itself.
 1. ~~Should non-patient screens be tabbable?~~ **Decided.** Records (dossier,
    lab, radiology) open as tabs; sections stay as navigation. See §3.9.
 2. **Tab persistence across sessions**, or only across page refresh? Restoring yesterday's tabs may be undesirable in a shared-workstation setting.
-3. **Shared workstations and handover.** If several clinicians use one terminal, open tabs should almost certainly be cleared on logout. Needs a decision before Stage 5.
+3. ~~**Shared workstations and handover.** If several clinicians use one terminal, open tabs should almost certainly be cleared on logout.~~ **Decided.** A sign-out empties the strip and releases every chart session (`TabsController.clearForSignOut`, fired when the signed-in user becomes null); the on-disk memory goes with the form drafts. A badge switch (`docs/shared-device-auth-design.md`) never passes through "nobody signed in", so it keeps the tabs open, which is its purpose.
 4. **Should `dirty` block logout**, not just tab close?

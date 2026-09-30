@@ -326,7 +326,12 @@ class CommandRegistryService extends GetxService {
           icon: LucideIcons.logOut,
           category: CommandCategory.system,
           keywords: const ['logout', 'signout', 'exit', 'leave'],
-          onExecute: () => Get.find<AuthController>().logout(),
+          // The shared-device sign-out, not the bare auth logout: it clears
+          // form drafts and flushes pending layout writes before the session
+          // ends, the same as the Sign out button does.
+          onExecute: () => Get.isRegistered<SwitchUserController>()
+              ? SwitchUserController.to.signOut()
+              : Get.find<AuthController>().logout(),
         ),
     ];
   }

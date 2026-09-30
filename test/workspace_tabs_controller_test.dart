@@ -695,4 +695,49 @@ void main() {
       expect(bare.tabs, isEmpty);
     });
   });
+
+  group('a sign-out empties the strip', () {
+    test('every tab goes, pinned and dirty ones included, and nothing navigates', () {
+      tabs.syncLocation('/patients/p1');
+      tabs.syncLocation('/patients/p2');
+      tabs.togglePinned(idOf('p1'));
+      unsaved.add('p2');
+      navigated.clear();
+      focused.clear();
+      released.clear();
+
+      tabs.clearForSignOut();
+
+      expect(tabs.tabs, isEmpty);
+      expect(tabs.activeId.value, isNull);
+      // Both chart sessions are released, so their streams stop with the
+      // session they belonged to.
+      expect(released, unorderedEquals(['p1', 'p2']));
+      expect(focused, [null]);
+      // The router is already on its way to the login screen; the strip
+      // must not fight it by going to the registry.
+      expect(navigated, isEmpty);
+      expect(notices, isEmpty);
+    });
+
+    test('the device forgets the strip, so the next user starts empty', () {
+      final remembering = newController();
+      remembering.syncLocation('/patients/p1');
+      expect(WorkspaceTabMemory.load().locations, ['/patients/p1']);
+
+      remembering.clearForSignOut();
+
+      expect(WorkspaceTabMemory.load().isEmpty, isTrue);
+      // The next sign-in opens a chart: only that chart is remembered, not the
+      // previous user's set written back on top of it.
+      remembering.syncLocation('/patients/p9');
+      expect(WorkspaceTabMemory.load().locations, ['/patients/p9']);
+    });
+
+    test('an empty strip is a no-op', () {
+      tabs.clearForSignOut();
+      expect(focused, isEmpty);
+      expect(released, isEmpty);
+    });
+  });
 }
