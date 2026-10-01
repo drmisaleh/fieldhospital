@@ -688,7 +688,13 @@ class LabResult {
   final String? refRangeText;
   final LabResultFlag flag;
   final String? technicianNotes;
+  /// 'final', or 'preliminary' for a value the bench has said may change.
   final String status;
+
+  bool get isPreliminary => status == LabResult.preliminary;
+
+  static const finalStatus = 'final';
+  static const preliminary = 'preliminary';
   final String? reportedBy;
   final DateTime reportedAt;
   final DateTime createdAt;

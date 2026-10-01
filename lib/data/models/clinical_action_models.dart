@@ -447,7 +447,22 @@ class LabActionOrder extends ClinicalAction {
 
   /// Specimen rejection details (e.g. hemolyzed, clotted, QNS, mislabeled).
   final String? rejectionReason;
-  final int _previousRejections;
+
+  /// Every earlier rejection of this order's specimen, as
+  /// advance_lab_specimen filed it on the redraw. Kept whole: a client save
+  /// rewrites the order's details from this model, so anything it does not
+  /// carry is lost.
+  final List<Map<String, dynamic>> rejectionHistory;
+
+  /// Ordered tests whose values are preliminary - entered, but liable to
+  /// change, such as a culture read before identification. The order is not
+  /// complete while any test is preliminary.
+  final List<String> preliminaryTests;
+
+  /// When the bench started running this specimen (start_lab_run), and who.
+  /// Optional: a laboratory that never taps it simply never shows it.
+  final DateTime? processingStartedAt;
+  final String? processingStartedBy;
   final String? rejectionNotes;
   final DateTime? rejectedAt;
   final String? rejectedBy;
@@ -489,7 +504,10 @@ class LabActionOrder extends ClinicalAction {
     this.rejectionNotes,
     this.rejectedAt,
     this.rejectedBy,
-    int previousRejections = 0,
+    this.rejectionHistory = const [],
+    this.preliminaryTests = const [],
+    this.processingStartedAt,
+    this.processingStartedBy,
     this.criticalCallbackTo,
     this.criticalCallbackAt,
     this.criticalCallbackBy,
@@ -497,8 +515,7 @@ class LabActionOrder extends ClinicalAction {
     this.criticalCallbackNotes,
     this.resultReview,
     String? title,
-  }) : _previousRejections = previousRejections,
-       super(
+  }) : super(
          actionCategory: ActionCategory.laboratory,
          title: (title != null && title.isNotEmpty)
              ? title
@@ -517,7 +534,52 @@ class LabActionOrder extends ClinicalAction {
   bool get isRejected => status.toLowerCase() == 'rejected';
 
   /// How many specimens for this order were refused before the current one.
-  int get previousRejections => _previousRejections;
+  int get previousRejections => rejectionHistory.length;
+
+  /// The ordered tests that have a value, preliminary or final.
+  List<String> get resultedTests => [
+        for (final t in tests)
+          if ((testResults[t] ?? '').trim().isNotEmpty) t,
+      ];
+
+  /// Whether every ordered test has a final value: what closes the order.
+  /// "N/A" counts - it is the bench's word for a test it will not run.
+  bool get readyToComplete =>
+      tests.isNotEmpty &&
+      resultedTests.length == tests.length &&
+      !tests.any(preliminaryTests.contains);
+
+  /// Some tests resulted, and the order still open.
+  bool get isPartiallyResulted => !isCompleted && resultedTests.isNotEmpty;
+
+  /// Open, with at least one value the bench has called preliminary.
+  bool get hasPreliminaryResults =>
+      !isCompleted && preliminaryTests.any((t) => (testResults[t] ?? '').trim().isNotEmpty);
+
+  /// The run stamp, when it belongs to the specimen on the bench now. A run
+  /// started before the specimen was last received was for a specimen since
+  /// rejected and redrawn, and no longer counts.
+  DateTime? get currentRunStartedAt {
+    final started = processingStartedAt;
+    if (started == null) return null;
+    if (receivedAt != null && started.isBefore(receivedAt!)) return null;
+    return started;
+  }
+
+  /// On the analyser now.
+  bool get isRunning => currentRunStartedAt != null && !isCompleted && !isRejected;
+
+  /// Time on the bench before the run started, and time from the run to the
+  /// result: the two halves of a turnaround the bench can act on.
+  Duration? get queueWait {
+    final start = currentRunStartedAt;
+    return start == null || receivedAt == null ? null : start.difference(receivedAt!);
+  }
+
+  Duration? get runTime {
+    final start = currentRunStartedAt;
+    return start == null || completedAt == null ? null : completedAt!.difference(start);
+  }
 
   DateTime get timestamp => createdAt;
 
@@ -551,7 +613,10 @@ class LabActionOrder extends ClinicalAction {
       'rejectionNotes': rejectionNotes,
       'rejectedAt': AppDateTimeUtils.toUtcIso(rejectedAt),
       'rejectedBy': rejectedBy,
-      'previousRejections': _previousRejections,
+      if (rejectionHistory.isNotEmpty) 'rejectionHistory': rejectionHistory,
+      if (preliminaryTests.isNotEmpty) 'preliminaryTests': preliminaryTests,
+      'processingStartedAt': AppDateTimeUtils.toUtcIso(processingStartedAt),
+      'processingStartedBy': processingStartedBy,
       'criticalCallbackTo': criticalCallbackTo,
       'criticalCallbackAt': AppDateTimeUtils.toUtcIso(criticalCallbackAt),
       'criticalCallbackBy': criticalCallbackBy,
@@ -588,7 +653,10 @@ class LabActionOrder extends ClinicalAction {
     DateTime? rejectedAt,
     String? rejectedBy,
     bool clearRejection = false,
-    int? previousRejections,
+    List<Map<String, dynamic>>? rejectionHistory,
+    List<String>? preliminaryTests,
+    DateTime? processingStartedAt,
+    String? processingStartedBy,
     String? criticalCallbackTo,
     DateTime? criticalCallbackAt,
     String? criticalCallbackBy,
@@ -622,7 +690,10 @@ class LabActionOrder extends ClinicalAction {
       rejectionNotes: clearRejection ? null : (rejectionNotes ?? this.rejectionNotes),
       rejectedAt: clearRejection ? null : (rejectedAt ?? this.rejectedAt),
       rejectedBy: clearRejection ? null : (rejectedBy ?? this.rejectedBy),
-      previousRejections: previousRejections ?? _previousRejections,
+      rejectionHistory: rejectionHistory ?? this.rejectionHistory,
+      preliminaryTests: preliminaryTests ?? this.preliminaryTests,
+      processingStartedAt: processingStartedAt ?? this.processingStartedAt,
+      processingStartedBy: processingStartedBy ?? this.processingStartedBy,
       criticalCallbackTo: criticalCallbackTo ?? this.criticalCallbackTo,
       criticalCallbackAt: criticalCallbackAt ?? this.criticalCallbackAt,
       criticalCallbackBy: criticalCallbackBy ?? this.criticalCallbackBy,
@@ -675,9 +746,19 @@ class LabActionOrder extends ClinicalAction {
       ),
       rejectedBy:
           map['rejectedBy']?.toString() ?? details?['rejectedBy']?.toString(),
-      previousRejections: (map['previousRejections'] as num?)?.toInt() ??
-          ((map['rejectionHistory'] ?? details?['rejectionHistory']) as List?)?.length ??
-          0,
+      rejectionHistory: [
+        for (final h in ((map['rejectionHistory'] ?? details?['rejectionHistory']) as List?) ?? const [])
+          if (h is Map) Map<String, dynamic>.from(h),
+      ],
+      preliminaryTests: [
+        for (final t in ((map['preliminaryTests'] ?? details?['preliminaryTests']) as List?) ?? const [])
+          t.toString(),
+      ],
+      processingStartedAt: AppDateTimeUtils.parseToLocal(
+        map['processingStartedAt'] ?? details?['processingStartedAt'],
+      ),
+      processingStartedBy: map['processingStartedBy']?.toString() ??
+          details?['processingStartedBy']?.toString(),
       criticalCallbackTo:
           map['criticalCallbackTo']?.toString() ?? details?['criticalCallbackTo']?.toString(),
       criticalCallbackAt: AppDateTimeUtils.parseToLocal(

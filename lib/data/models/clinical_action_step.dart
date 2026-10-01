@@ -501,11 +501,8 @@ String statusLabel(ClinicalAction action) {
     return 'Reviewed';
   }
   if (action is LabActionOrder) {
-    if (action.isRejected) {
-      return 'Rejected: ${LabRejectionReason.labelOf(action.rejectionReason)}';
-    }
-    // The lab portal's words for where the specimen is.
-    return LabSpecimenStage.of(action).label;
+    // The lab portal's words for where the order has got to.
+    return labProgressLabel(action) ?? LabSpecimenStage.of(action).label;
   }
   if (action is SurgeryActionOrder) {
     return SurgeryStatus.fromString(action.status).displayName;

@@ -1065,6 +1065,12 @@ abstract class DatabaseService {
     String? notes,
   });
 
+  /// Records that the bench has started running a received specimen
+  /// (start_lab_run). It changes no status: the order is still on the bench,
+  /// now with when its run began. Refused unless the specimen is received,
+  /// not resulted, and not already running.
+  Future<void> startLabRun({required String labRequestId});
+
   /// Rejects a laboratory specimen with a documented reason (e.g. hemolyzed,
   /// clotted, QNS, broken tube, mislabeled), notifying the ward that a redraw
   /// is needed.
@@ -5755,7 +5761,16 @@ class MockDatabaseService implements DatabaseService {
         updatedAt: now,
         collectedAt: now,
         clearRejection: true,
-        previousRejections: request.previousRejections + 1,
+        rejectionHistory: [
+          ...request.rejectionHistory,
+          {
+            'rejectedAt': request.rejectedAt?.toUtc().toIso8601String(),
+            'rejectedBy': request.rejectedBy,
+            'rejectionReason': request.rejectionReason,
+            'rejectionNotes': request.rejectionNotes,
+            'redrawnAt': now.toUtc().toIso8601String(),
+          },
+        ],
       );
       return;
     }
@@ -5769,6 +5784,30 @@ class MockDatabaseService implements DatabaseService {
       collectedAt: to == LabSpecimenStage.collected ? now : null,
       sentAt: to == LabSpecimenStage.sent ? now : null,
       receivedAt: to == LabSpecimenStage.received ? now : null,
+    );
+  }
+
+  @override
+  Future<void> startLabRun({required String labRequestId}) async {
+    await Future.delayed(const Duration(milliseconds: 120));
+    final idx = _labRequests.indexWhere((r) => r.id == labRequestId);
+    if (idx == -1) throw StateError('That request no longer exists.');
+    final request = _labRequests[idx];
+    // The same refusals as start_lab_run().
+    if (request.isCompleted) {
+      throw StateError('That request is already resulted.');
+    }
+    if (request.status != LabSpecimenStage.received.name) {
+      throw StateError('A specimen is run once it is received on the bench.');
+    }
+    if (request.isRunning) {
+      throw StateError('That specimen is already running.');
+    }
+    final now = DateTime.now();
+    _labRequests[idx] = request.copyWith(
+      updatedAt: now,
+      processingStartedAt: now,
+      processingStartedBy: 'Staff',
     );
   }
 

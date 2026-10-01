@@ -855,6 +855,12 @@ class _LabValue extends StatelessWidget {
                 fontWeight: flag.isCritical ? FontWeight.w900 : FontWeight.bold,
               ),
             ),
+          // It may still change: say so beside the value, not elsewhere.
+          if (result.isPreliminary)
+            const TextSpan(
+              text: ' · PRELIMINARY',
+              style: TextStyle(color: Color(0xFF7C3AED), fontWeight: FontWeight.bold, fontSize: 11),
+            ),
         ],
       ),
     );

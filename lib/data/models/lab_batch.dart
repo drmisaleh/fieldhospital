@@ -70,13 +70,9 @@ class LabBatch {
     return {for (final e in ordered) e.key: e.value};
   }
 
-  /// Whether every test on [order] now has a value.
-  static bool hasEveryResult(LabActionOrder order) =>
-      order.tests.isNotEmpty &&
-      order.tests.every((t) {
-        final value = order.testResults[t.trim()];
-        return value != null && value.trim().isNotEmpty;
-      });
+  /// Whether every test on [order] now has a final value; see
+  /// [LabActionOrder.readyToComplete], which the lab form uses too.
+  static bool hasEveryResult(LabActionOrder order) => order.readyToComplete;
 
   /// [order] with [value] recorded against [test].
   ///
@@ -98,9 +94,14 @@ class LabBatch {
     } else {
       results[test.trim()] = trimmed;
     }
+    // A value entered here is final: batch entry has no preliminary.
     final updated = order.copyWith(
       testResults: results,
       updatedAt: at,
+      preliminaryTests: [
+        for (final t in order.preliminaryTests)
+          if (t != test.trim()) t,
+      ],
     );
     return hasEveryResult(updated)
         ? updated.copyWith(status: 'completed', completedAt: at)

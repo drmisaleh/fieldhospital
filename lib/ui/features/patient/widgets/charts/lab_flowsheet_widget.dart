@@ -834,6 +834,8 @@ class _LabFlowsheetWidgetState extends State<LabFlowsheetWidget> {
       borderColor = const Color(0xFF38BDF8).withValues(alpha: 0.5);
       badge = ' [L]';
     }
+    // Preliminary: it may still change.
+    if (res.isPreliminary) badge = '$badge [P]';
 
     return InkWell(
       onTap: () => _showCellDetailModal(row, res),

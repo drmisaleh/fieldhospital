@@ -32,6 +32,27 @@ enum LabWorklistFilter {
   }
 }
 
+/// Where an open lab order has got to, in the words the ward and the bench
+/// both read: rejected, preliminary, partly resulted, running, or the
+/// specimen's stage. Null once it is complete; the chart has its own words
+/// for a result then ("New result", "Reviewed").
+String? labProgressLabel(LabActionOrder order, {DateTime? now}) {
+  if (order.isCompleted) return null;
+  if (order.isRejected) {
+    return 'Rejected: ${LabRejectionReason.labelOf(order.rejectionReason)}';
+  }
+  if (order.hasPreliminaryResults) return 'Preliminary results';
+  if (order.isPartiallyResulted) {
+    return '${order.resultedTests.length} of ${order.tests.length} tests resulted';
+  }
+  final started = order.currentRunStartedAt;
+  if (started != null) {
+    final ran = (now ?? DateTime.now()).difference(started);
+    return 'Running ${LabWorklistItem.formatWaited(ran.isNegative ? Duration.zero : ran)}';
+  }
+  return LabSpecimenStage.of(order).label;
+}
+
 /// Why a specimen was refused: a code the database checks, and the words
 /// for it. A code can be counted; "Grossly haemolysed, please redraw" cannot.
 enum LabRejectionReason {
@@ -229,8 +250,19 @@ class LabWorklistItem {
   LabSpecimenStage get stage => LabSpecimenStage.of(request);
 
   /// "2h 15m, waiting to be drawn" — the wait, and what it is waiting for.
-  String get waitingLabel =>
-      isCompleted ? waitedLabel : (isRejected ? 'Specimen rejected (redraw needed)' : '$waitedLabel, ${stage.waitingFor}');
+  String get waitingLabel {
+    if (isCompleted) return waitedLabel;
+    if (isRejected) return 'Specimen rejected (redraw needed)';
+    if (request.hasPreliminaryResults) return '$waitedLabel, preliminary results out';
+    if (request.isPartiallyResulted) {
+      return '$waitedLabel, ${request.resultedTests.length} of ${request.tests.length} tests resulted';
+    }
+    if (request.isRunning) return '$waitedLabel, running on the bench';
+    return '$waitedLabel, ${stage.waitingFor}';
+  }
+
+  /// Where the order has got to, for its badge; see [labProgressLabel].
+  String get progressLabel => labProgressLabel(request) ?? 'Completed';
 
   /// 0 emergency, 1 STAT, 2 urgent, 3 routine.
   int get priorityRank => switch (request.priority) {

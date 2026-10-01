@@ -759,6 +759,19 @@ class _LabPortalTabState extends State<LabPortalTab> {
                                       LucideIcons.clock,
                                       'Requested: ${DateFormat(viewScope == PortalViewScope.allPending ? 'MMM dd, yyyy HH:mm' : 'HH:mm').format(order.request.timestamp)}',
                                     ),
+                                    if (order.request.isRunning)
+                                      _buildPill(
+                                        'Run started ${DateFormat('HH:mm').format(order.request.currentRunStartedAt!)}'
+                                        '${order.request.processingStartedBy == null ? '' : ' by ${order.request.processingStartedBy}'}',
+                                        const Color(0xFF2563EB),
+                                        icon: LucideIcons.activity,
+                                      ),
+                                    if (isCompleted && order.request.runTime != null)
+                                      _buildMeta(
+                                        LucideIcons.timer,
+                                        'Turnaround: queue ${LabWorklistItem.formatWaited(order.request.queueWait ?? Duration.zero)}'
+                                        ' · run ${LabWorklistItem.formatWaited(order.request.runTime!)}',
+                                      ),
                                     if (!isCompleted)
                                       _buildPill(
                                         'Waiting ${order.waitingLabel}',
@@ -877,9 +890,8 @@ class _LabPortalTabState extends State<LabPortalTab> {
                                                 Text(
                                                   order.isRejected
                                                       ? 'Rejected (Redraw)'
-                                                      : (isCompleted
-                                                          ? 'Completed'
-                                                          : order.stage.label),
+                                                      : order.progressLabel,
+                                                  key: Key('lab-progress-${order.request.id}'),
                                                   style: TextStyle(
                                                     fontSize: 11,
                                                     fontWeight: FontWeight.bold,
@@ -1021,7 +1033,7 @@ class _LabPortalTabState extends State<LabPortalTab> {
                                           ),
                                         ),
                                       ],
-                                      if (isCompleted) ...[
+                                      if (isCompleted || order.request.isPartiallyResulted) ...[
                                         if (order
                                                 .request
                                                 .testResults
@@ -1099,6 +1111,17 @@ class _LabPortalTabState extends State<LabPortalTab> {
                               key: Key('lab-advance-${order.request.id}'),
                               onPressed: () => _advance(order),
                               child: Text(_advanceLabel(order.stage.next!)),
+                            )
+                          // On the bench and not yet running: the bench may
+                          // say it has started. Optional; nothing waits on it.
+                          else if (_canEnterResults &&
+                              order.stage == LabSpecimenStage.received &&
+                              !order.request.isRunning &&
+                              !order.request.isPartiallyResulted)
+                            TextButton(
+                              key: Key('lab-start-run-${order.request.id}'),
+                              onPressed: () => _startRun(order),
+                              child: const Text('Start run'),
                             ),
                           if (!isCompleted && !order.isRejected) ...[
                             IconButton(
@@ -1189,6 +1212,17 @@ class _LabPortalTabState extends State<LabPortalTab> {
         LabSpecimenStage.received => 'Mark received',
         _ => 'Advance',
       };
+
+  Future<void> _startRun(LabWorklistItem order) async {
+    try {
+      await Get.find<DatabaseService>().startLabRun(labRequestId: order.request.id);
+      if (!mounted) return;
+      _say('${order.patientName}: run started.');
+    } catch (e) {
+      if (!mounted) return;
+      _say('$e'.replaceFirst('Bad state: ', ''), isError: true);
+    }
+  }
 
   Future<void> _redraw(LabWorklistItem order) async {
     try {
@@ -1448,6 +1482,13 @@ class _LabResultFlagsState extends State<_LabResultFlags> {
                         Text(
                           r.flag.label.toUpperCase(),
                           style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: r.flag.color),
+                        ),
+                      ],
+                      if (r.isPreliminary) ...[
+                        const SizedBox(width: 4),
+                        const Text(
+                          'PRELIM',
+                          style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: Color(0xFF7C3AED)),
                         ),
                       ],
                     ],

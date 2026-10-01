@@ -154,6 +154,22 @@ class _LabFormViewState extends State<LabFormView> {
 
   String get _gender => patient.gender.name;
 
+  /// The ordered tests the technician has marked preliminary.
+  Set<String> _preliminary = {};
+
+  /// Whether a save now closes the order: every ordered test has a value and
+  /// none is preliminary. An order already complete stays complete when its
+  /// results are amended.
+  bool get _willComplete {
+    final request = existingRequest;
+    if (request == null) return false;
+    if (request.isCompleted) return true;
+    final tests = request.tests;
+    if (tests.isEmpty) return false;
+    bool has(String t) => (testValueCtrls[t]?.text.trim() ?? '').isNotEmpty;
+    return tests.every(has) && !tests.any((t) => _preliminary.contains(t) && has(t));
+  }
+
   /// A refused specimen has nothing to result until it is drawn again.
   bool get _isRejectedRequest => !isRequestingMode && (existingRequest?.isRejected ?? false);
 
@@ -287,6 +303,7 @@ class _LabFormViewState extends State<LabFormView> {
 
     existingRequest = request;
     isRequestingMode = requesting;
+    _preliminary = {...?request?.preliminaryTests};
 
     if (existingRequest != null) {
       selectedTests.assignAll(existingRequest!.tests);
@@ -523,6 +540,16 @@ class _LabFormViewState extends State<LabFormView> {
         return;
       }
 
+      // Preliminary only where there is a value to qualify, and never on an
+      // order already complete: amending a final result does not reopen it.
+      final preliminary = existingRequest!.isCompleted
+          ? <String>[]
+          : [
+              for (final t in existingRequest!.tests)
+                if (_preliminary.contains(t) && resultsMap.containsKey(t)) t,
+            ];
+      final complete = _willComplete;
+
       setState(() => _isSaving = true);
       try {
         // The reported group on the patient record, kept for continuity with
@@ -572,6 +599,7 @@ class _LabFormViewState extends State<LabFormView> {
                       ? comp.displayRefRange
                       : '${range.label}: ${range.displayRange}',
                   flag: comp.evaluateFlag(numVal, gender: _gender, ageDays: _ageDays),
+                  status: preliminary.contains(orderedTest) ? LabResult.preliminary : LabResult.finalStatus,
                   technicianNotes: notes.isNotEmpty ? notes : null,
                   reportedAt: saveTime,
                   createdAt: saveTime,
@@ -592,6 +620,7 @@ class _LabFormViewState extends State<LabFormView> {
                 numericValue: numVal,
                 textValue: val,
                 flag: LabResultFlag.normal,
+                status: preliminary.contains(orderedTest) ? LabResult.preliminary : LabResult.finalStatus,
                 technicianNotes: notes.isNotEmpty ? notes : null,
                 reportedAt: saveTime,
                 createdAt: saveTime,
@@ -618,26 +647,23 @@ class _LabFormViewState extends State<LabFormView> {
           }
         }
 
-        final updatedReq = LabActionOrder(
-          id: existingRequest!.id,
-          patientId: encounter.patientId,
-          encounterId: encounter.id,
-          planId: existingRequest!.planId,
-          diagnosisId: existingRequest!.diagnosisId,
-          requestedBy: existingRequest!.requestedBy,
-          requestedById: existingRequest!.requestedById,
-          createdAt: existingRequest!.createdAt,
-          updatedAt: DateTime.now(),
-          priority: existingRequest!.priority,
-          status: 'completed',
-          tests: existingRequest!.tests,
-          specimenSource: existingRequest!.specimenSource,
-          clinicalNotes: existingRequest!.clinicalNotes,
-          result: generalResults.isNotEmpty ? generalResults : null,
+        // The order as it stands, with the results in. It used to be built
+        // afresh, which dropped every stamp the form does not edit - when
+        // the specimen was drawn and received, the critical call-back, the
+        // sign-off, the rejection history - from the saved details.
+        //
+        // It closes only once every test has a final value; until then it
+        // keeps its stage, with what is in already visible on the chart.
+        final now = DateTime.now();
+        final updatedReq = existingRequest!.copyWith(
+          updatedAt: now,
+          status: complete ? 'completed' : null,
+          completedAt: complete ? now : null,
+          result: generalResults,
           testResults: resultsMap,
-          technicianNotes: notes.isNotEmpty ? notes : null,
-          completedAt: DateTime.now(),
+          technicianNotes: notes,
           attachments: attachments,
+          preliminaryTests: preliminary,
         );
 
         await patientCtrl.updateLabRequest(updatedReq);
@@ -676,7 +702,9 @@ class _LabFormViewState extends State<LabFormView> {
                       child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                     )
                   : const Icon(LucideIcons.check, size: 16),
-              label: Text(isRequestingMode ? 'Submit Order' : 'Save Results'),
+              label: Text(isRequestingMode
+                  ? 'Submit Order'
+                  : (_willComplete ? 'Save Results' : 'Save partial results')),
               style: ElevatedButton.styleFrom(
                 backgroundColor: _accent,
                 foregroundColor: Colors.white,
@@ -1117,6 +1145,7 @@ class _LabFormViewState extends State<LabFormView> {
                   Text('Specimen: ${request.specimenSource}', style: const TextStyle(fontSize: 12, color: Colors.grey)),
               ],
             ),
+            if (!request.isCompleted && !request.isRejected) _buildCompletionNote(request),
             if (request.isRejected) ...[
               const SizedBox(height: 8),
               Container(
@@ -1190,6 +1219,39 @@ class _LabFormViewState extends State<LabFormView> {
     );
   }
 
+  /// What a save will do to the order: close it, or leave it open with
+  /// what is in so far, and why.
+  Widget _buildCompletionNote(LabActionOrder request) {
+    final tests = request.tests;
+    bool has(String t) => (testValueCtrls[t]?.text.trim() ?? '').isNotEmpty;
+    final withValue = tests.where(has).length;
+    final prelim = [for (final t in tests) if (_preliminary.contains(t) && has(t)) t];
+    final complete = _willComplete;
+    final color = complete ? const Color(0xFF059669) : const Color(0xFF7C3AED);
+    final why = [
+      if (withValue < tests.length) '$withValue of ${tests.length} tests have a value',
+      if (prelim.isNotEmpty)
+        '${prelim.map((t) => LabTest.labelFor(t, _catalog)).join(', ')} '
+            '${prelim.length == 1 ? 'is' : 'are'} preliminary',
+    ].join('; ');
+    final text = complete
+        ? 'Every test has a final value. Saving completes the order.'
+        : '$why. Saving shows what is in on the chart now and keeps the order open '
+            'until every test has a final value or is marked N/A.';
+    return Container(
+      key: const Key('lab-completion-status'),
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.07),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
+      ),
+      child: Text(text, style: TextStyle(fontSize: 12, color: color, fontWeight: FontWeight.w600)),
+    );
+  }
+
   Widget _buildTestEntry(String test, bool isDark) {
     final ctrl = _testCtrl(test);
     final isBloodGroupTest = _isBloodGroupTest(test);
@@ -1233,6 +1295,20 @@ class _LabFormViewState extends State<LabFormView> {
                   ],
                 ),
               ),
+              if (!existingRequest!.isCompleted) ...[
+                FilterChip(
+                  key: Key('lab-preliminary-$test'),
+                  label: const Text('Preliminary', style: TextStyle(fontSize: 11)),
+                  tooltip: 'The value may still change, such as a culture before identification',
+                  selected: _preliminary.contains(test),
+                  showCheckmark: true,
+                  visualDensity: VisualDensity.compact,
+                  selectedColor: const Color(0xFF7C3AED).withValues(alpha: 0.15),
+                  checkmarkColor: const Color(0xFF7C3AED),
+                  onSelected: (on) => setState(() => on ? _preliminary.add(test) : _preliminary.remove(test)),
+                ),
+                const SizedBox(width: 6),
+              ],
               OutlinedButton.icon(
                 onPressed: () => setState(() => ctrl.text = isNa ? '' : 'N/A'),
                 icon: const Icon(LucideIcons.ban, size: 13),
@@ -1256,6 +1332,7 @@ class _LabFormViewState extends State<LabFormView> {
           ],
           TextField(
             controller: ctrl,
+            onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
               labelText: 'Result / Summary for ${match?.name ?? test}',
               hintText: isBloodGroupTest

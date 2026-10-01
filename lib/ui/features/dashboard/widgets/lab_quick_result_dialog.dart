@@ -83,11 +83,17 @@ class _LabQuickResultDialogState extends State<LabQuickResultDialog> {
       final db = Get.find<DatabaseService>();
       final now = DateTime.now();
 
+      // Closed only once every ordered test has a value, as the lab form
+      // and batch entry close it; a quick result for one of three tests
+      // leaves the order open with that one in.
+      final merged = {...widget.order.request.testResults, ...resultsMap};
+      final draft = widget.order.request.copyWith(testResults: merged);
+      final complete = draft.readyToComplete;
       final updatedOrder = widget.order.request.copyWith(
-        status: 'completed',
-        completedAt: now,
+        status: complete ? 'completed' : null,
+        completedAt: complete ? now : null,
         updatedAt: now,
-        testResults: resultsMap,
+        testResults: merged,
         result: _generalResultCtrl.text.trim().isEmpty ? null : _generalResultCtrl.text.trim(),
         technicianNotes: _technicianNotesCtrl.text.trim().isEmpty ? null : _technicianNotesCtrl.text.trim(),
       );

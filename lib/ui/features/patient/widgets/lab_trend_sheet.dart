@@ -112,7 +112,7 @@ class LabTrendSheet extends StatelessWidget {
                                   ),
                                   Expanded(
                                     child: Text(
-                                      r.textValue,
+                                      r.isPreliminary ? '${r.textValue} (preliminary)' : r.textValue,
                                       style: TextStyle(
                                         fontSize: 14,
                                         fontWeight: r.flag.isAbnormal ? FontWeight.bold : FontWeight.w500,

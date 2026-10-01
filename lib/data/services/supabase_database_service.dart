@@ -2317,6 +2317,11 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
+  Future<void> startLabRun({required String labRequestId}) async {
+    await _pharmacyRpc('start_lab_run', {'p_action_id': labRequestId});
+  }
+
+  @override
   Future<void> rejectLabSpecimen({
     required String labRequestId,
     required String reason,

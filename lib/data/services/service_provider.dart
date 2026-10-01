@@ -883,6 +883,10 @@ class DelegatingDatabaseService implements DatabaseService {
           labRequestId: labRequestId, to: to, notes: notes);
 
   @override
+  Future<void> startLabRun({required String labRequestId}) =>
+      _sp.db.startLabRun(labRequestId: labRequestId);
+
+  @override
   Future<void> rejectLabSpecimen({
     required String labRequestId,
     required String reason,
