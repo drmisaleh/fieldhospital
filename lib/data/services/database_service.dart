@@ -6054,6 +6054,8 @@ class MockDatabaseService implements DatabaseService {
       );
     }
     final id = 'bg_${DateTime.now().microsecondsSinceEpoch}';
+    final mismatch = _bloodGroups.any((g) =>
+        g.patientId == patientId && (g.abo != abo || g.rh != rh));
     _bloodGroups.add(BloodGroupResult(
       id: id,
       patientId: patientId,
@@ -6064,6 +6066,15 @@ class MockDatabaseService implements DatabaseService {
       antibodyScreenPositive: antibodyScreenPositive,
       antibodySpecificity: antibodySpecificity,
     ));
+    // As record_blood_group does (20261031100000): the reported group follows
+    // an agreeing result and is cleared by a disagreeing one.
+    final idx = _patients.indexWhere((p) => p.id == patientId);
+    if (idx != -1) {
+      _patients[idx] = Patient.fromMap({
+        ..._patients[idx].toMap(),
+        'bloodGroup': mismatch ? null : ReportedBloodGroup.label(abo, rh),
+      }, docId: patientId);
+    }
     return id;
   }
 

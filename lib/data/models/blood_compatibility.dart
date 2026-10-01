@@ -33,6 +33,35 @@ class CompatibilityDecision {
   bool get isRoutine => allowed && !requiresOverride;
 }
 
+/// A blood group as people write it: "A+", "O neg", "AB, Rh -ve", "B−".
+///
+/// The laboratory's result field is free text with presets beside it, so a
+/// grouping arrives in several spellings. [parse] reads the ones that say
+/// both halves unambiguously and refuses the rest - an ABO group with no RhD
+/// is not a determination record_blood_group can hold.
+class ReportedBloodGroup {
+  ReportedBloodGroup._();
+
+  static final _abo = RegExp(r'^(AB|A|B|O)(?![A-Z])');
+
+  static ({AboGroup abo, RhD rh})? parse(String text) {
+    final t = text.toUpperCase().replaceAll('−', '-').trim();
+    final match = _abo.firstMatch(t);
+    if (match == null) return null;
+    final abo = AboGroup.values.firstWhere((g) => g.label == match.group(1));
+    final rest = t.substring(match.end);
+    final positive = rest.contains('+') || rest.contains('POS');
+    final negative = rest.contains('-') || rest.contains('NEG');
+    if (positive == negative) return null;
+    return (abo: abo, rh: positive ? RhD.positive : RhD.negative);
+  }
+
+  /// "A+" or "O-": the spelling of the presets, and of what the server
+  /// writes on the patient record.
+  static String label(AboGroup abo, RhD rh) =>
+      '${abo.label}${rh == RhD.positive ? '+' : '-'}';
+}
+
 /// One ABO/RhD determination, from one specimen.
 class BloodGroupResult {
   final String id;

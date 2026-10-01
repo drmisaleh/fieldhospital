@@ -10,6 +10,8 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../app/routes/app_routes.dart';
 import '../../dashboard/controllers/dashboard_controller.dart';
 import '../../../../data/models/patient.dart';
+import '../../../../data/models/blood_compatibility.dart';
+import '../../../../data/models/blood_unit.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/lab_models.dart';
@@ -199,6 +201,48 @@ class _LabFormViewState extends State<LabFormView> {
       match != null && match.components.isNotEmpty && !_isBloodGroupTest(orderedTest);
 
   static bool _isBloodGroupTest(String test) => LabTest.isBloodGroupTest(test);
+
+  /// The specimen a grouping on this order came from: the order, and which
+  /// draw of it, as a rejected specimen is redrawn on the same order.
+  String get _groupingSpecimen {
+    final draw = existingRequest!.rejectionHistory.length + 1;
+    return 'Lab order ${existingRequest!.id}${draw > 1 ? ' (draw $draw)' : ''}';
+  }
+
+  /// Records [grouping] against this order's specimen, or says why not.
+  ///
+  /// Saving the same result again - an amendment to another test on the
+  /// order - finds it already recorded and carries on. A different group
+  /// from the same specimen is refused: a determination is never changed,
+  /// and a correction is a regroup on a new draw.
+  Future<bool> _recordGrouping(({AboGroup abo, RhD rh}) grouping) async {
+    final specimen = _groupingSpecimen;
+    final groups = await _db.getBloodGroupsStream().first;
+    final already = groups.firstWhereOrNull((g) =>
+        g.patientId == patient.id &&
+        g.specimenId.trim().toLowerCase() == specimen.toLowerCase());
+    if (already != null) {
+      if (already.abo == grouping.abo && already.rh == grouping.rh) return true;
+      AppToast.snackbar(
+        'Blood group already recorded',
+        'This specimen was grouped ${ReportedBloodGroup.label(already.abo, already.rh)}. '
+            'A different group needs a new sample: regroup on a fresh draw.',
+      );
+      return false;
+    }
+    try {
+      await _db.recordBloodGroup(
+        patientId: patient.id,
+        abo: grouping.abo,
+        rh: grouping.rh,
+        specimenId: specimen,
+      );
+      return true;
+    } catch (e) {
+      AppToast.snackbar('Blood group not recorded', '$e');
+      return false;
+    }
+  }
 
   Map<String, dynamic> _args() {
     GoRouterState? routerState;
@@ -540,6 +584,19 @@ class _LabFormViewState extends State<LabFormView> {
         return;
       }
 
+      // Read the grouping before anything is saved: one the blood bank cannot
+      // hold is refused here, rather than half a save later.
+      final grouping =
+          detectedBloodGroup == null ? null : ReportedBloodGroup.parse(detectedBloodGroup);
+      if (detectedBloodGroup != null && grouping == null) {
+        AppToast.snackbar(
+          'Blood group incomplete',
+          'Give both the ABO group and RhD, for example A+ or O-. '
+              '"$detectedBloodGroup" cannot be recorded as a grouping.',
+        );
+        return;
+      }
+
       // Preliminary only where there is a value to qualify, and never on an
       // order already complete: amending a final result does not reopen it.
       final preliminary = existingRequest!.isCompleted
@@ -552,15 +609,13 @@ class _LabFormViewState extends State<LabFormView> {
 
       setState(() => _isSaving = true);
       try {
-        // The reported group on the patient record, kept for continuity with
-        // what this field has always meant. It is NOT what the blood bank
-        // issues on: that is patient_blood_groups, where a group needs two
-        // agreeing samples from separate draws (record_blood_group). Recording
-        // one here confirms nothing.
-        if (detectedBloodGroup != null && detectedBloodGroup != patient.bloodGroup) {
-          final updatedPatient = patient.copyWith(bloodGroup: detectedBloodGroup);
-          await patientCtrl.updatePatient(updatedPatient);
-        }
+        // A grouping is a determination from this order's specimen, recorded
+        // where the blood bank reads it: patient_blood_groups, through
+        // record_blood_group, which also keeps the reported group on the
+        // patient record (20261031100000). It used to be written straight onto
+        // patients.blood_group, which a technician may not update; the write
+        // was refused without an error while the form said it had saved.
+        if (grouping != null && !await _recordGrouping(grouping)) return;
 
         // Save to normalized lab_results table
         final List<LabResult> structuredResults = [];
