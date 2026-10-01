@@ -23,6 +23,7 @@ import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
 import 'package:icrc_fieldhospital/data/services/auth_service.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
+import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:icrc_fieldhospital/ui/features/dashboard/controllers/dashboard_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/dashboard/views/lab_portal_view.dart';
 import 'package:icrc_fieldhospital/ui/features/lab/views/lab_form_view.dart';
@@ -330,6 +331,95 @@ void main() {
       final done = await current(id);
       expect(done.isCompleted, isTrue);
       expect(done.incompleteTests, isEmpty);
+    });
+
+    testWidgets('a draft publishes nothing, and keeps the form open', (tester) async {
+      AppToast.clearAll();
+      addTearDown(AppToast.clearAll);
+      final id = await seed(tester, ['RFT']);
+      await tester.runAsync(() => db.saveLabTest(rft));
+      await openForm(tester, id);
+      // Everything in: a full save would complete the order.
+      await tester.enterText(find.byKey(const Key('lab-component-RFT_urea')), '5');
+      await tester.enterText(find.byKey(const Key('lab-component-RFT_creat')), '80');
+      await tester.pumpAndSettle();
+      expect(find.text('Save Results'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('lab-form-draft-save')));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+
+      final saved = await current(id);
+      expect(saved.isCompleted, isFalse, reason: 'a draft completes nothing');
+      expect(saved.status, 'received', reason: 'nor moves the order on');
+      expect(saved.testResults, isEmpty, reason: 'nothing on the chart');
+      expect(saved.preliminaryTests, isEmpty);
+      expect(saved.isPartiallyResulted, isFalse);
+      expect(await db.getLabResultsForActionStream(id).first, isEmpty,
+          reason: 'no result row, so no flag and no critical alert');
+      expect(saved.draft?.values['RFT_urea'], '5');
+      expect(saved.draft?.values['RFT_creat'], '80');
+
+      expect(find.byKey(const Key('lab-form-submit')), findsOneWidget,
+          reason: 'the technician stays on the form');
+      expect(find.byKey(const Key('lab-draft-note')), findsOneWidget);
+      expect(AppToast.toasts.map((t) => t.title), contains('Draft saved'));
+    });
+
+    testWidgets('a draft comes back, and a real save publishes and clears it', (tester) async {
+      final id = await seed(tester, ['RFT']);
+      await tester.runAsync(() => db.saveLabTest(rft));
+      await openForm(tester, id);
+      await tester.enterText(find.byKey(const Key('lab-component-RFT_urea')), '5');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('lab-form-draft-save')));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+
+      await openForm(tester, id);
+      final urea = tester.widget<TextField>(find.byKey(const Key('lab-component-RFT_urea')));
+      expect(urea.controller!.text, '5', reason: 'the draft is restored');
+      expect(find.byKey(const Key('lab-draft-note')), findsOneWidget);
+
+      await tester.enterText(find.byKey(const Key('lab-component-RFT_creat')), '80');
+      await tester.pumpAndSettle();
+      await save(tester);
+
+      final done = await current(id);
+      expect(done.isCompleted, isTrue);
+      expect(done.draft, isNull, reason: 'published, the draft is spent');
+      final results = await db.getLabResultsForActionStream(id).first;
+      expect(results.map((r) => r.componentCode), containsAll(['urea', 'creat']));
+      expect(results.every((r) => !r.isPreliminary), isTrue);
+    });
+
+    testWidgets('saving when the form is the only page goes to the portal', (tester) async {
+      final id = await seed(tester, ['RFT']);
+      await tester.runAsync(() => db.saveLabTest(rft));
+      // Opened by its address - a tab or a link - so nothing is under it.
+      final router = GoRouter(
+        initialLocation: '/lab-portal/$id',
+        routes: [
+          GoRoute(
+            path: '/lab-portal',
+            builder: (_, _) => const Scaffold(body: Text('the portal')),
+          ),
+          GoRoute(
+            path: '/lab-portal/:requestId',
+            builder: (_, state) => LabFormView(requestId: state.pathParameters['requestId']),
+          ),
+        ],
+      );
+      await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('lab-component-RFT_urea')), '5');
+      await tester.pumpAndSettle();
+      await save(tester);
+
+      expect(tester.takeException(), isNull,
+          reason: 'it used to pop the last page off the stack');
+      expect(find.text('the portal'), findsOneWidget);
     });
 
     testWidgets('a preliminary value is saved as such and finalised later', (tester) async {

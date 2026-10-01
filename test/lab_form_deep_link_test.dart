@@ -67,7 +67,7 @@ void main() {
 
     await tester.pump(const Duration(milliseconds: 600));
     await tester.pumpAndSettle();
-    expect(find.text('Lab Order & Results'), findsOneWidget);
+    expect(find.text('Lab Result'), findsOneWidget);
     expect(find.text(patientName), findsOneWidget);
     expect(find.text('Unknown Patient'), findsNothing);
     expect(find.byKey(const Key('lab-test-entry-CBC')), findsOneWidget);

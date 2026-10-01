@@ -429,6 +429,67 @@ class ResultReview {
 }
 
 // 1. Lab Request Action
+/// The laboratory's unpublished work on an order: what was in the result
+/// form when the technician saved it as a draft.
+///
+/// Nothing here is a result. It is not on the chart, not in lab_results,
+/// flags nothing and raises no critical alert, and it neither advances nor
+/// completes the order. It is kept so the bench can stop and come back, and
+/// the next real save publishes it and clears it.
+class LabResultDraft {
+  /// Every field of the form, keyed as the form keys them: a test's own
+  /// value by the test, a panel's parameter by "<test>_<code>". A field left
+  /// empty is kept empty, so an emptied value is not refilled from what was
+  /// published before.
+  final Map<String, String> values;
+  final String? generalResults;
+  final String? technicianNotes;
+  final List<String> attachments;
+
+  /// The tests marked preliminary in the form, not yet saved as such.
+  final List<String> preliminaryTests;
+  final DateTime savedAt;
+  final String? savedBy;
+
+  const LabResultDraft({
+    required this.values,
+    required this.savedAt,
+    this.generalResults,
+    this.technicianNotes,
+    this.attachments = const [],
+    this.preliminaryTests = const [],
+    this.savedBy,
+  });
+
+  Map<String, dynamic> toMap() => {
+        'values': values,
+        'generalResults': generalResults,
+        'technicianNotes': technicianNotes,
+        'attachments': attachments,
+        'preliminaryTests': preliminaryTests,
+        'savedAt': AppDateTimeUtils.toUtcIso(savedAt),
+        'savedBy': savedBy,
+      };
+
+  static LabResultDraft? fromMap(Object? raw) {
+    if (raw is! Map) return null;
+    final values = raw['values'];
+    return LabResultDraft(
+      values: values is Map
+          ? {for (final e in values.entries) e.key.toString(): '${e.value ?? ''}'}
+          : const {},
+      generalResults: raw['generalResults']?.toString(),
+      technicianNotes: raw['technicianNotes']?.toString(),
+      attachments: [for (final a in (raw['attachments'] as List?) ?? const []) a.toString()],
+      preliminaryTests: [
+        for (final t in (raw['preliminaryTests'] as List?) ?? const []) t.toString(),
+      ],
+      savedAt: AppDateTimeUtils.parseToLocal(raw['savedAt']) ?? DateTime.now(),
+      savedBy: raw['savedBy']?.toString(),
+    );
+  }
+}
+
 class LabActionOrder extends ClinicalAction {
   final List<String> tests;
   final String? specimenSource;
@@ -464,6 +525,10 @@ class LabActionOrder extends ClinicalAction {
   /// empty, but it is not a result either - the order stays open, and the
   /// test is not counted as resulted, until every required parameter is in.
   final List<String> incompleteTests;
+
+  /// The result form as the bench last saved it as a draft; null when there
+  /// is none. See [LabResultDraft].
+  final LabResultDraft? draft;
 
   /// When the bench started running this specimen (start_lab_run), and who.
   /// Optional: a laboratory that never taps it simply never shows it.
@@ -513,6 +578,7 @@ class LabActionOrder extends ClinicalAction {
     this.rejectionHistory = const [],
     this.preliminaryTests = const [],
     this.incompleteTests = const [],
+    this.draft,
     this.processingStartedAt,
     this.processingStartedBy,
     this.criticalCallbackTo,
@@ -635,6 +701,7 @@ class LabActionOrder extends ClinicalAction {
       if (rejectionHistory.isNotEmpty) 'rejectionHistory': rejectionHistory,
       if (preliminaryTests.isNotEmpty) 'preliminaryTests': preliminaryTests,
       if (incompleteTests.isNotEmpty) 'incompleteTests': incompleteTests,
+      if (draft != null) 'resultDraft': draft!.toMap(),
       'processingStartedAt': AppDateTimeUtils.toUtcIso(processingStartedAt),
       'processingStartedBy': processingStartedBy,
       'criticalCallbackTo': criticalCallbackTo,
@@ -676,6 +743,8 @@ class LabActionOrder extends ClinicalAction {
     List<Map<String, dynamic>>? rejectionHistory,
     List<String>? preliminaryTests,
     List<String>? incompleteTests,
+    LabResultDraft? draft,
+    bool clearDraft = false,
     DateTime? processingStartedAt,
     String? processingStartedBy,
     String? criticalCallbackTo,
@@ -714,6 +783,7 @@ class LabActionOrder extends ClinicalAction {
       rejectionHistory: rejectionHistory ?? this.rejectionHistory,
       preliminaryTests: preliminaryTests ?? this.preliminaryTests,
       incompleteTests: incompleteTests ?? this.incompleteTests,
+      draft: clearDraft ? null : (draft ?? this.draft),
       processingStartedAt: processingStartedAt ?? this.processingStartedAt,
       processingStartedBy: processingStartedBy ?? this.processingStartedBy,
       criticalCallbackTo: criticalCallbackTo ?? this.criticalCallbackTo,
@@ -780,6 +850,7 @@ class LabActionOrder extends ClinicalAction {
         for (final t in ((map['incompleteTests'] ?? details?['incompleteTests']) as List?) ?? const [])
           t.toString(),
       ],
+      draft: LabResultDraft.fromMap(map['resultDraft'] ?? details?['resultDraft']),
       processingStartedAt: AppDateTimeUtils.parseToLocal(
         map['processingStartedAt'] ?? details?['processingStartedAt'],
       ),

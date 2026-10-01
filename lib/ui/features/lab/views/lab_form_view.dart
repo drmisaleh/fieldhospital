@@ -112,7 +112,9 @@ class _LabFormViewState extends State<LabFormView> {
 
   late final Patient patient;
   late final ClinicalService encounter;
-  late final LabActionOrder? existingRequest;
+  /// The order as the form last saw it. Not final: a draft save keeps the
+  /// form open on the order it just updated.
+  late LabActionOrder? existingRequest;
   late final bool isRequestingMode;
 
   final selectedTests = <String>[].obs;
@@ -158,6 +160,10 @@ class _LabFormViewState extends State<LabFormView> {
 
   /// The ordered tests the technician has marked preliminary.
   Set<String> _preliminary = {};
+
+  /// The fields a saved draft filled when the form opened. The published
+  /// values loaded after it must not overwrite them.
+  Set<String> _draftKeys = {};
 
   /// Whether a save now closes the order: every ordered test has a value and
   /// none is preliminary. An order already complete stays complete when its
@@ -398,6 +404,20 @@ class _LabFormViewState extends State<LabFormView> {
             : existingVal;
         testValueCtrls[test] = TextEditingController(text: initialVal);
       }
+
+      // The bench's unpublished work goes over what is published: it is
+      // newer, and it is what the technician left the form holding.
+      final draft = existingRequest!.draft;
+      if (draft != null) {
+        for (final e in draft.values.entries) {
+          testValueCtrls.putIfAbsent(e.key, () => TextEditingController()).text = e.value;
+        }
+        _draftKeys = draft.values.keys.toSet();
+        resultSummaryCtrl.text = draft.generalResults ?? '';
+        techNotesCtrl.text = draft.technicianNotes ?? '';
+        attachments = List<String>.from(draft.attachments);
+        _preliminary = {...draft.preliminaryTests};
+      }
     }
 
     _pendingRequestId = null;
@@ -415,7 +435,7 @@ class _LabFormViewState extends State<LabFormView> {
   Widget _buildLookup() {
     final id = _pendingRequestId!;
     return Scaffold(
-      appBar: AppBar(title: const Text('Lab Order & Results'), centerTitle: false),
+      appBar: AppBar(title: const Text('Lab Result'), centerTitle: false),
       body: Obx(() {
         final found = _lookup(id);
         if (found != null) {
@@ -499,6 +519,7 @@ class _LabFormViewState extends State<LabFormView> {
       if (!_usesComponentForm(test, match)) continue;
       final parsed = labParseSummary(match!, existingRequest!.testResults[test] ?? '');
       for (final e in parsed.entries) {
+        if (_draftKeys.contains('${test}_${e.key}')) continue;
         final ctrl = _componentCtrl(test, e.key);
         if (ctrl.text.isEmpty) ctrl.text = e.value;
       }
@@ -517,7 +538,8 @@ class _LabFormViewState extends State<LabFormView> {
             for (final t in existingRequest?.tests ?? const <String>[]) {
               final match = LabTest.forOrderedTest(t, _catalog);
               if (_usesComponentForm(t, match) &&
-                  match!.components.any((c) => c.code.toLowerCase() == code)) {
+                  match!.components.any((c) => c.code.toLowerCase() == code) &&
+                  !_draftKeys.contains('${t}_$code')) {
                 _componentCtrl(t, code).text = res.textValue;
               }
             }
@@ -540,6 +562,121 @@ class _LabFormViewState extends State<LabFormView> {
       ctrl.dispose();
     }
     super.dispose();
+  }
+
+  Color _specimenColor(String? specimen) {
+    final s = (specimen ?? '').toLowerCase();
+    if (s.contains('edta') || s.contains('whole blood') || s.contains('lavender') || s.contains('purple')) {
+      return const Color(0xFF8B5CF6);
+    }
+    if (s.contains('citrate') || s.contains('coag') || s.contains('blue')) {
+      return const Color(0xFF0284C7);
+    }
+    if (s.contains('serum') || s.contains('sst') || s.contains('gold') || s.contains('clot') || s.contains('red')) {
+      return const Color(0xFFD97706);
+    }
+    if (s.contains('heparin') || s.contains('green')) {
+      return const Color(0xFF10B981);
+    }
+    if (s.contains('urine') || s.contains('stool') || s.contains('fluid')) {
+      return const Color(0xFFEAB308);
+    }
+    return _accent;
+  }
+
+  String _elapsedTat(DateTime timestamp) {
+    final diff = DateTime.now().difference(timestamp);
+    if (diff.inMinutes < 60) {
+      return '${diff.inMinutes}m elapsed';
+    }
+    final hours = diff.inHours;
+    final mins = diff.inMinutes % 60;
+    return '${hours}h ${mins}m elapsed';
+  }
+
+  bool get _hasCriticalValue {
+    if (existingRequest == null) return false;
+    for (final test in existingRequest!.tests) {
+      final match = LabTest.forOrderedTest(test, _catalog);
+      if (match != null && match.components.isNotEmpty) {
+        for (final comp in match.components) {
+          final val = labComponentValue(
+            catalogCode: match.code,
+            orderedTest: test,
+            componentCode: comp.code,
+            values: testValueCtrls,
+          );
+          if (val != null && val.isNotEmpty && val != 'N/A' && val != 'NA') {
+            final numVal = double.tryParse(val);
+            if (numVal != null) {
+              final flag = comp.evaluateFlag(numVal, gender: _gender, ageDays: _ageDays);
+              if (flag == LabResultFlag.criticalHigh || flag == LabResultFlag.criticalLow) {
+                return true;
+              }
+            }
+          }
+        }
+      }
+    }
+    return false;
+  }
+
+  /// Leaves the form: back to where it was opened from, or to the
+  /// laboratory portal when it is the only page - opened in its own tab or
+  /// from a link. A bare pop there removed the last page and left nothing.
+  void _leave([Object? result]) {
+    if (!mounted) return;
+    // The form's own navigator, whichever way it was opened: pushed by the
+    // portal through the router, or by a plan form with Navigator.push to
+    // hand the staged request back.
+    final navigator = Navigator.of(context);
+    if (navigator.canPop()) {
+      navigator.pop(result);
+    } else {
+      GoRouter.maybeOf(context)?.go(Routes.LAB_PORTAL);
+    }
+  }
+
+  /// Keeps what the form holds as a draft on the order, and stays.
+  ///
+  /// A draft publishes nothing: no value reaches the chart or lab_results, no
+  /// flag or critical alert is raised, and the order's stage, progress and
+  /// completion are untouched. It used to run the ordinary save with every
+  /// value marked preliminary, which put the values on the chart and raised
+  /// their alerts while the technician was still at the bench.
+  Future<void> _saveDraft() async {
+    if (_isSaving || existingRequest == null) return;
+    for (final test in existingRequest!.tests) {
+      final match = LabTest.forOrderedTest(test, _catalog);
+      if (_usesComponentForm(test, match)) _syncComponentSummary(test, match!);
+    }
+    final draft = LabResultDraft(
+      values: {for (final e in testValueCtrls.entries) e.key: e.value.text},
+      generalResults: resultSummaryCtrl.text.trim().isEmpty ? null : resultSummaryCtrl.text.trim(),
+      technicianNotes: techNotesCtrl.text.trim().isEmpty ? null : techNotesCtrl.text.trim(),
+      attachments: List<String>.from(attachments),
+      preliminaryTests: [for (final t in existingRequest!.tests) if (_preliminary.contains(t)) t],
+      savedAt: DateTime.now(),
+      savedBy: Get.isRegistered<AuthController>() ? Get.find<AuthController>().user.value?.name : null,
+    );
+    final updated = existingRequest!.copyWith(draft: draft);
+    setState(() => _isSaving = true);
+    try {
+      await Get.find<PatientController>().updateLabRequest(updated);
+      if (!mounted) return;
+      setState(() {
+        existingRequest = updated;
+        _draftKeys = draft.values.keys.toSet();
+      });
+      AppToast.success(
+        'Draft saved',
+        'Kept for the bench only. Nothing is on the chart until results are saved.',
+      );
+    } catch (e) {
+      AppToast.snackbar('Draft not saved', '$e');
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
   }
 
   Future<void> _submitForm() async {
@@ -579,15 +716,13 @@ class _LabFormViewState extends State<LabFormView> {
         );
 
         if (_args()['returnStagedAction'] == true) {
-          if (mounted) Navigator.of(context).pop(newRequest);
+          _leave(newRequest);
           return;
         }
 
         await patientCtrl.addLabRequest(newRequest);
 
-        if (mounted) {
-          Navigator.of(context).pop();
-        }
+        _leave();
       } finally {
         if (mounted) {
           setState(() => _isSaving = false);
@@ -759,13 +894,19 @@ class _LabFormViewState extends State<LabFormView> {
             for (final t in existingRequest!.tests)
               if (_missingFor(t).isNotEmpty) t,
           ],
+          // Published now: the draft it may have started as is spent.
+          clearDraft: true,
         );
 
         await patientCtrl.updateLabRequest(updatedReq);
 
-        if (mounted) {
-          Navigator.of(context).pop();
+        if (complete) {
+          AppToast.success('Results Finalized', 'All test results saved and order completed.');
+        } else {
+          AppToast.info('Partial Results Saved', 'Results saved. Order remains open for remaining tests.');
         }
+
+        _leave();
       } finally {
         if (mounted) {
           setState(() => _isSaving = false);
@@ -782,33 +923,67 @@ class _LabFormViewState extends State<LabFormView> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(isRequestingMode ? 'Request Laboratory Tests' : 'Lab Order & Results'),
+        title: Text(isRequestingMode ? 'Request Laboratory Tests' : 'Lab Result'),
         centerTitle: false,
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: 16.0),
-            child: ElevatedButton.icon(
-              key: const Key('lab-form-submit'),
-              onPressed: _isSaving || _isRejectedRequest ? null : _submitForm,
-              icon: _isSaving
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                    )
-                  : const Icon(LucideIcons.check, size: 16),
-              label: Text(isRequestingMode
-                  ? 'Submit Order'
-                  : (_willComplete ? 'Save Results' : 'Save partial results')),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: _accent,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              ),
-            ),
+            child: isRequestingMode
+                ? ElevatedButton.icon(
+                    key: const Key('lab-form-submit'),
+                    onPressed: _isSaving ? null : _submitForm,
+                    icon: _isSaving
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                          )
+                        : const Icon(LucideIcons.check, size: 16),
+                    label: const Text('Submit Order'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: _accent,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                    ),
+                  )
+                : Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      OutlinedButton.icon(
+                        key: const Key('lab-form-draft-save'),
+                        onPressed: _isSaving || _isRejectedRequest ? null : _saveDraft,
+                        icon: const Icon(LucideIcons.fileClock, size: 15),
+                        label: const Text('Save Draft'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: const Color(0xFF6366F1),
+                          side: const BorderSide(color: Color(0xFF818CF8)),
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      ElevatedButton.icon(
+                        key: const Key('lab-form-submit'),
+                        onPressed: _isSaving || _isRejectedRequest ? null : _submitForm,
+                        icon: _isSaving
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                              )
+                            : Icon(_willComplete ? LucideIcons.checkCheck : LucideIcons.check, size: 16),
+                        label: Text(_willComplete ? 'Save Results' : 'Save partial results'),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: _willComplete ? const Color(0xFF059669) : _accent,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                        ),
+                      ),
+                    ],
+                  ),
           ),
         ],
       ),
+      bottomNavigationBar: isRequestingMode || !isInitialized ? null : _buildBottomActionBar(isDark),
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(20),
@@ -853,97 +1028,294 @@ class _LabFormViewState extends State<LabFormView> {
     );
   }
 
+  Widget _buildBottomActionBar(bool isDark) {
+    final tests = existingRequest!.tests;
+    final resulted = tests.where(_isResulted).length;
+    final total = tests.length;
+    final hasCrit = _hasCriticalValue;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF1E293B) : Colors.white,
+        border: Border(
+          top: BorderSide(
+            color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+            width: 1,
+          ),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: isDark ? 0.3 : 0.05),
+            offset: const Offset(0, -2),
+            blurRadius: 6,
+          ),
+        ],
+      ),
+      child: SafeArea(
+        top: false,
+        child: Row(
+          children: [
+            Expanded(
+              child: Row(
+                children: [
+                  Icon(
+                    hasCrit ? LucideIcons.alertTriangle : LucideIcons.activity,
+                    size: 16,
+                    color: hasCrit ? const Color(0xFFDC2626) : _accent,
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    '$resulted of $total tests resulted',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: isDark ? Colors.white70 : const Color(0xFF475569),
+                    ),
+                  ),
+                  if (hasCrit) ...[
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFDC2626).withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: const Text(
+                        'CRITICAL ALERT',
+                        style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFFDC2626)),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            OutlinedButton.icon(
+              key: const Key('lab-form-bottom-draft-save'),
+              onPressed: _isSaving || _isRejectedRequest ? null : _saveDraft,
+              icon: const Icon(LucideIcons.fileClock, size: 15),
+              label: const Text('Save Draft'),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: const Color(0xFF6366F1),
+                side: const BorderSide(color: Color(0xFF818CF8)),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              ),
+            ),
+            const SizedBox(width: 10),
+            ElevatedButton.icon(
+              key: const Key('lab-form-bottom-final-save'),
+              onPressed: _isSaving || _isRejectedRequest ? null : _submitForm,
+              icon: Icon(_willComplete ? LucideIcons.checkCheck : LucideIcons.check, size: 16),
+              label: Text(_willComplete ? 'Finalize Order' : 'Save Partial'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: _willComplete ? const Color(0xFF059669) : _accent,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildPatientHeader() {
     final ageLabel = patient.id == 'unknown'
         ? null
         : (_ageDays < 365 ? '${(_ageDays / 30).floor()} m' : '${(_ageDays / 365).floor()} y');
+    final req = existingRequest;
+    final specimenType = req?.specimenSource ?? (isRequestingMode ? null : labSpecimenFor(req?.tests ?? [], _catalog));
+    final tubeColor = _specimenColor(specimenType);
+
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: _accent.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: _accent.withValues(alpha: 0.25)),
+        color: _accent.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: _accent.withValues(alpha: 0.22)),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const CircleAvatar(
-            backgroundColor: _accent,
-            foregroundColor: Colors.white,
-            radius: 20,
-            child: Icon(LucideIcons.flaskConical, size: 20),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
+          Row(
+            children: [
+              CircleAvatar(
+                backgroundColor: _accent,
+                foregroundColor: Colors.white,
+                radius: 22,
+                child: Icon(isRequestingMode ? LucideIcons.clipboardPlus : LucideIcons.flaskConical, size: 22),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      patient.name,
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                    ),
-                    if (ageLabel != null)
-                      Text(
-                        '$ageLabel · ${patient.gender.name}',
-                        style: const TextStyle(fontSize: 12, color: Colors.grey),
-                      ),
-                    if (patient.bloodGroup != null && patient.bloodGroup!.isNotEmpty)
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFEF4444).withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: const Color(0xFFEF4444).withValues(alpha: 0.3)),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          patient.name,
+                          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
                         ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(LucideIcons.droplet, size: 11, color: Color(0xFFEF4444)),
-                            const SizedBox(width: 3),
-                            // Reported, not confirmed: this is a free-text
-                            // field parsed from one result. The blood bank
-                            // issues on patient_blood_groups and the
-                            // two-sample rule, which this has never been
-                            // through, so it must not read as though it
-                            // settles anything.
-                            Text(
-                              'Reported group: ${patient.bloodGroup} · not confirmed',
-                              style: const TextStyle(
-                                color: Color(0xFFEF4444),
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                              ),
+                        if (ageLabel != null)
+                          Text(
+                            '$ageLabel · ${patient.gender.name}',
+                            style: const TextStyle(fontSize: 12, color: Colors.grey),
+                          ),
+                        if (patient.bloodGroup != null && patient.bloodGroup!.isNotEmpty)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFEF4444).withValues(alpha: 0.15),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: const Color(0xFFEF4444).withValues(alpha: 0.3)),
                             ),
-                          ],
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(LucideIcons.droplet, size: 11, color: Color(0xFFEF4444)),
+                                const SizedBox(width: 3),
+                                Text(
+                                  'Reported group: ${patient.bloodGroup} · not confirmed',
+                                  style: const TextStyle(
+                                    color: Color(0xFFEF4444),
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 4,
+                      children: [
+                        Text(
+                          'ICRC ID: ${encounter.icrcId ?? "N/A"}',
+                          style: const TextStyle(fontSize: 12, color: Colors.grey),
                         ),
-                      ),
+                        Text(
+                          '•  ${encounter.type.name.toUpperCase()}',
+                          style: const TextStyle(fontSize: 12, color: Colors.grey),
+                        ),
+                        if (req?.requestedBy != null)
+                          Text(
+                            '•  Dr. ${req!.requestedBy}',
+                            style: const TextStyle(fontSize: 12, color: Colors.grey),
+                          ),
+                      ],
+                    ),
                   ],
                 ),
-                const SizedBox(height: 2),
+              ),
+              if (req != null) ...[
+                if (req.isRejected)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFDC2626),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Text(
+                      'REJECTED',
+                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.white),
+                    ),
+                  )
+                else
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: req.isCompleted ? const Color(0xFF10B981) : Colors.orange,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      req.isCompleted ? 'COMPLETED' : 'PENDING',
+                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.white),
+                    ),
+                  ),
+              ],
+            ],
+          ),
+          if (req != null && !isRequestingMode) ...[
+            const SizedBox(height: 12),
+            const Divider(height: 1),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 12,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (specimenType != null && specimenType.isNotEmpty)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: tubeColor.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: tubeColor.withValues(alpha: 0.35)),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 8,
+                          height: 8,
+                          decoration: BoxDecoration(
+                            color: tubeColor,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          'Specimen: $specimenType',
+                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: tubeColor),
+                        ),
+                      ],
+                    ),
+                  ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: Colors.grey.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(LucideIcons.clock, size: 12, color: Colors.grey),
+                      const SizedBox(width: 4),
+                      Text(
+                        _elapsedTat(req.timestamp),
+                        style: const TextStyle(fontSize: 11, color: Colors.grey, fontWeight: FontWeight.w500),
+                      ),
+                    ],
+                  ),
+                ),
+                if (req.priority != ActionPriority.routine)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: req.priority.color.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: req.priority.color.withValues(alpha: 0.4)),
+                    ),
+                    child: Text(
+                      req.priority.displayName.toUpperCase(),
+                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: req.priority.color),
+                    ),
+                  ),
                 Text(
-                  'ICRC ID: ${encounter.icrcId ?? "N/A"}  •  ${encounter.type.name.toUpperCase()}',
-                  style: const TextStyle(fontSize: 12, color: Colors.grey),
+                  'Order #${req.id.replaceAll('lab_', '')}',
+                  style: const TextStyle(fontSize: 11, color: Colors.grey),
                 ),
               ],
             ),
-          ),
-          if (existingRequest != null)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              decoration: BoxDecoration(
-                color: existingRequest!.isCompleted ? const Color(0xFF10B981) : Colors.orange,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Text(
-                existingRequest!.isCompleted ? 'COMPLETED' : 'PENDING',
-                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.white),
-              ),
-            ),
+          ],
         ],
       ),
     );
@@ -1240,6 +1612,7 @@ class _LabFormViewState extends State<LabFormView> {
                   Text('Specimen: ${request.specimenSource}', style: const TextStyle(fontSize: 12, color: Colors.grey)),
               ],
             ),
+            if (request.draft != null) _buildDraftNote(request.draft!),
             if (!request.isCompleted && !request.isRejected) _buildCompletionNote(request),
             if (request.isRejected) ...[
               const SizedBox(height: 8),
@@ -1286,6 +1659,42 @@ class _LabFormViewState extends State<LabFormView> {
                 ),
               ),
             ],
+            if (_hasCriticalValue) ...[
+              const SizedBox(height: 8),
+              Container(
+                key: const Key('lab-critical-alert-banner'),
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFDC2626).withValues(alpha: 0.09),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFFDC2626).withValues(alpha: 0.5), width: 1.5),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(LucideIcons.alertTriangle, size: 18, color: Color(0xFFDC2626)),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: const [
+                          Text(
+                            'CRITICAL VALUE DETECTED — IMMEDIATE NOTIFICATION REQUIRED',
+                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF991B1B)),
+                          ),
+                          SizedBox(height: 2),
+                          Text(
+                            'One or more entered values breach panic/critical thresholds. Ensure prompt verbal notification to the clinician.',
+                            style: TextStyle(fontSize: 11, color: Color(0xFF7F1D1D)),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             const Divider(height: 24),
             for (final test in request.tests) _buildTestEntry(test, isDark),
             const SizedBox(height: 8),
@@ -1316,6 +1725,28 @@ class _LabFormViewState extends State<LabFormView> {
 
   /// What a save will do to the order: close it, or leave it open with
   /// what is in so far, and why.
+  /// Says the form holds a draft, so nobody takes it for what is published.
+  Widget _buildDraftNote(LabResultDraft draft) {
+    const color = Color(0xFF6366F1);
+    final by = draft.savedBy == null ? '' : ' by ${draft.savedBy}';
+    return Container(
+      key: const Key('lab-draft-note'),
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.07),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
+      ),
+      child: Text(
+        'Draft saved$by at ${DateFormat('dd MMM HH:mm').format(draft.savedAt)}. '
+        'It is not on the chart until the results are saved.',
+        style: const TextStyle(fontSize: 12, color: color, fontWeight: FontWeight.w600),
+      ),
+    );
+  }
+
   Widget _buildCompletionNote(LabActionOrder request) {
     final tests = request.tests;
     final resulted = tests.where(_isResulted).length;
@@ -1662,16 +2093,79 @@ class _LabFormViewState extends State<LabFormView> {
 
     final numeric = c.resultType == LabResultTypes.numeric;
     final String? helper;
+    Widget? flagBadge;
     if (numeric) {
       final range = c.rangeFor(gender: _gender, ageDays: _ageDays);
       helper = range.label == null
           ? 'Ref: ${c.refRangeText != null && c.refRangeText!.isNotEmpty ? c.refRangeText : range.displayRange}'
           : 'Ref (${range.label}): ${range.displayRange}';
+
+      final val = ctrl.text.trim();
+      final numVal = double.tryParse(val);
+      if (numVal != null && val.isNotEmpty && val != 'N/A' && val != 'NA') {
+        final flag = c.evaluateFlag(numVal, gender: _gender, ageDays: _ageDays);
+        if (flag == LabResultFlag.criticalHigh || flag == LabResultFlag.criticalLow) {
+          flagBadge = Container(
+            margin: const EdgeInsets.only(right: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+            decoration: BoxDecoration(
+              color: const Color(0xFFDC2626).withValues(alpha: 0.15),
+              borderRadius: BorderRadius.circular(4),
+              border: Border.all(color: const Color(0xFFDC2626)),
+            ),
+            child: Text(
+              flag == LabResultFlag.criticalHigh ? 'CRIT ▲' : 'CRIT ▼',
+              style: const TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: Color(0xFFDC2626)),
+            ),
+          );
+        } else if (flag == LabResultFlag.high) {
+          flagBadge = Container(
+            margin: const EdgeInsets.only(right: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+            decoration: BoxDecoration(
+              color: const Color(0xFFD97706).withValues(alpha: 0.15),
+              borderRadius: BorderRadius.circular(4),
+              border: Border.all(color: const Color(0xFFD97706)),
+            ),
+            child: const Text(
+              'HIGH ▲',
+              style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: Color(0xFFD97706)),
+            ),
+          );
+        } else if (flag == LabResultFlag.low) {
+          flagBadge = Container(
+            margin: const EdgeInsets.only(right: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+            decoration: BoxDecoration(
+              color: const Color(0xFFD97706).withValues(alpha: 0.15),
+              borderRadius: BorderRadius.circular(4),
+              border: Border.all(color: const Color(0xFFD97706)),
+            ),
+            child: const Text(
+              'LOW ▼',
+              style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: Color(0xFFD97706)),
+            ),
+          );
+        } else {
+          flagBadge = Container(
+            margin: const EdgeInsets.only(right: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+            decoration: BoxDecoration(
+              color: const Color(0xFF059669).withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: const Text(
+              'NORMAL',
+              style: TextStyle(fontSize: 8, fontWeight: FontWeight.bold, color: Color(0xFF059669)),
+            ),
+          );
+        }
+      }
     } else {
       helper = c.refRangeText == null ? null : 'Expected: ${c.refRangeText}';
     }
     return SizedBox(
-      width: numeric ? 170 : 300,
+      width: numeric ? 210 : 300,
       child: TextField(
         key: key,
         controller: ctrl,
@@ -1679,7 +2173,13 @@ class _LabFormViewState extends State<LabFormView> {
         onChanged: (_) => changed(),
         decoration: InputDecoration(
           labelText: c.name,
-          suffixText: c.unit,
+          suffix: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ?flagBadge,
+              if (c.unit != null && c.unit!.isNotEmpty) Text(c.unit!, style: const TextStyle(fontSize: 11, color: Colors.grey)),
+            ],
+          ),
           helperText: helper,
           helperStyle: const TextStyle(fontSize: 9, color: Colors.grey),
           border: const OutlineInputBorder(),
