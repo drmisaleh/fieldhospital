@@ -57,6 +57,9 @@ class AppRouter {
   /// them on the portal permission would block clinicians who legitimately
   /// hold the action permission. Those are gated per-page by [_guard] instead.
   static const Map<String, String> _sectionPermissions = {
+    // The register of every patient. Opening one of them is a separate
+    // question, asked by the workspace shell of every chart location.
+    Routes.PATIENTS: AppPermissions.accessPatientDirectory,
     Routes.USER_MANAGEMENT: AppPermissions.manageUsers,
     // Routes.ROSTER is deliberately absent: reading the roster is open to
     // every signed-in user, matching the database's own select policy.

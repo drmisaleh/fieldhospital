@@ -116,6 +116,8 @@ class MockAuthService implements AuthService {
       description: 'Clinical evaluation, diagnosis, prescribing, and ordering',
       isSystem: true,
       permissions: [
+        AppPermissions.accessPatientDirectory,
+        AppPermissions.viewPatientChart,
         AppPermissions.createEncounter,
         AppPermissions.editEncounter,
         AppPermissions.closeEncounter,
@@ -148,6 +150,8 @@ class MockAuthService implements AuthService {
       description: 'Surgical procedures, operative notes, and OT management',
       isSystem: false,
       permissions: [
+        AppPermissions.accessPatientDirectory,
+        AppPermissions.viewPatientChart,
         AppPermissions.createEncounter,
         AppPermissions.editEncounter,
         AppPermissions.closeEncounter,
@@ -173,6 +177,8 @@ class MockAuthService implements AuthService {
       description: 'Pre-op assessment, intra-op anesthesia monitoring, and PACU care',
       isSystem: false,
       permissions: [
+        AppPermissions.accessPatientDirectory,
+        AppPermissions.viewPatientChart,
         AppPermissions.createEncounter,
         AppPermissions.editEncounter,
         AppPermissions.recordVitals,
@@ -194,6 +200,8 @@ class MockAuthService implements AuthService {
       description: 'Vitals, bedside interventions, MAR medication administration, and intake',
       isSystem: true,
       permissions: [
+        AppPermissions.accessPatientDirectory,
+        AppPermissions.viewPatientChart,
         AppPermissions.createEncounter,
         AppPermissions.editEncounter,
         AppPermissions.triagePatient,
@@ -222,6 +230,8 @@ class MockAuthService implements AuthService {
       description: 'Medication dispensing, pharmacy inventory, and verification',
       isSystem: false,
       permissions: [
+        AppPermissions.accessPatientDirectory,
+        AppPermissions.viewPatientChart,
         AppPermissions.dispenseMedication,
         AppPermissions.administerMedication,
         AppPermissions.accessInpatientPortal,
@@ -266,6 +276,8 @@ class MockAuthService implements AuthService {
           'Rehabilitation assessment, treatment sessions and functional goals',
       isSystem: false,
       permissions: [
+        AppPermissions.accessPatientDirectory,
+        AppPermissions.viewPatientChart,
         AppPermissions.accessPhysioPortal,
         AppPermissions.recordPhysioSession,
         AppPermissions.accessInpatientPortal,
@@ -282,6 +294,8 @@ class MockAuthService implements AuthService {
           'Mental health and psychosocial support: contacts, risk, safety planning',
       isSystem: false,
       permissions: [
+        AppPermissions.accessPatientDirectory,
+        AppPermissions.viewPatientChart,
         AppPermissions.accessMhpssPortal,
         AppPermissions.recordMhpssSession,
         // The seal. The only role that holds it, here as in the seed.

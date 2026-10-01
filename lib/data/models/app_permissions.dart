@@ -41,6 +41,24 @@ class AppPermissions {
   static const declareMci = 'declare_mci';
   static const mergePatient = 'merge_patient';
 
+  /// Open the Patient Directory: the hospital-wide register of every patient,
+  /// searchable by name and ID, and the same search in the command palette.
+  ///
+  /// Deliberately separate from [viewPatientChart]. Browsing everyone the
+  /// hospital has ever seen is a wider power than opening the chart of a
+  /// patient a portal has put in front of you, and a ward that works from its
+  /// own census has no need of the register.
+  static const accessPatientDirectory = 'access_patient_directory';
+
+  /// Open a patient's record: the patient chart, the timeline, and every
+  /// encounter view, whichever portal or link leads there.
+  ///
+  /// Checked once, at the workspace shell, for every location that names a
+  /// patient or an encounter, so a link from a lab request or a hand-typed
+  /// URL cannot step around it. Bench roles — the laboratory, radiology —
+  /// work from the request in front of them and do not hold it by default.
+  static const viewPatientChart = 'view_patient_chart';
+
   // --- Measurements & Nursing Care ---
   static const recordVitals = 'record_vitals';
   static const recordAnthropometrics = 'record_anthropometrics';
@@ -188,6 +206,18 @@ class AppPermissions {
       label: 'Discharge / Close Encounter',
       category: 'Intake & Encounters',
       description: 'Discharge patients, complete encounters, and generate discharge summaries',
+    ),
+    AppPermissionItem(
+      code: accessPatientDirectory,
+      label: 'Open Patient Directory',
+      category: 'Intake & Encounters',
+      description: 'Browse and search the register of every patient in the hospital',
+    ),
+    AppPermissionItem(
+      code: viewPatientChart,
+      label: 'Open Patient Chart',
+      category: 'Intake & Encounters',
+      description: "Open a patient's record, timeline, and encounter views",
     ),
     AppPermissionItem(
       code: triagePatient,

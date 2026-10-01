@@ -6,8 +6,10 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import 'package:icrc_fieldhospital/app/routes/app_router.dart';
 import 'package:icrc_fieldhospital/app/routes/app_routes.dart';
+import 'package:icrc_fieldhospital/data/models/app_permissions.dart';
 import 'package:icrc_fieldhospital/data/models/patient.dart';
 import 'package:icrc_fieldhospital/data/services/service_provider.dart';
+import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/dashboard/controllers/dashboard_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/discharge_encounter_dialog.dart';
 import '../config/command_palette_config.dart';
@@ -92,12 +94,19 @@ class CommandPaletteController extends GetxController {
           context.go(route);
         },
       );
-      items.addAll(navItems);
+      items.addAll(navItems.where(
+        (c) => c.id != 'nav_patients' || _can(AppPermissions.accessPatientDirectory),
+      ));
     }
 
     // 4. Resolve Patient Search Results (if matching query or "@" mode)
-    final patientItems = _resolvePatientResults(query);
-    items.addAll(patientItems);
+    //
+    // Searching every patient is the directory by another door, and choosing
+    // a result opens the chart, so it needs both.
+    if (_can(AppPermissions.accessPatientDirectory) &&
+        _can(AppPermissions.viewPatientChart)) {
+      items.addAll(_resolvePatientResults(query));
+    }
 
     // 5. Apply prefix filters & text query
     List<CommandItem> filtered;
@@ -299,6 +308,10 @@ class CommandPaletteController extends GetxController {
 
     return items;
   }
+
+  bool _can(String permission) =>
+      Get.isRegistered<AuthController>() &&
+      Get.find<AuthController>().can(permission);
 
   /// Searches cached patients matching the query.
   List<CommandItem> _resolvePatientResults(String query) {

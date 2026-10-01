@@ -15,6 +15,8 @@ import '../../notifications/widgets/critical_alert_host.dart';
 import '../controllers/tabs_controller.dart';
 import '../widgets/patient_scope.dart';
 import '../widgets/tab_strip.dart';
+import '../models/workspace_tab.dart';
+import '../../../widgets/authorized.dart';
 import '../../../widgets/attachment_section.dart';
 import '../../mci/widgets/mci_banner.dart';
 import '../../mci/controllers/mci_controller.dart';
@@ -146,13 +148,38 @@ class WorkspaceShell extends StatelessWidget {
     );
   }
 
+  /// The permission a location needs because it opens a patient's record, or
+  /// null when it names no patient or encounter.
+  ///
+  /// Asked here, once, rather than route by route: the route table spells a
+  /// chart a dozen ways (`/patients/:id`, `/encounters/:id/:tab`, the MCI
+  /// chart, the vitals and plan forms under an encounter), and a gate on each
+  /// would be one forgotten route away from a hole. Every one of them is
+  /// already parsed into a [LocationSubject] for the tab strip. Record kinds
+  /// (a lab request, a dossier) are not charts and keep their own gates.
+  static String? chartPermissionFor(String location) {
+    final subject = LocationSubject.parse(location);
+    return subject.kind.isChart && !subject.isEmpty
+        ? AppPermissions.viewPatientChart
+        : null;
+  }
+
+  Widget _scoped(TabsController tabsCtrl, Widget content) {
+    final required = chartPermissionFor(location);
+    final scoped = _patientScoped(tabsCtrl, content);
+    // Outside the patient scope, so a refused chart never builds it.
+    return required == null
+        ? scoped
+        : Authorized.page(permission: required, child: scoped);
+  }
+
   /// Wrap the routed screen in the chart it belongs to, so widgets inside can
   /// reach that patient's session with `PatientScope.of(context)` instead of
   /// the shims, which resolve to whichever chart is focused.
   ///
   /// Wrapped in Obx because a chart opened on an encounter learns its patient
   /// only once the encounter list loads.
-  Widget _scoped(TabsController tabsCtrl, Widget content) {
+  Widget _patientScoped(TabsController tabsCtrl, Widget content) {
     return Obx(() {
       // Reads only the published scope, which TabsController writes outside
       // build. Nothing about tab order or count reaches the page, so dragging
@@ -317,14 +344,15 @@ class WorkspaceShell extends StatelessWidget {
                     isCollapsed,
                     isDrawer: isDrawer,
                   ),
-                  _sidebarItem(
-                    context,
-                    1,
-                    LucideIcons.users,
-                    'Patient Directory',
-                    isCollapsed,
-                    isDrawer: isDrawer,
-                  ),
+                  if (authCtrl.can(AppPermissions.accessPatientDirectory))
+                    _sidebarItem(
+                      context,
+                      1,
+                      LucideIcons.users,
+                      'Patient Directory',
+                      isCollapsed,
+                      isDrawer: isDrawer,
+                    ),
                   _sidebarItem(
                     context,
                     2,
