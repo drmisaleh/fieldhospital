@@ -94,9 +94,7 @@ class CommandPaletteController extends GetxController {
           context.go(route);
         },
       );
-      items.addAll(navItems.where(
-        (c) => c.id != 'nav_patients' || _can(AppPermissions.accessPatientDirectory),
-      ));
+      items.addAll(navItems);
     }
 
     // 4. Resolve Patient Search Results (if matching query or "@" mode)

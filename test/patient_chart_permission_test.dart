@@ -17,6 +17,7 @@ import 'package:icrc_fieldhospital/data/models/user_profile.dart';
 import 'package:icrc_fieldhospital/data/repositories/auth_repository.dart';
 import 'package:icrc_fieldhospital/data/services/auth_service.dart';
 import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
+import 'package:icrc_fieldhospital/ui/features/common/command_palette/services/command_registry_service.dart';
 import 'package:icrc_fieldhospital/ui/features/workspace/views/workspace_shell.dart';
 import 'package:icrc_fieldhospital/ui/widgets/authorized.dart';
 
@@ -143,5 +144,69 @@ void main() {
     expect(find.text('You do not have permission to open this screen.'),
         findsOneWidget);
     expect(find.text('the chart'), findsNothing);
+  });
+
+  group('the Go to commands follow the same table as the router', () {
+    Future<List<String>> commandsFor(WidgetTester tester, String role) async {
+      addTearDown(Get.reset);
+      final auth = Get.put(AuthController(AuthRepository(MockAuthService())));
+      auth.user.value = UserProfile(
+        uid: 'u1',
+        name: 'Someone',
+        email: 's@x.org',
+        role: role,
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(auth.permissionsReady, isTrue, reason: 'roles did not load');
+
+      await tester.pumpWidget(const SizedBox());
+      final context = tester.element(find.byType(SizedBox));
+      return CommandRegistryService()
+          .getGlobalNavigationCommands(context, navigate: (_) {})
+          .map((c) => c.id)
+          .toList();
+    }
+
+    testWidgets('a technician is offered the lab, not the wards', (
+      tester,
+    ) async {
+      final ids = await commandsFor(tester, 'labTech');
+      expect(ids, contains('nav_lab'));
+      // Open to everyone signed in.
+      expect(ids, containsAll(['nav_dashboard', 'nav_roster', 'nav_profile']));
+      for (final id in [
+        'nav_patients',
+        'nav_opd',
+        'nav_er',
+        'nav_ot',
+        'nav_inpatient',
+        'nav_pathways',
+        'nav_physio',
+        'nav_mhpss',
+        'nav_results_inbox',
+        'nav_radiology',
+        'nav_pharmacy',
+        'nav_settings',
+      ]) {
+        expect(ids, isNot(contains(id)), reason: '$id was offered');
+      }
+    });
+
+    testWidgets('a nurse is offered OPD and the directory, not the lab', (
+      tester,
+    ) async {
+      final ids = await commandsFor(tester, 'nurse');
+      expect(ids, containsAll(['nav_patients', 'nav_opd', 'nav_er']));
+      expect(ids, isNot(contains('nav_lab')));
+      expect(ids, isNot(contains('nav_settings')));
+    });
+
+    test('OPD is gated as a section', () {
+      expect(
+        AppRouter.sectionPermissionFor(Routes.OPD_PORTAL),
+        AppPermissions.accessOpdPortal,
+      );
+    });
   });
 }

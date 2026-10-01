@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:icrc_fieldhospital/app/routes/app_router.dart';
 import 'package:icrc_fieldhospital/app/routes/app_routes.dart';
 import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/auth/controllers/switch_user_controller.dart';
@@ -42,6 +43,16 @@ class CommandRegistryService extends GetxService {
     return items;
   }
 
+  /// Whether the current user may open [location], asked of the router's own
+  /// section table so a "Go to" command can never offer a screen the router
+  /// would bounce them from. A location the table does not gate is open.
+  static bool mayOpen(String location) {
+    final required = AppRouter.sectionPermissionFor(Uri.parse(location).path);
+    if (required == null) return true;
+    return Get.isRegistered<AuthController>() &&
+        Get.find<AuthController>().can(required);
+  }
+
   /// "Go to Maternity ER" and the like: one per portal a service line has
   /// active units in. Lines are configuration, so these follow whatever an
   /// admin set up.
@@ -53,7 +64,8 @@ class CommandRegistryService extends GetxService {
       String link(String route) =>
           Uri(path: route, queryParameters: {'line': line.id}).toString();
       final names = [line.name.toLowerCase(), line.code.toLowerCase()];
-      if (ctrl.outpatientClinics.any((c) => c.isActive && c.serviceLineId == line.id)) {
+      if (mayOpen(Routes.OPD_PORTAL) &&
+          ctrl.outpatientClinics.any((c) => c.isActive && c.serviceLineId == line.id)) {
         items.add(CommandItem(
           id: 'nav_line_${line.id}_opd',
           title: 'Go to ${line.name} OPD',
@@ -64,7 +76,8 @@ class CommandRegistryService extends GetxService {
           onExecute: () => navigate(link(Routes.OPD_PORTAL)),
         ));
       }
-      if (ctrl.erRooms.any((r) => r.isActive && r.serviceLineId == line.id)) {
+      if (mayOpen(Routes.ER_PORTAL) &&
+          ctrl.erRooms.any((r) => r.isActive && r.serviceLineId == line.id)) {
         items.add(CommandItem(
           id: 'nav_line_${line.id}_er',
           title: 'Go to ${line.name} ER',
@@ -75,7 +88,8 @@ class CommandRegistryService extends GetxService {
           onExecute: () => navigate(link(Routes.ER_PORTAL)),
         ));
       }
-      if (ctrl.wards.any((w) => w.isActive && w.serviceLineId == line.id)) {
+      if (mayOpen(Routes.INPATIENT_PORTAL) &&
+          ctrl.wards.any((w) => w.isActive && w.serviceLineId == line.id)) {
         items.add(CommandItem(
           id: 'nav_line_${line.id}_ward',
           title: 'Go to ${line.name} Ward',
@@ -93,186 +107,201 @@ class CommandRegistryService extends GetxService {
   /// Base global navigation commands available throughout the system.
   List<CommandItem> getGlobalNavigationCommands(BuildContext context, {required Function(String) navigate}) {
     return [
-      CommandItem(
-        id: 'nav_dashboard',
-        title: 'Go to Clinical Overview',
-        subtitle: 'Key hospital metrics, active census, and census charts',
-        icon: LucideIcons.layoutDashboard,
-        category: CommandCategory.navigation,
-        keywords: const ['overview', 'dashboard', 'home', 'census', 'stats'],
-        shortcut: 'G O',
-        onExecute: () => navigate(Routes.DASHBOARD),
-      ),
-      CommandItem(
-        id: 'nav_patients',
-        title: 'Go to Patient Registry',
-        subtitle: 'Search, register, and view all patient medical records',
-        icon: LucideIcons.users,
-        category: CommandCategory.navigation,
-        keywords: const ['patients', 'list', 'registry', 'directory', 'chart'],
-        shortcut: 'G P',
-        onExecute: () => navigate(Routes.PATIENTS),
-      ),
-      CommandItem(
-        id: 'nav_er',
-        title: 'Go to Emergency Department (ER)',
-        subtitle: 'ER triage queue, resus bays, and rapid admissions',
-        icon: LucideIcons.activity,
-        category: CommandCategory.navigation,
-        keywords: const ['emergency', 'triage', 'er', 'trauma', 'resus', 'queue'],
-        shortcut: 'G E',
-        onExecute: () => navigate(Routes.ER_PORTAL),
-      ),
-      CommandItem(
-        id: 'nav_opd',
-        title: 'Go to Outpatient Department (OPD)',
-        subtitle: 'General and specialized outpatient clinic queues',
-        icon: LucideIcons.stethoscope,
-        category: CommandCategory.navigation,
-        keywords: const ['opd', 'clinic', 'consultation', 'outpatient'],
-        shortcut: 'G C',
-        onExecute: () => navigate(Routes.OPD_PORTAL),
-      ),
-      CommandItem(
-        id: 'nav_roster',
-        title: 'Go to Duty Roster',
-        subtitle: 'Who is on duty now, upcoming shifts, and your own assignments',
-        icon: LucideIcons.calendarClock,
-        category: CommandCategory.navigation,
-        keywords: const [
-          'roster', 'duty', 'shift', 'rota', 'on call', 'schedule', 'staffing',
-        ],
-        shortcut: 'G D',
-        onExecute: () => navigate(Routes.ROSTER),
-      ),
-      CommandItem(
-        id: 'nav_ot',
-        title: 'Go to Operating Theatre (OT)',
-        subtitle: 'Live surgical pipeline, booking calendar, and PACU',
-        icon: LucideIcons.scissors,
-        category: CommandCategory.navigation,
-        keywords: const ['surgery', 'operation', 'ot', 'theatre', 'or', 'pacu'],
-        shortcut: 'G S',
-        onExecute: () => navigate(Routes.OT_PORTAL),
-      ),
-      CommandItem(
-        id: 'nav_inpatient',
-        title: 'Go to Inpatient Wards',
-        subtitle: 'Bed occupancy, ward transfers, and round management',
-        icon: LucideIcons.bed,
-        category: CommandCategory.navigation,
-        keywords: const ['inpatient', 'wards', 'beds', 'admission', 'rounds'],
-        shortcut: 'G W',
-        onExecute: () => navigate(Routes.INPATIENT_PORTAL),
-      ),
-      CommandItem(
-        id: 'nav_pathways',
-        title: 'Go to Pathways',
-        subtitle: 'Stoma takedown and prosthetic fitting waiting lists',
-        icon: LucideIcons.milestone,
-        category: CommandCategory.navigation,
-        keywords: const [
-          'pathways',
-          'takedown',
-          'stoma',
-          'reversal',
-          'stump',
-          'amputation',
-          'prosthetic',
-          'waiting list',
-        ],
-        onExecute: () => navigate(Routes.PATHWAYS_PORTAL),
-      ),
-      CommandItem(
-        id: 'nav_physio',
-        title: 'Go to Physiotherapy Portal',
-        subtitle: 'Referrals waiting, the caseload, and what was done today',
-        icon: LucideIcons.activity,
-        category: CommandCategory.navigation,
-        keywords: const [
-          'physio',
-          'physiotherapy',
-          'rehab',
-          'rehabilitation',
-          'mobility',
-          'walking',
-          'caseload',
-        ],
-        onExecute: () => navigate(Routes.PHYSIO_PORTAL),
-      ),
-      CommandItem(
-        id: 'nav_mhpss',
-        title: 'Go to MHPSS Portal',
-        subtitle: 'Psychosocial caseload, risk and referrals',
-        icon: LucideIcons.heartHandshake,
-        category: CommandCategory.navigation,
-        keywords: const [
-          'mhpss',
-          'mental health',
-          'psychosocial',
-          'counselling',
-          'counseling',
-          'distress',
-          'bereavement',
-          'risk',
-        ],
-        onExecute: () => navigate(Routes.MHPSS_PORTAL),
-      ),
-      CommandItem(
-        id: 'nav_results_inbox',
-        title: 'Go to Results to Review',
-        subtitle: 'Lab and imaging results waiting for sign-off, across patients',
-        icon: LucideIcons.inbox,
-        category: CommandCategory.navigation,
-        keywords: const [
-          'results',
-          'inbox',
-          'sign off',
-          'review',
-          'critical',
-          'lab results',
-        ],
-        onExecute: () => navigate(Routes.RESULTS_INBOX),
-      ),
+      if (mayOpen(Routes.DASHBOARD))
+        CommandItem(
+          id: 'nav_dashboard',
+          title: 'Go to Clinical Overview',
+          subtitle: 'Key hospital metrics, active census, and census charts',
+          icon: LucideIcons.layoutDashboard,
+          category: CommandCategory.navigation,
+          keywords: const ['overview', 'dashboard', 'home', 'census', 'stats'],
+          shortcut: 'G O',
+          onExecute: () => navigate(Routes.DASHBOARD),
+        ),
+      if (mayOpen(Routes.PATIENTS))
+        CommandItem(
+          id: 'nav_patients',
+          title: 'Go to Patient Registry',
+          subtitle: 'Search, register, and view all patient medical records',
+          icon: LucideIcons.users,
+          category: CommandCategory.navigation,
+          keywords: const ['patients', 'list', 'registry', 'directory', 'chart'],
+          shortcut: 'G P',
+          onExecute: () => navigate(Routes.PATIENTS),
+        ),
+      if (mayOpen(Routes.ER_PORTAL))
+        CommandItem(
+          id: 'nav_er',
+          title: 'Go to Emergency Department (ER)',
+          subtitle: 'ER triage queue, resus bays, and rapid admissions',
+          icon: LucideIcons.activity,
+          category: CommandCategory.navigation,
+          keywords: const ['emergency', 'triage', 'er', 'trauma', 'resus', 'queue'],
+          shortcut: 'G E',
+          onExecute: () => navigate(Routes.ER_PORTAL),
+        ),
+      if (mayOpen(Routes.OPD_PORTAL))
+        CommandItem(
+          id: 'nav_opd',
+          title: 'Go to Outpatient Department (OPD)',
+          subtitle: 'General and specialized outpatient clinic queues',
+          icon: LucideIcons.stethoscope,
+          category: CommandCategory.navigation,
+          keywords: const ['opd', 'clinic', 'consultation', 'outpatient'],
+          shortcut: 'G C',
+          onExecute: () => navigate(Routes.OPD_PORTAL),
+        ),
+      if (mayOpen(Routes.ROSTER))
+        CommandItem(
+          id: 'nav_roster',
+          title: 'Go to Duty Roster',
+          subtitle: 'Who is on duty now, upcoming shifts, and your own assignments',
+          icon: LucideIcons.calendarClock,
+          category: CommandCategory.navigation,
+          keywords: const [
+            'roster', 'duty', 'shift', 'rota', 'on call', 'schedule', 'staffing',
+          ],
+          shortcut: 'G D',
+          onExecute: () => navigate(Routes.ROSTER),
+        ),
+      if (mayOpen(Routes.OT_PORTAL))
+        CommandItem(
+          id: 'nav_ot',
+          title: 'Go to Operating Theatre (OT)',
+          subtitle: 'Live surgical pipeline, booking calendar, and PACU',
+          icon: LucideIcons.scissors,
+          category: CommandCategory.navigation,
+          keywords: const ['surgery', 'operation', 'ot', 'theatre', 'or', 'pacu'],
+          shortcut: 'G S',
+          onExecute: () => navigate(Routes.OT_PORTAL),
+        ),
+      if (mayOpen(Routes.INPATIENT_PORTAL))
+        CommandItem(
+          id: 'nav_inpatient',
+          title: 'Go to Inpatient Wards',
+          subtitle: 'Bed occupancy, ward transfers, and round management',
+          icon: LucideIcons.bed,
+          category: CommandCategory.navigation,
+          keywords: const ['inpatient', 'wards', 'beds', 'admission', 'rounds'],
+          shortcut: 'G W',
+          onExecute: () => navigate(Routes.INPATIENT_PORTAL),
+        ),
+      if (mayOpen(Routes.PATHWAYS_PORTAL))
+        CommandItem(
+          id: 'nav_pathways',
+          title: 'Go to Pathways',
+          subtitle: 'Stoma takedown and prosthetic fitting waiting lists',
+          icon: LucideIcons.milestone,
+          category: CommandCategory.navigation,
+          keywords: const [
+            'pathways',
+            'takedown',
+            'stoma',
+            'reversal',
+            'stump',
+            'amputation',
+            'prosthetic',
+            'waiting list',
+          ],
+          onExecute: () => navigate(Routes.PATHWAYS_PORTAL),
+        ),
+      if (mayOpen(Routes.PHYSIO_PORTAL))
+        CommandItem(
+          id: 'nav_physio',
+          title: 'Go to Physiotherapy Portal',
+          subtitle: 'Referrals waiting, the caseload, and what was done today',
+          icon: LucideIcons.activity,
+          category: CommandCategory.navigation,
+          keywords: const [
+            'physio',
+            'physiotherapy',
+            'rehab',
+            'rehabilitation',
+            'mobility',
+            'walking',
+            'caseload',
+          ],
+          onExecute: () => navigate(Routes.PHYSIO_PORTAL),
+        ),
+      if (mayOpen(Routes.MHPSS_PORTAL))
+        CommandItem(
+          id: 'nav_mhpss',
+          title: 'Go to MHPSS Portal',
+          subtitle: 'Psychosocial caseload, risk and referrals',
+          icon: LucideIcons.heartHandshake,
+          category: CommandCategory.navigation,
+          keywords: const [
+            'mhpss',
+            'mental health',
+            'psychosocial',
+            'counselling',
+            'counseling',
+            'distress',
+            'bereavement',
+            'risk',
+          ],
+          onExecute: () => navigate(Routes.MHPSS_PORTAL),
+        ),
+      if (mayOpen(Routes.RESULTS_INBOX))
+        CommandItem(
+          id: 'nav_results_inbox',
+          title: 'Go to Results to Review',
+          subtitle: 'Lab and imaging results waiting for sign-off, across patients',
+          icon: LucideIcons.inbox,
+          category: CommandCategory.navigation,
+          keywords: const [
+            'results',
+            'inbox',
+            'sign off',
+            'review',
+            'critical',
+            'lab results',
+          ],
+          onExecute: () => navigate(Routes.RESULTS_INBOX),
+        ),
       ..._serviceLineCommands(navigate),
-      CommandItem(
-        id: 'nav_lab',
-        title: 'Go to Laboratory Portal',
-        subtitle: 'Lab action orders, blood tests, and diagnostic results',
-        icon: LucideIcons.flaskConical,
-        category: CommandCategory.navigation,
-        keywords: const ['lab', 'blood', 'chemistry', 'urinalysis', 'results'],
-        shortcut: 'G L',
-        onExecute: () => navigate(Routes.LAB_PORTAL),
-      ),
-      CommandItem(
-        id: 'nav_radiology',
-        title: 'Go to Radiology Portal',
-        subtitle: 'X-Ray, Ultrasound, CT diagnostics, and image orders',
-        icon: LucideIcons.scan,
-        category: CommandCategory.navigation,
-        keywords: const ['radiology', 'xray', 'ultrasound', 'ct', 'imaging'],
-        shortcut: 'G R',
-        onExecute: () => navigate(Routes.RADIOLOGY_PORTAL),
-      ),
-      CommandItem(
-        id: 'nav_pharmacy',
-        title: 'Go to Pharmacy Portal',
-        subtitle: 'Active prescriptions across the hospital',
-        icon: LucideIcons.pill,
-        category: CommandCategory.navigation,
-        keywords: const ['pharmacy', 'prescriptions', 'medication', 'drugs', 'dispensing'],
-        onExecute: () => navigate(Routes.PHARMACY_PORTAL),
-      ),
-      CommandItem(
-        id: 'nav_settings',
-        title: 'Go to System Settings',
-        subtitle: 'Manage wards, clinics, configuration, and preferences',
-        icon: LucideIcons.settings,
-        category: CommandCategory.system,
-        keywords: const ['settings', 'config', 'wards', 'clinics', 'admin'],
-        onExecute: () => navigate(Routes.SETTINGS),
-      ),
+      if (mayOpen(Routes.LAB_PORTAL))
+        CommandItem(
+          id: 'nav_lab',
+          title: 'Go to Laboratory Portal',
+          subtitle: 'Lab action orders, blood tests, and diagnostic results',
+          icon: LucideIcons.flaskConical,
+          category: CommandCategory.navigation,
+          keywords: const ['lab', 'blood', 'chemistry', 'urinalysis', 'results'],
+          shortcut: 'G L',
+          onExecute: () => navigate(Routes.LAB_PORTAL),
+        ),
+      if (mayOpen(Routes.RADIOLOGY_PORTAL))
+        CommandItem(
+          id: 'nav_radiology',
+          title: 'Go to Radiology Portal',
+          subtitle: 'X-Ray, Ultrasound, CT diagnostics, and image orders',
+          icon: LucideIcons.scan,
+          category: CommandCategory.navigation,
+          keywords: const ['radiology', 'xray', 'ultrasound', 'ct', 'imaging'],
+          shortcut: 'G R',
+          onExecute: () => navigate(Routes.RADIOLOGY_PORTAL),
+        ),
+      if (mayOpen(Routes.PHARMACY_PORTAL))
+        CommandItem(
+          id: 'nav_pharmacy',
+          title: 'Go to Pharmacy Portal',
+          subtitle: 'Active prescriptions across the hospital',
+          icon: LucideIcons.pill,
+          category: CommandCategory.navigation,
+          keywords: const ['pharmacy', 'prescriptions', 'medication', 'drugs', 'dispensing'],
+          onExecute: () => navigate(Routes.PHARMACY_PORTAL),
+        ),
+      if (mayOpen(Routes.SETTINGS))
+        CommandItem(
+          id: 'nav_settings',
+          title: 'Go to System Settings',
+          subtitle: 'Manage wards, clinics, configuration, and preferences',
+          icon: LucideIcons.settings,
+          category: CommandCategory.system,
+          keywords: const ['settings', 'config', 'wards', 'clinics', 'admin'],
+          onExecute: () => navigate(Routes.SETTINGS),
+        ),
       CommandItem(
         id: 'nav_profile',
         title: 'View My User Profile',

@@ -353,14 +353,15 @@ class WorkspaceShell extends StatelessWidget {
                       isCollapsed,
                       isDrawer: isDrawer,
                     ),
-                  _sidebarItem(
-                    context,
-                    2,
-                    LucideIcons.clipboardList,
-                    'OPD Portal',
-                    isCollapsed,
-                    isDrawer: isDrawer,
-                  ),
+                  if (authCtrl.can(AppPermissions.accessOpdPortal))
+                    _sidebarItem(
+                      context,
+                      2,
+                      LucideIcons.clipboardList,
+                      'OPD Portal',
+                      isCollapsed,
+                      isDrawer: isDrawer,
+                    ),
                   if (authCtrl.can(AppPermissions.accessErPortal)) ...[
                     _sidebarItem(
                       context,
