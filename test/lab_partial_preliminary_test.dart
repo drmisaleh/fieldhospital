@@ -61,7 +61,61 @@ const lft = LabTest(
   ],
 );
 
+/// A panel of three parameters, one of them optional. The [lft] above has a
+/// single parameter, which is why entering part of a panel and having the
+/// order complete went unnoticed.
+const rft = LabTest(
+  id: 'lt_rft',
+  code: 'RFT',
+  name: 'Renal Function Test (RFT)',
+  category: LabTestCategories.chemistry,
+  specimenType: 'Serum',
+  components: [
+    LabTestComponent(id: 'c_urea', labTestId: 'lt_rft', code: 'urea', name: 'Urea', unit: 'mmol/L', refRangeLow: 2.5, refRangeHigh: 7.8, sortOrder: 1),
+    LabTestComponent(id: 'c_creat', labTestId: 'lt_rft', code: 'creat', name: 'Creatinine', unit: 'umol/L', refRangeLow: 60, refRangeHigh: 110, sortOrder: 2),
+    LabTestComponent(id: 'c_note', labTestId: 'lt_rft', code: 'note', name: 'Comment', resultType: LabResultTypes.text, isRequired: false, sortOrder: 3),
+  ],
+);
+
 void main() {
+  group('a panel begun, not finished', () {
+    test('needs every required parameter, and only those', () {
+      expect(rft.missingRequired({'urea': '5'}).map((c) => c.code), ['creat']);
+      expect(rft.isBegunNotFinished({'urea': '5'}), isTrue);
+      expect(rft.isBegunNotFinished({'urea': '5', 'creat': '80'}), isFalse,
+          reason: 'the comment is optional');
+      expect(rft.isBegunNotFinished({}), isFalse, reason: 'not begun');
+    });
+
+    test('is not a result, and keeps the order open', () {
+      final begun = order(
+        tests: ['RFT'],
+        results: {'RFT': 'Urea: 5 mmol/L'},
+        extra: {'incompleteTests': ['RFT']},
+      );
+      expect(begun.resultedTests, isEmpty);
+      expect(begun.readyToComplete, isFalse);
+      expect(begun.isPartiallyResulted, isTrue);
+      expect(labProgressLabel(begun), '0 of 1 tests resulted, 1 in progress');
+    });
+
+    test('is kept with the order', () {
+      final begun = order(tests: ['RFT'], extra: {'incompleteTests': ['RFT']});
+      final back = parseClinicalActionFromMap(begun.toMap()) as LabActionOrder;
+      expect(back.incompleteTests, ['RFT']);
+    });
+
+    test('in batch entry, stays open until the panel is finished', () {
+      final o = order(tests: ['RFT']);
+      final begun = LabBatch.withResult(o, 'RFT', 'Urea: 5 mmol/L', incomplete: true);
+      expect(begun.isCompleted, isFalse);
+      expect(begun.incompleteTests, ['RFT']);
+      final done = LabBatch.withResult(begun, 'RFT', 'Urea: 5 mmol/L | Creatinine: 80 umol/L');
+      expect(done.isCompleted, isTrue);
+      expect(done.incompleteTests, isEmpty);
+    });
+  });
+
   group('the completion rule', () {
     test('an order closes once every test has a final value, N/A included', () {
       expect(order().readyToComplete, isFalse);
@@ -248,6 +302,34 @@ void main() {
       expect(results.single.componentCode, 'alt');
       expect(results.single.flag, LabResultFlag.high);
       expect(results.single.isPreliminary, isFalse);
+    });
+
+    testWidgets('part of a panel is saved, and the order waits for the rest', (tester) async {
+      final id = await seed(tester, ['RFT']);
+      await tester.runAsync(() => db.saveLabTest(rft));
+      await openForm(tester, id);
+      await tester.enterText(find.byKey(const Key('lab-component-RFT_urea')), '5');
+      await tester.pumpAndSettle();
+      expect(find.text('Save partial results'), findsOneWidget);
+      expect(find.textContaining('still needs Creatinine'), findsOneWidget);
+      await save(tester);
+
+      final begun = await current(id);
+      expect(begun.isCompleted, isFalse,
+          reason: 'one parameter of a panel used to complete it');
+      expect(begun.incompleteTests, ['RFT']);
+      expect(statusLabel(begun), '0 of 1 tests resulted, 1 in progress');
+
+      await openForm(tester, id);
+      await tester.enterText(find.byKey(const Key('lab-component-RFT_creat')), '80');
+      await tester.pumpAndSettle();
+      expect(find.text('Save Results'), findsOneWidget,
+          reason: 'the optional comment does not hold it open');
+      await save(tester);
+
+      final done = await current(id);
+      expect(done.isCompleted, isTrue);
+      expect(done.incompleteTests, isEmpty);
     });
 
     testWidgets('a preliminary value is saved as such and finalised later', (tester) async {

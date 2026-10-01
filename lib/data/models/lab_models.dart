@@ -522,6 +522,19 @@ class LabTest {
 
   /// "ALT: 42 U/L | AST: 38 U/L": the parameters as one line, for the
   /// request's plain-text values. Empty when nothing has been entered.
+  /// The required parameters [valuesByCode] has no value for. Empty when the
+  /// panel is fully entered, and for a panel with no required parameter.
+  List<LabTestComponent> missingRequired(Map<String, String> valuesByCode) => [
+        for (final c in components)
+          if (c.isRequired && (valuesByCode[c.code] ?? '').trim().isEmpty) c,
+      ];
+
+  /// Whether [valuesByCode] begins this panel without finishing it: some
+  /// parameter entered, a required one still missing.
+  bool isBegunNotFinished(Map<String, String> valuesByCode) =>
+      valuesByCode.values.any((v) => v.trim().isNotEmpty) &&
+      missingRequired(valuesByCode).isNotEmpty;
+
   String summaryLine(Map<String, String> valuesByCode) {
     final parts = <String>[];
     for (final c in components) {

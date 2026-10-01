@@ -1275,7 +1275,7 @@ class _LabOrderCard extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'On The Bench: Preliminary Results Available (${order.request.resultedTests.length} of ${order.request.tests.length} tests resulted) — Interim review ready',
+                  'On The Bench: Preliminary Results Available (${order.request.resultsProgress}) — Interim review ready',
                   style: const TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w600,

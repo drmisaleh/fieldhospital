@@ -43,7 +43,7 @@ String? labProgressLabel(LabActionOrder order, {DateTime? now}) {
   }
   if (order.hasPreliminaryResults) return 'Preliminary results';
   if (order.isPartiallyResulted) {
-    return '${order.resultedTests.length} of ${order.tests.length} tests resulted';
+    return order.resultsProgress;
   }
   final started = order.currentRunStartedAt;
   if (started != null) {
@@ -286,7 +286,7 @@ class LabWorklistItem {
     if (isRejected) return 'Specimen rejected (redraw needed)';
     if (request.hasPreliminaryResults) return '$waitedLabel, preliminary results out';
     if (request.isPartiallyResulted) {
-      return '$waitedLabel, ${request.resultedTests.length} of ${request.tests.length} tests resulted';
+      return '$waitedLabel, ${request.resultsProgress}';
     }
     if (request.isRunning) return '$waitedLabel, running on the bench';
     return '$waitedLabel, ${stage.waitingFor}';

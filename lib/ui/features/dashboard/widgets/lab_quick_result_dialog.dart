@@ -87,13 +87,20 @@ class _LabQuickResultDialogState extends State<LabQuickResultDialog> {
       // and batch entry close it; a quick result for one of three tests
       // leaves the order open with that one in.
       final merged = {...widget.order.request.testResults, ...resultsMap};
-      final draft = widget.order.request.copyWith(testResults: merged);
+      // A whole value typed here settles a panel begun elsewhere.
+      final incomplete = [
+        for (final t in widget.order.request.incompleteTests)
+          if (!resultsMap.containsKey(t)) t,
+      ];
+      final draft = widget.order.request
+          .copyWith(testResults: merged, incompleteTests: incomplete);
       final complete = draft.readyToComplete;
       final updatedOrder = widget.order.request.copyWith(
         status: complete ? 'completed' : null,
         completedAt: complete ? now : null,
         updatedAt: now,
         testResults: merged,
+        incompleteTests: incomplete,
         result: _generalResultCtrl.text.trim().isEmpty ? null : _generalResultCtrl.text.trim(),
         technicianNotes: _technicianNotesCtrl.text.trim().isEmpty ? null : _technicianNotesCtrl.text.trim(),
       );

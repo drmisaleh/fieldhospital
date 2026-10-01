@@ -85,6 +85,7 @@ class LabBatch {
     String test,
     String value, {
     DateTime? now,
+    bool incomplete = false,
   }) {
     final at = now ?? DateTime.now();
     final trimmed = value.trim();
@@ -94,13 +95,19 @@ class LabBatch {
     } else {
       results[test.trim()] = trimmed;
     }
-    // A value entered here is final: batch entry has no preliminary.
+    // A value entered here is final: batch entry has no preliminary. It may
+    // be a panel begun and not finished, which keeps the order open.
     final updated = order.copyWith(
       testResults: results,
       updatedAt: at,
       preliminaryTests: [
         for (final t in order.preliminaryTests)
           if (t != test.trim()) t,
+      ],
+      incompleteTests: [
+        for (final t in order.incompleteTests)
+          if (t != test.trim()) t,
+        if (incomplete && trimmed.isNotEmpty) test.trim(),
       ],
     );
     return hasEveryResult(updated)
@@ -113,9 +120,13 @@ class LabBatch {
   /// asked for two of the tests being run, is updated once with both.
   ///
   /// Blank entries are skipped rather than written as empty results.
+  ///
+  /// The rows in [incomplete] are panels begun and not finished: their values
+  /// go on the request, but they do not count as resulted.
   static List<LabActionOrder> apply(
     Map<LabBatchRow, String> entries, {
     DateTime? now,
+    Set<LabBatchRow> incomplete = const {},
   }) {
     final at = now ?? DateTime.now();
     final byRequest = <String, LabActionOrder>{};
@@ -128,6 +139,7 @@ class LabBatch {
         entry.key.test,
         value,
         now: at,
+        incomplete: incomplete.contains(entry.key),
       );
     }
     return byRequest.values.toList();

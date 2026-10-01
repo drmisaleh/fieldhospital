@@ -459,6 +459,12 @@ class LabActionOrder extends ClinicalAction {
   /// complete while any test is preliminary.
   final List<String> preliminaryTests;
 
+  /// Ordered panels begun but not finished: some parameters entered, a
+  /// required one still missing. The text summary of such a test is not
+  /// empty, but it is not a result either - the order stays open, and the
+  /// test is not counted as resulted, until every required parameter is in.
+  final List<String> incompleteTests;
+
   /// When the bench started running this specimen (start_lab_run), and who.
   /// Optional: a laboratory that never taps it simply never shows it.
   final DateTime? processingStartedAt;
@@ -506,6 +512,7 @@ class LabActionOrder extends ClinicalAction {
     this.rejectedBy,
     this.rejectionHistory = const [],
     this.preliminaryTests = const [],
+    this.incompleteTests = const [],
     this.processingStartedAt,
     this.processingStartedBy,
     this.criticalCallbackTo,
@@ -536,11 +543,14 @@ class LabActionOrder extends ClinicalAction {
   /// How many specimens for this order were refused before the current one.
   int get previousRejections => rejectionHistory.length;
 
-  /// The ordered tests that have a value, preliminary or final.
+  /// The ordered tests that have a value, preliminary or final. A panel
+  /// with required parameters still missing has some values, but not one.
   List<String> get resultedTests => [
         for (final t in tests)
-          if ((testResults[t] ?? '').trim().isNotEmpty) t,
+          if (_hasAnyValue(t) && !incompleteTests.contains(t)) t,
       ];
+
+  bool _hasAnyValue(String test) => (testResults[test] ?? '').trim().isNotEmpty;
 
   /// Whether every ordered test has a final value: what closes the order.
   /// "N/A" counts - it is the bench's word for a test it will not run.
@@ -549,8 +559,17 @@ class LabActionOrder extends ClinicalAction {
       resultedTests.length == tests.length &&
       !tests.any(preliminaryTests.contains);
 
-  /// Some tests resulted, and the order still open.
-  bool get isPartiallyResulted => !isCompleted && resultedTests.isNotEmpty;
+  /// Something entered, and the order still open: a test resulted, or a
+  /// panel begun.
+  bool get isPartiallyResulted => !isCompleted && tests.any(_hasAnyValue);
+
+  /// "1 of 3 tests resulted", and how many panels are begun but unfinished:
+  /// what an open order says of itself while its results come in.
+  String get resultsProgress {
+    final begun = tests.where((t) => incompleteTests.contains(t) && _hasAnyValue(t)).length;
+    return '${resultedTests.length} of ${tests.length} tests resulted'
+        '${begun == 0 ? '' : ', $begun in progress'}';
+  }
 
   /// Open, with at least one value the bench has called preliminary.
   bool get hasPreliminaryResults =>
@@ -615,6 +634,7 @@ class LabActionOrder extends ClinicalAction {
       'rejectedBy': rejectedBy,
       if (rejectionHistory.isNotEmpty) 'rejectionHistory': rejectionHistory,
       if (preliminaryTests.isNotEmpty) 'preliminaryTests': preliminaryTests,
+      if (incompleteTests.isNotEmpty) 'incompleteTests': incompleteTests,
       'processingStartedAt': AppDateTimeUtils.toUtcIso(processingStartedAt),
       'processingStartedBy': processingStartedBy,
       'criticalCallbackTo': criticalCallbackTo,
@@ -655,6 +675,7 @@ class LabActionOrder extends ClinicalAction {
     bool clearRejection = false,
     List<Map<String, dynamic>>? rejectionHistory,
     List<String>? preliminaryTests,
+    List<String>? incompleteTests,
     DateTime? processingStartedAt,
     String? processingStartedBy,
     String? criticalCallbackTo,
@@ -692,6 +713,7 @@ class LabActionOrder extends ClinicalAction {
       rejectedBy: clearRejection ? null : (rejectedBy ?? this.rejectedBy),
       rejectionHistory: rejectionHistory ?? this.rejectionHistory,
       preliminaryTests: preliminaryTests ?? this.preliminaryTests,
+      incompleteTests: incompleteTests ?? this.incompleteTests,
       processingStartedAt: processingStartedAt ?? this.processingStartedAt,
       processingStartedBy: processingStartedBy ?? this.processingStartedBy,
       criticalCallbackTo: criticalCallbackTo ?? this.criticalCallbackTo,
@@ -752,6 +774,10 @@ class LabActionOrder extends ClinicalAction {
       ],
       preliminaryTests: [
         for (final t in ((map['preliminaryTests'] ?? details?['preliminaryTests']) as List?) ?? const [])
+          t.toString(),
+      ],
+      incompleteTests: [
+        for (final t in ((map['incompleteTests'] ?? details?['incompleteTests']) as List?) ?? const [])
           t.toString(),
       ],
       processingStartedAt: AppDateTimeUtils.parseToLocal(

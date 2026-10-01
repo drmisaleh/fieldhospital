@@ -84,6 +84,7 @@ class _LabBatchEntryState extends State<LabBatchEntry> {
     final now = DateTime.now();
     final Map<LabBatchRow, String> entries;
     final List<LabResult> structured;
+    var incomplete = <LabBatchRow>{};
     if (parameterTest == null) {
       entries = {for (final row in rows) row: _controllerFor(row).text};
       structured = LabBatch.structuredResults(entries, _catalog, now: now);
@@ -96,6 +97,10 @@ class _LabBatchEntryState extends State<LabBatchEntry> {
           },
       };
       entries = LabBatch.summaries(byParameter, _catalog);
+      incomplete = {
+        for (final e in byParameter.entries)
+          if (parameterTest.isBegunNotFinished(e.value)) e.key,
+      };
       structured = LabBatch.parameterResults(
         byParameter,
         _catalog,
@@ -103,7 +108,7 @@ class _LabBatchEntryState extends State<LabBatchEntry> {
         patients: widget.patientsById,
       );
     }
-    final updates = LabBatch.apply(entries, now: now);
+    final updates = LabBatch.apply(entries, now: now, incomplete: incomplete);
     if (updates.isEmpty) {
       widget.onSaid('Nothing was entered.', isError: true);
       return;

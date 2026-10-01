@@ -210,6 +210,11 @@ void main() {
     // rewritten as a new result.
     expect(saved.containsKey('r2'), isTrue, reason: 'its fields held the old line, which is re-saved unchanged');
     expect(db.results.where((r) => r.actionId == 'r2').map((r) => r.textValue), ['40', '4.2']);
-    expect(said.single, ('2 request(s) updated, 2 completed.', false));
+    // r2's old line has no Sample Quality, which the catalog requires to
+    // report the test: begun, not finished, so it stays open. It used to
+    // count as complete on the strength of its summary line.
+    expect(saved['r2']!.isCompleted, isFalse);
+    expect(saved['r2']!.incompleteTests, ['LFT']);
+    expect(said.single, ('2 request(s) updated, 1 completed.', false));
   });
 }

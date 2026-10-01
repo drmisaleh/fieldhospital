@@ -168,9 +168,45 @@ class _LabFormViewState extends State<LabFormView> {
     if (request.isCompleted) return true;
     final tests = request.tests;
     if (tests.isEmpty) return false;
-    bool has(String t) => (testValueCtrls[t]?.text.trim() ?? '').isNotEmpty;
-    return tests.every(has) && !tests.any((t) => _preliminary.contains(t) && has(t));
+    return tests.every(_isResulted) &&
+        !tests.any((t) => _preliminary.contains(t) && _hasValue(t));
   }
+
+  /// Whether [test] has anything entered: its value, or for a panel its
+  /// summary of the parameters entered so far.
+  bool _hasValue(String test) => (testValueCtrls[test]?.text.trim() ?? '').isNotEmpty;
+
+  /// The values entered for each parameter of [panel] on [test].
+  Map<String, String> _panelValues(String test, LabTest panel) => {
+        for (final c in panel.components) c.code: _componentCtrl(test, c.code).text,
+      };
+
+  /// The panel [test] is entered against, parameter by parameter; null when
+  /// it takes one value.
+  LabTest? _panelFor(String test) {
+    final match = LabTest.forOrderedTest(test, _catalog);
+    return _usesComponentForm(test, match) ? match : null;
+  }
+
+  /// The required parameters of [test] still to enter, when it is a panel
+  /// begun and not finished. Marked N/A, a panel is finished.
+  List<LabTestComponent> _missingFor(String test) {
+    final panel = _panelFor(test);
+    if (panel == null || _isNa(test)) return const [];
+    final values = _panelValues(test, panel);
+    return panel.isBegunNotFinished(values) ? panel.missingRequired(values) : const [];
+  }
+
+  bool _isNa(String test) {
+    final v = testValueCtrls[test]?.text.trim() ?? '';
+    return v == 'N/A' || v == 'NA';
+  }
+
+  /// Whether [test] has a result: a value, and for a panel every required
+  /// parameter. One parameter of an LFT summarises to a line of text, and
+  /// that line used to count as the result - the order completed with two
+  /// thirds of the panel never entered.
+  bool _isResulted(String test) => _hasValue(test) && _missingFor(test).isEmpty;
 
   /// A refused specimen has nothing to result until it is drawn again.
   bool get _isRejectedRequest => !isRequestingMode && (existingRequest?.isRejected ?? false);
@@ -719,6 +755,10 @@ class _LabFormViewState extends State<LabFormView> {
           technicianNotes: notes,
           attachments: attachments,
           preliminaryTests: preliminary,
+          incompleteTests: [
+            for (final t in existingRequest!.tests)
+              if (_missingFor(t).isNotEmpty) t,
+          ],
         );
 
         await patientCtrl.updateLabRequest(updatedReq);
@@ -1278,13 +1318,19 @@ class _LabFormViewState extends State<LabFormView> {
   /// what is in so far, and why.
   Widget _buildCompletionNote(LabActionOrder request) {
     final tests = request.tests;
-    bool has(String t) => (testValueCtrls[t]?.text.trim() ?? '').isNotEmpty;
-    final withValue = tests.where(has).length;
-    final prelim = [for (final t in tests) if (_preliminary.contains(t) && has(t)) t];
+    final resulted = tests.where(_isResulted).length;
+    final prelim = [for (final t in tests) if (_preliminary.contains(t) && _hasValue(t)) t];
+    final unfinished = {
+      for (final t in tests)
+        if (_missingFor(t).isNotEmpty) t: _missingFor(t),
+    };
     final complete = _willComplete;
     final color = complete ? const Color(0xFF059669) : const Color(0xFF7C3AED);
     final why = [
-      if (withValue < tests.length) '$withValue of ${tests.length} tests have a value',
+      if (resulted < tests.length) '$resulted of ${tests.length} tests have a value',
+      for (final e in unfinished.entries)
+        '${LabTest.labelFor(e.key, _catalog)} still needs '
+            '${e.value.map((c) => c.name).join(', ')}',
       if (prelim.isNotEmpty)
         '${prelim.map((t) => LabTest.labelFor(t, _catalog)).join(', ')} '
             '${prelim.length == 1 ? 'is' : 'are'} preliminary',
