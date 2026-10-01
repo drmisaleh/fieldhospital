@@ -270,7 +270,10 @@ void main() {
         uid: 'u1',
         name: 'Test Midwife',
         email: 'm@x.org',
-        role: 'midwife',
+        // There is no midwife role: midwives hold the nurse's. A role nobody
+        // defines holds no permissions, and since 20261028100000 the cohort
+        // is streamed only to someone who may read charts.
+        role: 'nurse',
       );
       Get.put(PatientController(PatientRepository(db)));
       await tester.pump();

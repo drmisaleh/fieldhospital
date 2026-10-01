@@ -377,11 +377,10 @@ class PatientController extends GetxController {
       _bindDataStreams();
     }
 
-    // The ward-wide vitals and measurements are chart data, readable only
-    // with view_patient_chart (20261025100000), and orders are read per
-    // department (20261026100000). They follow the signed-in user rather than
-    // the session: a badge switch on a shared tablet changes who is reading
-    // without signing anybody out.
+    // The hospital-wide vitals, orders and caseloads are read by permission
+    // (20261025100000-20261028100000; see _readerStreams). They follow the
+    // signed-in user rather than the session: a badge switch on a shared
+    // tablet changes who is reading without signing anybody out.
     if (Get.isRegistered<AuthController>()) {
       final auth = Get.find<AuthController>();
       ever(auth.user, (_) => _syncReaderStreams());
@@ -418,12 +417,6 @@ class PatientController extends GetxController {
     outpatientClinics.bindStream(_patientRepo.getOutpatientClinicsStream());
     serviceLines.bindStream(_patientRepo.getServiceLinesStream());
     erRooms.bindStream(_patientRepo.getErRoomsStream());
-    currentPregnancies.bindStream(_patientRepo.getCurrentPregnanciesStream());
-    openLabours.bindStream(_patientRepo.getOpenLabourRecordsStream());
-    openStomaPathways.bindStream(_patientRepo.getOpenStomaPathwaysStream());
-    openStumpPathways.bindStream(_patientRepo.getOpenStumpPathwaysStream());
-    openPhysioEpisodes.bindStream(_patientRepo.getOpenPhysioEpisodesStream());
-    openMhpssEpisodes.bindStream(_patientRepo.getOpenMhpssEpisodesStream());
     fluidProducts.bindStream(_patientRepo.getFluidProductsStream());
     noteTypes.bindStream(_patientRepo.getClinicalNoteTypesStream());
     drugProducts.bindStream(_patientRepo.getDrugProductsStream());
@@ -435,79 +428,78 @@ class PatientController extends GetxController {
     _feedLexicon();
   }
 
-  StreamSubscription<List<VitalEntry>>? _vitalsSub;
-  StreamSubscription<List<AnthropometricMeasurement>>? _anthropometricsSub;
-  StreamSubscription<List<LabActionOrder>>? _labOrdersSub;
-  StreamSubscription<List<RadiologyActionOrder>>? _radiologyOrdersSub;
-
-  /// Who [allLabRequests] and [allRadiologyRequests] were opened for.
-  String? _ordersFor;
-
-  /// Reopen everything whose rows depend on who is reading.
-  void _syncReaderStreams() {
-    if (!_streamsBound) return;
-    final reader = Get.isRegistered<AuthController>()
-        ? Get.find<AuthController>().user.value?.uid ?? ''
-        : '';
-    if (_ordersFor != reader) {
-      _labOrdersSub?.cancel();
-      _radiologyOrdersSub?.cancel();
-      allLabRequests.clear();
-      allRadiologyRequests.clear();
-      _ordersFor = reader;
-      _labOrdersSub =
-          _patientRepo.getAllLabRequests().listen(allLabRequests.assignAll);
-      _radiologyOrdersSub = _patientRepo
-          .getAllRadiologyRequests()
-          .listen(allRadiologyRequests.assignAll);
-    }
-    _syncChartStreams();
-  }
-
-  /// Who [allVitals] and [allAnthropometrics] were opened for, or null while
-  /// they are closed.
-  String? _chartStreamsFor;
-
-  /// Open the hospital-wide vitals and measurements for a user who may read
-  /// charts, and close and empty them for one who may not.
+  /// The hospital-wide lists whose rows depend on who is reading, each with
+  /// the permissions that let a reader see it at all - the same ones the
+  /// database asks (20261025100000-20261028100000).
   ///
-  /// Reopened, not kept, when the user changes: a stream's first rows are
-  /// selected under whoever was signed in when it opened, so a doctor taking
-  /// over from a technician would otherwise inherit the technician's empty
-  /// snapshot, and a technician taking over from a doctor the doctor's full
-  /// one. With no AuthController registered - a test that signs nobody in -
-  /// they open as they always did.
-  void _syncChartStreams() {
+  /// Orders name none: anybody may hold the list, and the database narrows it
+  /// to the reader's department. The physiotherapy and MHPSS caseloads are
+  /// their teams' as well as the chart's; the MHPSS one also differs between
+  /// two readers who may both see it, by which confidential episodes each is
+  /// sealed into.
+  late final List<_ReaderStream<dynamic>> _readerStreams = [
+    _ReaderStream(allLabRequests, _patientRepo.getAllLabRequests),
+    _ReaderStream(allRadiologyRequests, _patientRepo.getAllRadiologyRequests),
+    _ReaderStream(allVitals, _patientRepo.getAllVitals,
+        readableWith: const [AppPermissions.viewPatientChart]),
+    _ReaderStream(allAnthropometrics, _patientRepo.getAllAnthropometrics,
+        readableWith: const [AppPermissions.viewPatientChart]),
+    _ReaderStream(currentPregnancies, _patientRepo.getCurrentPregnanciesStream,
+        readableWith: const [AppPermissions.viewPatientChart]),
+    _ReaderStream(openLabours, _patientRepo.getOpenLabourRecordsStream,
+        readableWith: const [AppPermissions.viewPatientChart]),
+    _ReaderStream(openStomaPathways, _patientRepo.getOpenStomaPathwaysStream,
+        readableWith: const [AppPermissions.viewPatientChart]),
+    _ReaderStream(openStumpPathways, _patientRepo.getOpenStumpPathwaysStream,
+        readableWith: const [AppPermissions.viewPatientChart]),
+    _ReaderStream(openPhysioEpisodes, _patientRepo.getOpenPhysioEpisodesStream,
+        readableWith: const [
+          AppPermissions.viewPatientChart,
+          AppPermissions.accessPhysioPortal,
+          AppPermissions.recordPhysioSession,
+        ]),
+    _ReaderStream(openMhpssEpisodes, _patientRepo.getOpenMhpssEpisodesStream,
+        readableWith: const [
+          AppPermissions.viewPatientChart,
+          AppPermissions.accessMhpssPortal,
+          AppPermissions.recordMhpssSession,
+        ]),
+  ];
+
+  /// Who the reader streams were last opened for.
+  String? _reader;
+
+  /// Open each reader stream the signed-in user may read, close and empty
+  /// each one they may not, and reopen them all for a new reader.
+  ///
+  /// Reopened, not kept, when the reader changes: a stream's first rows are
+  /// selected under whoever was signed in when it opened, so on a shared
+  /// tablet a doctor taking over from a technician would otherwise inherit
+  /// the technician's empty or lab-only lists, and a technician taking over
+  /// from a doctor the doctor's full ones. With no AuthController registered
+  /// - a test that signs nobody in - every stream opens, as it always did.
+  void _syncReaderStreams() {
     if (!_streamsBound) return;
     final auth =
         Get.isRegistered<AuthController>() ? Get.find<AuthController>() : null;
-    final allowed =
-        auth == null || auth.can(AppPermissions.viewPatientChart);
     final reader = auth?.user.value?.uid ?? '';
-    if (allowed && _chartStreamsFor == reader) return;
-
-    _vitalsSub?.cancel();
-    _anthropometricsSub?.cancel();
-    _vitalsSub = null;
-    _anthropometricsSub = null;
-    _chartStreamsFor = null;
-    allVitals.clear();
-    allAnthropometrics.clear();
-    if (!allowed) return;
-
-    _chartStreamsFor = reader;
-    _vitalsSub = _patientRepo.getAllVitals().listen(allVitals.assignAll);
-    _anthropometricsSub = _patientRepo
-        .getAllAnthropometrics()
-        .listen(allAnthropometrics.assignAll);
+    final newReader = reader != _reader;
+    _reader = reader;
+    for (final stream in _readerStreams) {
+      final may = auth == null ||
+          stream.readableWith.isEmpty ||
+          stream.readableWith.any(auth.can);
+      if (!newReader && may == stream.isOpen) continue;
+      stream.close();
+      if (may) stream.start();
+    }
   }
 
   @override
   void onClose() {
-    _vitalsSub?.cancel();
-    _anthropometricsSub?.cancel();
-    _labOrdersSub?.cancel();
-    _radiologyOrdersSub?.cancel();
+    for (final stream in _readerStreams) {
+      stream.close();
+    }
     super.onClose();
   }
 
@@ -2173,5 +2165,30 @@ class PatientController extends GetxController {
     } finally {
       isLoading.value = false;
     }
+  }
+}
+
+/// One of [PatientController]'s reader streams: a list, how to open it, and
+/// who may read it.
+class _ReaderStream<T> {
+  _ReaderStream(this.target, this.open, {this.readableWith = const []});
+
+  final RxList<T> target;
+  final Stream<List<T>> Function() open;
+
+  /// Any one of these lets the reader see the list. Empty: anybody signed in
+  /// may hold it, and the database decides which rows.
+  final List<String> readableWith;
+
+  StreamSubscription<List<T>>? _subscription;
+
+  bool get isOpen => _subscription != null;
+
+  void start() => _subscription = open().listen(target.assignAll);
+
+  void close() {
+    _subscription?.cancel();
+    _subscription = null;
+    target.clear();
   }
 }

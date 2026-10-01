@@ -10,6 +10,7 @@
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
+import 'package:icrc_fieldhospital/data/models/stoma_pathway.dart';
 import 'package:icrc_fieldhospital/data/models/user_profile.dart';
 import 'package:icrc_fieldhospital/data/repositories/auth_repository.dart';
 import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
@@ -118,6 +119,43 @@ void main() {
       auth.user.value = _as('doctor');
       await tester.pump(const Duration(milliseconds: 500));
       expect(patients.allVitals, isNotEmpty);
+    });
+  });
+
+  group('the caseloads streamed at sign-in', () {
+    Future<PatientController> signIn(WidgetTester tester, String role) async {
+      // One open stoma pathway, so an empty list means "not streamed" rather
+      // than "nothing to stream".
+      await tester.runAsync(() => db.addStomaPathway(StomaPathway(
+            id: 'sp1',
+            patientId: 'p1',
+            creationDate: DateTime(2026, 9, 1),
+            createdAt: DateTime(2026, 9, 1),
+          )));
+      final auth = Get.put(AuthController(AuthRepository(MockAuthService())));
+      auth.user.value = _as(role);
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(auth.permissionsReady, isTrue, reason: 'roles did not load');
+      final patients = Get.put(PatientController(Get.find<PatientRepository>()));
+      await tester.pump(const Duration(milliseconds: 500));
+      return patients;
+    }
+
+    testWidgets('are not streamed to someone without the chart', (
+      tester,
+    ) async {
+      final patients = await signIn(tester, 'labTech');
+      expect(patients.currentPregnancies, isEmpty);
+      expect(patients.openLabours, isEmpty);
+      expect(patients.openStomaPathways, isEmpty);
+      expect(patients.openStumpPathways, isEmpty);
+      expect(patients.openPhysioEpisodes, isEmpty);
+      expect(patients.openMhpssEpisodes, isEmpty);
+    });
+
+    testWidgets('are streamed to someone with it', (tester) async {
+      final patients = await signIn(tester, 'nurse');
+      expect(patients.openStomaPathways.map((p) => p.id), ['sp1']);
     });
   });
 }
