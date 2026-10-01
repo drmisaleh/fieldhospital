@@ -377,8 +377,8 @@ class PatientController extends GetxController {
       _bindDataStreams();
     }
 
-    // The hospital-wide vitals, orders and caseloads are read by permission
-    // (20261025100000-20261028100000; see _readerStreams). They follow the
+    // The patients, vitals, orders and caseloads are read by permission
+    // (20261025100000-20261029100000; see _readerStreams). They follow the
     // signed-in user rather than the session: a badge switch on a shared
     // tablet changes who is reading without signing anybody out.
     if (Get.isRegistered<AuthController>()) {
@@ -406,7 +406,6 @@ class PatientController extends GetxController {
 
   void _bindDataStreams() {
     _streamsBound = true;
-    patients.bindStream(_patientRepo.getPatientsStream());
     // Note: allEncounters delegates to DashboardController to avoid a duplicate
     // Realtime channel streaming every encounter twice.
     if (!Get.isRegistered<DashboardController>()) {
@@ -432,12 +431,15 @@ class PatientController extends GetxController {
   /// the permissions that let a reader see it at all - the same ones the
   /// database asks (20261025100000-20261028100000).
   ///
-  /// Orders name none: anybody may hold the list, and the database narrows it
-  /// to the reader's department. The physiotherapy and MHPSS caseloads are
+  /// Patients and orders name none: anybody may hold the list, and the
+  /// database narrows it to what the reader's department works on. The physiotherapy and MHPSS caseloads are
   /// their teams' as well as the chart's; the MHPSS one also differs between
   /// two readers who may both see it, by which confidential episodes each is
   /// sealed into.
   late final List<_ReaderStream<dynamic>> _readerStreams = [
+    // The register for those who may browse it; for the bench, the patients
+    // its department has something on (20261029100000).
+    _ReaderStream(patients, _patientRepo.getPatientsStream),
     _ReaderStream(allLabRequests, _patientRepo.getAllLabRequests),
     _ReaderStream(allRadiologyRequests, _patientRepo.getAllRadiologyRequests),
     _ReaderStream(allVitals, _patientRepo.getAllVitals,

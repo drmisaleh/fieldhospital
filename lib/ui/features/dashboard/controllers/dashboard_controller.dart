@@ -78,13 +78,16 @@ class DashboardController extends GetxController {
     if (authService.currentUser != null) {
       _bindDataStreams();
     }
-    // Orders are read per department (20261026100000): what the last person
-    // was allowed to see is not what the next one is.
+    // Encounters and orders are read per department (20261026100000,
+    // 20261029100000): what the last person was allowed to see is not what
+    // the next one is.
     if (Get.isRegistered<AuthController>()) {
       _readerWorker = Get.find<AuthController>().everReader((_) {
         if (!_streamsBound) return;
+        allEncounters.clear();
         allLabRequests.clear();
         allRadiologyRequests.clear();
+        _recalculateStats();
         _bindDataStreams();
       });
     }

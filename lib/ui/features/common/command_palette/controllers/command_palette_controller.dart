@@ -11,6 +11,7 @@ import 'package:icrc_fieldhospital/data/models/patient.dart';
 import 'package:icrc_fieldhospital/data/services/service_provider.dart';
 import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/dashboard/controllers/dashboard_controller.dart';
+import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/widgets/discharge_encounter_dialog.dart';
 import '../config/command_palette_config.dart';
 import '../models/command_item.dart';
@@ -51,6 +52,15 @@ class CommandPaletteController extends GetxController {
   }
 
   void _listenToPatientsCache() {
+    // The shared register, not a stream of our own: PatientController reopens
+    // it for each reader (20261029100000), and a private stream opened under
+    // one person would keep serving their patients to the next.
+    if (Get.isRegistered<PatientController>()) {
+      final register = Get.find<PatientController>().patients;
+      _cachedPatients = register.toList();
+      _patientsSub = register.listen((list) => _cachedPatients = list);
+      return;
+    }
     if (!Get.isRegistered<ServiceProvider>()) return;
     try {
       final sp = Get.find<ServiceProvider>();

@@ -1,4 +1,4 @@
-// Order lists are reopened for each new reader.
+// Order lists, the register and encounters are reopened for each new reader.
 //
 // Since 20261026100000 a technician reads only their own department's
 // orders. A Supabase stream selects its first rows under whoever was signed
@@ -12,6 +12,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
+import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
+import 'package:icrc_fieldhospital/data/models/patient.dart';
 import 'package:icrc_fieldhospital/data/models/user_profile.dart';
 import 'package:icrc_fieldhospital/data/repositories/auth_repository.dart';
 import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
@@ -20,13 +22,35 @@ import 'package:icrc_fieldhospital/data/services/auth_service.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/dashboard/controllers/dashboard_controller.dart';
+import 'package:icrc_fieldhospital/ui/features/mci/controllers/mci_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
 import 'package:icrc_fieldhospital/ui/features/surgery/controllers/surgery_controller.dart';
 
-/// Counts how often each order list is opened.
+/// Counts how often each reader-dependent list is opened.
 class _CountingDatabase extends MockDatabaseService {
   int labOpens = 0;
   int surgeryOpens = 0;
+  int patientOpens = 0;
+  int encounterOpens = 0;
+  int casualtyOpens = 0;
+
+  @override
+  Stream<List<Patient>> getPatientsStream() {
+    patientOpens++;
+    return super.getPatientsStream();
+  }
+
+  @override
+  Stream<List<ClinicalService>> getAllEncountersStream() {
+    encounterOpens++;
+    return super.getAllEncountersStream();
+  }
+
+  @override
+  Stream<List<ClinicalService>> getIncidentEncountersStream(String incidentId) {
+    casualtyOpens++;
+    return super.getIncidentEncountersStream(incidentId);
+  }
 
   @override
   Stream<List<LabActionOrder>> getAllLabRequestsStream() {
@@ -94,6 +118,8 @@ void main() {
       auth.user.value = _as('lab1', 'labTech');
       await tester.pump();
       expect(db.labOpens, 2);
+      expect(db.encounterOpens, 2,
+          reason: 'encounters are read on need-to-know too');
     });
 
     testWidgets('the theatre queue', (tester) async {
@@ -114,9 +140,30 @@ void main() {
       final before = db.labOpens;
       expect(before, greaterThan(0));
 
+      final patientsBefore = db.patientOpens;
+
       auth.user.value = _as('lab1', 'labTech');
       await tester.pump();
       expect(db.labOpens, before + 1);
+      expect(db.patientOpens, patientsBefore + 1,
+          reason: 'the register is read on need-to-know');
+    });
+
+    testWidgets('the casualty board of a live incident', (tester) async {
+      await signIn(tester);
+      final mci = Get.put(MciController(db: db, auth: auth, autoStartTimer: false));
+      await tester.runAsync(() async {
+        await db.declareMciIncident(name: 'Market');
+        await Future.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pump();
+      expect(mci.liveIncident.value, isNotNull);
+      final before = db.casualtyOpens;
+      expect(before, greaterThan(0));
+
+      auth.user.value = _as('nurse1', 'nurse');
+      await tester.pump();
+      expect(db.casualtyOpens, before + 1);
     });
   });
 }

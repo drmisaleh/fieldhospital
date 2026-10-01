@@ -54,6 +54,7 @@ class MciController extends GetxController {
   StreamSubscription<List<MciIncident>>? _allIncidentsSub;
   StreamSubscription<List<MciEvent>>? _eventsSub;
   StreamSubscription<List<ClinicalService>>? _encountersSub;
+  Worker? _readerWorker;
   String? _boundIncidentId;
   String? _boundEventsIncidentId;
 
@@ -105,6 +106,18 @@ class MciController extends GetxController {
     } else {
       _bindIncidentStream();
     }
+
+    // Encounters are read on need-to-know (20261029100000), so the incident's
+    // casualty list is reopened for each new reader. Kept from a technician,
+    // it would show the doctor who badges in after them an empty board in
+    // the middle of a mass casualty.
+    _readerWorker = _auth?.everReader((_) {
+      final incident = liveIncident.value;
+      if (incident == null) return;
+      _boundIncidentId = null;
+      incidentEncounters.clear();
+      _bindEncountersStream(incident.id);
+    });
   }
 
   void _startTimer() {
@@ -286,6 +299,7 @@ class MciController extends GetxController {
   void onClose() {
     _timer?.cancel();
     _authSub?.cancel();
+    _readerWorker?.dispose();
     _unbindIncidentStream();
     super.onClose();
   }

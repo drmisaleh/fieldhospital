@@ -325,6 +325,10 @@ void main() {
       createdViaRapidIntake: true,
     );
 
+    // The merge looks the casualty up in the database. The controller's
+    // list used to be the mock's own list object, so assigning to it
+    // seeded both; it is a copy now, as a real stream's would be.
+    await tester.runAsync(() => mockDb.addPatient(sourcePatient));
     patientCtrl.patients.assignAll([sourcePatient]);
 
     bool mergedCalled = false;
