@@ -7,6 +7,7 @@ import 'package:board_datetime_picker/board_datetime_picker.dart';
 
 import '../controllers/dashboard_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
+import '../../../../data/models/patient.dart';
 import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/lab_models.dart';
 import '../../../../data/models/lab_worklist.dart';
@@ -690,504 +691,42 @@ class _LabPortalTabState extends State<LabPortalTab> {
                 children: List.generate(finalOrders.length, (index) {
                   final order = finalOrders[index];
                   final patient = patientsById[order.encounter.patientId];
-                  final isCompleted = order.isCompleted;
 
-                  return RepaintBoundary(
-                    key: ValueKey(order.request.id),
-                    child: InkWell(
-                    onTap: () =>
-                        _showSubmitResultsDialog(context, order, patient),
-                    borderRadius: BorderRadius.circular(12),
-                    child: Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: isDark ? const Color(0xFF1E293B) : Colors.white,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: isDark
-                              ? const Color(0xFF334155)
-                              : const Color(0xFFE2E8F0),
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: _LabOrderCard(
+                      order: order,
+                      patient: patient,
+                      viewScope: viewScope,
+                      canEnterResults: _canEnterResults,
+                      onTap: () => _showSubmitResultsDialog(context, order, patient),
+                      onAdvance: () => _advance(order),
+                      onRedraw: () => _redraw(order),
+                      onStartRun: () => _startRun(order),
+                      onQuickResult: () => showDialog<bool>(
+                        context: context,
+                        builder: (_) => LabQuickResultDialog(order: order),
+                      ),
+                      onReject: () => showDialog<bool>(
+                        context: context,
+                        builder: (_) => LabRejectSpecimenDialog(order: order),
+                      ),
+                      onBloodGroup: () => showDialog<bool>(
+                        context: context,
+                        builder: (_) => RecordBloodGroupDialog(
+                          patientId: order.encounter.patientId,
+                          patientName: order.patientName,
                         ),
                       ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Wrap(
-                                  spacing: 8,
-                                  runSpacing: 4,
-                                  crossAxisAlignment:
-                                      WrapCrossAlignment.center,
-                                  children: [
-                                    Text(
-                                      order.patientName,
-                                      style: theme.textTheme.titleMedium
-                                          ?.copyWith(
-                                            fontWeight: FontWeight.bold,
-                                          ),
-                                    ),
-                                    if (order.priorityLabel != null)
-                                      _buildPill(
-                                        order.priorityLabel!,
-                                        order.request.priority.color,
-                                        icon: LucideIcons.triangleAlert,
-                                      ),
-                                    if (order.isBloodBank)
-                                      _buildPill(
-                                        'Blood bank',
-                                        const Color(0xFFB91C1C),
-                                        icon: LucideIcons.droplet,
-                                      ),
-                                    if (order.encounter.icrcId != null &&
-                                        order.encounter.icrcId!.isNotEmpty)
-                                      _buildPill(
-                                        'ICRC: ${order.encounter.icrcId}',
-                                        const Color(0xFF0D9488),
-                                      ),
-                                  ],
-                                ),
-                                const SizedBox(height: 6),
-                                Wrap(
-                                  spacing: 16,
-                                  runSpacing: 4,
-                                  crossAxisAlignment:
-                                      WrapCrossAlignment.center,
-                                  children: [
-                                    _buildMeta(
-                                      LucideIcons.clock,
-                                      'Requested: ${DateFormat(viewScope == PortalViewScope.allPending ? 'MMM dd, yyyy HH:mm' : 'HH:mm').format(order.request.timestamp)}',
-                                    ),
-                                    if (order.request.isRunning)
-                                      _buildPill(
-                                        'Run started ${DateFormat('HH:mm').format(order.request.currentRunStartedAt!)}'
-                                        '${order.request.processingStartedBy == null ? '' : ' by ${order.request.processingStartedBy}'}',
-                                        const Color(0xFF2563EB),
-                                        icon: LucideIcons.activity,
-                                      ),
-                                    if (isCompleted && order.request.runTime != null)
-                                      _buildMeta(
-                                        LucideIcons.timer,
-                                        'Turnaround: queue ${LabWorklistItem.formatWaited(order.request.queueWait ?? Duration.zero)}'
-                                        ' · run ${LabWorklistItem.formatWaited(order.request.runTime!)}',
-                                      ),
-                                    if (!isCompleted)
-                                      _buildPill(
-                                        'Waiting ${order.waitingLabel}',
-                                        order.isOverdue
-                                            ? const Color(0xFFEF4444)
-                                            : const Color(0xFF64748B),
-                                        icon: order.isOverdue
-                                            ? LucideIcons.timerOff
-                                            : LucideIcons.timer,
-                                      ),
-                                    // Whoever asked for it, not whoever
-                                    // opened the encounter: that is who the
-                                    // bench rings about a critical value.
-                                    _buildMeta(
-                                      LucideIcons.user,
-                                      'Requested by: ${Get.isRegistered<AuthController>() ? Get.find<AuthController>().getUserName(order.request.requestedBy, fallback: order.request.requestedBy) : order.request.requestedBy} (${order.encounter.type.displayName})',
-                                    ),
-                                  ],
-                                ),
-                                if ((order.request.clinicalNotes ?? '').isNotEmpty ||
-                                    (order.request.specimenSource ?? '').isNotEmpty) ...[
-                                  const SizedBox(height: 6),
-                                  Wrap(
-                                    spacing: 16,
-                                    runSpacing: 4,
-                                    children: [
-                                      if ((order.request.specimenSource ?? '').isNotEmpty)
-                                        _buildMeta(LucideIcons.testTube, order.request.specimenSource!),
-                                      if ((order.request.clinicalNotes ?? '').isNotEmpty)
-                                        _buildMeta(
-                                          LucideIcons.messageSquare,
-                                          'Clinician: ${order.request.clinicalNotes}',
-                                        ),
-                                    ],
-                                  ),
-                                ],
-                                const SizedBox(height: 12),
-                                Container(
-                                  padding: const EdgeInsets.all(12),
-                                  decoration: BoxDecoration(
-                                    color: isDark
-                                        ? Colors.black26
-                                        : Colors.grey.shade50,
-                                    borderRadius: BorderRadius.circular(8),
-                                    border: Border.all(
-                                      color: isDark
-                                          ? Colors.white10
-                                          : Colors.grey.shade200,
-                                    ),
-                                  ),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Row(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.spaceBetween,
-                                        children: [
-                                          const Row(
-                                            children: [
-                                              Icon(
-                                                LucideIcons.flaskConical,
-                                                size: 14,
-                                                color: Color(0xFF0D9488),
-                                              ),
-                                              SizedBox(width: 6),
-                                              Text(
-                                                'Requested Tests:',
-                                                style: TextStyle(
-                                                  fontSize: 12,
-                                                  fontWeight: FontWeight.bold,
-                                                  color: Color(0xFF0D9488),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 10,
-                                              vertical: 4,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: (order.isRejected
-                                                      ? const Color(0xFFDC2626)
-                                                      : (isCompleted
-                                                          ? const Color(0xFF10B981)
-                                                          : const Color(0xFFF59E0B)))
-                                                  .withValues(alpha: 0.1),
-                                              borderRadius:
-                                                  BorderRadius.circular(20),
-                                              border: Border.all(
-                                                color: (order.isRejected
-                                                        ? const Color(0xFFDC2626)
-                                                        : (isCompleted
-                                                            ? const Color(0xFF10B981)
-                                                            : const Color(0xFFF59E0B)))
-                                                    .withValues(alpha: 0.2),
-                                              ),
-                                            ),
-                                            child: Row(
-                                              children: [
-                                                Icon(
-                                                  order.isRejected
-                                                      ? LucideIcons.ban
-                                                      : (isCompleted
-                                                          ? LucideIcons.check
-                                                          : LucideIcons.clock),
-                                                  size: 12,
-                                                  color: order.isRejected
-                                                      ? const Color(0xFFDC2626)
-                                                      : (isCompleted
-                                                          ? const Color(0xFF10B981)
-                                                          : const Color(0xFFF59E0B)),
-                                                ),
-                                                const SizedBox(width: 4),
-                                                Text(
-                                                  order.isRejected
-                                                      ? 'Rejected (Redraw)'
-                                                      : order.progressLabel,
-                                                  key: Key('lab-progress-${order.request.id}'),
-                                                  style: TextStyle(
-                                                    fontSize: 11,
-                                                    fontWeight: FontWeight.bold,
-                                                    color: order.isRejected
-                                                        ? const Color(0xFFDC2626)
-                                                        : (isCompleted
-                                                            ? const Color(0xFF10B981)
-                                                            : const Color(0xFFF59E0B)),
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 8),
-                                      Wrap(
-                                        spacing: 8,
-                                        runSpacing: 8,
-                                        children: order.request.tests.map((
-                                          test,
-                                        ) {
-                                          final catalogTest = LabTest.forOrderedTest(
-                                            test,
-                                            patientCtrl.labCatalog,
-                                          );
-                                          final tube = LabTubeHelper.forTest(
-                                            test,
-                                            specimenSource: order.request.specimenSource,
-                                          );
-                                          return Tooltip(
-                                            message: '${tube.label} (${tube.colorName})',
-                                            child: Chip(
-                                              avatar: catalogTest != null && catalogTest.isSendOut
-                                                  ? const Icon(LucideIcons.truck, size: 12, color: Color(0xFFD97706))
-                                                  : Container(
-                                                      width: 9,
-                                                      height: 9,
-                                                      decoration: BoxDecoration(
-                                                        color: Color(tube.colorHex),
-                                                        shape: BoxShape.circle,
-                                                        border: Border.all(
-                                                          color: Colors.black26,
-                                                          width: 0.5,
-                                                        ),
-                                                      ),
-                                                    ),
-                                              label: Text(
-                                                catalogTest?.name ?? test,
-                                                style: const TextStyle(
-                                                  fontSize: 11,
-                                                ),
-                                              ),
-                                              padding: EdgeInsets.zero,
-                                              materialTapTargetSize:
-                                                  MaterialTapTargetSize
-                                                      .shrinkWrap,
-                                              backgroundColor: isDark
-                                                  ? const Color(0xFF334155)
-                                                  : Colors.white,
-                                              side: BorderSide(
-                                                color: isDark
-                                                    ? Colors.transparent
-                                                    : Colors.grey.shade300,
-                                              ),
-                                            ),
-                                          );
-                                        }).toList(),
-                                      ),
-                                      if (order.isRejected) ...[
-                                        const SizedBox(height: 8),
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                                          decoration: BoxDecoration(
-                                            color: const Color(0xFFFEF2F2),
-                                            borderRadius: BorderRadius.circular(6),
-                                            border: Border.all(color: const Color(0xFFFCA5A5)),
-                                          ),
-                                          child: Row(
-                                            crossAxisAlignment: CrossAxisAlignment.start,
-                                            children: [
-                                              const Icon(LucideIcons.triangleAlert, size: 16, color: Color(0xFFDC2626)),
-                                              const SizedBox(width: 8),
-                                              Expanded(
-                                                child: Column(
-                                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                                  children: [
-                                                    Text(
-                                                      'SPECIMEN REJECTED — REDRAW REQUIRED (${LabRejectionReason.labelOf(order.request.rejectionReason).toUpperCase()})'
-                                                      '${order.request.previousRejections > 0 ? ' · ${_ordinal(order.request.previousRejections + 1)} REJECTION' : ''}',
-                                                      style: const TextStyle(
-                                                        fontSize: 11,
-                                                        fontWeight: FontWeight.bold,
-                                                        color: Color(0xFF991B1B),
-                                                      ),
-                                                    ),
-                                                    if (order.request.rejectionNotes != null &&
-                                                        order.request.rejectionNotes!.isNotEmpty) ...[
-                                                      const SizedBox(height: 2),
-                                                      Text(
-                                                        order.request.rejectionNotes!,
-                                                        style: const TextStyle(fontSize: 11, color: Color(0xFF7F1D1D)),
-                                                      ),
-                                                    ],
-                                                    if (order.request.rejectedBy != null || order.request.rejectedAt != null) ...[
-                                                      const SizedBox(height: 2),
-                                                      Text(
-                                                        'Logged by ${order.request.rejectedBy ?? "Lab Staff"} • ${order.request.rejectedAt != null ? DateFormat("HH:mm").format(order.request.rejectedAt!) : ""}',
-                                                        style: const TextStyle(fontSize: 10, color: Color(0xFF991B1B)),
-                                                      ),
-                                                    ],
-                                                  ],
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ],
-                                      if (order.request.criticalCallbackAt != null) ...[
-                                        const SizedBox(height: 6),
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                          decoration: BoxDecoration(
-                                            color: const Color(0xFFECFDF5),
-                                            borderRadius: BorderRadius.circular(6),
-                                            border: Border.all(color: const Color(0xFF6EE7B7)),
-                                          ),
-                                          child: Row(
-                                            children: [
-                                              const Icon(LucideIcons.phoneCall, size: 14, color: Color(0xFF059669)),
-                                              const SizedBox(width: 8),
-                                              Expanded(
-                                                child: Text(
-                                                  'Critical callback documented to ${order.request.criticalCallbackTo ?? "clinician"}${order.request.criticalCallbackReadBack == true ? " (read-back verified)" : ""}${order.request.criticalCallbackAt != null ? " at ${DateFormat('HH:mm').format(order.request.criticalCallbackAt!)}" : ""}',
-                                                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF065F46)),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ],
-                                      if (isCompleted || order.request.isPartiallyResulted) ...[
-                                        if (order
-                                                .request
-                                                .testResults
-                                                .isNotEmpty ||
-                                            order.request.result != null) ...[
-                                          const SizedBox(height: 12),
-                                          const Divider(),
-                                          const SizedBox(height: 8),
-                                          const Text(
-                                            'Submitted Findings / Results:',
-                                            style: TextStyle(
-                                              fontSize: 11,
-                                              fontWeight: FontWeight.bold,
-                                              color: Colors.grey,
-                                            ),
-                                          ),
-                                          const SizedBox(height: 4),
-                                          _LabResultFlags(
-                                            order: order,
-                                            isDark: isDark,
-                                          ),
-                                          ...order.request.testResults.entries
-                                              .map((res) {
-                                                return Padding(
-                                                  padding:
-                                                      const EdgeInsets.symmetric(
-                                                        vertical: 2,
-                                                      ),
-                                                  child: Text(
-                                                    '• ${res.key}: ${res.value}',
-                                                    style: TextStyle(
-                                                      fontSize: 12,
-                                                      color: isDark
-                                                          ? Colors.white70
-                                                          : Colors.black87,
-                                                    ),
-                                                  ),
-                                                );
-                                              }),
-                                          if (order.request.result != null &&
-                                              order
-                                                  .request
-                                                  .result!
-                                                  .isNotEmpty) ...[
-                                            const SizedBox(height: 4),
-                                            Text(
-                                              'General Findings: ${order.request.result}',
-                                              style: TextStyle(
-                                                fontSize: 12,
-                                                color: isDark
-                                                    ? Colors.white70
-                                                    : Colors.black87,
-                                              ),
-                                            ),
-                                          ],
-                                        ],
-                                      ],
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 16),
-                          // A refused specimen's next step is to be drawn
-                          // again; the button says so.
-                          if (order.isRejected)
-                            TextButton(
-                              key: Key('lab-redraw-${order.request.id}'),
-                              onPressed: () => _redraw(order),
-                              child: const Text('Mark redrawn'),
-                            )
-                          else if (order.stage.next != null)
-                            TextButton(
-                              key: Key('lab-advance-${order.request.id}'),
-                              onPressed: () => _advance(order),
-                              child: Text(_advanceLabel(order.stage.next!)),
-                            )
-                          // On the bench and not yet running: the bench may
-                          // say it has started. Optional; nothing waits on it.
-                          else if (_canEnterResults &&
-                              order.stage == LabSpecimenStage.received &&
-                              !order.request.isRunning &&
-                              !order.request.isPartiallyResulted)
-                            TextButton(
-                              key: Key('lab-start-run-${order.request.id}'),
-                              onPressed: () => _startRun(order),
-                              child: const Text('Start run'),
-                            ),
-                          if (!isCompleted && !order.isRejected) ...[
-                            IconButton(
-                              key: Key('lab-quick-result-${order.request.id}'),
-                              icon: const Icon(
-                                LucideIcons.zap,
-                                size: 18,
-                                color: Color(0xFF0284C7),
-                              ),
-                              tooltip: 'Quick Result Entry (Rapid Test / POC)',
-                              onPressed: () => showDialog<bool>(
-                                context: context,
-                                builder: (_) => LabQuickResultDialog(order: order),
-                              ),
-                            ),
-                            IconButton(
-                              key: Key('lab-reject-${order.request.id}'),
-                              icon: const Icon(
-                                LucideIcons.ban,
-                                size: 18,
-                                color: Color(0xFFDC2626),
-                              ),
-                              tooltip: 'Reject Specimen / Request Redraw',
-                              onPressed: () => showDialog<bool>(
-                                context: context,
-                                builder: (_) => LabRejectSpecimenDialog(order: order),
-                              ),
-                            ),
-                          ],
-                          if (order.isBloodBank)
-                            IconButton(
-                              key: Key('lab-group-${order.request.id}'),
-                              icon: const Icon(
-                                LucideIcons.droplet,
-                                size: 18,
-                                color: Color(0xFFB91C1C),
-                              ),
-                              tooltip: 'Record blood group',
-                              onPressed: () => showDialog<bool>(
-                                context: context,
-                                builder: (_) => RecordBloodGroupDialog(
-                                  patientId: order.encounter.patientId,
-                                  patientName: order.patientName,
-                                ),
-                              ),
-                            ),
-                          IconButton(
-                            icon: const Icon(
-                              LucideIcons.arrowRight,
-                              size: 18,
-                              color: Colors.grey,
-                            ),
-                            tooltip: 'View Patient Profile',
-                            onPressed: () {
-                              if (patient != null) {
-                                context.go(AppLinks.patient(patient.id));
-                              }
-                            },
-                          ),
-                        ],
-                      ),
+                      onOpenPatient: () {
+                        if (patient != null) {
+                          context.go(AppLinks.patient(patient.id));
+                        }
+                      },
                     ),
-                  ),
-                );
-              }),
-            ),
+                  );
+                }),
+              ),
             ],
             ],
           ],
@@ -1260,47 +799,6 @@ class _LabPortalTabState extends State<LabPortalTab> {
       content: Text(message),
       backgroundColor: isError ? const Color(0xFFDC2626) : null,
     ));
-  }
-
-  /// A small rounded label: priority, blood bank, ICRC id, the wait.
-  Widget _buildPill(String text, Color color, {IconData? icon}) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: color.withValues(alpha: 0.25)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (icon != null) ...[
-            Icon(icon, size: 11, color: color),
-            const SizedBox(width: 4),
-          ],
-          Text(
-            text,
-            style: TextStyle(
-              color: color,
-              fontSize: 10,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// One icon-and-text detail under the patient's name.
-  Widget _buildMeta(IconData icon, String text) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 14, color: Colors.grey),
-        const SizedBox(width: 6),
-        Text(text, style: const TextStyle(fontSize: 12, color: Colors.grey)),
-      ],
-    );
   }
 
   Widget _buildMetricCard(
@@ -1541,5 +1039,919 @@ class _LabResultFlagsState extends State<_LabResultFlags> {
         );
       },
     );
+  }
+}
+
+
+/// Modern, clinical card displaying a laboratory request with two-tier workflow:
+/// 1. Physical Specimen Logistics (Requested -> Collected -> Sent -> In Lab -> Resulted)
+/// 2. Analytical Bench Progress (In Queue -> Processing -> Preliminary -> Resulted -> Reviewed)
+class _LabOrderCard extends StatelessWidget {
+  final LabWorklistItem order;
+  final Patient? patient;
+  final PortalViewScope viewScope;
+  final bool canEnterResults;
+  final VoidCallback onTap;
+  final VoidCallback onAdvance;
+  final VoidCallback onRedraw;
+  final VoidCallback onStartRun;
+  final VoidCallback onQuickResult;
+  final VoidCallback onReject;
+  final VoidCallback onBloodGroup;
+  final VoidCallback onOpenPatient;
+
+  const _LabOrderCard({
+    required this.order,
+    this.patient,
+    required this.viewScope,
+    required this.canEnterResults,
+    required this.onTap,
+    required this.onAdvance,
+    required this.onRedraw,
+    required this.onStartRun,
+    required this.onQuickResult,
+    required this.onReject,
+    required this.onBloodGroup,
+    required this.onOpenPatient,
+  });
+
+  Color _accentColor() {
+    if (order.isRejected) return const Color(0xFFDC2626);
+    if (order.isCritical) return const Color(0xFF9333EA);
+    if (order.isOverdue) return const Color(0xFFEA580C);
+    if (order.isUrgent) return order.request.priority.color;
+    if (order.request.hasPreliminaryResults || order.request.isPartiallyResulted) {
+      return const Color(0xFFF59E0B);
+    }
+    if (order.request.isRunning) return const Color(0xFF2563EB);
+    if (order.isCompleted) return const Color(0xFF10B981);
+    return const Color(0xFF0D9488);
+  }
+
+  Color _statusBadgeColor() {
+    if (order.isRejected) return const Color(0xFFDC2626);
+    if (order.isCompleted) return const Color(0xFF10B981);
+    if (order.request.hasPreliminaryResults || order.request.isPartiallyResulted) {
+      return const Color(0xFFF59E0B);
+    }
+    if (order.request.isRunning) return const Color(0xFF2563EB);
+    return const Color(0xFFF59E0B);
+  }
+
+  Widget _buildPill(String text, Color color, {IconData? icon}) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: color.withValues(alpha: 0.25)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: 11, color: color),
+            const SizedBox(width: 4),
+          ],
+          Text(
+            text,
+            style: TextStyle(
+              color: color,
+              fontSize: 10,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMeta(IconData icon, String text) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 13, color: Colors.grey),
+        const SizedBox(width: 5),
+        Text(text, style: const TextStyle(fontSize: 12, color: Colors.grey)),
+      ],
+    );
+  }
+
+  Widget _buildSpecimenStepper(BuildContext context, bool isDark) {
+    final stages = [
+      (LabSpecimenStage.requested, 'Ordered', LucideIcons.clipboardList),
+      (LabSpecimenStage.collected, 'Drawn', LucideIcons.testTube2),
+      (LabSpecimenStage.sent, 'In Transit', LucideIcons.truck),
+      (LabSpecimenStage.received, 'In Lab', LucideIcons.flaskConical),
+      (LabSpecimenStage.resulted, 'Resulted', LucideIcons.checkCheck),
+    ];
+
+    final currentStage = order.stage;
+    final currentIndex = order.isRejected
+        ? 3
+        : (order.isCompleted ? 4 : stages.indexWhere((s) => s.$1 == currentStage));
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF0F172A).withValues(alpha: 0.5) : const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: isDark ? const Color(0xFF334155).withValues(alpha: 0.6) : const Color(0xFFE2E8F0),
+        ),
+      ),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (int i = 0; i < stages.length; i++) ...[
+              if (i > 0)
+                Container(
+                  width: 32,
+                  height: 2,
+                  margin: const EdgeInsets.symmetric(horizontal: 4),
+                  color: i <= currentIndex
+                      ? (order.isRejected && i == currentIndex
+                          ? const Color(0xFFDC2626)
+                          : const Color(0xFF0D9488))
+                      : (isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1)),
+                ),
+              _buildStepNode(
+                stepIndex: i,
+                currentIndex: currentIndex,
+                isRejected: order.isRejected && i == currentIndex,
+                icon: stages[i].$3,
+                label: stages[i].$2,
+                isDark: isDark,
+                isCompact: false,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStepNode({
+    required int stepIndex,
+    required int currentIndex,
+    required bool isRejected,
+    required IconData icon,
+    required String label,
+    required bool isDark,
+    required bool isCompact,
+  }) {
+    final isDone = stepIndex < currentIndex;
+    final isCurrent = stepIndex == currentIndex;
+
+    final Color nodeColor;
+    if (isRejected) {
+      nodeColor = const Color(0xFFDC2626);
+    } else if (isDone || isCurrent) {
+      nodeColor = const Color(0xFF0D9488);
+    } else {
+      nodeColor = isDark ? const Color(0xFF64748B) : const Color(0xFF94A3B8);
+    }
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 20,
+          height: 20,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: isCurrent
+                ? nodeColor
+                : (isDone ? nodeColor.withValues(alpha: 0.15) : Colors.transparent),
+            border: Border.all(
+              color: nodeColor,
+              width: isCurrent ? 2 : 1.5,
+            ),
+          ),
+          child: Center(
+            child: Icon(
+              isRejected
+                  ? LucideIcons.ban
+                  : (isDone ? LucideIcons.check : icon),
+              size: 10,
+              color: isCurrent ? Colors.white : nodeColor,
+            ),
+          ),
+        ),
+        if (!isCompact) ...[
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 10.5,
+              fontWeight: isCurrent ? FontWeight.bold : FontWeight.w500,
+              color: isCurrent
+                  ? (isDark ? Colors.white : const Color(0xFF0F172A))
+                  : (isDone
+                      ? (isDark ? Colors.white70 : const Color(0xFF334155))
+                      : (isDark ? const Color(0xFF64748B) : const Color(0xFF94A3B8))),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildBenchStageBanner(BuildContext context, bool isDark) {
+    if (order.stage == LabSpecimenStage.received) {
+      if (order.request.hasPreliminaryResults || order.request.isPartiallyResulted) {
+        return Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+          decoration: BoxDecoration(
+            color: const Color(0xFFF59E0B).withValues(alpha: isDark ? 0.15 : 0.1),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: const Color(0xFFF59E0B).withValues(alpha: 0.3)),
+          ),
+          child: Row(
+            children: [
+              const Icon(LucideIcons.zap, size: 14, color: Color(0xFFD97706)),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'On The Bench: Preliminary Results Available (${order.request.resultedTests.length} of ${order.request.tests.length} tests resulted) — Interim review ready',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFFB45309),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      } else if (order.request.isRunning) {
+        final ran = DateTime.now().difference(order.request.currentRunStartedAt!);
+        final ranStr = LabWorklistItem.formatWaited(ran.isNegative ? Duration.zero : ran);
+        return Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+          decoration: BoxDecoration(
+            color: const Color(0xFF2563EB).withValues(alpha: isDark ? 0.15 : 0.08),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: const Color(0xFF2563EB).withValues(alpha: 0.3)),
+          ),
+          child: Row(
+            children: [
+              const Icon(LucideIcons.flaskConical, size: 14, color: Color(0xFF2563EB)),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'On The Bench: In Analysis (Running $ranStr) — Started ${DateFormat('HH:mm').format(order.request.currentRunStartedAt!)}${order.request.processingStartedBy == null ? '' : ' by ${order.request.processingStartedBy}'}',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF1D4ED8),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      } else {
+        final queueWaitStr = order.request.queueWait != null
+            ? LabWorklistItem.formatWaited(order.request.queueWait!)
+            : order.waitedLabel;
+        return Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+          decoration: BoxDecoration(
+            color: const Color(0xFF64748B).withValues(alpha: isDark ? 0.15 : 0.08),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: const Color(0xFF64748B).withValues(alpha: 0.25)),
+          ),
+          child: Row(
+            children: [
+              const Icon(LucideIcons.hourglass, size: 14, color: Color(0xFF64748B)),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'On The Bench: In Queue (Awaiting bench pickup, wait $queueWaitStr) — Specimen in lab',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: isDark ? const Color(0xFFCBD5E1) : const Color(0xFF475569),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      }
+    }
+
+    if (order.isCompleted) {
+      final review = order.request.resultReview;
+      final isReviewed = review != null && !review.backfilled;
+      final reviewBy = review?.reviewedBy ??
+          (Get.isRegistered<AuthController>() && review?.reviewedById != null
+              ? Get.find<AuthController>().getUserName(review!.reviewedById, fallback: 'Clinician')
+              : 'Clinician');
+
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        decoration: BoxDecoration(
+          color: (isReviewed ? const Color(0xFF0D9488) : const Color(0xFF10B981))
+              .withValues(alpha: isDark ? 0.15 : 0.08),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: (isReviewed ? const Color(0xFF0D9488) : const Color(0xFF10B981))
+                .withValues(alpha: 0.3),
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              isReviewed ? LucideIcons.badgeCheck : LucideIcons.circleCheck,
+              size: 14,
+              color: isReviewed ? const Color(0xFF0D9488) : const Color(0xFF10B981),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                isReviewed
+                    ? 'Final Resulted & Signed Off by $reviewBy (${DateFormat('HH:mm').format(review.reviewedAt)})'
+                    : 'Final Resulted — Awaiting Clinician Review & Cosign',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: isReviewed ? const Color(0xFF0F766E) : const Color(0xFF047857),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return const SizedBox.shrink();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final isCompleted = order.isCompleted;
+    final statusColor = _statusBadgeColor();
+    final accent = _accentColor();
+
+    final requestedByName = Get.isRegistered<AuthController>()
+        ? Get.find<AuthController>().getUserName(
+            order.request.requestedBy,
+            fallback: order.request.requestedBy,
+          )
+        : order.request.requestedBy;
+
+    final patientCtrl = Get.find<PatientController>();
+
+    return RepaintBoundary(
+      key: ValueKey(order.request.id),
+      child: Container(
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF1E293B) : Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.03),
+              blurRadius: 6,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Stack(
+          children: [
+            Positioned(
+              left: 0,
+              top: 0,
+              bottom: 0,
+              width: 5,
+              child: Container(color: accent),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(left: 5),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Header Row: Patient Name, Urgency & Badges, Turnaround/Wait, Profile Link
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  order.patientName,
+                                  style: theme.textTheme.titleMedium?.copyWith(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 16,
+                                  ),
+                                ),
+                                if (order.priorityLabel != null)
+                                  _buildPill(
+                                    order.priorityLabel!,
+                                    order.request.priority.color,
+                                    icon: LucideIcons.triangleAlert,
+                                  ),
+                                if (order.isBloodBank)
+                                  _buildPill(
+                                    'Blood bank',
+                                    const Color(0xFFB91C1C),
+                                    icon: LucideIcons.droplet,
+                                  ),
+                                if (order.encounter.icrcId != null &&
+                                    order.encounter.icrcId!.isNotEmpty)
+                                  _buildPill(
+                                    'ICRC: ${order.encounter.icrcId}',
+                                    const Color(0xFF0D9488),
+                                  ),
+                                _buildPill(
+                                  order.encounter.type.displayName,
+                                  const Color(0xFF64748B),
+                                  icon: LucideIcons.mapPin,
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+
+                          // Wait / Turnaround Pill
+                          if (!isCompleted)
+                            _buildPill(
+                              'Waiting ${order.waitingLabel}',
+                              order.isOverdue
+                                  ? const Color(0xFFEF4444)
+                                  : const Color(0xFF64748B),
+                              icon: order.isOverdue
+                                  ? LucideIcons.timerOff
+                                  : LucideIcons.timer,
+                            )
+                          else if (order.request.runTime != null)
+                            _buildMeta(
+                              LucideIcons.timer,
+                              'Turnaround: queue ${LabWorklistItem.formatWaited(order.request.queueWait ?? Duration.zero)}'
+                              ' · run ${LabWorklistItem.formatWaited(order.request.runTime!)}',
+                            ),
+
+                          // Patient profile button
+                          IconButton(
+                            icon: const Icon(
+                              LucideIcons.arrowRight,
+                              size: 18,
+                              color: Colors.grey,
+                            ),
+                            tooltip: 'View Patient Profile',
+                            padding: const EdgeInsets.symmetric(horizontal: 4),
+                            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                            onPressed: onOpenPatient,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+
+                      // Order Metadata Row
+                      Wrap(
+                        spacing: 16,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          _buildMeta(
+                            LucideIcons.clock,
+                            'Requested: ${DateFormat(viewScope == PortalViewScope.allPending ? 'MMM dd, yyyy HH:mm' : 'HH:mm').format(order.request.timestamp)}',
+                          ),
+                          _buildMeta(
+                            LucideIcons.user,
+                            'Requested by: $requestedByName',
+                          ),
+                          if (order.request.isRunning)
+                            _buildPill(
+                              'Run started ${DateFormat('HH:mm').format(order.request.currentRunStartedAt!)}'
+                              '${order.request.processingStartedBy == null ? '' : ' by ${order.request.processingStartedBy}'}',
+                              const Color(0xFF2563EB),
+                              icon: LucideIcons.activity,
+                            ),
+                          if ((order.request.specimenSource ?? '').isNotEmpty)
+                            _buildMeta(LucideIcons.testTube, order.request.specimenSource!),
+                          if ((order.request.clinicalNotes ?? '').isNotEmpty)
+                            _buildMeta(
+                              LucideIcons.messageSquare,
+                              'Clinician: ${order.request.clinicalNotes}',
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+
+                      // Tier 1: Specimen Logistics Progress Stepper
+                      _buildSpecimenStepper(context, isDark),
+                      const SizedBox(height: 8),
+
+                      // Tier 2: Analytical Bench Status Banner
+                      _buildBenchStageBanner(context, isDark),
+                      const SizedBox(height: 10),
+
+                      // Requested Tests and Findings Container
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: isDark ? Colors.black26 : Colors.grey.shade50,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: isDark ? Colors.white10 : Colors.grey.shade200,
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            // Tests header + Progress label badge
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Row(
+                                  children: [
+                                    const Icon(
+                                      LucideIcons.flaskConical,
+                                      size: 14,
+                                      color: Color(0xFF0D9488),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      'Requested Tests (${order.request.tests.length}):',
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.bold,
+                                        color: Color(0xFF0D9488),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: statusColor.withValues(alpha: 0.1),
+                                    borderRadius: BorderRadius.circular(20),
+                                    border: Border.all(
+                                      color: statusColor.withValues(alpha: 0.25),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        order.isRejected
+                                            ? LucideIcons.ban
+                                            : (isCompleted
+                                                ? LucideIcons.check
+                                                : LucideIcons.clock),
+                                        size: 12,
+                                        color: statusColor,
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        order.isRejected
+                                            ? 'Rejected (Redraw)'
+                                            : order.progressLabel,
+                                        key: Key('lab-progress-${order.request.id}'),
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.bold,
+                                          color: statusColor,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+
+                            // Phlebotomy Collection Tubes & Tests Chips
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: order.request.tests.map((test) {
+                                final catalogTest = LabTest.forOrderedTest(
+                                  test,
+                                  patientCtrl.labCatalog,
+                                );
+                                final tube = LabTubeHelper.forTest(
+                                  test,
+                                  specimenSource: order.request.specimenSource,
+                                );
+                                final isPrelim = order.request.preliminaryTests.contains(test) ||
+                                    (order.request.isPartiallyResulted &&
+                                        (order.request.testResults[test] ?? '').isNotEmpty);
+
+                                return Tooltip(
+                                  message: '${tube.label} (${tube.colorName})',
+                                  child: Chip(
+                                    avatar: catalogTest != null && catalogTest.isSendOut
+                                        ? const Icon(LucideIcons.truck, size: 12, color: Color(0xFFD97706))
+                                        : Container(
+                                            width: 10,
+                                            height: 10,
+                                            decoration: BoxDecoration(
+                                              color: Color(tube.colorHex),
+                                              shape: BoxShape.circle,
+                                              border: Border.all(
+                                                color: Colors.black26,
+                                                width: 0.5,
+                                              ),
+                                            ),
+                                          ),
+                                    label: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          catalogTest?.name ?? test,
+                                          style: const TextStyle(fontSize: 11),
+                                        ),
+                                        if (isPrelim) ...[
+                                          const SizedBox(width: 4),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xFFF59E0B).withValues(alpha: 0.2),
+                                              borderRadius: BorderRadius.circular(4),
+                                            ),
+                                            child: const Text(
+                                              'PRELIM',
+                                              style: TextStyle(
+                                                fontSize: 9,
+                                                fontWeight: FontWeight.bold,
+                                                color: Color(0xFFD97706),
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                    padding: EdgeInsets.zero,
+                                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                    backgroundColor: isDark
+                                        ? const Color(0xFF334155)
+                                        : Colors.white,
+                                    side: BorderSide(
+                                      color: isDark
+                                          ? Colors.transparent
+                                          : Colors.grey.shade300,
+                                    ),
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+
+                            // Specimen Rejection Alert Banner
+                            if (order.isRejected) ...[
+                              const SizedBox(height: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFEF2F2),
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(color: const Color(0xFFFCA5A5)),
+                                ),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Icon(LucideIcons.triangleAlert, size: 16, color: Color(0xFFDC2626)),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            'SPECIMEN REJECTED — REDRAW REQUIRED (${LabRejectionReason.labelOf(order.request.rejectionReason).toUpperCase()})'
+                                            '${order.request.previousRejections > 0 ? ' · ${_LabPortalTabState._ordinal(order.request.previousRejections + 1)} REJECTION' : ''}',
+                                            style: const TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.bold,
+                                              color: Color(0xFF991B1B),
+                                            ),
+                                          ),
+                                          if (order.request.rejectionNotes != null &&
+                                              order.request.rejectionNotes!.isNotEmpty) ...[
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              order.request.rejectionNotes!,
+                                              style: const TextStyle(fontSize: 11, color: Color(0xFF7F1D1D)),
+                                            ),
+                                          ],
+                                          if (order.request.rejectedBy != null || order.request.rejectedAt != null) ...[
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              'Logged by ${order.request.rejectedBy ?? "Lab Staff"} • ${order.request.rejectedAt != null ? DateFormat("HH:mm").format(order.request.rejectedAt!) : ""}',
+                                              style: const TextStyle(fontSize: 10, color: Color(0xFF991B1B)),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+
+                            // Critical Callback Alert Banner
+                            if (order.request.criticalCallbackAt != null) ...[
+                              const SizedBox(height: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFECFDF5),
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(color: const Color(0xFF6EE7B7)),
+                                ),
+                                child: Row(
+                                  children: [
+                                    const Icon(LucideIcons.phoneCall, size: 14, color: Color(0xFF059669)),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        'Critical callback documented to ${order.request.criticalCallbackTo ?? "clinician"}${order.request.criticalCallbackReadBack == true ? " (read-back verified)" : ""}${order.request.criticalCallbackAt != null ? " at ${DateFormat('HH:mm').format(order.request.criticalCallbackAt!)}" : ""}',
+                                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF065F46)),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+
+                            // Submitted Findings & Abnormal Results
+                            if (isCompleted || order.request.isPartiallyResulted) ...[
+                              if (order.request.testResults.isNotEmpty ||
+                                  order.request.result != null) ...[
+                                const SizedBox(height: 12),
+                                const Divider(),
+                                const SizedBox(height: 6),
+                                Text(
+                                  order.request.hasPreliminaryResults || order.request.isPartiallyResulted
+                                      ? 'Interim / Preliminary Findings:'
+                                      : 'Submitted Findings / Results:',
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.bold,
+                                    color: Colors.grey,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                _LabResultFlags(
+                                  order: order,
+                                  isDark: isDark,
+                                ),
+                                ...order.request.testResults.entries.map((res) {
+                                  return Padding(
+                                    padding: const EdgeInsets.symmetric(vertical: 2),
+                                    child: Text(
+                                      '• ${res.key}: ${res.value}',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: isDark ? Colors.white70 : Colors.black87,
+                                      ),
+                                    ),
+                                  );
+                                }),
+                                if (order.request.result != null &&
+                                    order.request.result!.isNotEmpty) ...[
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    'General Findings: ${order.request.result}',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: isDark ? Colors.white70 : Colors.black87,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ],
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+
+                      // Action Toolbar
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          // Left hint / quick notice
+                          Text(
+                            canEnterResults && !isCompleted
+                                ? 'Tap anywhere or button to record bench findings'
+                                : (isCompleted ? 'Completed order' : 'Awaiting phlebotomy / transport'),
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: isDark ? Colors.grey.shade400 : Colors.grey.shade600,
+                              fontStyle: FontStyle.italic,
+                            ),
+                          ),
+
+                          // Right action buttons
+                          Wrap(
+                            spacing: 8,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              // Workflow Advancement / Redraw / Start Run
+                              if (order.isRejected)
+                                TextButton.icon(
+                                  key: Key('lab-redraw-${order.request.id}'),
+                                  icon: const Icon(LucideIcons.rotateCcw, size: 14),
+                                  label: const Text('Mark redrawn'),
+                                  onPressed: onRedraw,
+                                )
+                              else if (order.stage.next != null)
+                                FilledButton.tonalIcon(
+                                  key: Key('lab-advance-${order.request.id}'),
+                                  icon: const Icon(LucideIcons.arrowRight, size: 14),
+                                  label: Text(_LabPortalTabState._advanceLabel(order.stage.next!)),
+                                  onPressed: onAdvance,
+                                )
+                              else if (canEnterResults &&
+                                  order.stage == LabSpecimenStage.received &&
+                                  !order.request.isRunning &&
+                                  !order.request.isPartiallyResulted)
+                                FilledButton.tonalIcon(
+                                  key: Key('lab-start-run-${order.request.id}'),
+                                  icon: const Icon(LucideIcons.flaskConical, size: 14),
+                                  label: const Text('Start run'),
+                                  onPressed: onStartRun,
+                                ),
+
+                              // Enter Results Button
+                              if (canEnterResults && !isCompleted && !order.isRejected)
+                                FilledButton.icon(
+                                  icon: const Icon(LucideIcons.clipboardEdit, size: 14),
+                                  label: Text(
+                                    order.request.isPartiallyResulted
+                                        ? 'Enter More Results'
+                                        : 'Enter Results',
+                                  ),
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: const Color(0xFF0D9488),
+                                  ),
+                                  onPressed: onTap,
+                                ),
+
+                              // Quick POC Result Button
+                              if (!isCompleted && !order.isRejected) ...[
+                                IconButton(
+                                  key: Key('lab-quick-result-${order.request.id}'),
+                                  icon: const Icon(
+                                    LucideIcons.zap,
+                                    size: 18,
+                                    color: Color(0xFF0284C7),
+                                  ),
+                                  tooltip: 'Quick Result Entry (Rapid Test / POC)',
+                                  onPressed: onQuickResult,
+                                ),
+                                IconButton(
+                                  key: Key('lab-reject-${order.request.id}'),
+                                  icon: const Icon(
+                                    LucideIcons.ban,
+                                    size: 18,
+                                    color: Color(0xFFDC2626),
+                                  ),
+                                  tooltip: 'Reject Specimen / Request Redraw',
+                                  onPressed: onReject,
+                                ),
+                              ],
+
+                              // Blood Bank button
+                              if (order.isBloodBank)
+                                IconButton(
+                                  key: Key('lab-group-${order.request.id}'),
+                                  icon: const Icon(
+                                    LucideIcons.droplet,
+                                    size: 18,
+                                    color: Color(0xFFB91C1C),
+                                  ),
+                                  tooltip: 'Record blood group',
+                                  onPressed: onBloodGroup,
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
   }
 }

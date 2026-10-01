@@ -269,4 +269,112 @@ void main() {
       expect(updated.criticalCallbackAt, isNotNull);
     });
   });
+
+  group('LabAnalyticalStage Workflow Evaluation', () {
+    final enc = makeEncounter('enc-1');
+
+    test('evaluates queued when order is on the bench and run not yet started', () {
+      final order = makeOrder('ord-queued', status: 'received');
+      final items = LabWorklist.build(
+        requests: [order],
+        patientNames: {'patient-1': 'Patient One'},
+        encounters: [enc],
+        now: testNow,
+      );
+
+      expect(items.first.stage, LabSpecimenStage.received);
+      expect(items.first.analyticalStage, LabAnalyticalStage.queued);
+      expect(items.first.analyticalStage.label, 'In Queue');
+    });
+
+    test('evaluates processing when current run is actively running on analyzer', () {
+      final order = LabActionOrder(
+        id: 'ord-running',
+        patientId: 'patient-1',
+        encounterId: 'enc-1',
+        planId: 'plan-1',
+        createdAt: testNow.subtract(const Duration(hours: 1)),
+        updatedAt: testNow,
+        status: 'received',
+        tests: ['CBC'],
+        receivedAt: testNow.subtract(const Duration(minutes: 30)),
+        processingStartedAt: testNow.subtract(const Duration(minutes: 15)),
+        processingStartedBy: 'Tech Amal',
+      );
+      final items = LabWorklist.build(
+        requests: [order],
+        patientNames: {'patient-1': 'Patient One'},
+        encounters: [enc],
+        now: testNow,
+      );
+
+      expect(items.first.analyticalStage, LabAnalyticalStage.processing);
+      expect(items.first.analyticalStage.label, 'In Analysis');
+    });
+
+    test('evaluates preliminary when partial results or preliminary findings are entered', () {
+      final order = LabActionOrder(
+        id: 'ord-prelim',
+        patientId: 'patient-1',
+        encounterId: 'enc-1',
+        planId: 'plan-1',
+        createdAt: testNow.subtract(const Duration(hours: 1)),
+        updatedAt: testNow,
+        status: 'received',
+        tests: ['CBC', 'Diff'],
+        testResults: {'CBC': 'Hb 8.2 g/dL'},
+      );
+      final items = LabWorklist.build(
+        requests: [order],
+        patientNames: {'patient-1': 'Patient One'},
+        encounters: [enc],
+        now: testNow,
+      );
+
+      expect(items.first.analyticalStage, LabAnalyticalStage.preliminary);
+      expect(items.first.analyticalStage.label, 'Preliminary');
+    });
+
+    test('evaluates resulted when order is completed and awaits clinician review', () {
+      final order = makeOrder('ord-resulted', status: 'completed', completedAt: testNow);
+      final items = LabWorklist.build(
+        requests: [order],
+        patientNames: {'patient-1': 'Patient One'},
+        encounters: [enc],
+        now: testNow,
+      );
+
+      expect(items.first.analyticalStage, LabAnalyticalStage.resulted);
+      expect(items.first.analyticalStage.label, 'Resulted');
+    });
+
+    test('evaluates reviewed when order is completed and clinician has signed off', () {
+      final order = LabActionOrder(
+        id: 'ord-reviewed',
+        patientId: 'patient-1',
+        encounterId: 'enc-1',
+        planId: 'plan-1',
+        createdAt: testNow.subtract(const Duration(hours: 2)),
+        updatedAt: testNow,
+        status: 'completed',
+        completedAt: testNow.subtract(const Duration(hours: 1)),
+        tests: ['CBC'],
+        resultReview: ResultReview(
+          reviewedAt: testNow,
+          reviewedBy: 'Dr. Sarah Attendee',
+          reviewedById: 'doc-1',
+        ),
+      );
+      final items = LabWorklist.build(
+        requests: [order],
+        patientNames: {'patient-1': 'Patient One'},
+        encounters: [enc],
+        now: testNow,
+      );
+
+      expect(items.first.analyticalStage, LabAnalyticalStage.reviewed);
+      expect(items.first.analyticalStage.label, 'Reviewed & Signed');
+    });
+  });
 }
+

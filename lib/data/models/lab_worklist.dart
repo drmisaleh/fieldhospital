@@ -167,6 +167,19 @@ enum LabSpecimenStage {
   }
 }
 
+/// The analytical stage of a specimen on the laboratory bench.
+enum LabAnalyticalStage {
+  queued('In Queue', 'Awaiting bench analysis'),
+  processing('In Analysis', 'Actively running on analyzer / bench'),
+  preliminary('Preliminary', 'Partial / preliminary findings entered'),
+  resulted('Resulted', 'Analysis complete, pending clinical review'),
+  reviewed('Reviewed & Signed', 'Signed off by clinician');
+
+  final String label;
+  final String description;
+  const LabAnalyticalStage(this.label, this.description);
+}
+
 /// How long an order of each priority may wait before the portal calls it
 /// overdue. These are a field hospital's working expectations, not a reference
 /// laboratory's contracted turnaround.
@@ -248,6 +261,24 @@ class LabWorklistItem {
 
   /// Where the specimen has got to.
   LabSpecimenStage get stage => LabSpecimenStage.of(request);
+
+  /// The analytical stage of this order's processing on the laboratory bench.
+  LabAnalyticalStage get analyticalStage {
+    if (isCompleted) {
+      final review = request.resultReview;
+      if (review != null && !review.backfilled) {
+        return LabAnalyticalStage.reviewed;
+      }
+      return LabAnalyticalStage.resulted;
+    }
+    if (request.hasPreliminaryResults || request.isPartiallyResulted) {
+      return LabAnalyticalStage.preliminary;
+    }
+    if (request.isRunning) {
+      return LabAnalyticalStage.processing;
+    }
+    return LabAnalyticalStage.queued;
+  }
 
   /// "2h 15m, waiting to be drawn" — the wait, and what it is waiting for.
   String get waitingLabel {
