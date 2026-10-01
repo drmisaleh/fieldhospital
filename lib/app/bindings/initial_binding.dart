@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:get/get.dart';
+import '../../data/models/app_permissions.dart';
 import '../../data/services/auth_service.dart';
 import '../../data/services/badge_auth_client.dart';
 import '../../data/services/device_settings.dart';
@@ -59,8 +60,23 @@ class InitialBinding extends Bindings {
     // 4. Register Feature Controllers
     // Owns one chart session per open tab; both PatientController's legacy
     // shims and TabsController read focus from here.
-    Get.put<PatientSessionRegistry>(PatientSessionRegistry(), permanent: true);
-    Get.put<AuthController>(AuthController(Get.find<AuthRepository>()), permanent: true);
+    //
+    // A chart's session opens only for someone who may see the chart; asked
+    // lazily, because AuthController is registered just below.
+    final sessions = Get.put<PatientSessionRegistry>(
+      PatientSessionRegistry(
+        mayOpenChart: () =>
+            Get.isRegistered<AuthController>() &&
+            Get.find<AuthController>().can(AppPermissions.viewPatientChart),
+      ),
+      permanent: true,
+    );
+    final auth = Get.put<AuthController>(
+      AuthController(Get.find<AuthRepository>()),
+      permanent: true,
+    );
+    ever(auth.rolesLoaded, (_) => sessions.reopen());
+    ever(auth.user, (_) => sessions.reopen());
     // Shared-device badge sign-in (docs/shared-device-auth-design.md). After
     // AuthController, because switching adopts sessions through it.
     unawaited(Get.put<DeviceSettings>(DeviceSettings(), permanent: true).load());

@@ -9,6 +9,20 @@ import 'patient_session_controller.dart';
 /// session its legacy `selected*` shims should read. Both talk to this registry
 /// instead of to each other. See `docs/patient-tabs-design.md` §3.4.
 class PatientSessionRegistry extends GetxService {
+  /// [mayOpenChart] is asked before a session is created. A session streams
+  /// the patient's encounters, vitals, notes and allergies the moment it
+  /// exists, so a chart the workspace shell refuses to show must not get one —
+  /// otherwise the screen is locked while the data arrives anyway.
+  ///
+  /// The app passes the user's `view_patient_chart`; left out, every chart
+  /// may open, which is what a test that never signs anybody in wants.
+  PatientSessionRegistry({bool Function()? mayOpenChart})
+      : _mayOpenChart = mayOpenChart ?? _ungated;
+
+  static bool _ungated() => true;
+
+  final bool Function() _mayOpenChart;
+
   static const String _detachedTag = '__detached_patient_session__';
 
   /// Patient whose chart is focused, or null on a dashboard or portal screen.
@@ -37,10 +51,17 @@ class PatientSessionRegistry extends GetxService {
   }
 
   /// The session for [patientId], creating and starting it if needed.
+  ///
+  /// The empty [detached] session when the user may not open charts: nothing
+  /// is fetched, and a caller that reads it sees no patient rather than null.
+  /// A session that already exists is returned regardless — a badge switch on
+  /// a shared tablet keeps the previous user's charts open behind the shell's
+  /// gate rather than destroying their unsaved drafts.
   PatientSessionController session(String patientId) {
     if (Get.isRegistered<PatientSessionController>(tag: patientId)) {
       return Get.find<PatientSessionController>(tag: patientId);
     }
+    if (!_mayOpenChart()) return detached;
     return Get.put(
       PatientSessionController(patientId: patientId),
       tag: patientId,
@@ -74,6 +95,17 @@ class PatientSessionRegistry extends GetxService {
     if (patientId != null) session(patientId);
     if (currentPatientId.value == patientId) return;
     currentPatientId.value = patientId;
+  }
+
+  /// Open the focused chart's session if it may open now.
+  ///
+  /// A restored tab is focused before the permission matrix has loaded, when
+  /// [session] still refuses; the app calls this when the matrix arrives, or
+  /// the user changes, so the chart does not stay empty until the next tab
+  /// switch.
+  void reopen() {
+    final id = currentPatientId.value;
+    if (id != null) session(id);
   }
 
   /// Dispose the session for [patientId], cancelling its Supabase streams.

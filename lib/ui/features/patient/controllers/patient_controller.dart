@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '../../../../app/utils/isolate_helper.dart';
 import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import '../../../../data/models/drug_product.dart';
@@ -20,7 +22,9 @@ import '../../../../data/models/clinical_plan_model.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/fluid_record.dart';
 import '../../../../data/models/master_data_audit_event.dart';
+import '../../../../data/models/app_permissions.dart';
 import '../../../../data/services/auth_service.dart';
+import '../../auth/controllers/auth_controller.dart';
 import '../../../../data/services/lexicon/lexicon_service.dart';
 import '../../dashboard/controllers/dashboard_controller.dart';
 import 'patient_session_controller.dart';
@@ -373,6 +377,16 @@ class PatientController extends GetxController {
       _bindDataStreams();
     }
 
+    // The ward-wide vitals and measurements are chart data, readable only
+    // with view_patient_chart (20261025100000). They follow the signed-in
+    // user rather than the session: a badge switch on a shared tablet changes
+    // who is reading without signing anybody out.
+    if (Get.isRegistered<AuthController>()) {
+      final auth = Get.find<AuthController>();
+      ever(auth.user, (_) => _syncChartStreams());
+      ever(auth.rolesLoaded, (_) => _syncChartStreams());
+    }
+
     // Auto-update filtered list and memoized lookup map on patient list change
     // Each open chart keeps its own patient current; see
     // PatientSessionController._resolvePatient.
@@ -398,10 +412,9 @@ class PatientController extends GetxController {
     if (!Get.isRegistered<DashboardController>()) {
       _localEncounters.bindStream(_patientRepo.getAllEncounters());
     }
-    allAnthropometrics.bindStream(_patientRepo.getAllAnthropometrics());
+    _syncChartStreams();
     allLabRequests.bindStream(_patientRepo.getAllLabRequests());
     allRadiologyRequests.bindStream(_patientRepo.getAllRadiologyRequests());
-    allVitals.bindStream(_patientRepo.getAllVitals());
     wards.bindStream(_patientRepo.getWardsStream());
     outpatientClinics.bindStream(_patientRepo.getOutpatientClinicsStream());
     serviceLines.bindStream(_patientRepo.getServiceLinesStream());
@@ -421,6 +434,54 @@ class PatientController extends GetxController {
     everAll([allergens, allergenCrossRules, drugProductAllergens], (_) => _allergyCatalog = null);
     labCatalog.bindStream(_patientRepo.getLabCatalogStream(activeOnly: false));
     _feedLexicon();
+  }
+
+  StreamSubscription<List<VitalEntry>>? _vitalsSub;
+  StreamSubscription<List<AnthropometricMeasurement>>? _anthropometricsSub;
+
+  /// Who [allVitals] and [allAnthropometrics] were opened for, or null while
+  /// they are closed.
+  String? _chartStreamsFor;
+
+  /// Open the hospital-wide vitals and measurements for a user who may read
+  /// charts, and close and empty them for one who may not.
+  ///
+  /// Reopened, not kept, when the user changes: a stream's first rows are
+  /// selected under whoever was signed in when it opened, so a doctor taking
+  /// over from a technician would otherwise inherit the technician's empty
+  /// snapshot, and a technician taking over from a doctor the doctor's full
+  /// one. With no AuthController registered - a test that signs nobody in -
+  /// they open as they always did.
+  void _syncChartStreams() {
+    if (!_streamsBound) return;
+    final auth =
+        Get.isRegistered<AuthController>() ? Get.find<AuthController>() : null;
+    final allowed =
+        auth == null || auth.can(AppPermissions.viewPatientChart);
+    final reader = auth?.user.value?.uid ?? '';
+    if (allowed && _chartStreamsFor == reader) return;
+
+    _vitalsSub?.cancel();
+    _anthropometricsSub?.cancel();
+    _vitalsSub = null;
+    _anthropometricsSub = null;
+    _chartStreamsFor = null;
+    allVitals.clear();
+    allAnthropometrics.clear();
+    if (!allowed) return;
+
+    _chartStreamsFor = reader;
+    _vitalsSub = _patientRepo.getAllVitals().listen(allVitals.assignAll);
+    _anthropometricsSub = _patientRepo
+        .getAllAnthropometrics()
+        .listen(allAnthropometrics.assignAll);
+  }
+
+  @override
+  void onClose() {
+    _vitalsSub?.cancel();
+    _anthropometricsSub?.cancel();
+    super.onClose();
   }
 
   /// Teaches the note composer's spellcheck the formulary and catalogs this
