@@ -9,9 +9,9 @@ import '../../../../data/models/isbt128.dart';
 import '../../../../data/models/fluid_therapy.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/services/database_service.dart';
-import '../../patient/controllers/patient_controller.dart';
 import '../../common/widgets/scan_field.dart';
 import 'blood_group_dialog.dart';
+import 'blood_patient_picker.dart';
 import '../../common/widgets/app_tab_bar.dart';
 
 // The blood bank's own actions: booking a unit in, recording its screening,
@@ -500,10 +500,6 @@ class _CrossmatchAndIssueDialogState extends State<CrossmatchAndIssueDialog> {
   String? _error;
   String? _preview;
 
-  List<Patient> get _patients => Get.isRegistered<PatientController>()
-      ? Get.find<PatientController>().patients
-      : const [];
-
   @override
   void dispose() {
     _specimen.dispose();
@@ -606,25 +602,14 @@ class _CrossmatchAndIssueDialogState extends State<CrossmatchAndIssueDialog> {
                 style: const TextStyle(fontSize: 12, color: Colors.grey),
               ),
               const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
+              BloodPatientPicker(
                 key: const Key('bb-patient'),
-                initialValue: _patient?.id,
-                isExpanded: true,
-                decoration: const InputDecoration(
-                    labelText: 'Patient *',
-                    border: OutlineInputBorder(),
-                    isDense: true),
-                items: [
-                  for (final p in _patients)
-                    DropdownMenuItem(
-                        value: p.id,
-                        child: Text(p.name, overflow: TextOverflow.ellipsis)),
-                ],
-                onChanged: (v) {
-                  final patient = _patients.firstWhereOrNull((p) => p.id == v);
-                  if (patient == null) return;
-                  _previewFor(patient);
-                },
+                selected: _patient,
+                onSelected: _previewFor,
+                onCleared: () => setState(() {
+                  _patient = null;
+                  _preview = null;
+                }),
               ),
               if (_preview != null) ...[
                 const SizedBox(height: 8),
@@ -756,10 +741,6 @@ class _EmergencyReleaseDialogState extends State<EmergencyReleaseDialog> {
   String? _error;
   String? _outcome;
 
-  List<Patient> get _patients => Get.isRegistered<PatientController>()
-      ? Get.find<PatientController>().patients
-      : const [];
-
   @override
   void dispose() {
     _reason.dispose();
@@ -863,22 +844,11 @@ class _EmergencyReleaseDialogState extends State<EmergencyReleaseDialog> {
                 style: TextStyle(fontSize: 12, color: Colors.grey),
               ),
               const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
+              BloodPatientPicker(
                 key: const Key('er-patient'),
-                initialValue: _patient?.id,
-                isExpanded: true,
-                decoration: const InputDecoration(
-                    labelText: 'Patient *',
-                    border: OutlineInputBorder(),
-                    isDense: true),
-                items: [
-                  for (final p in _patients)
-                    DropdownMenuItem(
-                        value: p.id,
-                        child: Text(p.name, overflow: TextOverflow.ellipsis)),
-                ],
-                onChanged: (v) => setState(
-                    () => _patient = _patients.firstWhereOrNull((p) => p.id == v) ?? _patient),
+                selected: _patient,
+                onSelected: (p) => setState(() => _patient = p),
+                onCleared: () => setState(() => _patient = null),
               ),
               const SizedBox(height: 10),
               Row(children: [
