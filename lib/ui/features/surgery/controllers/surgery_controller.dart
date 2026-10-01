@@ -82,6 +82,7 @@ class SurgeryController extends GetxController {
   final List<StreamSubscription<dynamic>> _dossierSubscriptions =
       <StreamSubscription<dynamic>>[];
   StreamSubscription<List<SurgeryActionOrder>>? _queueSubscription;
+  Worker? _readerWorker;
   StreamSubscription<List<SurgicalProcedure>>? _proceduresSubscription;
 
   SurgeryController(this._surgeryRepo);
@@ -128,6 +129,14 @@ class SurgeryController extends GetxController {
     if (authService.currentUser != null) {
       _bindDataStreams();
     }
+    if (Get.isRegistered<AuthController>()) {
+      _readerWorker = Get.find<AuthController>().everReader((_) {
+        if (!_streamsBound) return;
+        surgeries.clear();
+        surgeriesLoaded.value = false;
+        _openSurgicalQueue();
+      });
+    }
     authService.onAuthStateChanged.listen((user) {
       if (user != null && !_streamsBound) {
         _bindDataStreams();
@@ -137,12 +146,19 @@ class SurgeryController extends GetxController {
 
   void _bindDataStreams() {
     _streamsBound = true;
+    _openSurgicalQueue();
+    operationTheaters.bindStream(_surgeryRepo.getOTsStream());
+  }
+
+  /// Surgery orders are read by the chart or the theatre (20261026100000), so
+  /// the queue is reopened for each new reader rather than kept from the
+  /// last one.
+  void _openSurgicalQueue() {
     _queueSubscription?.cancel();
     _queueSubscription = _surgeryRepo.getSurgicalQueue().listen((value) {
       surgeries.assignAll(value);
       surgeriesLoaded.value = true;
     });
-    operationTheaters.bindStream(_surgeryRepo.getOTsStream());
   }
 
   void _applyFilters() {
@@ -875,6 +891,7 @@ class SurgeryController extends GetxController {
     _cancelDossierSubscriptions();
     _proceduresSubscription?.cancel();
     _queueSubscription?.cancel();
+    _readerWorker?.dispose();
     super.onClose();
   }
 

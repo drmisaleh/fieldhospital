@@ -378,13 +378,14 @@ class PatientController extends GetxController {
     }
 
     // The ward-wide vitals and measurements are chart data, readable only
-    // with view_patient_chart (20261025100000). They follow the signed-in
-    // user rather than the session: a badge switch on a shared tablet changes
-    // who is reading without signing anybody out.
+    // with view_patient_chart (20261025100000), and orders are read per
+    // department (20261026100000). They follow the signed-in user rather than
+    // the session: a badge switch on a shared tablet changes who is reading
+    // without signing anybody out.
     if (Get.isRegistered<AuthController>()) {
       final auth = Get.find<AuthController>();
-      ever(auth.user, (_) => _syncChartStreams());
-      ever(auth.rolesLoaded, (_) => _syncChartStreams());
+      ever(auth.user, (_) => _syncReaderStreams());
+      ever(auth.rolesLoaded, (_) => _syncReaderStreams());
     }
 
     // Auto-update filtered list and memoized lookup map on patient list change
@@ -412,9 +413,7 @@ class PatientController extends GetxController {
     if (!Get.isRegistered<DashboardController>()) {
       _localEncounters.bindStream(_patientRepo.getAllEncounters());
     }
-    _syncChartStreams();
-    allLabRequests.bindStream(_patientRepo.getAllLabRequests());
-    allRadiologyRequests.bindStream(_patientRepo.getAllRadiologyRequests());
+    _syncReaderStreams();
     wards.bindStream(_patientRepo.getWardsStream());
     outpatientClinics.bindStream(_patientRepo.getOutpatientClinicsStream());
     serviceLines.bindStream(_patientRepo.getServiceLinesStream());
@@ -438,6 +437,32 @@ class PatientController extends GetxController {
 
   StreamSubscription<List<VitalEntry>>? _vitalsSub;
   StreamSubscription<List<AnthropometricMeasurement>>? _anthropometricsSub;
+  StreamSubscription<List<LabActionOrder>>? _labOrdersSub;
+  StreamSubscription<List<RadiologyActionOrder>>? _radiologyOrdersSub;
+
+  /// Who [allLabRequests] and [allRadiologyRequests] were opened for.
+  String? _ordersFor;
+
+  /// Reopen everything whose rows depend on who is reading.
+  void _syncReaderStreams() {
+    if (!_streamsBound) return;
+    final reader = Get.isRegistered<AuthController>()
+        ? Get.find<AuthController>().user.value?.uid ?? ''
+        : '';
+    if (_ordersFor != reader) {
+      _labOrdersSub?.cancel();
+      _radiologyOrdersSub?.cancel();
+      allLabRequests.clear();
+      allRadiologyRequests.clear();
+      _ordersFor = reader;
+      _labOrdersSub =
+          _patientRepo.getAllLabRequests().listen(allLabRequests.assignAll);
+      _radiologyOrdersSub = _patientRepo
+          .getAllRadiologyRequests()
+          .listen(allRadiologyRequests.assignAll);
+    }
+    _syncChartStreams();
+  }
 
   /// Who [allVitals] and [allAnthropometrics] were opened for, or null while
   /// they are closed.
@@ -481,6 +506,8 @@ class PatientController extends GetxController {
   void onClose() {
     _vitalsSub?.cancel();
     _anthropometricsSub?.cancel();
+    _labOrdersSub?.cancel();
+    _radiologyOrdersSub?.cancel();
     super.onClose();
   }
 

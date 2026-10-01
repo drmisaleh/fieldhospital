@@ -46,6 +46,29 @@ class AuthController extends GetxController {
 
   AuthController(this._authRepo);
 
+  /// Calls [onChange] whenever a different person becomes the reader - a
+  /// badge switch on a shared tablet, or someone signing in after a sign-out
+  /// - and not when the same person's profile is merely re-read.
+  ///
+  /// A Supabase stream selects its first rows under whoever was signed in when
+  /// it opened, and since 20261025100000 different people may read different
+  /// rows. A stream opened for one person and kept for the next shows the next
+  /// person the first one's rows: a doctor taking over from a technician
+  /// would see only the laboratory's orders. Streams over such tables reopen
+  /// through this.
+  Worker everReader(void Function(UserProfile reader) onChange) {
+    var last = user.value?.uid;
+    return ever<UserProfile?>(user, (current) {
+      if (current == null) {
+        last = null;
+        return;
+      }
+      if (current.uid == last) return;
+      last = current.uid;
+      onChange(current);
+    });
+  }
+
   @override
   void onInit() {
     super.onInit();

@@ -9,6 +9,7 @@ import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/services/auth_service.dart';
 import '../../../../data/services/database_service.dart';
 import '../../../../data/services/device_settings.dart';
+import '../../auth/controllers/auth_controller.dart';
 
 class DashboardController extends GetxController {
   final DatabaseService _db = Get.find<DatabaseService>();
@@ -23,6 +24,7 @@ class DashboardController extends GetxController {
 
   /// Adopts the saved sidebar state once the settings have loaded.
   Worker? _sidebarLoadWorker;
+  Worker? _readerWorker;
 
   StreamSubscription<List<ClinicalService>>? _encountersSub;
   StreamSubscription<List<LabActionOrder>>? _labSub;
@@ -75,6 +77,16 @@ class DashboardController extends GetxController {
     final authService = Get.find<AuthService>();
     if (authService.currentUser != null) {
       _bindDataStreams();
+    }
+    // Orders are read per department (20261026100000): what the last person
+    // was allowed to see is not what the next one is.
+    if (Get.isRegistered<AuthController>()) {
+      _readerWorker = Get.find<AuthController>().everReader((_) {
+        if (!_streamsBound) return;
+        allLabRequests.clear();
+        allRadiologyRequests.clear();
+        _bindDataStreams();
+      });
     }
     _authSub = authService.onAuthStateChanged.listen((user) {
       if (user != null) {
@@ -134,6 +146,7 @@ class DashboardController extends GetxController {
   @override
   void onClose() {
     _sidebarLoadWorker?.dispose();
+    _readerWorker?.dispose();
     _unbindDataStreams();
     _authSub?.cancel();
     super.onClose();
