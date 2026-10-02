@@ -21,7 +21,7 @@ import '../../common/widgets/app_toast.dart';
 import '../../dashboard/controllers/dashboard_controller.dart';
 import 'discharge_encounter_dialog.dart';
 import 'medication_action_trail_widget.dart';
-import 'lab_result_sheet.dart';
+import 'result_report_sheet.dart';
 import 'lab_trend_sheet.dart';
 import 'order_history_sheet.dart';
 
@@ -107,9 +107,9 @@ class OrderRow extends StatelessWidget {
 
   /// Where tapping opens the order, or null when there is nowhere this viewer
   /// may go. A lab opens its result - values, ranges, flags, and who signed
-  /// it off - with the entry form one step on for whoever may enter results;
-  /// it used to open straight onto that form. The imaging record page is
-  /// where technicians enter results, so a clinician reads one on the row.
+  /// it off - and an imaging study its report and images, with the
+  /// department's entry page one step on for whoever may enter results; they
+  /// used to open straight onto that page, or nothing.
   VoidCallback? _opener(BuildContext context) {
     final encounterId = encounter?.id ?? action.encounterId;
     void toChartTab(EncounterTab tab) =>
@@ -149,11 +149,20 @@ class OrderRow extends StatelessWidget {
               onReview: review == null ? null : () => _takeStep(context, review),
             );
       case ActionCategory.radiology:
-        if (!_can(AppPermissions.uploadImaging) || patient == null || encounter == null) {
-          return history;
-        }
-        return () =>
-            context.push('${Routes.RADIOLOGY_PORTAL}/${action.id}', extra: recordExtra());
+        final order = action;
+        if (order is! RadiologyActionOrder) return history;
+        final mayReport = _can(AppPermissions.uploadImaging) && patient != null && encounter != null;
+        final step = stepFor(order);
+        final review = step?.kind == ActionStepKind.review ? step : null;
+        return () => ImagingReportSheet.show(
+              context,
+              order: order,
+              onEnterReport: mayReport
+                  ? () => context.push('${Routes.RADIOLOGY_PORTAL}/${order.id}',
+                      extra: recordExtra())
+                  : null,
+              onReview: review == null ? null : () => _takeStep(context, review),
+            );
       case ActionCategory.medication:
         if (encounterId.isEmpty) return null;
         return () => toChartTab(EncounterTab.medications);
@@ -672,9 +681,12 @@ class OrderRow extends StatelessWidget {
               children: [
                 Icon(category.icon, size: 14, color: category.color),
                 const SizedBox(width: 4),
-                Text(
-                  category.displayName,
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: category.color),
+                // "Imaging / Radiology" wraps on a phone at a large text size.
+                Flexible(
+                  child: Text(
+                    category.displayName,
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: category.color),
+                  ),
                 ),
               ],
             ),

@@ -408,7 +408,7 @@ void main() {
   Future<void> openHistory(WidgetTester tester, String id) async {
     await tester.tap(row(id));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(Key('lab-result-history-$id')));
+    await tester.tap(find.byKey(Key('result-history-$id')));
     await tester.pumpAndSettle();
   }
   double top(WidgetTester tester, String id) => tester.getTopLeft(row(id)).dy;
@@ -833,7 +833,7 @@ void main() {
       expect(find.byKey(const Key('lab-result-sheet-lab1')), findsOneWidget);
       expect(find.byKey(const Key('lab-result-none-lab1')), findsOneWidget);
 
-      await tester.tap(find.byKey(const Key('lab-result-enter-lab1')));
+      await tester.tap(find.byKey(const Key('result-enter-lab1')));
       await tester.pumpAndSettle();
       expect(find.text('lab record lab1'), findsOneWidget);
     });
@@ -847,7 +847,7 @@ void main() {
       await tester.tap(row('lab1'));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('lab-result-sheet-lab1')), findsOneWidget);
-      expect(find.byKey(const Key('lab-result-enter-lab1')), findsNothing);
+      expect(find.byKey(const Key('result-enter-lab1')), findsNothing);
       expect(find.text('lab record lab1'), findsNothing);
     });
 
@@ -912,7 +912,7 @@ void main() {
       expect(find.text('Not yet signed off by a clinician.'), findsOneWidget);
 
       // Signed off from the sheet, as from the row.
-      await tester.tap(find.byKey(const Key('lab-result-review-lab1')));
+      await tester.tap(find.byKey(const Key('result-review-lab1')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('lab-result-sheet-lab1')), findsNothing);
       expect(db.signedOff, ['lab1']);
@@ -940,7 +940,7 @@ void main() {
         find.descendant(of: sheet, matching: find.text('Acted on: Calcium gluconate given')),
         findsOneWidget,
       );
-      expect(find.byKey(const Key('lab-result-review-lab1')), findsNothing);
+      expect(find.byKey(const Key('result-review-lab1')), findsNothing);
       // Results entered before they were saved one by one: the order's text.
       expect(find.text('9.2 g/dL'), findsOneWidget);
     });
@@ -951,9 +951,9 @@ void main() {
       await tester.tap(row('lab1'));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('lab-result-sheet-lab1')), findsOneWidget);
-      expect(find.byKey(const Key('lab-result-review-lab1')), findsNothing);
-      expect(find.byKey(const Key('lab-result-enter-lab1')), findsNothing);
-      expect(find.byKey(const Key('lab-result-history-lab1')), findsOneWidget);
+      expect(find.byKey(const Key('result-review-lab1')), findsNothing);
+      expect(find.byKey(const Key('result-enter-lab1')), findsNothing);
+      expect(find.byKey(const Key('result-history-lab1')), findsOneWidget);
     });
 
     testWidgets('fits a phone at twice the text size', (tester) async {
@@ -972,6 +972,91 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(find.byKey(const Key('lab-result-value-lab1-k')), findsOneWidget);
+    });
+  });
+
+  group('an imaging study opens its report', () {
+    ClinicalAction xray({String status = 'completed', Map<String, dynamic> extra = const {}}) =>
+        order('rad1', 'plan1', ActionCategory.radiology, status: status, fields: {
+          'modality': 'X-ray',
+          'bodySite': 'Chest',
+          'contrast': false,
+          'clinicalIndication': 'Penetrating chest wound',
+          if (status == 'completed') ...{
+            'reportSummary': 'Small left pneumothorax, about 15%. No mediastinal shift.',
+            'technicianNotes': 'Supine AP only: patient could not sit up.',
+            'completedAt': '2026-09-29T10:00:00.000Z',
+          },
+          ...extra,
+        });
+
+    testWidgets('the study, the report in full, and that it waits for review', (tester) async {
+      final db = _EncounterDb(orders: [xray()]);
+      await pumpCentre(tester, role: 'doctor', db: db);
+      await tester.tap(row('rad1'));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('imaging-report-sheet-rad1')), findsOneWidget);
+      expect(find.text('X-ray · Chest'), findsOneWidget);
+      expect(find.text('Indication: Penetrating chest wound'), findsOneWidget);
+      expect(
+        tester.widget<Text>(find.byKey(const Key('imaging-report-text-rad1'))).data,
+        'Small left pneumothorax, about 15%. No mediastinal shift.',
+      );
+      expect(find.text('Radiographer note: Supine AP only: patient could not sit up.'),
+          findsOneWidget);
+      expect(find.text('Not yet signed off by a clinician.'), findsOneWidget);
+      expect(find.byKey(const Key('result-enter-rad1')), findsNothing,
+          reason: 'a clinician does not write the report');
+
+      await tester.tap(find.byKey(const Key('result-review-rad1')));
+      await tester.pumpAndSettle();
+      expect(db.signedOff, ['rad1']);
+    });
+
+    testWidgets('signed off, it says by whom', (tester) async {
+      await pumpCentre(
+        tester,
+        role: 'doctor',
+        db: _EncounterDb(orders: [
+          xray(extra: signedOffBy('Dr. Haddad', const Duration(minutes: 65))),
+        ]),
+      );
+      await chooseFilter(tester, 'Completed');
+      await tester.tap(row('rad1'));
+      await tester.pumpAndSettle();
+      expect(find.text('Signed off by Dr. Haddad, 1h ago.'), findsOneWidget);
+      expect(find.byKey(const Key('result-review-rad1')), findsNothing);
+    });
+
+    testWidgets('not yet reported: says so, and the radiographer may add the report',
+        (tester) async {
+      await pumpCentre(tester, role: 'xrayTech', db: _EncounterDb(orders: [xray(status: 'requested')]));
+      await chooseFilter(tester, 'All');
+      await tester.tap(row('rad1'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('imaging-report-none-rad1')), findsOneWidget);
+      expect(find.text('Review'), findsNothing, reason: 'nothing to sign off yet');
+
+      await tester.tap(find.byKey(const Key('result-enter-rad1')));
+      await tester.pumpAndSettle();
+      expect(find.text('Add report'), findsNothing);
+      expect(find.byKey(const Key('imaging-report-sheet-rad1')), findsNothing);
+    });
+
+    testWidgets('fits a phone at twice the text size', (tester) async {
+      await pumpCentre(
+        tester,
+        role: 'doctor',
+        width: 360,
+        height: 1600,
+        textScale: 2,
+        db: _EncounterDb(orders: [xray()]),
+      );
+      await tester.tapAt(tester.getTopLeft(row('rad1')) + const Offset(40, 16));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(const Key('imaging-report-text-rad1')), findsOneWidget);
     });
   });
 
