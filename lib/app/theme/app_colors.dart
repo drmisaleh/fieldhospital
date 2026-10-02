@@ -140,7 +140,8 @@ class AppColors extends ThemeExtension<AppColors> {
   /// Behind a selected row or item.
   final Color selected;
 
-  /// Behind a row under the pointer.
+  /// Laid over whatever is under the pointer (the theme's hoverColor), so
+  /// it is translucent in both modes and never hides what it covers.
   final Color hover;
 
   final Color success;
@@ -217,7 +218,11 @@ class AppColors extends ThemeExtension<AppColors> {
     accent: AppPalette.teal600,
     onAccent: Colors.white,
     selected: Color(0x1F0D9488), // teal600 at AppOpacity.tint
-    hover: AppPalette.slate50,
+    // Translucent, as dark's is: every InkWell paints it over what it is
+    // hovering, and an opaque slate 50 hid a selected chip's or a tinted
+    // pill's colour (white text on near-white). Over a white card it reads
+    // as slate 50 did.
+    hover: Color(0x0A0F172A), // slate900 at 0.04
     success: AppPalette.emerald500,
     successStrong: AppPalette.emerald600,
     warning: AppPalette.amber500,

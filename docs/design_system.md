@@ -52,7 +52,7 @@ dark value; the pair is the token.
 | `accent` | 0D9488 | 14B8A6 | What can be pressed or is picked |
 | `onAccent` | white | white | Text and icons on the accent |
 | `selected` | accent @ .12 | accent @ .20 | Behind a selected row |
-| `hover` | F8FAFC | white @ .05 | Behind a hovered row |
+| `hover` | 0F172A @ .04 | white @ .05 | Laid over anything hovered (the theme's `hoverColor`); translucent so a coloured fill shows through |
 | `success` / `successStrong` | 10B981 / 059669 | same | Done, normal, safe |
 | `warning` / `warningStrong` | F59E0B / D97706 | same | Pending, attention |
 | `danger` / `dangerStrong` | EF4444 / DC2626 | same | Critical, destructive, failed |
