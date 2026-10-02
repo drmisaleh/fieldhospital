@@ -182,6 +182,37 @@ class _EnterOutsideLabDialogState extends State<EnterOutsideLabDialog> {
     );
   }
 
+  /// A value's flag as a mark in its box: ▾ low, ▴ high, doubled when
+  /// critical, N normal. The word is its tooltip and what a screen reader
+  /// says.
+  Widget _flagMarker(String code, LabResultFlag flag) {
+    final icon = switch (flag) {
+      LabResultFlag.low => LucideIcons.chevronDown,
+      LabResultFlag.criticalLow => LucideIcons.chevronsDown,
+      LabResultFlag.high => LucideIcons.chevronUp,
+      LabResultFlag.criticalHigh => LucideIcons.chevronsUp,
+      LabResultFlag.abnormal => LucideIcons.triangleAlert,
+      LabResultFlag.normal => null,
+    };
+    return Tooltip(
+      key: Key('outside-lab-flag-$code'),
+      message: flag.label,
+      child: Semantics(
+        label: flag.label,
+        excludeSemantics: true,
+        child: icon == null
+            ? Text(
+                'N',
+                style: context.text.label.copyWith(
+                  color: flag.color,
+                  fontWeight: FontWeight.bold,
+                ),
+              )
+            : Icon(icon, size: 18, color: flag.color),
+      ),
+    );
+  }
+
   LabResultFlag _evaluateComponentFlag(LabTestComponent comp, String rawText) {
     final numVal = double.tryParse(rawText.trim());
     if (numVal == null) return LabResultFlag.normal;
@@ -632,23 +663,25 @@ class _EnterOutsideLabDialogState extends State<EnterOutsideLabDialog> {
                   ],
                 ] else ...[
                   // Catalog test selector dropdown
+                  // Fills the field and wraps a long name - in the menu and
+                  // once chosen - rather than running off the dialog.
                   DropdownButtonFormField<LabTest>(
                     key: const Key('outside-lab-test'),
                     initialValue: _selectedTest,
+                    isExpanded: true,
+                    itemHeight: null,
                     hint: const Text('Choose the test'),
                     decoration: const InputDecoration(
                       labelText: 'Select Catalog Test',
                       prefixIcon: Icon(LucideIcons.flaskConical, size: 16),
                     ),
-                    items: widget.catalog
-                        .where((t) => t.isActive)
-                        .map(
-                          (test) => DropdownMenuItem(
-                            value: test,
-                            child: Text('${test.name} (${test.category})'),
-                          ),
-                        )
-                        .toList(),
+                    items: [
+                      for (final test in widget.catalog.where((t) => t.isActive))
+                        DropdownMenuItem(
+                          value: test,
+                          child: Text('${test.name} (${test.category})'),
+                        ),
+                    ],
                     onChanged: (test) {
                       if (test != null) _selectTest(test);
                     },
@@ -712,15 +745,20 @@ class _EnterOutsideLabDialogState extends State<EnterOutsideLabDialog> {
                                   // Ours, shown while typing: the report's
                                   // may differ, and must be converted first.
                                   suffixText: comp.unit,
+                                  // The flag, inside the box: only for a
+                                  // number, which is all a range can judge.
+                                  suffixIcon: double.tryParse(val.trim()) == null
+                                      ? null
+                                      : _flagMarker(comp.code, flag),
+                                  suffixIconConstraints: const BoxConstraints(
+                                    minWidth: AppSpacing.xxl,
+                                    minHeight: AppSpacing.xxl,
+                                  ),
                                   isDense: true,
                                 ),
                                 onChanged: (_) => setState(() {}),
                               ),
                             ),
-                            if (val.trim().isNotEmpty) ...[
-                              const SizedBox(width: AppSpacing.sm),
-                              AppBadge(label: flag.label, color: flag.color),
-                            ],
                           ],
                         ),
                       );
