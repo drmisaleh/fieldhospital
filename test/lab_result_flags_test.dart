@@ -43,6 +43,17 @@ void main() {
       expect(row.containsKey('id'), isFalse);
     });
 
+    test('an order id is sent only when it is a real one', () {
+      const real = '6f1c2b3a-4d5e-4f60-8a9b-0c1d2e3f4a5b';
+      expect(SupabaseDatabaseService.labResultRow(result('k', actionId: real))['action_id'], real);
+      // An outside result's order is made by record_outside_lab_results;
+      // "" failed the whole save as an invalid uuid.
+      expect(
+        SupabaseDatabaseService.labResultRow(result('k', actionId: '')).containsKey('action_id'),
+        isFalse,
+      );
+    });
+
     test('a component id is kept only when it is a real one', () {
       const real = '6f1c2b3a-4d5e-4f60-8a9b-0c1d2e3f4a5b';
       expect(

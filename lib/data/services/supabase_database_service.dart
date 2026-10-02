@@ -3890,6 +3890,9 @@ class SupabaseDatabaseService implements DatabaseService {
   @visibleForTesting
   static Map<String, dynamic> labResultRow(LabResult result, {String? reportedBy}) {
     final row = result.toMap()..remove('id');
+    // An outside result has no order yet: record_outside_lab_results makes
+    // one and files the values under it, and "" is no uuid.
+    if (!_isUuid(row['action_id'])) row.remove('action_id');
     if (!_isUuid(row['component_id'])) row['component_id'] = null;
     if (!_isUuid(row['reported_by'])) {
       row['reported_by'] = _isUuid(reportedBy) ? reportedBy : null;
