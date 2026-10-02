@@ -23,6 +23,32 @@ void main() {
   });
   tearDown(Get.reset);
 
+  for (final (width, scale, shown) in [(360.0, 1.0, false), (1300.0, 2.0, true), (1300.0, 1.0, true)]) {
+    testWidgets('the header subtitle ${shown ? 'shows' : 'hides'} at ${width.toInt()}px, '
+        '${(scale * 100).toInt()}% text', (tester) async {
+      Get.put<DatabaseService>(MockDatabaseService());
+      final auth = Get.put(AuthController(AuthRepository(MockAuthService())));
+      auth.user.value =
+          UserProfile(uid: 'u1', name: 'Dr. Haddad', email: 'd@x.org', role: 'doctor');
+      await tester.pump(const Duration(milliseconds: 500));
+      tester.view.physicalSize = Size(width, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(GetMaterialApp(
+        theme: AppTheme.lightTheme,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
+          child: child!,
+        ),
+        home: const Scaffold(body: ClinicalPlanForm(patientId: 'p1', encounterId: 'e1')),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('plan-form-subtitle')), shown ? findsOneWidget : findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 5));
+    });
+  }
+
   for (final category in ActionCategory.values.where((c) => c != ActionCategory.referral)) {
     testWidgets('${category.name} fits a phone at twice the text size', (tester) async {
       Get.put<DatabaseService>(MockDatabaseService());

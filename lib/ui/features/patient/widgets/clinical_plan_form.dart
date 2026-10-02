@@ -4313,13 +4313,25 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                         ],
                       ],
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Group multiple clinical actions under one decision point',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: isDark ? Colors.grey[400] : Colors.grey[600],
-                      ),
+                    // What a plan is for, where there is room for it: on a
+                    // phone or at a large text size it took several lines
+                    // above the form.
+                    LayoutBuilder(
+                      builder: (context, constraints) =>
+                          constraints.maxWidth / AppDimensions.textFactor(context) <
+                                  AppBreakpoints.compact / 2
+                              ? const SizedBox.shrink()
+                              : Padding(
+                                  key: const Key('plan-form-subtitle'),
+                                  padding: const EdgeInsets.only(top: 2),
+                                  child: Text(
+                                    'Group multiple clinical actions under one decision point',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: isDark ? Colors.grey[400] : Colors.grey[600],
+                                    ),
+                                  ),
+                                ),
                     ),
                   ],
                 ),
