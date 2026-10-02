@@ -183,6 +183,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
   // Imaging form controllers
   String _imagingModality = 'X-ray';
   final _imagingBodySiteController = TextEditingController(text: 'Chest');
+  final _imagingBodySiteFocus = FocusNode();
   final _imagingIndicationController = TextEditingController();
   bool _imagingContrast = false;
   ActionPriority _imagingPriority = ActionPriority.routine;
@@ -1044,6 +1045,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     _narrativeController.dispose();
     _labNotesController.dispose();
     _imagingBodySiteController.dispose();
+    _imagingBodySiteFocus.dispose();
     _imagingIndicationController.dispose();
     _medSearchController.dispose();
     _medNameController.dispose();
@@ -4622,6 +4624,117 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     );
   }
 
+  /// One priority choice for an order: every level in view, at a size that
+  /// reads, the chosen one in its colour. Laboratory and imaging each had
+  /// their own small-print row of the same chips.
+  Widget _priorityChoice(
+    String keyPrefix,
+    ActionPriority value,
+    ValueChanged<ActionPriority> onChanged,
+  ) =>
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Priority', style: context.text.label),
+          const SizedBox(height: AppSpacing.xs),
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.sm,
+            children: [
+              for (final p in ActionPriority.values)
+                ChoiceChip(
+                  key: Key('$keyPrefix-priority-${p.name}'),
+                  label: Text(p.displayName),
+                  selected: value == p,
+                  showCheckmark: false,
+                  selectedColor: AppColors.tint(p.color),
+                  side: BorderSide(color: value == p ? p.color : context.colors.borderStrong),
+                  labelStyle: value == p
+                      ? TextStyle(color: p.color, fontWeight: FontWeight.w600)
+                      : null,
+                  onSelected: (_) => onChanged(p),
+                ),
+            ],
+          ),
+        ],
+      );
+
+  static const _imagingModalities = [
+    'X-ray',
+    'CT',
+    'Ultrasound / FAST',
+    'MRI',
+    'Echocardiography',
+  ];
+
+  static const _commonBodySites = [
+    'Chest (AP/Lat)',
+    'Abdomen Acute',
+    'Pelvis',
+    'Head / Brain',
+    'Cervical Spine',
+    'T/L Spine',
+    'Right Upper Extremity',
+    'Left Upper Extremity',
+    'Right Lower Extremity',
+    'Left Lower Extremity',
+    'FAST Protocol',
+  ];
+
+  /// The body site: the common sites listed as the field is used and
+  /// narrowed as it is typed in, and any other site typed as it is. Enter
+  /// keeps what was typed rather than taking the first suggestion.
+  Widget _imagingBodySiteField() => LayoutBuilder(
+        builder: (context, constraints) => RawAutocomplete<String>(
+          textEditingController: _imagingBodySiteController,
+          focusNode: _imagingBodySiteFocus,
+          optionsBuilder: (value) {
+            final q = value.text.trim().toLowerCase();
+            if (q.isEmpty) return _commonBodySites;
+            return _commonBodySites.where((s) => s.toLowerCase().contains(q));
+          },
+          onSelected: (site) => setState(() {}),
+          fieldViewBuilder: (context, controller, focusNode, _) => TextField(
+            key: const Key('imaging-body-site'),
+            controller: controller,
+            focusNode: focusNode,
+            decoration: const InputDecoration(
+              labelText: 'Body Site / Region',
+              hintText: 'Pick a common site or type one',
+              isDense: true,
+              suffixIcon: Icon(LucideIcons.chevronDown, size: AppDimensions.iconSm),
+            ),
+          ),
+          optionsViewBuilder: (context, onSelected, options) => Align(
+            alignment: Alignment.topLeft,
+            child: Material(
+              elevation: 4,
+              color: context.colors.card,
+              borderRadius: AppRadius.inputAll,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: constraints.maxWidth,
+                  maxHeight: AppDimensions.scaled(context, 280),
+                ),
+                child: ListView(
+                  padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+                  shrinkWrap: true,
+                  children: [
+                    for (final site in options)
+                      ListTile(
+                        key: Key('imaging-site-$site'),
+                        dense: true,
+                        title: Text(site),
+                        onTap: () => onSelected(site),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
   /// A field and what goes beside it - a checkbox, a chip: side by side
   /// where they fit, the second under the first on a phone or at a large
   /// text size, where beside it the field had no room left.
@@ -4653,49 +4766,12 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Priority Selector
-            Wrap(
-              crossAxisAlignment: WrapCrossAlignment.center,
-              runSpacing: AppSpacing.xs,
-              children: [
-                const Text(
-                  'Order Priority:',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
-                ),
-                const SizedBox(width: 8),
-                ...ActionPriority.values.map((p) {
-                  final isSelected = _labPriority == p;
-                  return Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: ChoiceChip(
-                      label: Text(
-                        p.displayName,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: isSelected
-                              ? FontWeight.bold
-                              : FontWeight.normal,
-                        ),
-                      ),
-                      selected: isSelected,
-                      selectedColor: p.color.withValues(alpha: 0.2),
-                      side: BorderSide(
-                        color: isSelected ? p.color : Colors.grey.shade300,
-                      ),
-                      labelStyle: TextStyle(
-                        color: isSelected
-                            ? p.color
-                            : (isDark ? Colors.grey[300] : Colors.black87),
-                      ),
-                      onSelected: (val) {
-                        if (val) setState(() => _labPriority = p);
-                      },
-                    ),
-                  );
-                }),
-              ],
+            _priorityChoice(
+              'lab',
+              _labPriority,
+              (p) => setState(() => _labPriority = p),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: AppSpacing.md),
 
             LabTestPicker(
               options: _labTestOptions(),
@@ -4732,143 +4808,44 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Priority Selector
+            _priorityChoice(
+              'imaging',
+              _imagingPriority,
+              (p) => setState(() => _imagingPriority = p),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            // What kind of image: a handful of choices, all in view.
+            Text('Imaging Modality', style: context.text.label),
+            const SizedBox(height: AppSpacing.xs),
             Wrap(
-              crossAxisAlignment: WrapCrossAlignment.center,
-              runSpacing: AppSpacing.xs,
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.sm,
               children: [
-                const Text(
-                  'Order Priority:',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
-                ),
-                const SizedBox(width: 8),
-                ...ActionPriority.values.map((p) {
-                  final isSelected = _imagingPriority == p;
-                  return Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: ChoiceChip(
-                      label: Text(
-                        p.displayName,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: isSelected
-                              ? FontWeight.bold
-                              : FontWeight.normal,
-                        ),
-                      ),
-                      selected: isSelected,
-                      selectedColor: p.color.withValues(alpha: 0.2),
-                      side: BorderSide(
-                        color: isSelected ? p.color : Colors.grey.shade300,
-                      ),
-                      labelStyle: TextStyle(
-                        color: isSelected
-                            ? p.color
-                            : (isDark ? Colors.grey[300] : Colors.black87),
-                      ),
-                      onSelected: (val) {
-                        if (val) setState(() => _imagingPriority = p);
-                      },
+                for (final m in [
+                  ..._imagingModalities,
+                  if (!_imagingModalities.contains(_imagingModality)) _imagingModality,
+                ])
+                  ChoiceChip(
+                    key: Key('imaging-modality-$m'),
+                    // Wraps rather than fading, as a chip's label would.
+                    label: Text(m, softWrap: true, maxLines: 2, overflow: TextOverflow.ellipsis),
+                    selected: _imagingModality == m,
+                    showCheckmark: false,
+                    selectedColor: AppColors.tint(ActionCategory.radiology.color),
+                    side: BorderSide(
+                      color: _imagingModality == m
+                          ? ActionCategory.radiology.color
+                          : context.colors.borderStrong,
                     ),
-                  );
-                }),
+                    onSelected: (_) => setState(() => _imagingModality = m),
+                  ),
               ],
             ),
-            const SizedBox(height: 12),
-
-            // Modality & Body site
-            Row(
-              children: [
-                Expanded(
-                  flex: 2,
-                  child: DropdownButtonFormField<String>(
-                    isExpanded: true,
-                    initialValue: _imagingModality,
-                    decoration: InputDecoration(
-                      labelText: 'Imaging Modality',
-                      isDense: true,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 10,
-                      ),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                    ),
-                    items:
-                        [
-                          'X-ray',
-                          'CT',
-                          'Ultrasound / FAST',
-                          'MRI',
-                          'Echocardiography',
-                        ].map((m) {
-                          return DropdownMenuItem(value: m, child: Text(m));
-                        }).toList(),
-                    onChanged: (v) => setState(() => _imagingModality = v!),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  flex: 3,
-                  child: TextField(
-                    controller: _imagingBodySiteController,
-                    decoration: InputDecoration(
-                      labelText: 'Body Site / Region',
-                      hintText: 'e.g. Chest (AP/PA), Abdomen, Right Knee',
-                      isDense: true,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 10,
-                      ),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-
-            // Quick Body Site Chips
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children:
-                  [
-                    'Chest (AP/Lat)',
-                    'Abdomen Acute',
-                    'Pelvis',
-                    'Head / Brain',
-                    'Cervical Spine',
-                    'T/L Spine',
-                    'Right Upper Extremity',
-                    'Left Upper Extremity',
-                    'Right Lower Extremity',
-                    'Left Lower Extremity',
-                    'FAST Protocol',
-                  ].map((site) {
-                    final isSelected =
-                        _imagingBodySiteController.text.trim().toLowerCase() ==
-                        site.toLowerCase();
-                    return ActionChip(
-                      label: Text(site, style: const TextStyle(fontSize: 11)),
-                      backgroundColor: isSelected
-                          ? const Color(0xFF0284C7).withValues(alpha: 0.15)
-                          : null,
-                      side: BorderSide(
-                        color: isSelected
-                            ? const Color(0xFF0284C7)
-                            : Colors.grey.shade300,
-                      ),
-                      onPressed: () => setState(
-                        () => _imagingBodySiteController.text = site,
-                      ),
-                    );
-                  }).toList(),
-            ),
-            const SizedBox(height: 12),
+            const SizedBox(height: AppSpacing.md),
+            // Where: the common sites offered as the field is used, any
+            // other typed in. They were a wall of eleven chips.
+            _imagingBodySiteField(),
+            const SizedBox(height: AppSpacing.md),
 
             _fieldBeside(
               TextField(
@@ -4888,9 +4865,12 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                     ),
                   ),
               FilterChip(
+                key: const Key('imaging-contrast'),
                 label: const Text(
                   'IV / Oral Contrast',
-                  style: TextStyle(fontSize: 11),
+                  softWrap: true,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                 ),
                 selected: _imagingContrast,
                 onSelected: (v) => setState(() => _imagingContrast = v),
