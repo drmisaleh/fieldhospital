@@ -226,6 +226,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
   final _bedsideInstructionsController = TextEditingController();
   final _bedsideNameFocus = FocusNode();
   final _surgeryProcedureFocus = FocusNode();
+  final _monParamFocus = FocusNode();
   ActionPriority _bedsidePriority = ActionPriority.routine;
 
   // Consult form controllers
@@ -1081,6 +1082,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     _bedsideInstructionsController.dispose();
     _bedsideNameFocus.dispose();
     _surgeryProcedureFocus.dispose();
+    _monParamFocus.dispose();
     _consultReasonController.dispose();
     _monParamController.dispose();
     _monFreqController.dispose();
@@ -4718,6 +4720,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     required String label,
     required String hint,
     required List<String> options,
+    ValueChanged<String>? onPicked,
   }) =>
       LayoutBuilder(
         builder: (context, constraints) => RawAutocomplete<String>(
@@ -4728,7 +4731,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
             if (q.isEmpty) return options;
             return options.where((o) => o.toLowerCase().contains(q));
           },
-          onSelected: (_) => setState(() {}),
+          onSelected: (picked) => setState(() => onPicked?.call(picked)),
           fieldViewBuilder: (context, controller, focusNode, _) => TextField(
             key: fieldKey,
             controller: controller,
@@ -4768,6 +4771,19 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
           ),
         ),
       );
+
+  /// The frequencies monitoring is ordered at most, as OrderPresets writes
+  /// them.
+  static const _commonMonitoringFrequencies = [
+    'q15m',
+    'q1h',
+    'q2h',
+    'q4h',
+    'QDS',
+    'BD',
+    'daily',
+    'continuous',
+  ];
 
   static const _commonSurgicalProcedures = [
     'Exploratory Laparotomy',
@@ -5683,34 +5699,62 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         );
 
       case ActionCategory.monitoring:
-        return Row(
+        // What, then how often, each at full width: they were two half-width
+        // fields side by side, the examples crammed into a label.
+        final freq = _monFreqController.text.trim().toLowerCase();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Expanded(
-              child: TextField(
+            _formGroup('What to monitor', first: true, [
+              _suggestingField(
+                fieldKey: const Key('monitoring-parameter'),
                 controller: _monParamController,
+                focusNode: _monParamFocus,
+                label: 'Parameter',
+                hint: 'Pick a common one or type one',
+                options: [for (final p in OrderPresets.monitoring) p.text],
+                // A common one comes with how often it is usually done.
+                onPicked: (picked) {
+                  final usual = OrderPresets.monitoring
+                      .firstWhereOrNull((p) => p.text == picked)
+                      ?.frequency;
+                  if (usual != null) _monFreqController.text = usual;
+                },
+              ),
+            ]),
+            _formGroup('How often', [
+              TextField(
+                key: const Key('monitoring-frequency-field'),
+                controller: _monFreqController,
+                onChanged: (_) => setState(() {}),
                 decoration: const InputDecoration(
-                  labelText: 'Monitoring Parameter',
-                  isDense: true,
+                  labelText: 'Frequency',
+                  hintText: 'e.g. q15m, q4h, daily',
                 ),
               ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              StandingFrequencyHint(controller: _monFreqController),
+              const SizedBox(height: AppSpacing.sm),
+              Wrap(
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.sm,
                 children: [
-                  TextField(
-                    key: const Key('monitoring-frequency-field'),
-                    controller: _monFreqController,
-                    decoration: const InputDecoration(
-                      labelText: 'Frequency (e.g. q15m, q4h)',
-                      isDense: true,
+                  for (final f in _commonMonitoringFrequencies)
+                    ChoiceChip(
+                      key: Key('monitoring-frequency-$f'),
+                      label: Text(f),
+                      selected: freq == f.toLowerCase(),
+                      showCheckmark: false,
+                      selectedColor: AppColors.tint(ActionCategory.monitoring.color),
+                      side: BorderSide(
+                        color: freq == f.toLowerCase()
+                            ? ActionCategory.monitoring.color
+                            : context.colors.borderStrong,
+                      ),
+                      onSelected: (_) => setState(() => _monFreqController.text = f),
                     ),
-                  ),
-                  StandingFrequencyHint(controller: _monFreqController),
                 ],
               ),
-            ),
+            ]),
           ],
         );
 

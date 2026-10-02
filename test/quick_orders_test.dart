@@ -324,6 +324,57 @@ void main() {
       expect(surgery.operativeReport?.preOpDiagnosis, 'Acute appendicitis');
     });
 
+    // Monitoring: what, then how often, each full width; a common parameter
+    // brings its usual frequency.
+    Future<MonitoringActionOrder> placeMonitoring(
+      WidgetTester tester,
+      Future<void> Function() fill,
+    ) async {
+      final (db, _) = await openOrders(tester, section: ActionCategory.monitoring);
+      await fill();
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      final add = find.text('Add ${ActionCategory.monitoring.displayName} Action');
+      await tester.ensureVisible(add);
+      await tester.tap(add);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Place orders'));
+      await settle(tester);
+      return db.placed.single.single as MonitoringActionOrder;
+    }
+
+    testWidgets('a common monitoring parameter comes with its usual frequency', (tester) async {
+      final order = await placeMonitoring(tester, () async {
+        final parameter = find.byKey(const Key('monitoring-parameter'));
+        await tester.tap(parameter);
+        await tester.enterText(parameter, 'neuro');
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('suggestion-Neuro obs (GCS, pupils, limb power)')));
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<TextField>(find.byKey(const Key('monitoring-frequency-field'))).controller!.text,
+          'q1h',
+        );
+      });
+      expect(order.parameter, 'Neuro obs (GCS, pupils, limb power)');
+      expect(order.frequency, 'q1h');
+    });
+
+    testWidgets('a frequency is one tap, and any parameter may be typed', (tester) async {
+      final order = await placeMonitoring(tester, () async {
+        await tester.enterText(find.byKey(const Key('monitoring-parameter')), 'Compartment pressures');
+        await tester.pumpAndSettle();
+        FocusManager.instance.primaryFocus?.unfocus();
+        await tester.pumpAndSettle();
+        final chip = find.byKey(const Key('monitoring-frequency-q2h'));
+        await tester.ensureVisible(chip);
+        await tester.tap(chip);
+        await tester.pumpAndSettle();
+      });
+      expect(order.parameter, 'Compartment pressures');
+      expect(order.frequency, 'q2h');
+    });
+
     testWidgets('asks for orders only: no plan type, title or narrative', (tester) async {
       await openOrders(tester);
       expect(find.text('New orders'), findsOneWidget);
