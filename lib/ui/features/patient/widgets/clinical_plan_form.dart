@@ -4811,6 +4811,15 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     );
   }
 
+  /// When a follow-up is commonly wanted, from now.
+  static const _followUpDueChoices = [
+    ('In 24 h', Duration(hours: 24)),
+    ('In 48 h', Duration(hours: 48)),
+    ('In 3 days', Duration(days: 3)),
+    ('In 1 week', Duration(days: 7)),
+    ('In 2 weeks', Duration(days: 14)),
+  ];
+
   static const _commonSurgicalProcedures = [
     'Exploratory Laparotomy',
     'Appendectomy',
@@ -5838,15 +5847,86 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         );
 
       case ActionCategory.followUp:
+        // What, and by when: it was one dense field, its example crammed
+        // into its label, and the target date the order carries could not
+        // be set at all.
+        final followUpNow = DateTime.now();
+        bool dueIn(Duration d) =>
+            _followUpTargetDate != null &&
+            (_followUpTargetDate!.difference(followUpNow.add(d)).inMinutes).abs() < 30;
+        final presetDue = _followUpDueChoices.any((c) => dueIn(c.$2));
         return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            TextField(
-              controller: _followUpTitleController,
-              decoration: const InputDecoration(
-                labelText: 'Follow-up Task / Target (e.g. Repeat CT in 48h)',
-                isDense: true,
+            _formGroup('What to follow up', first: true, [
+              TextField(
+                key: const Key('followup-title'),
+                controller: _followUpTitleController,
+                minLines: 1,
+                maxLines: 3,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(
+                  labelText: 'Follow-up',
+                  hintText: 'e.g. Repeat CT, review the wound, recheck Hb',
+                ),
               ),
-            ),
+            ]),
+            _formGroup('By when', [
+              Wrap(
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.sm,
+                children: [
+                  for (final (label, after) in _followUpDueChoices)
+                    ChoiceChip(
+                      key: Key('followup-due-${after.inHours}h'),
+                      label: Text(label),
+                      selected: dueIn(after),
+                      showCheckmark: false,
+                      onSelected: (_) => setState(
+                        () => _followUpTargetDate = DateTime.now().add(after),
+                      ),
+                    ),
+                  ChoiceChip(
+                    key: const Key('followup-due-pick'),
+                    avatar: const Icon(LucideIcons.calendarDays, size: AppDimensions.iconXs),
+                    label: Text(
+                      _followUpTargetDate != null && !presetDue
+                          ? DateFormat('EEE d MMM').format(_followUpTargetDate!)
+                          : 'Pick a date…',
+                    ),
+                    selected: _followUpTargetDate != null && !presetDue,
+                    showCheckmark: false,
+                    onSelected: (_) async {
+                      final picked = await showDatePicker(
+                        context: context,
+                        initialDate: _followUpTargetDate ?? followUpNow.add(const Duration(days: 1)),
+                        firstDate: DateTime(followUpNow.year, followUpNow.month, followUpNow.day),
+                        lastDate: followUpNow.add(const Duration(days: 365)),
+                      );
+                      if (picked != null && mounted) {
+                        setState(() => _followUpTargetDate = picked);
+                      }
+                    },
+                  ),
+                  ChoiceChip(
+                    key: const Key('followup-due-none'),
+                    label: const Text('No date'),
+                    selected: _followUpTargetDate == null,
+                    showCheckmark: false,
+                    onSelected: (_) => setState(() => _followUpTargetDate = null),
+                  ),
+                ],
+              ),
+              if (_followUpTargetDate != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: AppSpacing.sm),
+                  child: Text(
+                    'Due ${DateFormat('EEE d MMM yyyy, HH:mm').format(_followUpTargetDate!)}',
+                    key: const Key('followup-due-text'),
+                    style: context.text.caption,
+                  ),
+                ),
+            ]),
           ],
         );
 

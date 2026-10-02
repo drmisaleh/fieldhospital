@@ -408,6 +408,36 @@ void main() {
       expect(order.notes, 'Sacral pressure area');
     });
 
+    // Follow-up: what, and by when - the target date could not be set.
+    Future<FollowUpActionOrder> placeFollowUp(WidgetTester tester, {Key? due}) async {
+      final (db, _) = await openOrders(tester, section: ActionCategory.followUp);
+      await tester.enterText(find.byKey(const Key('followup-title')), 'Repeat CT head');
+      if (due != null) {
+        await tester.tap(find.byKey(due));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('followup-due-text')), findsOneWidget);
+      }
+      final add = find.text('Add ${ActionCategory.followUp.displayName} Action');
+      await tester.ensureVisible(add);
+      await tester.tap(add);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Place orders'));
+      await settle(tester);
+      return db.placed.single.single as FollowUpActionOrder;
+    }
+
+    testWidgets('a follow-up is due when chosen', (tester) async {
+      final order = await placeFollowUp(tester, due: const Key('followup-due-48h'));
+      expect(order.followUpTitle, 'Repeat CT head');
+      final hours = order.targetDate!.difference(DateTime.now()).inMinutes / 60;
+      expect(hours, closeTo(48, 0.5));
+    });
+
+    testWidgets('a follow-up need not have a date', (tester) async {
+      final order = await placeFollowUp(tester);
+      expect(order.targetDate, isNull);
+    });
+
     testWidgets('asks for orders only: no plan type, title or narrative', (tester) async {
       await openOrders(tester);
       expect(find.text('New orders'), findsOneWidget);
