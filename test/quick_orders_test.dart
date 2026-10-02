@@ -375,6 +375,39 @@ void main() {
       expect(order.frequency, 'q2h');
     });
 
+    // Nursing: a common instruction comes with its usual frequency, as a
+    // monitoring parameter does.
+    testWidgets('a common nursing instruction comes with its usual frequency', (tester) async {
+      final (db, _) = await openOrders(tester, section: ActionCategory.nursingInstruction);
+      final instruction = find.byKey(const Key('nursing-instruction'));
+      await tester.tap(instruction);
+      await tester.enterText(instruction, 'turn');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('suggestion-Turn two-hourly')));
+      await tester.pumpAndSettle();
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TextField>(find.byKey(const Key('nursing-frequency-field'))).controller!.text,
+        'q2h',
+      );
+      final notes = find.byKey(const Key('nursing-notes'));
+      await tester.ensureVisible(notes);
+      await tester.enterText(notes, 'Sacral pressure area');
+
+      final add = find.text('Add ${ActionCategory.nursingInstruction.displayName} Action');
+      await tester.ensureVisible(add);
+      await tester.tap(add);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Place orders'));
+      await settle(tester);
+
+      final order = db.placed.single.single as NursingInstructionActionOrder;
+      expect(order.instruction, 'Turn two-hourly');
+      expect(order.frequency, 'q2h');
+      expect(order.notes, 'Sacral pressure area');
+    });
+
     testWidgets('asks for orders only: no plan type, title or narrative', (tester) async {
       await openOrders(tester);
       expect(find.text('New orders'), findsOneWidget);

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../../app/theme/app_theme.dart';
 import '../../../../data/models/care_order_kind.dart';
 
 /// Which care order a nursing instruction is - code status, diet, a device -
@@ -20,8 +21,8 @@ class CareKindChips extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Wrap(
-      spacing: 6,
-      runSpacing: 6,
+      spacing: AppSpacing.sm,
+      runSpacing: AppSpacing.sm,
       children: [
         for (final k in kinds)
           ChoiceChip(
@@ -90,18 +91,19 @@ class CareOrderFields extends StatelessWidget {
     final now = DateTime.now();
 
     Widget section(String label, Widget child) => Padding(
-          padding: const EdgeInsets.only(top: 10),
+          padding: const EdgeInsets.only(top: AppSpacing.lg),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(label, style: theme.textTheme.labelMedium),
-              const SizedBox(height: 4),
+              Text(label, style: context.text.label),
+              const SizedBox(height: AppSpacing.sm),
               child,
             ],
           ),
         );
 
-    Widget chips(List<Widget> children) => Wrap(spacing: 6, runSpacing: 6, children: children);
+    Widget chips(List<Widget> children) =>
+        Wrap(spacing: AppSpacing.sm, runSpacing: AppSpacing.sm, children: children);
 
     Widget reviewChips(String label) => section(
           label,
@@ -264,7 +266,7 @@ class CareOrderFields extends StatelessWidget {
           ),
         if (kind == CareOrderKind.restraint) reviewChips('Review by'),
         if (kind == CareOrderKind.device) reviewChips('Review by (optional)'),
-        const SizedBox(height: 10),
+        const SizedBox(height: AppSpacing.md),
         Text(
           missing.isEmpty ? 'Orders: ${spec.title}' : missing.first,
           key: const Key('care-order-preview'),

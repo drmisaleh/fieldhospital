@@ -227,6 +227,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
   final _bedsideNameFocus = FocusNode();
   final _surgeryProcedureFocus = FocusNode();
   final _monParamFocus = FocusNode();
+  final _nursingInstructionFocus = FocusNode();
   ActionPriority _bedsidePriority = ActionPriority.routine;
 
   // Consult form controllers
@@ -1083,6 +1084,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     _bedsideNameFocus.dispose();
     _surgeryProcedureFocus.dispose();
     _monParamFocus.dispose();
+    _nursingInstructionFocus.dispose();
     _consultReasonController.dispose();
     _monParamController.dispose();
     _monFreqController.dispose();
@@ -4785,6 +4787,30 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     'continuous',
   ];
 
+  /// One-tap frequencies for [controller], the chosen one in [hue]; any
+  /// other is typed.
+  Widget _frequencyChips(String keyPrefix, TextEditingController controller, Color hue) {
+    final current = controller.text.trim().toLowerCase();
+    return Wrap(
+      spacing: AppSpacing.sm,
+      runSpacing: AppSpacing.sm,
+      children: [
+        for (final f in _commonMonitoringFrequencies)
+          ChoiceChip(
+            key: Key('$keyPrefix-frequency-$f'),
+            label: Text(f),
+            selected: current == f.toLowerCase(),
+            showCheckmark: false,
+            selectedColor: AppColors.tint(hue),
+            side: BorderSide(
+              color: current == f.toLowerCase() ? hue : context.colors.borderStrong,
+            ),
+            onSelected: (_) => setState(() => controller.text = f),
+          ),
+      ],
+    );
+  }
+
   static const _commonSurgicalProcedures = [
     'Exploratory Laparotomy',
     'Appendectomy',
@@ -5701,7 +5727,6 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
       case ActionCategory.monitoring:
         // What, then how often, each at full width: they were two half-width
         // fields side by side, the examples crammed into a label.
-        final freq = _monFreqController.text.trim().toLowerCase();
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -5734,76 +5759,81 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
               ),
               StandingFrequencyHint(controller: _monFreqController),
               const SizedBox(height: AppSpacing.sm),
-              Wrap(
-                spacing: AppSpacing.sm,
-                runSpacing: AppSpacing.sm,
-                children: [
-                  for (final f in _commonMonitoringFrequencies)
-                    ChoiceChip(
-                      key: Key('monitoring-frequency-$f'),
-                      label: Text(f),
-                      selected: freq == f.toLowerCase(),
-                      showCheckmark: false,
-                      selectedColor: AppColors.tint(ActionCategory.monitoring.color),
-                      side: BorderSide(
-                        color: freq == f.toLowerCase()
-                            ? ActionCategory.monitoring.color
-                            : context.colors.borderStrong,
-                      ),
-                      onSelected: (_) => setState(() => _monFreqController.text = f),
-                    ),
-                ],
-              ),
+              _frequencyChips('monitoring', _monFreqController, ActionCategory.monitoring.color),
             ]),
           ],
         );
 
       case ActionCategory.nursingInstruction:
+        // What kind, its details, how often and any notes, each with room:
+        // the first field's label ran into the chips above it, and every
+        // field was dense with its examples crammed into its label.
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            CareKindChips(
-              kind: _careKind,
-              onChanged: (k) => setState(() {
-                _careKind = k;
-                _careSpec = k == null ? null : CareSpec(k);
-              }),
-            ),
+            _formGroup('Kind of order', first: true, [
+              CareKindChips(
+                kind: _careKind,
+                onChanged: (k) => setState(() {
+                  _careKind = k;
+                  _careSpec = k == null ? null : CareSpec(k);
+                }),
+              ),
+            ]),
             if (_careKind != null)
-              CareOrderFields(
-                key: ValueKey(_careKind),
-                spec: _careSpec ?? CareSpec(_careKind!),
-                onChanged: (spec) => setState(() => _careSpec = spec),
+              Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.md),
+                child: CareOrderFields(
+                  key: ValueKey(_careKind),
+                  spec: _careSpec ?? CareSpec(_careKind!),
+                  onChanged: (spec) => setState(() => _careSpec = spec),
+                ),
               )
             else
+              _formGroup('Instruction', [
+                _suggestingField(
+                  fieldKey: const Key('nursing-instruction'),
+                  controller: _nursingInstructionController,
+                  focusNode: _nursingInstructionFocus,
+                  label: 'Nursing instruction',
+                  hint: 'Pick a common one or type one',
+                  options: [for (final p in OrderPresets.nursingCare) p.text],
+                  // A common one comes with how often it is usually done.
+                  onPicked: (picked) {
+                    final usual = OrderPresets.nursingCare
+                        .firstWhereOrNull((p) => p.text == picked)
+                        ?.frequency;
+                    if (usual != null) _nursingFreqController.text = usual;
+                  },
+                ),
+              ]),
+            _formGroup('How often, if repeated', [
               TextField(
-                controller: _nursingInstructionController,
+                key: const Key('nursing-frequency-field'),
+                controller: _nursingFreqController,
+                onChanged: (_) => setState(() {}),
                 decoration: const InputDecoration(
-                  labelText: 'Nursing Instruction (Strict I/O, turn two-hourly)',
-                  isDense: true,
+                  labelText: 'Frequency',
+                  hintText: 'e.g. q2h, BD - leave empty for once',
                 ),
               ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: _nursingNotesController,
-              decoration: const InputDecoration(
-                labelText: 'Special Notes',
-                isDense: true,
+              StandingFrequencyHint(
+                controller: _nursingFreqController,
+                fallback: _careKind == null ? _nursingInstructionController : null,
               ),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              key: const Key('nursing-frequency-field'),
-              controller: _nursingFreqController,
-              decoration: const InputDecoration(
-                labelText: 'Frequency, if repeated (e.g. q2h, BD)',
-                isDense: true,
+              const SizedBox(height: AppSpacing.sm),
+              _frequencyChips('nursing', _nursingFreqController, ActionCategory.nursingInstruction.color),
+            ]),
+            _formGroup('Special notes', [
+              TextField(
+                key: const Key('nursing-notes'),
+                controller: _nursingNotesController,
+                minLines: 1,
+                maxLines: 4,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(labelText: 'Notes (optional)'),
               ),
-            ),
-            StandingFrequencyHint(
-              controller: _nursingFreqController,
-              fallback: _careKind == null ? _nursingInstructionController : null,
-            ),
+            ]),
           ],
         );
 
