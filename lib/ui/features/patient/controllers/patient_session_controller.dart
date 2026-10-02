@@ -143,6 +143,10 @@ class PatientSessionController extends GetxController {
   /// patient has nothing to key that by and stays in memory.
   late final FormDraftStore drafts = FormDraftStore(scope: patientId);
 
+  /// The patient's follow-ups still open, from every encounter: shown on
+  /// each chart until they are done or cancelled (OpenFollowUpsCard).
+  final RxList<FollowUpActionOrder> openFollowUps = <FollowUpActionOrder>[].obs;
+
   /// Patient-scoped subscriptions, opened once in [onInit].
   final List<StreamSubscription<dynamic>> _patientSubs = [];
 
@@ -275,6 +279,7 @@ class PatientSessionController extends GetxController {
           .getRadiologyRequestsForPatient(id)
           .listen(selectedPatientRadiologyRequests.assignAll),
       _repo.getVitalsForPatient(id).listen(selectedPatientVitals.assignAll),
+      _repo.getOpenFollowUpsForPatient(id).listen(openFollowUps.assignAll),
       _repo
           .getClinicalEntriesForPatient(id)
           .listen(selectedPatientClinicalEntries.assignAll),

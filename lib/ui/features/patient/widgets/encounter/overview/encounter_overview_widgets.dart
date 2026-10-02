@@ -17,6 +17,7 @@ import 'encounter_pending_actions_card.dart';
 import 'encounter_recent_activity_card.dart';
 import 'encounter_specialty_lenses_section.dart';
 import 'encounter_visit_metadata_card.dart';
+import '../../open_follow_ups_card.dart';
 
 /// What every widget on the Overview surface is handed.
 ///
@@ -190,6 +191,23 @@ class EncounterOverviewWidgets extends SurfaceRegistry<EncounterOverviewArgs> {
       ),
     ),
 
+    // Not removable: a follow-up from an earlier visit nobody is looking at
+    // is the one that falls through.
+    SurfaceWidget<EncounterOverviewArgs>(
+      id: 'open_follow_ups',
+      title: 'Open follow-ups',
+      subtitle: 'Follow-ups from every visit still open, overdue first',
+      icon: LucideIcons.calendarClock,
+      removable: false,
+      minColSpan: 4,
+      defaultRowSpan: 3,
+      build: (context, a) => PatientOpenFollowUps(
+        encounter: a.encounter,
+        patient: a.patient,
+        showWhenEmpty: true,
+      ),
+    ),
+
     SurfaceWidget<EncounterOverviewArgs>(
       id: 'discharge_summary',
       title: 'Discharge & disposition',
@@ -222,6 +240,7 @@ class EncounterOverviewWidgets extends SurfaceRegistry<EncounterOverviewArgs> {
     SurfacePlacement(widgetId: 'vitals', colSpan: 12, rowSpan: 5),
     SurfacePlacement(widgetId: 'recent_activity', colSpan: 6, rowSpan: 4),
     SurfacePlacement(widgetId: 'pending_actions', colSpan: 6, rowSpan: 4),
+    SurfacePlacement(widgetId: 'open_follow_ups', colSpan: 12, rowSpan: 3),
     SurfacePlacement(widgetId: 'discharge_summary', colSpan: 12, rowSpan: 4),
   ];
 
@@ -242,6 +261,7 @@ class EncounterOverviewWidgets extends SurfaceRegistry<EncounterOverviewArgs> {
       SurfacePlacement(widgetId: 'clinical_status', colSpan: 12, rowSpan: 5),
       SurfacePlacement(widgetId: 'vitals', colSpan: 8, rowSpan: 6),
       SurfacePlacement(widgetId: 'specialty_lenses', colSpan: 4, rowSpan: 6),
+      SurfacePlacement(widgetId: 'open_follow_ups', colSpan: 12, rowSpan: 3),
       SurfacePlacement(widgetId: 'pending_actions', colSpan: 12, rowSpan: 4),
       SurfacePlacement(widgetId: 'visit_metadata', colSpan: 12, rowSpan: 1),
       SurfacePlacement(widgetId: 'recent_activity', colSpan: 12, rowSpan: 4),
@@ -254,6 +274,7 @@ class EncounterOverviewWidgets extends SurfaceRegistry<EncounterOverviewArgs> {
       SurfacePlacement(widgetId: 'specialty_lenses', colSpan: 12, rowSpan: 3),
       SurfacePlacement(widgetId: 'vitals', colSpan: 6, rowSpan: 5),
       SurfacePlacement(widgetId: 'recent_activity', colSpan: 6, rowSpan: 5),
+      SurfacePlacement(widgetId: 'open_follow_ups', colSpan: 12, rowSpan: 3),
       SurfacePlacement(widgetId: 'pending_actions', colSpan: 12, rowSpan: 4),
       SurfacePlacement(widgetId: 'visit_metadata', colSpan: 12, rowSpan: 1),
       SurfacePlacement(widgetId: 'discharge_summary', colSpan: 12, rowSpan: 4),
@@ -265,6 +286,7 @@ class EncounterOverviewWidgets extends SurfaceRegistry<EncounterOverviewArgs> {
       SurfacePlacement(widgetId: 'specialty_lenses', colSpan: 12, rowSpan: 3),
       SurfacePlacement(widgetId: 'pending_actions', colSpan: 6, rowSpan: 5),
       SurfacePlacement(widgetId: 'recent_activity', colSpan: 6, rowSpan: 5),
+      SurfacePlacement(widgetId: 'open_follow_ups', colSpan: 12, rowSpan: 3),
       SurfacePlacement(widgetId: 'vitals', colSpan: 12, rowSpan: 5),
       SurfacePlacement(widgetId: 'visit_metadata', colSpan: 12, rowSpan: 1),
       SurfacePlacement(widgetId: 'discharge_summary', colSpan: 12, rowSpan: 4),

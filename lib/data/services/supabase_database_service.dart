@@ -71,6 +71,8 @@ import '../models/mci_intake.dart';
 import '../models/triage_event.dart';
 import '../models/smart_tools/smart_phrase.dart';
 import '../models/dictionary_word.dart';
+import '../models/follow_up_due.dart';
+import '../models/clinical_action_step.dart';
 
 /// Supabase/Postgres implementation of [DatabaseService].
 ///
@@ -4939,6 +4941,22 @@ class SupabaseDatabaseService implements DatabaseService {
       eqValue: encounterId,
     );
     return _combineActionStreams([actionsStream, medStream]);
+  }
+
+  @override
+  Stream<List<FollowUpActionOrder>> getOpenFollowUpsForPatientStream(String patientId) {
+    // One filter per realtime stream: the patient's, then the category here.
+    return _db
+        .from('actions')
+        .stream(primaryKey: ['id'])
+        .eq('patient_id', patientId)
+        .map((rows) => rows
+            .where((r) => r['category'] == ActionCategory.followUp.name)
+            .map(_actionFromRow)
+            .whereType<FollowUpActionOrder>()
+            .where((f) => !actionStanding(f).isClosed)
+            .toList()
+          ..sort(compareFollowUps));
   }
 
   @override

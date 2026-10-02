@@ -23,6 +23,9 @@ import 'package:icrc_fieldhospital/ui/features/workspace/widgets/patient_scope.d
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../controllers/patient_session_controller.dart';
+import '../../../design_system/design_system.dart';
+import '../widgets/open_follow_ups_card.dart';
+import '../widgets/encounter/encounter_attending_line.dart';
 
 /// OPD SOAP Canvas: The dedicated outpatient consultation workstation.
 ///
@@ -238,6 +241,13 @@ class _OpdEncounterViewState extends State<OpdEncounterView> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
+                              EncounterAttendingLine(encounter: encounter),
+                              const SizedBox(height: AppSpacing.md),
+                              PatientOpenFollowUps(
+                                encounter: encounter,
+                                patient: activePatient,
+                                margin: const EdgeInsets.only(bottom: AppSpacing.lg),
+                              ),
                               OpdSoapNoteSection(
                                 encounter: encounter,
                                 patient: activePatient,
@@ -277,6 +287,13 @@ class _OpdEncounterViewState extends State<OpdEncounterView> {
                                   crossAxisAlignment:
                                       CrossAxisAlignment.stretch,
                                   children: [
+                                    EncounterAttendingLine(encounter: encounter),
+                                    const SizedBox(height: AppSpacing.md),
+                                    PatientOpenFollowUps(
+                                      encounter: encounter,
+                                      patient: activePatient,
+                                      margin: const EdgeInsets.only(bottom: AppSpacing.lg),
+                                    ),
                                     OpdSoapNoteSection(
                                       encounter: encounter,
                                       patient: activePatient,

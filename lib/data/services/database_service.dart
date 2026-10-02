@@ -70,6 +70,7 @@ import '../models/mci_intake.dart';
 import '../models/triage_event.dart';
 import '../models/smart_tools/smart_phrase.dart';
 import '../models/dictionary_word.dart';
+import '../models/follow_up_due.dart';
 
 /// What [DatabaseService.updateActionStatus] says when it changed nothing.
 const kActionNotUpdatedMessage =
@@ -935,6 +936,11 @@ abstract class DatabaseService {
   Stream<List<ClinicalAction>> getActionsForPlanStream(String planId);
   Stream<List<ClinicalAction>> getActionsForEncounterStream(String encounterId);
   Stream<List<ClinicalAction>> getActionsForPatientStream(String patientId);
+
+  /// The patient's follow-ups still open, from every encounter, in the order
+  /// a clinician reads them (compareFollowUps): a follow-up belongs to the
+  /// patient until it is done or cancelled, not to the visit that ordered it.
+  Stream<List<FollowUpActionOrder>> getOpenFollowUpsForPatientStream(String patientId);
 
   /// Open referrals to one discipline, oldest first — the caseload portal's
   /// queue.
@@ -7979,6 +7985,14 @@ class MockDatabaseService implements DatabaseService {
 
     return controller.stream;
   }
+
+  @override
+  Stream<List<FollowUpActionOrder>> getOpenFollowUpsForPatientStream(String patientId) =>
+      getActionsForPatientStream(patientId).map((actions) => actions
+          .whereType<FollowUpActionOrder>()
+          .where((f) => !actionStanding(f).isClosed)
+          .toList()
+        ..sort(compareFollowUps));
 
   @override
   Stream<List<ClinicalAction>> getActionsForPatientStream(String patientId) {

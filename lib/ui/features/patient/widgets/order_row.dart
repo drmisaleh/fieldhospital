@@ -99,6 +99,16 @@ class OrderRow extends StatelessWidget {
     return null;
   }
 
+  /// A follow-up offers Cancel beside Mark done, to whoever may place
+  /// orders: it is closed one way or the other, and both are theirs.
+  static ActionStep? secondaryStepFor(ClinicalAction action) {
+    final first = stepFor(action);
+    if (first?.kind != ActionStepKind.completeFollowUp) return null;
+    return mayTakeActionStep(ActionStep.cancelFollowUp, action.actionCategory, _can)
+        ? ActionStep.cancelFollowUp
+        : null;
+  }
+
   /// Stopping a standing order takes it off every nurse's list, so it is
   /// asked first, and why: the reason stays on the order's history. Null
   /// when the clinician keeps it.
@@ -888,7 +898,8 @@ class OrderRow extends StatelessWidget {
     required VoidCallback? onOpen,
   }) {
     final muted = AppSurfaces.of(context).secondaryText;
-    final stepButton = step == null || isSelectable
+    final secondary = isSelectable ? null : secondaryStepFor(action);
+    final primaryButton = step == null || isSelectable
         ? null
         : OutlinedButton(
             key: Key('action-step-${action.id}'),
@@ -901,6 +912,21 @@ class OrderRow extends StatelessWidget {
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
             ),
             child: Text(step.label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+          );
+    final stepButton = primaryButton == null || secondary == null
+        ? primaryButton
+        : Wrap(
+            spacing: AppSpacing.xs,
+            runSpacing: AppSpacing.xs,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              TextButton(
+                key: Key('action-secondary-step-${action.id}'),
+                onPressed: () => _takeStep(context, secondary),
+                child: Text(secondary.label),
+              ),
+              primaryButton,
+            ],
           );
     return Container(
       decoration: BoxDecoration(

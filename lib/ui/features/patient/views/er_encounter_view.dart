@@ -29,6 +29,9 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../controllers/patient_session_controller.dart';
 import '../widgets/embedded_clinical_note_composer.dart';
 import '../../../../app/theme/app_theme.dart';
+import '../../../design_system/design_system.dart';
+import '../widgets/open_follow_ups_card.dart';
+import '../widgets/encounter/encounter_attending_line.dart';
 
 /// ER Action Canvas: The dedicated, rapid-action encounter workstation for
 /// Emergency Department visits. Replaces the monolithic multi-day inpatient
@@ -291,6 +294,13 @@ class _ErEncounterViewState extends State<ErEncounterView> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
+                                  EncounterAttendingLine(encounter: encounter),
+                                  const SizedBox(height: AppSpacing.md),
+                                  PatientOpenFollowUps(
+                                    encounter: encounter,
+                                    patient: activePatient,
+                                    margin: const EdgeInsets.only(bottom: AppSpacing.lg),
+                                  ),
                                   _buildBedsideVitalsCard(
                                     context,
                                     encounter,
@@ -338,6 +348,13 @@ class _ErEncounterViewState extends State<ErEncounterView> {
                                       crossAxisAlignment:
                                           CrossAxisAlignment.stretch,
                                       children: [
+                                        EncounterAttendingLine(encounter: encounter),
+                                        const SizedBox(height: AppSpacing.md),
+                                        PatientOpenFollowUps(
+                                          encounter: encounter,
+                                          patient: activePatient,
+                                          margin: const EdgeInsets.only(bottom: AppSpacing.lg),
+                                        ),
                                         _buildBedsideVitalsCard(
                                           context,
                                           encounter,

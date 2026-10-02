@@ -370,6 +370,10 @@ class PatientRepository {
     return _db.getLabRequestsForEncounterStream(encounterId);
   }
 
+  /// The patient's follow-ups still open, from every encounter.
+  Stream<List<FollowUpActionOrder>> getOpenFollowUpsForPatient(String patientId) =>
+      _db.getOpenFollowUpsForPatientStream(patientId);
+
   Stream<List<LabActionOrder>> getLabRequestsForPatient(String patientId) {
     return _db.getLabRequestsForPatientStream(patientId);
   }

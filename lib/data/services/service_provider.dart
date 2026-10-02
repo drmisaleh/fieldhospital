@@ -1334,6 +1334,10 @@ class DelegatingDatabaseService implements DatabaseService {
       _sp.db.getLabRequestsForPatientStream(patientId);
 
   @override
+  Stream<List<FollowUpActionOrder>> getOpenFollowUpsForPatientStream(String patientId) =>
+      _sp.db.getOpenFollowUpsForPatientStream(patientId);
+
+  @override
   Future<String> addLabRequest(LabActionOrder request) =>
       _sp.db.addLabRequest(request);
 
