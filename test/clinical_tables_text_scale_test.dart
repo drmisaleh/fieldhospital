@@ -35,10 +35,11 @@ void main() {
     double value, {
     LabResultFlag flag = LabResultFlag.normal,
     required DateTime at,
+    required String actionId,
   }) =>
       LabResult(
         id: id,
-        actionId: 'act1',
+        actionId: actionId,
         patientId: 'p1',
         encounterId: 'enc1',
         componentCode: code,
@@ -53,15 +54,17 @@ void main() {
         createdAt: at,
       );
 
+  // Six draws, each its own order.
   final results = [
     for (var i = 0; i < 6; i++) ...[
       result('na$i', 'na', 'Sodium', 138.0 + i,
-          at: now.subtract(Duration(hours: 6 * i))),
+          actionId: 'act$i', at: now.subtract(Duration(hours: 6 * i))),
       // High rather than critical: the test font draws every glyph a full
       // em wide, and "6.8 [CH] !!" outgrows a 115px column at any text size
       // in it (in the real font it fits).
       result('k$i', 'k', 'Potassium', 5.8,
           flag: LabResultFlag.high,
+          actionId: 'act$i',
           at: now.subtract(Duration(hours: 6 * i))),
     ],
   ];

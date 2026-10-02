@@ -771,6 +771,25 @@ class LabResult {
     ];
   }
 
+  /// Each order's latest value of each component, beside every result that
+  /// belongs to no order. Saving an order again (a draft, more results, a
+  /// correction) adds rows beside the old ones; without this one order
+  /// reads as several draws on a flowsheet or a trend.
+  static List<LabResult> latestPerOrder(Iterable<LabResult> results) {
+    final unordered = <LabResult>[];
+    final latest = <String, LabResult>{};
+    for (final r in results) {
+      if (r.actionId.isEmpty) {
+        unordered.add(r);
+        continue;
+      }
+      final key = '${r.actionId}|${r.componentCode.toLowerCase()}';
+      final held = latest[key];
+      if (held == null || r.reportedAt.isAfter(held.reportedAt)) latest[key] = r;
+    }
+    return [...unordered, ...latest.values];
+  }
+
   factory LabResult.fromMap(Map<String, dynamic> map) {
     return LabResult(
       id: map['id']?.toString() ?? '',

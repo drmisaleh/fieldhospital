@@ -45,8 +45,8 @@ void main() {
       final results = [
         createResult(id: 'r1', code: 'na', name: 'Sodium', numVal: 138, reportedAt: t1),
         createResult(id: 'r2', code: 'k', name: 'Potassium', numVal: 4.5, reportedAt: t1),
-        createResult(id: 'r3', code: 'na', name: 'Sodium', numVal: 140, reportedAt: t2),
-        createResult(id: 'r4', code: 'k', name: 'Potassium', numVal: 5.8, flag: LabResultFlag.high, reportedAt: t2),
+        createResult(id: 'r3', code: 'na', name: 'Sodium', numVal: 140, reportedAt: t2, actionId: 'act2'),
+        createResult(id: 'r4', code: 'k', name: 'Potassium', numVal: 5.8, flag: LabResultFlag.high, reportedAt: t2, actionId: 'act2'),
       ];
 
       final matrix = LabFlowsheetMatrix.build(
@@ -66,6 +66,54 @@ void main() {
       expect(potRow.hasAnyAbnormal, isTrue);
       expect(potRow.cells[matrix.columns[0]]?.displayValue, '5.8');
       expect(potRow.cells[matrix.columns[1]]?.displayValue, '4.5');
+    });
+
+    test('one order saved three times is one column of its latest values', () {
+      final first = now.subtract(const Duration(hours: 3));
+      final second = now.subtract(const Duration(hours: 2));
+      final third = now.subtract(const Duration(hours: 1));
+
+      final results = [
+        // The first save: sodium and potassium.
+        createResult(id: 'r1', code: 'na', name: 'Sodium', numVal: 138, reportedAt: first),
+        createResult(id: 'r2', code: 'k', name: 'Potassium', numVal: 4.5, reportedAt: first),
+        // More results: everything entered so far is saved again.
+        createResult(id: 'r3', code: 'na', name: 'Sodium', numVal: 138, reportedAt: second),
+        createResult(id: 'r4', code: 'k', name: 'Potassium', numVal: 4.5, reportedAt: second),
+        createResult(id: 'r5', code: 'cl', name: 'Chloride', numVal: 101, reportedAt: second),
+        // A correction of the potassium.
+        createResult(id: 'r6', code: 'k', name: 'Potassium', numVal: 5.8, flag: LabResultFlag.high, reportedAt: third),
+      ];
+
+      final matrix = LabFlowsheetMatrix.build(allResults: results, now: now);
+
+      expect(matrix.columns, hasLength(1));
+      // The column stays where the order first reported.
+      expect(matrix.columns.single.timestamp, first);
+      final rows = {
+        for (final r in matrix.panels.expand((p) => p.rows)) r.componentCode: r,
+      };
+      final col = matrix.columns.single;
+      expect(rows['na']!.cells[col]!.displayValue, '138');
+      expect(rows['k']!.cells[col]!.displayValue, '5.8');
+      expect(rows['cl']!.cells[col]!.displayValue, '101');
+      // A trend has one point per order, not one per save.
+      expect(rows['k']!.numericResultsChronological, hasLength(1));
+    });
+
+    test('latestPerOrder keeps each order\'s latest value, and every unordered one', () {
+      final early = now.subtract(const Duration(hours: 2));
+      final results = [
+        createResult(id: 'a1', code: 'k', name: 'Potassium', numVal: 4.5, reportedAt: early),
+        createResult(id: 'a2', code: 'k', name: 'Potassium', numVal: 5.8, reportedAt: now),
+        createResult(id: 'b1', code: 'k', name: 'Potassium', numVal: 4.1, reportedAt: early, actionId: 'act2'),
+        createResult(id: 'u1', code: 'k', name: 'Potassium', numVal: 3.9, reportedAt: early, actionId: ''),
+        createResult(id: 'u2', code: 'k', name: 'Potassium', numVal: 4.0, reportedAt: now, actionId: ''),
+      ];
+      expect(
+        LabResult.latestPerOrder(results).map((r) => r.id).toSet(),
+        {'a2', 'b1', 'u1', 'u2'},
+      );
     });
 
     test('abnormalOnly filters out rows with only normal values', () {
@@ -99,7 +147,7 @@ void main() {
 
       final results = [
         createResult(id: 'r1', code: 'hb', name: 'Hemoglobin', numVal: 13.5, reportedAt: tRecent),
-        createResult(id: 'r2', code: 'hb', name: 'Hemoglobin', numVal: 12.0, reportedAt: tOld),
+        createResult(id: 'r2', code: 'hb', name: 'Hemoglobin', numVal: 12.0, reportedAt: tOld, actionId: 'act2'),
       ];
 
       final matrix24h = LabFlowsheetMatrix.build(

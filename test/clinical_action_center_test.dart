@@ -1795,9 +1795,11 @@ void main() {
 
   testWidgets('a lab value opens its trend: every result of it, with its flags in words',
       (tester) async {
-    LabResult k(String id, double v, LabResultFlag flag, DateTime at) => LabResult(
+    // Three draws, each its own order; lab1 is the latest.
+    LabResult k(String id, double v, LabResultFlag flag, DateTime at, String actionId) =>
+        LabResult(
           id: id,
-          actionId: 'lab1',
+          actionId: actionId,
           patientId: 'p1',
           encounterId: 'e1',
           componentCode: 'k',
@@ -1815,9 +1817,11 @@ void main() {
       tester,
       role: 'doctor',
       db: _EncounterDb(orders: [resultedLab('lab1')], labResults: [
-        k('k1', 4.2, LabResultFlag.normal, DateTime.utc(2026, 9, 27, 8)),
-        k('k2', 5.6, LabResultFlag.high, DateTime.utc(2026, 9, 28, 8)),
-        k('k3', 6.8, LabResultFlag.criticalHigh, DateTime.utc(2026, 9, 29, 8)),
+        k('k1', 4.2, LabResultFlag.normal, DateTime.utc(2026, 9, 27, 8), 'lab_a'),
+        k('k2', 5.6, LabResultFlag.high, DateTime.utc(2026, 9, 28, 8), 'lab_b'),
+        // lab1 saved earlier, then corrected: one draw, one point.
+        k('k3a', 6.1, LabResultFlag.high, DateTime.utc(2026, 9, 29, 7), 'lab1'),
+        k('k3', 6.8, LabResultFlag.criticalHigh, DateTime.utc(2026, 9, 29, 8), 'lab1'),
       ]),
     );
     await tester.tap(find.byKey(const Key('lab-trend-open-lab1-k')));
@@ -1830,6 +1834,7 @@ void main() {
     expect(find.text('↑ Critical High'), findsOneWidget);
     expect(find.text('↑ High'), findsOneWidget);
     expect(find.text('4.2'), findsOneWidget);
+    expect(find.text('6.1'), findsNothing, reason: 'superseded by the correction');
     expect(find.byKey(const Key('order-history-lab1')), findsNothing,
         reason: 'the value opens its trend, not the order');
   });

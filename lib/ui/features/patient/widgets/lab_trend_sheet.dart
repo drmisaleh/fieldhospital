@@ -52,8 +52,10 @@ class LabTrendSheet extends StatelessWidget {
           stream: Get.find<DatabaseService>().getLabResultsForPatientStream(patientId),
           builder: (context, snap) {
             final code = componentCode.toLowerCase();
+            // One point per order, at its latest value: an order saved
+            // three times is one draw, not three.
             final values = [
-              for (final r in snap.data ?? const <LabResult>[])
+              for (final r in LabResult.latestPerOrder(snap.data ?? const []))
                 if (r.componentCode.toLowerCase() == code) r,
             ]..sort((a, b) => a.reportedAt.compareTo(b.reportedAt));
             final unit = values.map((r) => r.unit?.trim()).whereType<String>().firstOrNull;

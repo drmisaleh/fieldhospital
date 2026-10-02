@@ -163,15 +163,30 @@ class LabFlowsheetMatrix {
 
     final currentTime = now ?? DateTime.now();
 
+    // One order is one column. Saving an order again (a draft, more
+    // results, a correction) adds rows beside the old ones, so each
+    // component's latest value for the order stands. The column keeps the
+    // time the order first reported, so a correction does not move it.
+    final firstReported = <String, DateTime>{};
+    for (final r in allResults) {
+      if (r.actionId.isEmpty) continue;
+      final first = firstReported[r.actionId];
+      if (first == null || r.reportedAt.isBefore(first)) {
+        firstReported[r.actionId] = r.reportedAt;
+      }
+    }
+    final current = LabResult.latestPerOrder(allResults);
+    DateTime columnTime(LabResult r) => firstReported[r.actionId] ?? r.reportedAt;
+
     // 1. Time range filtering
-    final filteredByTime = allResults.where((r) {
+    final filteredByTime = current.where((r) {
+      final at = columnTime(r);
       if (timeRange.duration != null) {
         final cutoff = currentTime.subtract(timeRange.duration!);
-        return r.reportedAt.isAfter(cutoff);
+        return at.isAfter(cutoff);
       }
       if (timeRange == LabFlowsheetTimeRange.admission && admissionDate != null) {
-        return r.reportedAt.isAfter(admissionDate) ||
-            r.reportedAt.isAtSameMomentAs(admissionDate);
+        return at.isAfter(admissionDate) || at.isAtSameMomentAs(admissionDate);
       }
       return true;
     }).toList();
@@ -184,11 +199,11 @@ class LabFlowsheetMatrix {
     final columnList = <LabFlowsheetColumn>[];
     // Sort all results newest first
     final sortedByTimeDesc = [...filteredByTime]
-      ..sort((a, b) => b.reportedAt.compareTo(a.reportedAt));
+      ..sort((a, b) => columnTime(b).compareTo(columnTime(a)));
 
     for (final r in sortedByTimeDesc) {
       final col = LabFlowsheetColumn(
-        timestamp: r.reportedAt,
+        timestamp: columnTime(r),
         actionId: r.actionId.isNotEmpty ? r.actionId : null,
       );
       if (!columnList.contains(col)) {
@@ -263,11 +278,10 @@ class LabFlowsheetMatrix {
       for (final col in columnList) {
         // Find result matching this column
         final matching = results.where((r) {
-          final diff = r.reportedAt.difference(col.timestamp).abs().inMinutes;
           if (col.actionId != null && r.actionId.isNotEmpty) {
-            return r.actionId == col.actionId && diff < 5;
+            return r.actionId == col.actionId;
           }
-          return diff < 5;
+          return columnTime(r).difference(col.timestamp).abs().inMinutes < 5;
         }).firstOrNull;
 
         rowCells[col] = LabFlowsheetCell(result: matching);
