@@ -4,6 +4,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:icrc_fieldhospital/app/theme/app_theme.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
 import 'package:icrc_fieldhospital/data/models/lab_models.dart';
@@ -54,8 +55,10 @@ void main() {
         createdAt: at,
       );
 
-  // Six draws, each its own order.
+  // Six draws, each its own order; the latest potassium was corrected.
   final results = [
+    result('k0-first', 'k', 'Potassium', 5.2,
+        actionId: 'act0', at: now.subtract(const Duration(minutes: 30))),
     for (var i = 0; i < 6; i++) ...[
       result('na$i', 'na', 'Sodium', 138.0 + i,
           actionId: 'act$i', at: now.subtract(Duration(hours: 6 * i))),
@@ -111,6 +114,16 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('an amended value says in its detail what it replaced',
+      (tester) async {
+    await pumpFlowsheet(tester, 1.0);
+    await tester.tap(find.byKey(const Key('lab-amended-k0')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Amended, was'), findsOneWidget);
+    expect(find.textContaining('5.2 mmol/L · 30 Sep 2026, 13:30'), findsOneWidget);
+  });
+
   for (final scale in [1.0, 2.0]) {
     testWidgets('the lab flowsheet lays out at ${(scale * 100).round()}% text',
         (tester) async {
@@ -125,6 +138,10 @@ void main() {
       final sodiumRow = tester.getCenter(find.text('Sodium (Na+)')).dy;
       final sodiumValue = tester.getCenter(find.text('143')).dy;
       expect((sodiumValue - sodiumRow).abs(), lessThan(12 * scale));
+
+      // The corrected potassium carries the amended mark, and only it.
+      expect(find.byKey(const Key('lab-amended-k0')), findsOneWidget);
+      expect(find.byIcon(LucideIcons.pencilLine), findsOneWidget);
     });
   }
 }

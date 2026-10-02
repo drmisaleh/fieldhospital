@@ -46,9 +46,18 @@ class LabFlowsheetColumn {
 class LabFlowsheetCell {
   final LabResult? result;
 
-  const LabFlowsheetCell({this.result});
+  /// The values this one replaced on the same order, newest first: one
+  /// entry per value, not per save, so saving the same value again is no
+  /// amendment. Empty when the result was never changed.
+  final List<LabResult> earlier;
+
+  const LabFlowsheetCell({this.result, this.earlier = const []});
 
   bool get hasValue => result != null;
+
+  /// Whether the value shown replaced a different one: a correction, or a
+  /// preliminary value the bench changed.
+  bool get isAmended => earlier.isNotEmpty;
   LabResultFlag get flag => result?.flag ?? LabResultFlag.normal;
   bool get isAbnormal => flag.isAbnormal;
   bool get isCritical => flag.isCritical;
@@ -176,6 +185,27 @@ class LabFlowsheetMatrix {
       }
     }
     final current = LabResult.latestPerOrder(allResults);
+    // Every save of each order's component, oldest first, for what a value
+    // replaced.
+    final saves = <String, List<LabResult>>{};
+    for (final r in allResults) {
+      if (r.actionId.isEmpty) continue;
+      saves.putIfAbsent('${r.actionId}|${r.componentCode.toLowerCase()}', () => []).add(r);
+    }
+    for (final list in saves.values) {
+      list.sort((a, b) => a.reportedAt.compareTo(b.reportedAt));
+    }
+    List<LabResult> earlierThan(LabResult shown) {
+      final out = <LabResult>[];
+      for (final r in saves['${shown.actionId}|${shown.componentCode.toLowerCase()}'] ?? const <LabResult>[]) {
+        if (identical(r, shown)) break;
+        if (out.isEmpty || !_sameValue(out.last, r)) out.add(r);
+      }
+      while (out.isNotEmpty && _sameValue(out.last, shown)) {
+        out.removeLast();
+      }
+      return out.reversed.toList();
+    }
     DateTime columnTime(LabResult r) => firstReported[r.actionId] ?? r.reportedAt;
 
     // 1. Time range filtering
@@ -284,7 +314,10 @@ class LabFlowsheetMatrix {
           return columnTime(r).difference(col.timestamp).abs().inMinutes < 5;
         }).firstOrNull;
 
-        rowCells[col] = LabFlowsheetCell(result: matching);
+        rowCells[col] = LabFlowsheetCell(
+          result: matching,
+          earlier: matching == null ? const [] : earlierThan(matching),
+        );
       }
 
       final row = LabFlowsheetRow(
@@ -338,4 +371,13 @@ class LabFlowsheetMatrix {
 
 extension on String {
   String ifEmpty(String fallback) => trim().isEmpty ? fallback : this;
+}
+
+/// Whether two saves hold the same value: the number when both have one,
+/// else the text.
+bool _sameValue(LabResult a, LabResult b) {
+  if (a.numericValue != null && b.numericValue != null) {
+    return a.numericValue == b.numericValue;
+  }
+  return a.textValue.trim() == b.textValue.trim();
 }

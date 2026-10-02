@@ -99,6 +99,27 @@ void main() {
       expect(rows['cl']!.cells[col]!.displayValue, '101');
       // A trend has one point per order, not one per save.
       expect(rows['k']!.numericResultsChronological, hasLength(1));
+
+      // The corrected potassium is amended, and says what it was; sodium
+      // saved again unchanged, and chloride first entered later, are not.
+      expect(rows['k']!.cells[col]!.isAmended, isTrue);
+      expect(rows['k']!.cells[col]!.earlier.map((r) => r.numericValue), [4.5]);
+      expect(rows['na']!.cells[col]!.isAmended, isFalse);
+      expect(rows['cl']!.cells[col]!.isAmended, isFalse);
+    });
+
+    test('an amended value lists each value it replaced once, newest first', () {
+      final results = [
+        createResult(id: 'r1', code: 'k', name: 'Potassium', numVal: 4.5, reportedAt: now.subtract(const Duration(hours: 4))),
+        createResult(id: 'r2', code: 'k', name: 'Potassium', numVal: 4.5, reportedAt: now.subtract(const Duration(hours: 3))),
+        createResult(id: 'r3', code: 'k', name: 'Potassium', numVal: 6.1, reportedAt: now.subtract(const Duration(hours: 2))),
+        createResult(id: 'r4', code: 'k', name: 'Potassium', numVal: 5.8, reportedAt: now.subtract(const Duration(hours: 1))),
+        createResult(id: 'r5', code: 'k', name: 'Potassium', numVal: 5.8, reportedAt: now),
+      ];
+      final matrix = LabFlowsheetMatrix.build(allResults: results, now: now);
+      final cell = matrix.panels.expand((p) => p.rows).single.cells[matrix.columns.single]!;
+      expect(cell.displayValue, '5.8');
+      expect(cell.earlier.map((r) => r.id), ['r3', 'r1']);
     });
 
     test('latestPerOrder keeps each order\'s latest value, and every unordered one', () {

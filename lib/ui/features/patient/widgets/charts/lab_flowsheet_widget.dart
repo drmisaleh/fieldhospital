@@ -20,6 +20,8 @@ import '../lab_trend_sheet.dart';
 /// - Reverse-chronological timestamp columns across the top.
 /// - Accordion grouping by laboratory panel/discipline (Hematology, Chemistry, etc.).
 /// - Abnormal and Panic/Critical value color coding (`[H]`, `[L]`, `!!`).
+/// - An amended value carries a pencil mark; the cell detail lists what it
+///   replaced.
 /// - Quick filters: Time range (24h, 48h, 7d, Admission, All), "Abnormal Only" switch, Analyte Search.
 /// - Cell tap for comprehensive result detail and audit metadata.
 /// - Multi-analyte selection for comparative overlay trend graphing.
@@ -838,8 +840,8 @@ class _LabFlowsheetWidgetState extends State<LabFlowsheetWidget> {
     // Preliminary: it may still change.
     if (res.isPreliminary) badge = '$badge [P]';
 
-    return InkWell(
-      onTap: () => _showCellDetailModal(row, res),
+    final cellBody = InkWell(
+      onTap: () => _showCellDetailModal(row, res, cell.earlier),
       child: Container(
         width: dims.colWidth,
         alignment: Alignment.center,
@@ -879,18 +881,43 @@ class _LabFlowsheetWidgetState extends State<LabFlowsheetWidget> {
                     fontWeight: FontWeight.bold,
                   ),
                 ),
+              if (cell.isAmended) ...[
+                const SizedBox(width: 3),
+                Icon(
+                  LucideIcons.pencilLine,
+                  key: Key('lab-amended-${res.id}'),
+                  size: 10,
+                  color: textColor,
+                ),
+              ],
             ],
           ),
         ),
       ),
     );
+    if (!cell.isAmended) return cellBody;
+    return Tooltip(
+      message: 'Amended: was ${_valueWithUnit(cell.earlier.first)}',
+      child: cellBody,
+    );
+  }
+
+  /// "6.1 mmol/L", as a cell shows a value.
+  String _valueWithUnit(LabResult r) {
+    final value = LabFlowsheetCell(result: r).displayValue;
+    final unit = r.unit?.trim() ?? '';
+    return unit.isEmpty ? value : '$value $unit';
   }
 
   // ---------------------------------------------------------------------------
   // Cell Detail Dialog
   // ---------------------------------------------------------------------------
 
-  void _showCellDetailModal(LabFlowsheetRow row, LabResult res) {
+  void _showCellDetailModal(
+    LabFlowsheetRow row,
+    LabResult res,
+    List<LabResult> earlier,
+  ) {
     final surfaces = AppSurfaces.of(context);
 
     showModalBottomSheet(
@@ -964,6 +991,17 @@ class _LabFlowsheetWidgetState extends State<LabFlowsheetWidget> {
                   _detailRow('Reported By', res.reportedBy!),
                 if (res.technicianNotes != null && res.technicianNotes!.trim().isNotEmpty)
                   _detailRow('Technician Notes', res.technicianNotes!.trim()),
+                // What this value replaced, newest first.
+                for (final (i, was) in earlier.indexed)
+                  _detailRow(
+                    i == 0 ? 'Amended, was' : 'Before that',
+                    [
+                      _valueWithUnit(was),
+                      if (was.isPreliminary) 'preliminary',
+                      DateFormat('d MMM yyyy, HH:mm').format(was.reportedAt),
+                      if (was.reportedBy?.trim().isNotEmpty ?? false) 'by ${was.reportedBy!.trim()}',
+                    ].join(' · '),
+                  ),
 
                 const SizedBox(height: 20),
                 Row(
