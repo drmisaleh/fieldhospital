@@ -321,7 +321,7 @@
     "radii": 5
   },
   "lib/ui/features/mci/widgets/mci_encounter_orders_disposition_tab.dart": {
-    "colours": 43,
+    "colours": 42,
     "fontSizes": 10,
     "radii": 12
   },
@@ -491,8 +491,8 @@
   },
   "lib/ui/features/patient/widgets/clinical_action_center_widget.dart": {
     "colours": 11,
-    "fontSizes": 24,
-    "radii": 17
+    "fontSizes": 20,
+    "radii": 14
   },
   "lib/ui/features/patient/widgets/clinical_entry_history_dialog.dart": {
     "colours": 52,
@@ -515,9 +515,9 @@
     "radii": 7
   },
   "lib/ui/features/patient/widgets/clinical_plan_form.dart": {
-    "colours": 281,
-    "fontSizes": 109,
-    "radii": 76
+    "colours": 266,
+    "fontSizes": 100,
+    "radii": 73
   },
   "lib/ui/features/patient/widgets/diagnosis_form_dialog.dart": {
     "colours": 2,
@@ -671,7 +671,7 @@
   },
   "lib/ui/features/patient/widgets/er/er_stat_orders_panel.dart": {
     "colours": 38,
-    "fontSizes": 15,
+    "fontSizes": 14,
     "radii": 6
   },
   "lib/ui/features/patient/widgets/er/er_trauma_section.dart": {
@@ -830,8 +830,8 @@
     "radii": 9
   },
   "lib/ui/features/patient/widgets/prescription_list_widget.dart": {
-    "colours": 12,
-    "fontSizes": 9,
+    "colours": 11,
+    "fontSizes": 8,
     "radii": 1
   },
   "lib/ui/features/patient/widgets/printable_disposition_dialog.dart": {

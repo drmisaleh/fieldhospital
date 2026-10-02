@@ -25,6 +25,7 @@ import '../../../../data/models/clinical_plan_template.dart';
 import '../../dashboard/widgets/template_editor_dialog.dart';
 import '../../../../data/services/clinical_plan_templates.dart';
 import 'order_set_picker.dart';
+import 'lab_test_picker.dart';
 import '../../../../data/services/database_service.dart';
 import '../../../../data/services/service_provider.dart';
 import '../../../../data/models/app_permissions.dart';
@@ -176,7 +177,6 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
 
   // Lab form controllers
   final List<String> _selectedLabTests = [];
-  final _customLabTestController = TextEditingController();
   final _labNotesController = TextEditingController();
   ActionPriority _labPriority = ActionPriority.routine;
 
@@ -591,7 +591,6 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
   Map<String, TextEditingController> get _textFields => {
         'title': _titleController,
         'narrative': _narrativeController,
-        'customLabTest': _customLabTestController,
         'labNotes': _labNotesController,
         'imagingBodySite': _imagingBodySiteController,
         'imagingIndication': _imagingIndicationController,
@@ -1043,7 +1042,6 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     _dxPatientSub?.cancel();
     _titleController.dispose();
     _narrativeController.dispose();
-    _customLabTestController.dispose();
     _labNotesController.dispose();
     _imagingBodySiteController.dispose();
     _imagingIndicationController.dispose();
@@ -4699,174 +4697,14 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
             ),
             const SizedBox(height: 12),
 
-            () {
-              final activeTests = Get.isRegistered<PatientController>()
-                  ? Get.find<PatientController>()
-                      .labCatalog
-                      .where((t) => t.isActive)
-                      .toList()
-                  : <LabTest>[];
-
-              if (activeTests.isNotEmpty) {
-                final grouped = <String, List<LabTest>>{};
-                for (final t in activeTests) {
-                  grouped.putIfAbsent(t.category, () => []).add(t);
-                }
-
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: grouped.entries.map((entry) {
-                    final category = entry.key;
-                    final tests = entry.value;
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            category,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w600,
-                              fontSize: 11,
-                              color: Color(0xFF64748B),
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 6,
-                            children: tests.map((test) {
-                              return _buildLabTestFilterChip(
-                                test.name,
-                                isSendOut: test.isSendOut,
-                              );
-                            }).toList(),
-                          ),
-                        ],
-                      ),
-                    );
-                  }).toList(),
-                );
-              }
-
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Hematology Panel
-                  const Text(
-                    'Hematology & Coagulation:',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      fontSize: 11,
-                      color: Color(0xFF64748B),
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      'CBC',
-                      'Coagulation (PT/INR, PTT)',
-                      'D-Dimer',
-                      'Blood Group & Crossmatch',
-                      'Blood Smear',
-                    ].map((test) => _buildLabTestFilterChip(test)).toList(),
-                  ),
-                  const SizedBox(height: 10),
-
-                  // Biochemistry & Organ Function Panel
-                  const Text(
-                    'Biochemistry & Organ Panels:',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      fontSize: 11,
-                      color: Color(0xFF64748B),
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      'RFT / BMP (Creat, Urea, Lytes)',
-                      'LFT (Liver Enzymes)',
-                      'Electrolytes (Na, K, Cl)',
-                      'CRP',
-                      'Troponin / Cardiac',
-                      'Lactate',
-                      'Blood Glucose',
-                      'ABG / VBG',
-                      'Lipase',
-                    ].map((test) => _buildLabTestFilterChip(test)).toList(),
-                  ),
-                  const SizedBox(height: 10),
-
-                  // Microbiology & Urinalysis Panel
-                  const Text(
-                    'Microbiology & Urinalysis:',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      fontSize: 11,
-                      color: Color(0xFF64748B),
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      'Blood Culture x2',
-                      'Urine Culture & Sensitivity',
-                      'Urinalysis (Dipstick)',
-                      'Sputum Culture',
-                      'Wound Swab Culture',
-                      'Malaria Rapid / Smear',
-                    ].map((test) => _buildLabTestFilterChip(test)).toList(),
-                  ),
-                  const SizedBox(height: 12),
-                ],
-              );
-            }(),
-
-            // Custom Test Input Field
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _customLabTestController,
-                    decoration: InputDecoration(
-                      labelText: 'Add Custom / Other Lab Test',
-                      hintText: 'e.g. Ferritin, Procalcitonin, Amylase',
-                      isDense: true,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 10,
-                      ),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                    ),
-                    onSubmitted: (_) => _addCustomLabTest(),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                OutlinedButton.icon(
-                  onPressed: _addCustomLabTest,
-                  icon: const Icon(LucideIcons.plus, size: 14),
-                  label: const Text('Add Test', style: TextStyle(fontSize: 12)),
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 10,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                  ),
-                ),
-              ],
+            LabTestPicker(
+              options: _labTestOptions(),
+              selected: _selectedLabTests,
+              onToggle: (name) => setState(() {
+                if (!_selectedLabTests.remove(name)) _selectedLabTests.add(name);
+              }),
             ),
+            const SizedBox(height: AppSpacing.md),
             const SizedBox(height: 10),
 
             // Clinical Notes / Indication
@@ -7571,65 +7409,61 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     );
   }
 
-  Widget _buildLabTestFilterChip(String test, {bool isSendOut = false}) {
-    final isSelected = _selectedLabTests.contains(test);
-    return FilterChip(
-      avatar: isSendOut
-          ? const Icon(LucideIcons.truck, size: 12, color: Color(0xFFD97706))
-          : null,
-      label: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Flexible(child: Text(test, style: const TextStyle(fontSize: 11))),
-          if (isSendOut) ...[
-            const SizedBox(width: 4),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-              decoration: BoxDecoration(
-                color: const Color(0xFFD97706).withValues(alpha: 0.15),
-                borderRadius: BorderRadius.circular(4),
-              ),
-              child: const Text(
-                'Send-Out',
-                style: TextStyle(
-                  fontSize: 8,
-                  fontWeight: FontWeight.bold,
-                  color: Color(0xFFD97706),
-                ),
-              ),
-            ),
-          ],
-        ],
-      ),
-      selected: isSelected,
-      selectedColor: const Color(0xFF8B5CF6).withValues(alpha: 0.2),
-      checkmarkColor: const Color(0xFF8B5CF6),
-      side: BorderSide(
-        color: isSelected ? const Color(0xFF8B5CF6) : Colors.grey.shade300,
-      ),
-      onSelected: (val) {
-        setState(() {
-          if (val) {
-            _selectedLabTests.add(test);
-          } else {
-            _selectedLabTests.remove(test);
-          }
-        });
-      },
-    );
+  /// The tests a lab order may pick from: the laboratory's catalogue, or -
+  /// before it has loaded, or where there is none - the common ones.
+  List<LabTestOption> _labTestOptions() {
+    final catalogue = Get.isRegistered<PatientController>()
+        ? Get.find<PatientController>().labCatalog.where((t) => t.isActive).toList()
+        : <LabTest>[];
+    if (catalogue.isNotEmpty) {
+      return [
+        for (final t in catalogue)
+          LabTestOption(name: t.name, category: t.category, isSendOut: t.isSendOut),
+      ];
+    }
+    return [
+      for (final (category, tests) in _commonLabTests)
+        for (final name in tests) LabTestOption(name: name, category: category),
+    ];
   }
 
-  void _addCustomLabTest() {
-    final text = _customLabTestController.text.trim();
-    if (text.isNotEmpty) {
-      setState(() {
-        if (!_selectedLabTests.contains(text)) {
-          _selectedLabTests.add(text);
-        }
-        _customLabTestController.clear();
-      });
-    }
-  }
+  static const _commonLabTests = [
+    (
+      'Hematology & Coagulation',
+      [
+        'CBC',
+        'Coagulation (PT/INR, PTT)',
+        'D-Dimer',
+        'Blood Group & Crossmatch',
+        'Blood Smear',
+      ],
+    ),
+    (
+      'Biochemistry & Organ Panels',
+      [
+        'RFT / BMP (Creat, Urea, Lytes)',
+        'LFT (Liver Enzymes)',
+        'Electrolytes (Na, K, Cl)',
+        'CRP',
+        'Troponin / Cardiac',
+        'Lactate',
+        'Blood Glucose',
+        'ABG / VBG',
+        'Lipase',
+      ],
+    ),
+    (
+      'Microbiology & Urinalysis',
+      [
+        'Blood Culture x2',
+        'Urine Culture & Sensitivity',
+        'Urinalysis (Dipstick)',
+        'Sputum Culture',
+        'Wound Swab Culture',
+        'Malaria Rapid / Smear',
+      ],
+    ),
+  ];
 }
 
 /// Asks what a plan's orders wait for before they start. Pops the answer,
