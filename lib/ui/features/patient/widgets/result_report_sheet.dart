@@ -281,6 +281,35 @@ class ImagingReportSheet extends StatelessWidget {
               padding: const EdgeInsets.only(bottom: AppSpacing.sm),
               child: Text('Reported ${_clock(order.completedAt!)}', style: text.caption),
             ),
+          // What the radiographer marked as needing action now, above the
+          // report it comes from: in words and an icon, not colour alone.
+          if (order.criticalFinding case final finding?)
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+              child: AppInset(
+                key: Key('imaging-critical-${order.id}'),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      LucideIcons.triangleAlert,
+                      size: AppDimensions.iconSm,
+                      color: LabResultFlag.criticalHigh.color,
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: Text(
+                        'Critical finding: $finding',
+                        style: text.body.copyWith(
+                          color: LabResultFlag.criticalHigh.color,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           // The report whole: it is the result.
           Text(
             report == null || report.isEmpty ? 'Images only; no written report.' : report,

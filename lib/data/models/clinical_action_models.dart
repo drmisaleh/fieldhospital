@@ -922,6 +922,13 @@ class RadiologyActionOrder extends ClinicalAction {
   /// A clinician's sign-off of the report, once there is one.
   final ResultReview? resultReview;
 
+  /// What the radiographer or radiologist marked as needing a clinician to
+  /// act now - "Left tension pneumothorax" - with the report. Null when the
+  /// report holds nothing critical. It raises a critical alert, and the
+  /// report is signed off only with what was done about it, as a critical
+  /// lab value is (20261107100000). Set and cleared only by imaging staff.
+  final String? criticalFinding;
+
   RadiologyActionOrder({
     required super.id,
     required super.patientId,
@@ -944,7 +951,10 @@ class RadiologyActionOrder extends ClinicalAction {
     List<String>? tests,
     this.attachments = const [],
     this.resultReview,
-  })  : tests = tests ?? [if (modality.isNotEmpty && bodySite.isNotEmpty) '$modality $bodySite' else modality],
+    String? criticalFinding,
+  })  : criticalFinding =
+            criticalFinding?.trim().isEmpty ?? true ? null : criticalFinding!.trim(),
+        tests = tests ?? [if (modality.isNotEmpty && bodySite.isNotEmpty) '$modality $bodySite' else modality],
         super(
           actionCategory: ActionCategory.radiology,
           title: '$modality $bodySite${contrast ? ' (with contrast)' : ''}',
@@ -972,6 +982,7 @@ class RadiologyActionOrder extends ClinicalAction {
     DateTime? completedAt,
     List<String>? tests,
     List<String>? attachments,
+    String? criticalFinding,
   }) {
     return RadiologyActionOrder(
       id: id ?? this.id,
@@ -994,6 +1005,7 @@ class RadiologyActionOrder extends ClinicalAction {
       completedAt: completedAt ?? this.completedAt,
       tests: tests ?? this.tests,
       attachments: attachments ?? this.attachments,
+      criticalFinding: criticalFinding ?? this.criticalFinding,
     );
   }
 
@@ -1030,6 +1042,7 @@ class RadiologyActionOrder extends ClinicalAction {
       'completedAt': AppDateTimeUtils.toUtcIso(completedAt),
       'tests': tests,
       'attachments': attachments,
+      'criticalFinding': criticalFinding,
     };
   }
 
@@ -1059,6 +1072,7 @@ class RadiologyActionOrder extends ClinicalAction {
       tests: map['tests'] != null ? List<String>.from(map['tests']) : null,
       attachments: List<String>.from(map['attachments'] ?? []),
       resultReview: ResultReview.fromMap(map),
+      criticalFinding: map['criticalFinding']?.toString(),
     );
   }
 }

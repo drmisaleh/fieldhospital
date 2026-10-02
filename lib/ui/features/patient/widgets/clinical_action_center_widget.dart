@@ -1174,9 +1174,7 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
 
   /// A result nobody has signed off whose latest entry holds a critical value.
   bool _awaitsCriticalReview(ClinicalAction a) =>
-      awaitsResultReview(a) &&
-      a is LabActionOrder &&
-      LabResult.latestFor(a.id, widget.labResults).any((r) => r.isCritical);
+      awaitsResultReview(a) && hasCriticalResult(a, widget.labResults);
 
   bool _isNeedsAttention(ClinicalAction a) {
     if (actionStanding(a).isClosed || a.isHeld) return false;

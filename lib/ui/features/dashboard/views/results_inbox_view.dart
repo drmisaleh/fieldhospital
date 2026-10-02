@@ -121,8 +121,7 @@ class _ResultsInboxState extends State<ResultsInbox> {
   bool _mineOnly = false;
   bool _signingNormal = false;
 
-  bool _critical(ClinicalAction a) =>
-      a is LabActionOrder && LabResult.latestFor(a.id, widget.labResults).any((r) => r.isCritical);
+  bool _critical(ClinicalAction a) => hasCriticalResult(a, widget.labResults);
 
   /// When the result came back: the order's completedAt, else its last change.
   DateTime _resultedAt(ClinicalAction a) => switch (a) {

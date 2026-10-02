@@ -45,6 +45,12 @@ class _RadiologyFormViewState extends State<RadiologyFormView> {
   final findingsCtrl = TextEditingController();
   final techNotesCtrl = TextEditingController();
 
+  /// Whether the report holds a finding a clinician must act on now, and
+  /// what it is. It raises a critical alert, and the report is signed off
+  /// only with what was done about it.
+  bool _critical = false;
+  final criticalCtrl = TextEditingController();
+
   List<String> attachments = [];
   bool isInitialized = false;
   bool _isSaving = false;
@@ -113,6 +119,8 @@ class _RadiologyFormViewState extends State<RadiologyFormView> {
         findingsCtrl.text = existingRequest!.result ?? '';
         techNotesCtrl.text = existingRequest!.technicianNotes ?? '';
         attachments = List<String>.from(existingRequest!.attachments);
+        _critical = existingRequest!.criticalFinding != null;
+        criticalCtrl.text = existingRequest!.criticalFinding ?? '';
       }
 
       isInitialized = true;
@@ -124,6 +132,7 @@ class _RadiologyFormViewState extends State<RadiologyFormView> {
     customTestCtrl.dispose();
     findingsCtrl.dispose();
     techNotesCtrl.dispose();
+    criticalCtrl.dispose();
     super.dispose();
   }
 
@@ -195,6 +204,14 @@ class _RadiologyFormViewState extends State<RadiologyFormView> {
         AppToast.snackbar('Input Required', 'Please enter imaging findings or attach scan images/reports.');
         return;
       }
+      final criticalFinding = _critical ? criticalCtrl.text.trim() : '';
+      if (_critical && criticalFinding.isEmpty) {
+        AppToast.snackbar(
+          'Critical finding',
+          'Say what the critical finding is: it is what the clinicians are alerted with.',
+        );
+        return;
+      }
 
       setState(() => _isSaving = true);
       try {
@@ -219,6 +236,7 @@ class _RadiologyFormViewState extends State<RadiologyFormView> {
           completedAt: DateTime.now(),
           tests: existingRequest!.tests,
           attachments: attachments,
+          criticalFinding: criticalFinding,
         );
 
         await patientCtrl.updateRadiologyRequest(updatedReq);
@@ -444,6 +462,33 @@ class _RadiologyFormViewState extends State<RadiologyFormView> {
                                 border: OutlineInputBorder(),
                               ),
                             ),
+                            const SizedBox(height: AppSpacing.md),
+                            // A finding a clinician must act on now: the
+                            // ordering clinician and whoever orders on duty
+                            // are alerted, and it is signed off only with
+                            // what was done about it.
+                            SwitchListTile(
+                              key: const Key('imaging-critical-switch'),
+                              contentPadding: EdgeInsets.zero,
+                              value: _critical,
+                              activeThumbColor: context.colors.danger,
+                              onChanged: (v) => setState(() => _critical = v),
+                              title: const Text('Critical finding'),
+                              subtitle: const Text(
+                                'Needs a clinician to act now. Alerts the ordering clinician '
+                                'and whoever is ordering on duty.',
+                              ),
+                            ),
+                            if (_critical)
+                              TextField(
+                                key: const Key('imaging-critical-field'),
+                                controller: criticalCtrl,
+                                textCapitalization: TextCapitalization.sentences,
+                                decoration: const InputDecoration(
+                                  labelText: 'What is critical',
+                                  hintText: 'e.g. Left tension pneumothorax',
+                                ),
+                              ),
                           ],
                         ),
                       ),

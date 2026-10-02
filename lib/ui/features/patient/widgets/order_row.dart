@@ -253,19 +253,24 @@ class OrderRow extends StatelessWidget {
       reason = await _askDiscontinueReason(context);
       if (reason == null) return;
     }
-    // A critical value is signed off with what was done about it, which
-    // review_result refuses to go without.
-    final criticalValues = step.kind == ActionStepKind.review
-        ? _labValues().where((r) => r.isCritical).toList()
-        : const <LabResult>[];
+    // A critical value, or an imaging report's critical finding, is signed
+    // off with what was done about it, which review_result refuses to go
+    // without.
+    final reviewing = step.kind == ActionStepKind.review;
+    final criticalValues =
+        reviewing ? _labValues().where((r) => r.isCritical).toList() : const <LabResult>[];
+    final order = action;
+    final criticalFinding =
+        reviewing && order is RadiologyActionOrder ? order.criticalFinding : null;
     String? criticalResponse;
-    if (criticalValues.isNotEmpty) {
+    if (criticalValues.isNotEmpty || criticalFinding != null) {
       if (!context.mounted) return;
       criticalResponse = await showDialog<String>(
         context: context,
         builder: (_) => _CriticalResponseDialog(
           title: action.title,
           values: criticalValues,
+          finding: criticalFinding,
         ),
       );
       if (criticalResponse == null) return;
@@ -579,6 +584,9 @@ class OrderRow extends StatelessWidget {
     final labValues = _labValues();
     final result = labValues.isEmpty ? _result() : null;
     final critical = labValues.any((r) => r.isCritical);
+    // A local, so the type check promotes it.
+    final imaging = action;
+    final criticalFinding = imaging is RadiologyActionOrder ? imaging.criticalFinding : null;
     final reviewLine = _reviewLine();
     final dueLine = _dueLine();
     final criticalResponse =
@@ -586,7 +594,7 @@ class OrderRow extends StatelessWidget {
     // A critical value is red whatever else is true of the row. Otherwise an
     // unread result is the one thing on the row still to do: amber, as the
     // badge is, until a clinician signs it off.
-    final resultColor = critical
+    final resultColor = critical || criticalFinding != null
         ? LabResultFlag.criticalHigh.color
         : awaitsResultReview(action)
             ? ActionStanding.pending.color
@@ -612,6 +620,12 @@ class OrderRow extends StatelessWidget {
         ),
       if (critical)
         _Pill(label: 'Critical result', color: LabResultFlag.criticalHigh.color),
+      if (criticalFinding != null)
+        _Pill(
+          key: Key('critical-finding-${action.id}'),
+          label: 'Critical finding',
+          color: LabResultFlag.criticalHigh.color,
+        ),
       // Nursing has not seen it yet - which the doctor needs to know
       // as much as the nurse.
       if (awaitsAcknowledgement(action))
@@ -978,7 +992,10 @@ class _CriticalResponseDialog extends StatefulWidget {
   final String title;
   final List<LabResult> values;
 
-  const _CriticalResponseDialog({required this.title, required this.values});
+  /// An imaging report's critical finding, in the radiographer's words.
+  final String? finding;
+
+  const _CriticalResponseDialog({required this.title, required this.values, this.finding});
 
   @override
   State<_CriticalResponseDialog> createState() => _CriticalResponseDialogState();
@@ -1009,6 +1026,12 @@ class _CriticalResponseDialogState extends State<_CriticalResponseDialog> {
             Text(widget.title, style: const TextStyle(fontWeight: FontWeight.bold)),
             const SizedBox(height: 6),
             for (final value in widget.values) _LabValue(result: value),
+            if (widget.finding case final finding?)
+              Text(
+                'Critical finding: $finding',
+                key: const Key('critical-response-finding'),
+                style: context.text.body.copyWith(color: critical, fontWeight: FontWeight.bold),
+              ),
             const SizedBox(height: 16),
             TextField(
               key: const Key('critical-response-field'),

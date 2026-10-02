@@ -5575,8 +5575,7 @@ class MockDatabaseService implements DatabaseService {
     }
     if (!hasResult(current)) throw StateError('There is no result to review yet.');
     if (!awaitsResultReview(current)) return;
-    final critical = current is LabActionOrder &&
-        LabResult.latestFor(actionId, _labResults).any((r) => r.isCritical);
+    final critical = hasCriticalResult(current, _labResults);
     final response = criticalResponse?.trim();
     if (critical && (response == null || response.isEmpty)) {
       throw StateError('A critical result is signed off with what was done about it.');

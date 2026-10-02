@@ -1060,6 +1060,98 @@ void main() {
     });
   });
 
+  group('an imaging critical finding is signed off with what was done about it', () {
+    ClinicalAction chestFilm({Map<String, dynamic> extra = const {}}) =>
+        order('rad1', 'plan1', ActionCategory.radiology, status: 'completed', fields: {
+          'modality': 'X-ray',
+          'bodySite': 'Chest',
+          'reportSummary': 'Large left pneumothorax with mediastinal shift.',
+          'criticalFinding': 'Left tension pneumothorax',
+          'completedAt': '2026-09-29T10:00:00.000Z',
+          ...extra,
+        });
+
+    test('the finding is kept with the report, and a blank one is none', () {
+      final film = chestFilm() as RadiologyActionOrder;
+      expect(film.criticalFinding, 'Left tension pneumothorax');
+      expect(film.toMap()['criticalFinding'], 'Left tension pneumothorax');
+      expect(film.copyWith(status: 'completed').criticalFinding, 'Left tension pneumothorax',
+          reason: 'a save that rewrites the order keeps it');
+      final blank = chestFilm(extra: {'criticalFinding': '  '}) as RadiologyActionOrder;
+      expect(blank.criticalFinding, isNull);
+      expect(hasCriticalResult(film, const []), isTrue);
+      expect(hasCriticalResult(blank, const []), isFalse);
+    });
+
+    testWidgets('it needs attention, flagged, and its report says what is critical',
+        (tester) async {
+      await pumpCentre(
+        tester,
+        role: 'doctor',
+        db: _EncounterDb(orders: [
+          chestFilm(),
+          procedure('proc1', 'plan1', 'Chest drain', priority: ActionPriority.stat),
+        ]),
+      );
+      expect(find.text('Needs Attention'), findsOneWidget);
+      expect(find.byKey(const Key('critical-finding-rad1')), findsOneWidget);
+      // Above even a STAT order: a critical result nobody has read comes first.
+      expect(top(tester, 'rad1'), lessThan(top(tester, 'proc1')));
+
+      await tester.tapAt(tester.getTopLeft(row('rad1')) + const Offset(40, 16));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('imaging-critical-rad1')), findsOneWidget);
+      expect(find.text('Critical finding: Left tension pneumothorax'), findsOneWidget);
+    });
+
+    testWidgets('signed off only with the answer, from the row or the sheet', (tester) async {
+      final db = _EncounterDb(orders: [chestFilm()]);
+      await pumpCentre(tester, role: 'doctor', db: db);
+
+      await tester.tap(find.byKey(const Key('action-step-rad1')));
+      await tester.pumpAndSettle();
+      expect(find.text('Sign off a critical result'), findsOneWidget);
+      expect(find.byKey(const Key('critical-response-finding')), findsOneWidget);
+      expect(
+        tester.widget<FilledButton>(find.byKey(const Key('confirm-critical-review'))).onPressed,
+        isNull,
+        reason: 'nothing said yet',
+      );
+      await tester.enterText(
+        find.byKey(const Key('critical-response-field')),
+        'Needle decompression, chest drain placed',
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('confirm-critical-review')));
+      await tester.pumpAndSettle();
+      expect(db.signedOff, ['rad1']);
+      expect(db.criticalResponses['rad1'], 'Needle decompression, chest drain placed');
+    });
+
+    testWidgets('once signed off, the report says what was done', (tester) async {
+      await pumpCentre(
+        tester,
+        role: 'doctor',
+        db: _EncounterDb(orders: [
+          chestFilm(extra: {
+            ...signedOffBy('Dr. Haddad', const Duration(minutes: 30)),
+            'resultReviewCriticalResponse': 'Needle decompression, chest drain placed',
+          }),
+        ]),
+      );
+      expect(find.text('Needs Attention'), findsNothing, reason: 'signed off: not pending');
+      await chooseFilter(tester, 'Completed');
+      await tester.tapAt(tester.getTopLeft(row('rad1')) + const Offset(40, 16));
+      await tester.pumpAndSettle();
+      final sheet = find.byKey(const Key('imaging-report-sheet-rad1'));
+      expect(
+        find.descendant(
+            of: sheet, matching: find.text('Acted on: Needle decompression, chest drain placed')),
+        findsOneWidget,
+      );
+    });
+  });
+
   group('it is usable on a ward tablet', () {
     testWidgets('a step is at least a 48dp target', (tester) async {
       await pumpCentre(

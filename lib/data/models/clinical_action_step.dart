@@ -400,6 +400,17 @@ ResultReview? resultReviewOf(ClinicalAction action) => switch (action) {
       _ => null,
     };
 
+/// Whether [action]'s result is critical: a lab whose latest entry holds a
+/// critical value, or an imaging report marked with a critical finding. Such
+/// a result raises a critical alert and is signed off only with what was
+/// done about it (review_result).
+bool hasCriticalResult(ClinicalAction action, Iterable<LabResult> labResults) =>
+    switch (action) {
+      LabActionOrder a => LabResult.latestFor(a.id, labResults).any((r) => r.isCritical),
+      RadiologyActionOrder a => a.criticalFinding != null,
+      _ => false,
+    };
+
 /// Whether [action] has a result no clinician has signed off: none yet, or
 /// one entered again since the last review (a different completedAt from the
 /// one reviewed).
@@ -562,7 +573,12 @@ Comparator<ClinicalAction> worklistOrder(
       if (LabResult.latestFor(e.key, e.value).any((r) => r.isCritical)) e.key,
   };
   bool first(ClinicalAction a) =>
-      a is LabActionOrder && criticalLatest.contains(a.id) && awaitsResultReview(a);
+      awaitsResultReview(a) &&
+      switch (a) {
+        LabActionOrder _ => criticalLatest.contains(a.id),
+        RadiologyActionOrder r => r.criticalFinding != null,
+        _ => false,
+      };
 
   final standingOf = schedule?.standingOf ?? actionStanding;
   bool late(ClinicalAction a) => schedule?.isOverdue(a) ?? false;
