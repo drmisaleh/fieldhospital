@@ -461,9 +461,12 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
                         children: [
                           Icon(LucideIcons.clipboardCheck, color: AppTheme.action, size: 20),
                           SizedBox(width: 8),
-                          Text(
-                            'Orders & Plan',
-                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
+                          // Wraps on a phone at a large text size.
+                          Flexible(
+                            child: Text(
+                              'Orders & Plan',
+                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
+                            ),
                           ),
                         ],
                       ),
@@ -537,12 +540,14 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
                           label: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Text(
-                                f.label,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                  color: _statusFilter == f ? Colors.white : null,
+                              Flexible(
+                                child: Text(
+                                  f.label,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: _statusFilter == f ? Colors.white : null,
+                                  ),
                                 ),
                               ),
                               const SizedBox(width: 6),
@@ -785,12 +790,14 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
           children: [
             Icon(chosen?.icon ?? LucideIcons.layers, size: 16, color: chosen?.color ?? surfaces.mutedText),
             const SizedBox(width: 6),
-            Text(
-              chosen == null
-                  ? 'All types · $total'
-                  : '${chosen.displayName} · ${counts[chosen] ?? 0}',
-              key: const Key('category-filter-label'),
-              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+            Flexible(
+              child: Text(
+                chosen == null
+                    ? 'All types · $total'
+                    : '${chosen.displayName} · ${counts[chosen] ?? 0}',
+                key: const Key('category-filter-label'),
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              ),
             ),
             const SizedBox(width: 4),
             Icon(LucideIcons.chevronDown, size: 14, color: surfaces.mutedText),
@@ -1213,36 +1220,42 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
                   child: Icon(icon, size: 16, color: accentColor),
                 ),
                 const SizedBox(width: 10),
-                Text(
-                  title,
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                // Title, count and what the section holds on one line where
+                // they fit; on a phone or at a large text size they wrap,
+                // the description whole rather than cut off.
+                Expanded(
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        title,
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: accentColor.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          '${actions.length}',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 12,
+                            color: accentColor,
+                          ),
+                        ),
+                      ),
+                      if (subtitle != null)
+                        Text(
+                          subtitle,
+                          style: TextStyle(fontSize: 12, color: surfaces.mutedText),
+                        ),
+                    ],
+                  ),
                 ),
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: accentColor.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Text(
-                    '${actions.length}',
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 12,
-                      color: accentColor,
-                    ),
-                  ),
-                ),
-                if (subtitle != null) ...[
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      subtitle,
-                      style: TextStyle(fontSize: 12, color: surfaces.mutedText),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
               ],
             ),
           ),

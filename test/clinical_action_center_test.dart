@@ -871,6 +871,33 @@ void main() {
       await chooseView(tester, 'By plan');
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets('nothing runs off a phone at twice the text size, full or compact',
+        (tester) async {
+      await pumpCentre(
+        tester,
+        role: 'doctor',
+        width: 360,
+        height: 8000,
+        textScale: 2,
+        db: _EncounterDb(
+          plans: [plan('plan1', 'Admission plan')],
+          orders: [
+            resultedLab('lab1'),
+            procedure('proc1', 'plan1', 'Chest drain', priority: ActionPriority.stat),
+            procedure('proc2', 'plan1', 'Wound wash'),
+          ],
+        ),
+      );
+      // An overflow fails the test of itself, header and toolbar included.
+      await chooseFilter(tester, 'All');
+      expect(find.text('Needs Attention'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await chooseView(tester, 'Compact');
+      expect(tester.takeException(), isNull);
+      await chooseView(tester, 'By plan');
+      expect(tester.takeException(), isNull);
+    });
   });
 
   testWidgets('each order type counts what the status filter shows', (tester) async {
