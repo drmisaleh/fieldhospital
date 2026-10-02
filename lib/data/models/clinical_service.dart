@@ -217,6 +217,11 @@ class ClinicalService {
   final DateTime timestamp;
   final String? createdBy;
 
+  /// The clinician answerable for this encounter: whoever opened it until it
+  /// is handed over. Set only by set_encounter_attending on the server (and
+  /// defaulted there on insert), so the app reads it and never writes it.
+  final String? attendingId;
+
   // Admission details
   final DateTime? admissionDateTime;
   final DateTime? dischargeDateTime;
@@ -292,6 +297,7 @@ class ClinicalService {
     required this.type,
     required this.timestamp,
     this.createdBy,
+    this.attendingId,
     this.admissionDateTime,
     this.dischargeDateTime,
     this.wardNumber,
@@ -339,6 +345,7 @@ class ClinicalService {
     ServiceType? type,
     DateTime? timestamp,
     String? createdBy,
+    String? attendingId,
     DateTime? admissionDateTime,
     DateTime? dischargeDateTime,
     String? wardNumber,
@@ -384,6 +391,7 @@ class ClinicalService {
       type: type ?? this.type,
       timestamp: timestamp ?? this.timestamp,
       createdBy: createdBy ?? this.createdBy,
+      attendingId: attendingId ?? this.attendingId,
       admissionDateTime: admissionDateTime ?? this.admissionDateTime,
       dischargeDateTime: clearDisposition
           ? null
@@ -433,6 +441,7 @@ class ClinicalService {
       'type': type.name,
       'timestamp': AppDateTimeUtils.toUtcIsoRequired(timestamp),
       'createdBy': createdBy,
+      'attendingId': attendingId,
       'admissionDateTime': AppDateTimeUtils.toUtcIso(admissionDateTime),
       'dischargeDateTime': AppDateTimeUtils.toUtcIso(dischargeDateTime),
       'wardNumber': wardNumber,
@@ -482,6 +491,7 @@ class ClinicalService {
       type: ServiceType.fromString(map['type'] ?? 'opd'),
       timestamp: AppDateTimeUtils.parseToLocalRequired(map['timestamp']),
       createdBy: map['createdBy'] ?? map['providerId'] ?? map['providerName'],
+      attendingId: map['attendingId']?.toString(),
       admissionDateTime: AppDateTimeUtils.parseToLocal(map['admissionDateTime']),
       dischargeDateTime: AppDateTimeUtils.parseToLocal(map['dischargeDateTime']),
       wardNumber: map['wardNumber'],

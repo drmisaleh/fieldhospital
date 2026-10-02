@@ -665,9 +665,11 @@ class SupabaseDatabaseService implements DatabaseService {
         });
   }
 
-  // What an encounter row never takes from the app: its id, and is_outlier,
-  // which the encounters_sync_unit trigger derives.
-  static const Set<String> _encounterReadOnly = {'id', 'isOutlier'};
+  // What an encounter row never takes from the app: its id; is_outlier,
+  // which the encounters_sync_unit trigger derives; and attending_id, which
+  // only set_encounter_attending changes - a stale copy written back by an
+  // unrelated edit would otherwise undo a handover.
+  static const Set<String> _encounterReadOnly = {'id', 'isOutlier', 'attendingId'};
 
   @override
   Future<String> addEncounter(ClinicalService encounter) async {
@@ -713,6 +715,18 @@ class SupabaseDatabaseService implements DatabaseService {
         .from('encounters')
         .update({'anatomical_injuries': AnatomicalInjury.toWire(injuries)})
         .eq('id', encounterId);
+  }
+
+  @override
+  Future<void> setEncounterAttending(String encounterId, String attendingId) async {
+    try {
+      await _db.rpc('set_encounter_attending', params: {
+        'p_encounter_id': encounterId,
+        'p_attending_id': attendingId,
+      });
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
+    }
   }
 
   @override

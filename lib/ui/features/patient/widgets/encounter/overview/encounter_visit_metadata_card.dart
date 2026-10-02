@@ -8,6 +8,7 @@ import '../encounter_detail_shared.dart';
 import '../encounter_arrival_info_dialog.dart';
 import '../../allergies/patient_allergy_panel.dart';
 import '../../../../../widgets/allergy_banner_chip.dart';
+import '../encounter_attending_line.dart';
 
 /// The one-line strip of things that are true of the whole visit: when it
 /// started, what the patient is allergic to, how they arrived.
@@ -74,6 +75,7 @@ Widget buildEncounterVisitMetadataCard(
                 patient: patient,
                 onTap: () => showAllergyRecord(context, patient, encounterId: encounter.id),
               ),
+              EncounterAttendingLine(encounter: encounter),
               if (arrivalSummary.isNotEmpty) ...[
                 Text(
                   '•',

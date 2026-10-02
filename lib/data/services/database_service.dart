@@ -109,6 +109,12 @@ abstract class DatabaseService {
   Future<void> setEncounterAnatomicalInjuries(
       String encounterId, List<AnatomicalInjury> injuries);
 
+  /// Hands encounter [encounterId] over to [attendingId]
+  /// (set_encounter_attending), for whoever writes plans. The attending is
+  /// never written through [updateEncounter]. Throws when [attendingId] is
+  /// not an active clinician who writes plans.
+  Future<void> setEncounterAttending(String encounterId, String attendingId);
+
   Future<void> deleteEncounter(String encounterId);
 
   Future<void> executeEncounterDischarge({
@@ -2460,7 +2466,13 @@ class MockDatabaseService implements DatabaseService {
     final newId = encounter.id.isNotEmpty
         ? encounter.id
         : 'enc_${DateTime.now().millisecondsSinceEpoch}';
-    final encounterWithId = encounter.copyWith(id: newId);
+    // As encounters_guard_attending: whoever opened it is its attending.
+    final opener = encounter.createdBy ??
+        (Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser?.uid : null);
+    final encounterWithId = encounter.copyWith(
+      id: newId,
+      attendingId: encounter.attendingId ?? opener,
+    );
     _encounters.insert(0, encounterWithId);
 
     // Trigger update on patient updatedAt
@@ -2472,6 +2484,18 @@ class MockDatabaseService implements DatabaseService {
     _encounters.refresh();
 
     return newId;
+  }
+
+  @override
+  Future<void> setEncounterAttending(String encounterId, String attendingId) async {
+    await Future.delayed(const Duration(milliseconds: 120));
+    final idx = _encounters.indexWhere((e) => e.id == encounterId);
+    if (idx == -1) throw StateError('Encounter $encounterId was not found.');
+    if (attendingId.trim().isEmpty) {
+      throw StateError('An encounter always has an attending; choose who takes it over.');
+    }
+    _encounters[idx] = _encounters[idx].copyWith(attendingId: attendingId);
+    _encounters.refresh();
   }
 
   @override
@@ -2497,7 +2521,11 @@ class MockDatabaseService implements DatabaseService {
     await Future.delayed(const Duration(milliseconds: 200));
     final idx = _encounters.indexWhere((e) => e.id == encounter.id);
     if (idx != -1) {
-      _encounters[idx] = encounter;
+      // The attending is not the app's to write here (set_encounter_attending).
+      _encounters[idx] = ClinicalService.fromMap({
+        ...encounter.toMap(),
+        'attendingId': _encounters[idx].attendingId,
+      }, docId: encounter.id);
 
       // Update patient updatedAt
       final patIdx = _patients.indexWhere((p) => p.id == encounter.patientId);
