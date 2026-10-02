@@ -438,6 +438,23 @@ void main() {
       expect(order.targetDate, isNull);
     });
 
+    testWidgets('the same order added twice is staged once', (tester) async {
+      final (db, _) = await openOrders(tester, section: ActionCategory.followUp);
+      final add = find.text('Add ${ActionCategory.followUp.displayName} Action');
+      for (final title in ['Repeat CT head', 'repeat CT head ']) {
+        await tester.enterText(find.byKey(const Key('followup-title')), title);
+        await tester.ensureVisible(add);
+        await tester.tap(add);
+        await tester.pumpAndSettle();
+      }
+      expect(find.textContaining('already in this order, so nothing was added'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 4));
+
+      await tester.tap(find.text('Place orders'));
+      await settle(tester);
+      expect(db.placed.single, hasLength(1));
+    });
+
     testWidgets('asks for orders only: no plan type, title or narrative', (tester) async {
       await openOrders(tester);
       expect(find.text('New orders'), findsOneWidget);

@@ -338,18 +338,21 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         mode: UnifiedMedicationFormMode.plan,
         originalOrder: medAct.toMedicationOrder(),
         onSubmit: (order, {changes, adjustmentReason}) {
+          String? note;
           setState(() {
-            _stagedActions[idx] =
-                MedicationActionOrder.fromMedicationOrder(
-                  order,
-                  originPlanTitle: medAct.originPlanTitle,
-                  requestedBy: medAct.requestedBy,
-                  requestedById: medAct.requestedById,
-                  actionReason: adjustmentReason ?? medAct.actionReason,
-                  actionChanges: changes ?? medAct.actionChanges,
-                );
-            _updateGeneratedNarrative();
+            note = _stageAction(
+              MedicationActionOrder.fromMedicationOrder(
+                order,
+                originPlanTitle: medAct.originPlanTitle,
+                requestedBy: medAct.requestedBy,
+                requestedById: medAct.requestedById,
+                actionReason: adjustmentReason ?? medAct.actionReason,
+                actionChanges: changes ?? medAct.actionChanges,
+              ),
+              editingIndex: idx,
+            );
           });
+          if (_toldAboutStaging(note)) return;
           AppToast.snackbar(
             'Medication Updated',
             'Updated: ${order.formattedRegimen}',
@@ -1121,6 +1124,46 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     return medController;
   }
 
+  /// Stages [action] unless the form already holds it (stageOrder): an
+  /// order picked twice, or one an order set repeats, is left out; a lab
+  /// request keeps only its tests not yet staged; a second change to the
+  /// same medicine on the chart replaces the first. Call inside setState.
+  /// Returns what to tell the clinician instead of the usual "staged", or
+  /// null when [action] was staged as given.
+  String? _stageAction(ClinicalAction action, {int? editingIndex}) {
+    final staging = stageOrder(_stagedActions, action, skipIndex: editingIndex);
+    final add = staging.add;
+    if (add != null) {
+      if (editingIndex != null) {
+        _stagedActions[editingIndex] = add;
+      } else if (staging.replaces != null) {
+        _stagedActions[staging.replaces!] = add;
+      } else {
+        _stagedActions.add(add);
+      }
+      _updateGeneratedNarrative();
+    }
+    if (staging.alreadyStaged.isEmpty) {
+      return staging.replaces == null
+          ? null
+          : '${add!.title}: replaces the change staged for it earlier.';
+    }
+    final names = staging.alreadyStaged.join(', ');
+    return add == null
+        ? '$names ${staging.alreadyStaged.length == 1 ? 'is' : 'are'} already in this '
+            '${widget.outsidePlan ? 'order' : 'plan'}, so nothing was added.'
+        : '$names ${staging.alreadyStaged.length == 1 ? 'is' : 'are'} already in this '
+            '${widget.outsidePlan ? 'order' : 'plan'}; added ${add.title}.';
+  }
+
+  /// Says what [_stageAction] did instead of staging as given; true when it
+  /// said something, so the caller's own "staged" message is not shown too.
+  bool _toldAboutStaging(String? note) {
+    if (note == null) return false;
+    AppToast.snackbar('Already staged', note, snackPosition: SnackPosition.BOTTOM);
+    return true;
+  }
+
   void _openStartMedicationAction() {
     showDialog(
       context: context,
@@ -1131,12 +1174,9 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         isErEncounter: widget.isErEncounter,
         mode: UnifiedMedicationFormMode.plan,
         onSubmit: (order, {changes, adjustmentReason}) {
-          setState(() {
-            _stagedActions.add(
-              MedicationActionOrder.fromMedicationOrder(order),
-            );
-            _updateGeneratedNarrative();
-          });
+          String? note;
+          setState(() => note = _stageAction(MedicationActionOrder.fromMedicationOrder(order)));
+          if (_toldAboutStaging(note)) return;
           AppToast.snackbar(
             'Medication Action Staged',
             'ADD: ${order.formattedRegimen} staged in clinical plan.',
@@ -1169,6 +1209,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
               mode: UnifiedMedicationFormMode.adjust,
               originalOrder: selectedOrder,
               onSubmit: (newOrder, {changes, adjustmentReason}) {
+                String? note;
                 setState(() {
                   final action = MedicationActionOrder(
                     id: selectedOrder.id,
@@ -1194,9 +1235,9 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                     actionChanges: changes,
                     underlyingOrder: newOrder,
                   );
-                  _stagedActions.add(action);
-                  _updateGeneratedNarrative();
+                  note = _stageAction(action);
                 });
+                if (_toldAboutStaging(note)) return;
                 AppToast.snackbar(
                   'Medication Action Staged',
                   'ADJUST: ${newOrder.medicationName} (v${newOrder.version}) staged in clinical plan.',
@@ -1222,6 +1263,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
       builder: (ctx) => HoldMedicationDialog(
         activeOrders: activeOrders,
         onHoldConfirmed: (order, clinicianName, clinicianId, reason, instructions) {
+          String? note;
           setState(() {
             final action = MedicationActionOrder(
               id: order.id,
@@ -1249,9 +1291,9 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
               actionReason: reason,
               underlyingOrder: order,
             );
-            _stagedActions.add(action);
-            _updateGeneratedNarrative();
+            note = _stageAction(action);
           });
+          if (_toldAboutStaging(note)) return;
           AppToast.snackbar(
             'Medication Action Staged',
             'HOLD: ${order.medicationName} staged for HOLD in clinical plan.',
@@ -1274,6 +1316,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
       builder: (ctx) => ResumeMedicationDialog(
         heldOrders: heldOrders,
         onResumeConfirmed: (order, clinicianName, clinicianId, notes) {
+          String? note;
           setState(() {
             final action = MedicationActionOrder(
               id: order.id,
@@ -1299,9 +1342,9 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
               actionReason: notes,
               underlyingOrder: order,
             );
-            _stagedActions.add(action);
-            _updateGeneratedNarrative();
+            note = _stageAction(action);
           });
+          if (_toldAboutStaging(note)) return;
           AppToast.snackbar(
             'Medication Action Staged',
             'RESUME: ${order.medicationName} staged for RESUME in clinical plan.',
@@ -1328,6 +1371,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
       builder: (ctx) => StopMedicationDialog(
         activeOrders: activeOrHeldOrders,
         onStopConfirmed: (order, clinicianName, clinicianId, reason) {
+          String? note;
           setState(() {
             final action = MedicationActionOrder(
               id: order.id,
@@ -1354,9 +1398,9 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
               underlyingOrder: order,
             );
 
-            _stagedActions.add(action);
-            _updateGeneratedNarrative();
+            note = _stageAction(action);
           });
+          if (_toldAboutStaging(note)) return;
           AppToast.snackbar(
             'Medication Action Staged',
             'STOP: ${order.medicationName} staged for STOP in clinical plan.',
@@ -2360,13 +2404,25 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
       clinicianName: clinicianName,
     );
 
+    final alreadyStaged = <String>[];
     setState(() {
       _selectedPlanType =
           (_hasInitialManagementPlan && template.planType == PlanType.initialManagement)
               ? PlanType.custom
               : template.planType;
       _titleController.text = template.title;
-      _stagedActions.addAll(actions);
+      for (final a in actions) {
+        // An order set repeating what is staged adds only what is new.
+        final staging = stageOrder(_stagedActions, a);
+        if (staging.add != null) {
+          if (staging.replaces != null) {
+            _stagedActions[staging.replaces!] = staging.add!;
+          } else {
+            _stagedActions.add(staging.add!);
+          }
+        }
+        alreadyStaged.addAll(staging.alreadyStaged);
+      }
       if (actions.any((a) => a is DispositionActionOrder)) {
         _autoSelectDispositionPlan();
       }
@@ -2375,7 +2431,10 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
 
     AppToast.snackbar(
       'Order Set Applied',
-      'Loaded ${actions.length} actions from ${template.title}',
+      alreadyStaged.isEmpty
+          ? 'Loaded ${actions.length} actions from ${template.title}'
+          : 'Loaded ${template.title}. Already staged, so not added again: '
+              '${alreadyStaged.join(', ')}.',
       snackPosition: SnackPosition.BOTTOM,
       backgroundColor: const Color(0xFF10B981),
       colorText: Colors.white,
@@ -2855,28 +2914,44 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
       return;
     }
 
+    final editing = _editingActionIndex != null &&
+            _editingActionIndex! >= 0 &&
+            _editingActionIndex! < _stagedActions.length
+        ? _editingActionIndex
+        : null;
+    // The same order is not staged twice: "CBC" picked again, a follow-up
+    // typed in twice. A lab request keeps the tests not yet staged.
+    final staging = stageOrder(_stagedActions, newAction, skipIndex: editing);
+    if (staging.add == null) {
+      _toldAboutStaging(
+        '${staging.alreadyStaged.join(', ')} '
+        '${staging.alreadyStaged.length == 1 ? 'is' : 'are'} already in this '
+        '${widget.outsidePlan ? 'order' : 'plan'}, so nothing was added.',
+      );
+      return;
+    }
+
+    String? note;
     setState(() {
-      if (_editingActionIndex != null &&
-          _editingActionIndex! >= 0 &&
-          _editingActionIndex! < _stagedActions.length) {
-        _stagedActions[_editingActionIndex!] = newAction;
+      note = _stageAction(newAction, editingIndex: editing);
+      if (editing != null) {
         _editingActionIndex = null;
         _editingSurgeryId = null;
-        AppToast.snackbar(
-          'Action Updated',
-          '${newAction.title} updated in clinical plan',
-          snackPosition: SnackPosition.BOTTOM,
-          backgroundColor: newAction.actionCategory.color,
-          colorText: Colors.white,
-        );
-      } else {
-        _stagedActions.add(newAction);
+        if (note == null) {
+          AppToast.snackbar(
+            'Action Updated',
+            '${newAction.title} updated in clinical plan',
+            snackPosition: SnackPosition.BOTTOM,
+            backgroundColor: newAction.actionCategory.color,
+            colorText: Colors.white,
+          );
+        }
       }
       if (newAction is DispositionActionOrder) {
         _autoSelectDispositionPlan();
       }
-      _updateGeneratedNarrative();
     });
+    _toldAboutStaging(note);
   }
 
   Future<void> _savePlan() async {

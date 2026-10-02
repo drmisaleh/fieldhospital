@@ -52,6 +52,21 @@ List<DuplicateOrder> duplicateOrders(
 }) {
   final found = <DuplicateOrder>[];
   for (final s in staged) {
+    // A medicine started again while the patient is still on it: one dose
+    // twice over, or a second course of the same antibiotic.
+    if (s is MedicationActionOrder) {
+      if (!isMedicationStart(s)) continue;
+      final wantedDrug = s.toMedicationOrder();
+      for (final e in existing) {
+        if (e is! MedicationActionOrder || e.id == s.id) continue;
+        final current = e.toMedicationOrder();
+        if (current.isLive && sameMedicine(current, wantedDrug)) {
+          found.add(DuplicateOrder(s, e));
+          break;
+        }
+      }
+      continue;
+    }
     final wanted = _whatFor(s);
     if (wanted.isEmpty) continue;
     for (final e in existing) {
@@ -72,4 +87,96 @@ List<DuplicateOrder> duplicateOrders(
     }
   }
   return found;
+}
+
+/// One medicine, as the medications tab stages it: the same product, or -
+/// for a drug typed rather than picked - the same name on the same route
+/// (Metronidazole IV and Metronidazole PO are two orders).
+bool sameMedicine(MedicationOrder a, MedicationOrder b) {
+  if (a.drugProductId != null && b.drugProductId != null) {
+    return a.drugProductId == b.drugProductId;
+  }
+  String k(String s) => s.trim().toLowerCase();
+  final sameName = (k(a.medicationName).isNotEmpty && k(a.medicationName) == k(b.medicationName)) ||
+      (a.medicationId.trim().isNotEmpty && a.medicationId == b.medicationId);
+  return sameName && k(a.route) == k(b.route);
+}
+
+/// Whether [m] starts a medicine, rather than changing one on the chart.
+bool isMedicationStart(MedicationActionOrder m) =>
+    MedicationActionOrder.planKindOf(m.orderType) == 'start';
+
+/// What staging an order adds to what a form already holds.
+class OrderStaging {
+  /// What to stage: the order as given, or a lab request without the tests
+  /// already staged. Null when everything it asks for is staged already.
+  final ClinicalAction? add;
+
+  /// The staged change this one takes the place of: a second change to the
+  /// same medicine on the chart (hold, then stop) replaces the first.
+  final int? replaces;
+
+  /// What was already staged and so left out, by name.
+  final List<String> alreadyStaged;
+
+  const OrderStaging({this.add, this.replaces, this.alreadyStaged = const []});
+}
+
+/// Stages [incoming] against [staged] - the orders a form holds - so that a
+/// form never carries the same order twice: an order picked twice, an order
+/// set repeating one already added, a drug started twice. Unlike
+/// [duplicateOrders], which asks about what the patient already has, there is
+/// no good reason for this, so it is not asked about: the second is left out.
+/// [skipIndex] is the staged order being edited, which [incoming] replaces.
+OrderStaging stageOrder(
+  List<ClinicalAction> staged,
+  ClinicalAction incoming, {
+  int? skipIndex,
+}) {
+  final others = [
+    for (var i = 0; i < staged.length; i++)
+      if (i != skipIndex) (i, staged[i]),
+  ];
+
+  if (incoming is MedicationActionOrder) {
+    if (isMedicationStart(incoming)) {
+      final drug = incoming.toMedicationOrder();
+      final twice = others.any((o) =>
+          o.$2 is MedicationActionOrder &&
+          isMedicationStart(o.$2 as MedicationActionOrder) &&
+          sameMedicine((o.$2 as MedicationActionOrder).toMedicationOrder(), drug));
+      return twice ? OrderStaging(alreadyStaged: [incoming.title]) : OrderStaging(add: incoming);
+    }
+    // A change to a medicine on the chart: the latest says what happens to it.
+    final earlier = others
+        .where((o) =>
+            o.$2 is MedicationActionOrder &&
+            !isMedicationStart(o.$2 as MedicationActionOrder) &&
+            o.$2.id.isNotEmpty &&
+            o.$2.id == incoming.id)
+        .firstOrNull;
+    return OrderStaging(add: incoming, replaces: earlier?.$1);
+  }
+
+  if (incoming is LabActionOrder) {
+    String k(String t) => t.trim().toLowerCase();
+    final stagedTests = {
+      for (final o in others)
+        if (o.$2 case final LabActionOrder lab) ...lab.tests.map(k),
+    };
+    final already = incoming.tests.where((t) => stagedTests.contains(k(t))).toList();
+    if (already.isEmpty) return OrderStaging(add: incoming);
+    final rest = incoming.tests.where((t) => !stagedTests.contains(k(t))).toList();
+    return OrderStaging(
+      add: rest.isEmpty ? null : incoming.copyWith(tests: rest),
+      alreadyStaged: already,
+    );
+  }
+
+  final wanted = _whatFor(incoming);
+  if (wanted.isEmpty) return OrderStaging(add: incoming);
+  final twice = others.any((o) =>
+      filterCategory(o.$2) == filterCategory(incoming) &&
+      _whatFor(o.$2).intersection(wanted).isNotEmpty);
+  return twice ? OrderStaging(alreadyStaged: [incoming.title]) : OrderStaging(add: incoming);
 }
