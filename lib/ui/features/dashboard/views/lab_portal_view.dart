@@ -176,7 +176,7 @@ class _LabPortalTabState extends State<LabPortalTab> {
           onStartRun: () => _startRun(item),
           onQuickResult: () => showDialog<bool>(
             context: context,
-            builder: (_) => LabQuickResultDialog(order: item),
+            builder: (_) => LabQuickResultDialog(order: item, catalog: catalog),
           ),
           onReject: () => showDialog<bool>(
             context: context,

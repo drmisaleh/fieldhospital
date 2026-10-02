@@ -368,6 +368,9 @@ class LabRequestCard extends StatelessWidget {
     final allowPatient =
         canViewPatientChart && onOpenPatient != null && patient != null;
     final allowEncounter = canViewPatientChart && onOpenEncounter != null;
+    // Panels and blood groups go through the lab form.
+    final quick = open &&
+        item.request.tests.any((t) => LabTest.takesOneValue(t, catalog));
 
     final hasAnyAction =
         open || item.isBloodBank || allowPatient || allowEncounter;
@@ -384,12 +387,13 @@ class LabRequestCard extends StatelessWidget {
       padding: EdgeInsets.zero,
       onSelected: (action) => action(),
       itemBuilder: (_) => [
-        if (open) ...[
+        if (quick)
           PopupMenuItem(
             key: Key('lab-quick-result-$id'),
             value: onQuickResult,
             child: const _MenuRow(LucideIcons.zap, 'Quick result'),
           ),
+        if (open) ...[
           PopupMenuItem(
             key: Key('lab-reject-$id'),
             value: onReject,

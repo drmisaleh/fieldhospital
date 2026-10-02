@@ -71,6 +71,26 @@ List<String> ids(List<LabWorklistItem> items) =>
     [for (final i in items) i.request.id];
 
 void main() {
+  group('quick result', () {
+    const catalog = BuiltInLabCatalog.standard;
+
+    test('takes a test of one value, and one the catalog does not list', () {
+      expect(LabTest.takesOneValue('GLUC', catalog), isTrue);
+      expect(LabTest.takesOneValue('Random Blood Sugar (RBS)', catalog), isTrue);
+      expect(LabTest.takesOneValue('Malaria RDT', catalog), isTrue);
+    });
+
+    test('leaves a panel and a blood group to the lab form', () {
+      expect(LabTest.takesOneValue('CBC', catalog), isFalse);
+      expect(LabTest.takesOneValue('ABO & Rh grouping', catalog), isFalse);
+    });
+
+    test('takes nothing while the catalog is not loaded', () {
+      expect(LabTest.takesOneValue('GLUC', const []), isFalse);
+      expect(LabTest.takesOneValue('Malaria RDT', const []), isFalse);
+    });
+  });
+
   group('ordering', () {
     test('priority outranks request time', () {
       // The defect this worklist exists to fix: a STAT order placed a minute
@@ -952,6 +972,55 @@ void main() {
       expect(card.right - menu.right, lessThan(24));
       // The last chip sits just before the menu.
       expect(menu.left - review.right, lessThan(24));
+    });
+
+    testWidgets('quick result takes single-value tests, never a panel',
+        (tester) async {
+      late String panelId;
+      late String mixedId;
+      await pumpPortal(tester, more: (patientId, encounterId) async {
+        final db = Get.find<DatabaseService>();
+        final at = DateTime.now().subtract(const Duration(hours: 3));
+        panelId = await db.addLabRequest(request('',
+            patientId: patientId,
+            encounterId: encounterId,
+            tests: ['CBC'],
+            at: at));
+        mixedId = await db.addLabRequest(request('',
+            patientId: patientId,
+            encounterId: encounterId,
+            tests: ['CBC', 'GLUC'],
+            at: at));
+      });
+
+      // A panel alone: no quick result, the rest of the menu as before.
+      await tester.ensureVisible(find.byKey(Key('lab-more-$panelId')));
+      await tester.tap(find.byKey(Key('lab-more-$panelId')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(Key('lab-quick-result-$panelId')), findsNothing);
+      expect(find.byKey(Key('lab-reject-$panelId')), findsOneWidget);
+      await tester.tapAt(Offset.zero);
+      await tester.pumpAndSettle();
+
+      // A panel beside a glucose: the dialog takes the glucose only.
+      await tester.ensureVisible(find.byKey(Key('lab-more-$mixedId')));
+      await tester.tap(find.byKey(Key('lab-more-$mixedId')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(Key('lab-quick-result-$mixedId')));
+      await tester.pumpAndSettle();
+      final dialog = find.byType(AlertDialog);
+      expect(
+        find.descendant(of: dialog, matching: find.byType(TextField)),
+        findsNWidgets(2), // the glucose, and the overall interpretation
+      );
+      expect(find.descendant(of: dialog, matching: find.text('GLUC')),
+          findsOneWidget);
+      expect(find.descendant(of: dialog, matching: find.text('CBC')),
+          findsNothing);
+      final note = tester
+          .widget<Text>(find.byKey(const Key('lab-quick-form-only')))
+          .data!;
+      expect(note, contains(LabTest.labelFor('CBC', BuiltInLabCatalog.standard)));
     });
   });
 }

@@ -585,6 +585,21 @@ class LabTest {
   /// that text.
   bool get entersByParameter => components.isNotEmpty && !isBloodGroupTest(code) && !isBloodGroupTest(name);
 
+  /// Whether [orderedTest] is answered by one value, so the quick result
+  /// dialog can take it. A panel is entered parameter by parameter in the
+  /// lab form, which holds it open until every required one is in, and a
+  /// blood group is recorded there as a determination. A test the catalog
+  /// does not list takes one value in the form too; with no catalog loaded
+  /// a panel cannot be told apart, so nothing qualifies.
+  static bool takesOneValue(String orderedTest, Iterable<LabTest> catalog) {
+    if (catalog.isEmpty || isBloodGroupTest(orderedTest)) return false;
+    final match = forOrderedTest(orderedTest, catalog);
+    if (match == null) return true;
+    return match.components.length <= 1 &&
+        !isBloodGroupTest(match.code) &&
+        !isBloodGroupTest(match.name);
+  }
+
   static bool isBloodGroupTest(String test) {
     final t = test.toLowerCase();
     return t.contains('blood group') || t.contains('blood type') || t.contains('abo');

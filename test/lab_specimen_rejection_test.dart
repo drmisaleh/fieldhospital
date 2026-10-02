@@ -216,7 +216,8 @@ void main() {
       await tester.tap(find.byKey(Key('lab-more-$openId')));
       await tester.pumpAndSettle();
       expect(find.byKey(Key('lab-reject-$openId')), findsOneWidget);
-      expect(find.byKey(Key('lab-quick-result-$openId')), findsOneWidget);
+      // A CBC is a panel, entered in the lab form, never by quick result.
+      expect(find.byKey(Key('lab-quick-result-$openId')), findsNothing);
       await tester.tapAt(const Offset(4, 4));
       await tester.pumpAndSettle();
 

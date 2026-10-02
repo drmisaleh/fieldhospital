@@ -5,12 +5,21 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../data/models/lab_models.dart';
 import '../../../../data/models/lab_worklist.dart';
 import '../../../../data/services/database_service.dart';
+import '../../../design_system/design_system.dart';
 
 /// Quick result entry modal for rapid diagnostic tests (RDTs) and point-of-care testing.
+///
+/// It takes only the tests answered by one value ([LabTest.takesOneValue]);
+/// a panel or a blood group on the same order is left to the lab form.
 class LabQuickResultDialog extends StatefulWidget {
   final LabWorklistItem order;
+  final List<LabTest> catalog;
 
-  const LabQuickResultDialog({super.key, required this.order});
+  const LabQuickResultDialog({
+    super.key,
+    required this.order,
+    required this.catalog,
+  });
 
   @override
   State<LabQuickResultDialog> createState() => _LabQuickResultDialogState();
@@ -22,10 +31,19 @@ class _LabQuickResultDialogState extends State<LabQuickResultDialog> {
   final TextEditingController _technicianNotesCtrl = TextEditingController();
   bool _submitting = false;
 
+  late final List<String> _tests = [
+    for (final t in widget.order.request.tests)
+      if (LabTest.takesOneValue(t, widget.catalog)) t,
+  ];
+  late final List<String> _formOnly = [
+    for (final t in widget.order.request.tests)
+      if (!_tests.contains(t)) LabTest.labelFor(t, widget.catalog),
+  ];
+
   @override
   void initState() {
     super.initState();
-    for (final test in widget.order.request.tests) {
+    for (final test in _tests) {
       _testControllers[test] = TextEditingController(
         text: widget.order.request.testResults[test] ?? '',
       );
@@ -87,20 +105,13 @@ class _LabQuickResultDialogState extends State<LabQuickResultDialog> {
       // and batch entry close it; a quick result for one of three tests
       // leaves the order open with that one in.
       final merged = {...widget.order.request.testResults, ...resultsMap};
-      // A whole value typed here settles a panel begun elsewhere.
-      final incomplete = [
-        for (final t in widget.order.request.incompleteTests)
-          if (!resultsMap.containsKey(t)) t,
-      ];
-      final draft = widget.order.request
-          .copyWith(testResults: merged, incompleteTests: incomplete);
+      final draft = widget.order.request.copyWith(testResults: merged);
       final complete = draft.readyToComplete;
       final updatedOrder = widget.order.request.copyWith(
         status: complete ? 'completed' : null,
         completedAt: complete ? now : null,
         updatedAt: now,
         testResults: merged,
-        incompleteTests: incomplete,
         result: _generalResultCtrl.text.trim().isEmpty ? null : _generalResultCtrl.text.trim(),
         technicianNotes: _technicianNotesCtrl.text.trim().isEmpty ? null : _technicianNotesCtrl.text.trim(),
       );
@@ -108,15 +119,11 @@ class _LabQuickResultDialogState extends State<LabQuickResultDialog> {
       await db.updateLabRequest(updatedOrder);
 
       // Create and persist structured results with flags
-      final catalog = await db.getLabCatalog();
-      final catalogByCode = {for (final t in catalog) t.code.toLowerCase(): t};
-      final catalogByName = {for (final t in catalog) t.name.toLowerCase(): t};
-
       final structured = <LabResult>[];
       for (final entry in resultsMap.entries) {
         final testName = entry.key;
         final rawVal = entry.value;
-        final catalogTest = catalogByName[testName.toLowerCase()] ?? catalogByCode[testName.toLowerCase()];
+        final catalogTest = LabTest.forOrderedTest(testName, widget.catalog);
 
         final comp = (catalogTest != null && catalogTest.components.isNotEmpty)
             ? catalogTest.components.first
@@ -248,7 +255,16 @@ class _LabQuickResultDialogState extends State<LabQuickResultDialog> {
                 style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 8),
-              for (final test in widget.order.request.tests) ...[
+              if (_formOnly.isNotEmpty) ...[
+                Text(
+                  '${_formOnly.join(', ')} ${_formOnly.length == 1 ? 'is' : 'are'} '
+                  'entered in the full results form.',
+                  key: const Key('lab-quick-form-only'),
+                  style: context.text.helper,
+                ),
+                const SizedBox(height: 8),
+              ],
+              for (final test in _tests) ...[
                 Padding(
                   padding: const EdgeInsets.only(bottom: 12),
                   child: Column(
