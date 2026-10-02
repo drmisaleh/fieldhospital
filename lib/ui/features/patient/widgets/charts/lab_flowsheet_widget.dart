@@ -4,13 +4,16 @@ import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-import '../../../../../app/theme/app_theme.dart';
+import '../../../../../data/models/app_permissions.dart';
 import '../../../../../data/models/clinical_service.dart';
 import '../../../../../data/models/lab_models.dart';
 import '../../../../../data/models/patient.dart';
 import '../../../../../data/services/database_service.dart';
+import '../../../auth/controllers/auth_controller.dart';
 import '../../controllers/patient_controller.dart';
 import '../../models/lab_flowsheet_models.dart';
+import '../../../../design_system/design_system.dart';
+import '../enter_outside_lab_dialog.dart';
 import '../lab_trend_sheet.dart';
 
 /// Epic-style Laboratory Results Flowsheet (Time-Series Matrix Grid).
@@ -32,6 +35,11 @@ class LabFlowsheetWidget extends StatefulWidget {
   final PatientController patientCtrl;
   final DatabaseService? database;
 
+  /// Whether the user may enter an outside lab's results: create_clinical_plan,
+  /// which record_outside_lab_results asks for. Null reads it from the
+  /// signed-in user.
+  final bool? canEnterOutsideResults;
+
   const LabFlowsheetWidget({
     super.key,
     required this.patient,
@@ -39,6 +47,7 @@ class LabFlowsheetWidget extends StatefulWidget {
     required this.canEdit,
     required this.patientCtrl,
     this.database,
+    this.canEnterOutsideResults,
   });
 
   @override
@@ -60,6 +69,39 @@ class _LabFlowsheetWidgetState extends State<LabFlowsheetWidget> {
   final ScrollController _headerHScrollCtrl = ScrollController();
   final ScrollController _bodyHScrollCtrl = ScrollController();
   bool _syncingScroll = false;
+  List<LabTest> _catalog = [];
+
+  Future<void> _loadCatalog() async {
+    try {
+      final tests = await _db.getLabCatalog();
+      if (mounted) {
+        setState(() {
+          _catalog = tests.isNotEmpty ? tests : BuiltInLabCatalog.standard;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _catalog = BuiltInLabCatalog.standard;
+        });
+      }
+    }
+  }
+
+  bool get _canEnterOutside =>
+      widget.canEnterOutsideResults ??
+      (Get.isRegistered<AuthController>() &&
+          Get.find<AuthController>().can(AppPermissions.createClinicalPlan));
+
+  void _openEnterOutsideLabDialog() {
+    EnterOutsideLabDialog.show(
+      context,
+      patient: widget.patient,
+      encounter: widget.encounter,
+      catalog: _catalog.isNotEmpty ? _catalog : BuiltInLabCatalog.standard,
+      database: _db,
+    );
+  }
 
   @override
   void initState() {
@@ -67,6 +109,7 @@ class _LabFlowsheetWidgetState extends State<LabFlowsheetWidget> {
     _db = widget.database ?? Get.find<DatabaseService>();
     // Memoize the stream to strictly avoid inline stream creation in build()
     _resultsStream = _db.getLabResultsForPatientStream(widget.patient.id);
+    _loadCatalog();
 
     _headerHScrollCtrl.addListener(() {
       if (_syncingScroll) return;
@@ -291,6 +334,19 @@ class _LabFlowsheetWidgetState extends State<LabFlowsheetWidget> {
                   });
                 },
               ),
+
+              // Enter Outside Lab action
+              if (_canEnterOutside) ...[
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  icon: const Icon(LucideIcons.filePlus2, size: 14),
+                  label: const Text('Enter Outside Lab'),
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  onPressed: _openEnterOutsideLabDialog,
+                ),
+              ],
             ],
           ),
           const SizedBox(height: 8),
@@ -366,6 +422,14 @@ class _LabFlowsheetWidgetState extends State<LabFlowsheetWidget> {
                   : 'Results will populate here automatically once reported.',
               style: TextStyle(fontSize: 13, color: surfaces.mutedText),
             ),
+            if (_canEnterOutside) ...[
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                icon: const Icon(LucideIcons.filePlus2, size: 16),
+                label: const Text('Enter Outside Lab Result'),
+                onPressed: _openEnterOutsideLabDialog,
+              ),
+            ],
             if (hasAnyDataInDb) ...[
               const SizedBox(height: 16),
               OutlinedButton.icon(
@@ -469,6 +533,14 @@ class _LabFlowsheetWidgetState extends State<LabFlowsheetWidget> {
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
+                            if (col.isExternal)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 2),
+                                child: AppBadge(
+                                  label: 'EXT',
+                                  color: context.colors.accent,
+                                ),
+                              ),
                             Text(
                               col.formattedDate,
                               style: const TextStyle(
@@ -986,7 +1058,19 @@ class _LabFlowsheetWidgetState extends State<LabFlowsheetWidget> {
                 _detailRow('Result Value', '${res.numericValue ?? res.textValue} ${res.unit ?? ""}'),
                 _detailRow('Reference Range', row.displayRefRange),
                 _detailRow('Status', res.status.toUpperCase()),
-                _detailRow('Reported Timestamp', DateFormat('d MMM yyyy, HH:mm').format(res.reportedAt)),
+                // An outside result was collected elsewhere and entered here
+                // later: both times, never one under the other's name.
+                if (res.isExternal) ...[
+                  _detailRow('Source', 'Outside laboratory'),
+                  if (res.externalFacility?.trim().isNotEmpty ?? false)
+                    _detailRow('Performing Facility', res.externalFacility!.trim()),
+                  _detailRow(
+                    'Specimen Collected',
+                    DateFormat('d MMM yyyy, HH:mm').format(res.externalCollectedAt ?? res.reportedAt),
+                  ),
+                  _detailRow('Entered', DateFormat('d MMM yyyy, HH:mm').format(res.createdAt)),
+                ] else
+                  _detailRow('Reported Timestamp', DateFormat('d MMM yyyy, HH:mm').format(res.reportedAt)),
                 if (res.reportedBy != null && res.reportedBy!.isNotEmpty)
                   _detailRow('Reported By', res.reportedBy!),
                 if (res.technicianNotes != null && res.technicianNotes!.trim().isNotEmpty)
@@ -1342,7 +1426,7 @@ class _FlowsheetDimensions {
       rowHeaderWidth: s(260),
       rowHeight: s(44),
       panelHeaderHeight: s(36),
-      headerHeight: s(48),
+      headerHeight: s(56),
     );
   }
 

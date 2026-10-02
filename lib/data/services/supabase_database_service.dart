@@ -3908,6 +3908,61 @@ class SupabaseDatabaseService implements DatabaseService {
     await _db.from('lab_results').insert(rows);
   }
 
+  @override
+  Future<String> recordOutsideLabResults({
+    required String patientId,
+    required String encounterId,
+    required String externalFacility,
+    required DateTime externalCollectedAt,
+    required List<String> tests,
+    required List<LabResult> results,
+    List<String> attachments = const [],
+    String? clinicalNotes,
+  }) async {
+    final now = DateTime.now();
+    final order = LabActionOrder(
+      id: '',
+      patientId: patientId,
+      encounterId: encounterId,
+      // The function files it under the encounter's "Outside results" plan.
+      planId: '',
+      requestedBy: 'Clinician',
+      requestedById: _currentUserId,
+      createdAt: now,
+      updatedAt: now,
+      priority: ActionPriority.routine,
+      status: 'completed',
+      tests: tests,
+      completedAt: externalCollectedAt,
+      collectedAt: externalCollectedAt,
+      receivedAt: externalCollectedAt,
+      attachments: attachments,
+      clinicalNotes: clinicalNotes,
+      isExternal: true,
+      externalFacility: externalFacility,
+      externalCollectedAt: externalCollectedAt,
+      title: 'Outside Lab: ${tests.join(", ")}',
+    );
+    // One call: the order, its plan and its values are saved together or
+    // not at all (record_outside_lab_results, 20261102100000), which also
+    // sets who, where and when.
+    final id = await _db.rpc('record_outside_lab_results', params: {
+      'p_action': _actionToRow(order),
+      'p_results': [
+        for (final r in results)
+          labResultRow(r.copyWith(
+            patientId: patientId,
+            encounterId: encounterId,
+            isExternal: true,
+            externalFacility: externalFacility,
+            externalCollectedAt: externalCollectedAt,
+            reportedAt: externalCollectedAt,
+          )),
+      ],
+    });
+    return id as String;
+  }
+
   // ===========================================================================
   // Radiology requests — actions table, category = 'radiology'
   // ===========================================================================

@@ -548,6 +548,15 @@ class LabActionOrder extends ClinicalAction {
   /// A clinician's sign-off of the result, once there is one.
   final ResultReview? resultReview;
 
+  /// Whether this order records results performed at an outside facility.
+  final bool isExternal;
+
+  /// The outside facility where the test was conducted.
+  final String? externalFacility;
+
+  /// Historical specimen draw / collection timestamp at the outside facility.
+  final DateTime? externalCollectedAt;
+
   LabActionOrder({
     required super.id,
     required super.patientId,
@@ -587,6 +596,9 @@ class LabActionOrder extends ClinicalAction {
     this.criticalCallbackReadBack,
     this.criticalCallbackNotes,
     this.resultReview,
+    this.isExternal = false,
+    this.externalFacility,
+    this.externalCollectedAt,
     String? title,
   }) : super(
          actionCategory: ActionCategory.laboratory,
@@ -709,6 +721,10 @@ class LabActionOrder extends ClinicalAction {
       'criticalCallbackBy': criticalCallbackBy,
       'criticalCallbackReadBack': criticalCallbackReadBack,
       'criticalCallbackNotes': criticalCallbackNotes,
+      if (isExternal) 'isExternal': true,
+      if (externalFacility != null) 'externalFacility': externalFacility,
+      if (externalCollectedAt != null)
+        'externalCollectedAt': AppDateTimeUtils.toUtcIso(externalCollectedAt),
     };
   }
 
@@ -752,6 +768,9 @@ class LabActionOrder extends ClinicalAction {
     String? criticalCallbackBy,
     bool? criticalCallbackReadBack,
     String? criticalCallbackNotes,
+    bool? isExternal,
+    String? externalFacility,
+    DateTime? externalCollectedAt,
   }) {
     return LabActionOrder(
       id: id ?? this.id,
@@ -792,6 +811,9 @@ class LabActionOrder extends ClinicalAction {
       criticalCallbackReadBack:
           criticalCallbackReadBack ?? this.criticalCallbackReadBack,
       criticalCallbackNotes: criticalCallbackNotes ?? this.criticalCallbackNotes,
+      isExternal: isExternal ?? this.isExternal,
+      externalFacility: externalFacility ?? this.externalFacility,
+      externalCollectedAt: externalCollectedAt ?? this.externalCollectedAt,
     );
   }
 
@@ -869,6 +891,17 @@ class LabActionOrder extends ClinicalAction {
       criticalCallbackNotes:
           map['criticalCallbackNotes']?.toString() ?? details?['criticalCallbackNotes']?.toString(),
       resultReview: ResultReview.fromMap(map),
+      isExternal: map['isExternal'] == true ||
+          details?['isExternal'] == true ||
+          map['is_external'] == true,
+      externalFacility: map['externalFacility']?.toString() ??
+          details?['externalFacility']?.toString() ??
+          map['external_facility']?.toString(),
+      externalCollectedAt: AppDateTimeUtils.parseToLocal(
+        map['externalCollectedAt'] ??
+            details?['externalCollectedAt'] ??
+            map['external_collected_at'],
+      ),
       title: map['title']?.toString(),
     );
   }

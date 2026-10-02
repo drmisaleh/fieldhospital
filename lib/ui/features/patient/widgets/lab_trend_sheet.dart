@@ -138,6 +138,10 @@ class LabTrendSheet extends StatelessWidget {
                                       final was = replaced[r.id]!;
                                       final notes = [
                                         if (r.isPreliminary) 'preliminary',
+                                        if (r.isExternal)
+                                          r.externalFacility != null
+                                              ? 'outside: ${r.externalFacility}'
+                                              : 'outside',
                                         if (was.isNotEmpty) 'amended, was ${was.first.textValue.trim()}',
                                       ];
                                       return Text.rich(

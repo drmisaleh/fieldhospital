@@ -1362,6 +1362,27 @@ class DelegatingDatabaseService implements DatabaseService {
     required List<LabResult> results,
   }) => _sp.db.saveLabResults(actionId: actionId, results: results);
 
+  @override
+  Future<String> recordOutsideLabResults({
+    required String patientId,
+    required String encounterId,
+    required String externalFacility,
+    required DateTime externalCollectedAt,
+    required List<String> tests,
+    required List<LabResult> results,
+    List<String> attachments = const [],
+    String? clinicalNotes,
+  }) => _sp.db.recordOutsideLabResults(
+        patientId: patientId,
+        encounterId: encounterId,
+        externalFacility: externalFacility,
+        externalCollectedAt: externalCollectedAt,
+        tests: tests,
+        results: results,
+        attachments: attachments,
+        clinicalNotes: clinicalNotes,
+      );
+
   // Radiology Requests
   @override
   Stream<List<RadiologyActionOrder>> getAllRadiologyRequestsStream() =>

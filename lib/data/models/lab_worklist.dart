@@ -449,8 +449,9 @@ class LabWorklist {
     final encounterById = {for (final e in encounters) e.id: e};
     final items = [
       // A held order - post-op bloods waiting for the patient to arrive - is
-      // not the laboratory's work until the ward releases it.
-      for (final r in requests.where((r) => !r.isHeld))
+      // not the laboratory's work until the ward releases it, and an outside
+      // lab's results, entered from the chart, never were.
+      for (final r in requests.where((r) => !r.isHeld && !r.isExternal))
         LabWorklistItem(
           request: r,
           encounter: encounterById[r.encounterId] ?? placeholderEncounter(r),

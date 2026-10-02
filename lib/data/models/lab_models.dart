@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../app/utils/app_datetime_utils.dart';
+
 /// Where the lab test is processed.
 enum LabProcessingType {
   inHouse('in_house', 'In-House'),
@@ -727,6 +729,15 @@ class LabResult {
   final DateTime reportedAt;
   final DateTime createdAt;
 
+  /// Whether this result was analyzed at an external facility or outside laboratory.
+  final bool isExternal;
+
+  /// The name or identifier of the external clinic, hospital, or reference laboratory.
+  final String? externalFacility;
+
+  /// The historical specimen draw / collection timestamp at the outside facility.
+  final DateTime? externalCollectedAt;
+
   const LabResult({
     required this.id,
     required this.actionId,
@@ -747,10 +758,63 @@ class LabResult {
     this.reportedBy,
     required this.reportedAt,
     required this.createdAt,
+    this.isExternal = false,
+    this.externalFacility,
+    this.externalCollectedAt,
   });
 
   bool get isAbnormal => flag.isAbnormal;
   bool get isCritical => flag.isCritical;
+
+  LabResult copyWith({
+    String? id,
+    String? actionId,
+    String? patientId,
+    String? encounterId,
+    String? componentId,
+    String? componentCode,
+    String? componentName,
+    String? unit,
+    double? numericValue,
+    String? textValue,
+    double? refRangeLow,
+    double? refRangeHigh,
+    String? refRangeText,
+    LabResultFlag? flag,
+    String? technicianNotes,
+    String? status,
+    String? reportedBy,
+    DateTime? reportedAt,
+    DateTime? createdAt,
+    bool? isExternal,
+    String? externalFacility,
+    DateTime? externalCollectedAt,
+  }) {
+    return LabResult(
+      id: id ?? this.id,
+      actionId: actionId ?? this.actionId,
+      patientId: patientId ?? this.patientId,
+      encounterId: encounterId ?? this.encounterId,
+      componentId: componentId ?? this.componentId,
+      componentCode: componentCode ?? this.componentCode,
+      componentName: componentName ?? this.componentName,
+      unit: unit ?? this.unit,
+      numericValue: numericValue ?? this.numericValue,
+      textValue: textValue ?? this.textValue,
+      refRangeLow: refRangeLow ?? this.refRangeLow,
+      refRangeHigh: refRangeHigh ?? this.refRangeHigh,
+      refRangeText: refRangeText ?? this.refRangeText,
+      flag: flag ?? this.flag,
+      technicianNotes: technicianNotes ?? this.technicianNotes,
+      status: status ?? this.status,
+      reportedBy: reportedBy ?? this.reportedBy,
+      reportedAt: reportedAt ?? this.reportedAt,
+      createdAt: createdAt ?? this.createdAt,
+      isExternal: isExternal ?? this.isExternal,
+      externalFacility: externalFacility ?? this.externalFacility,
+      externalCollectedAt: externalCollectedAt ?? this.externalCollectedAt,
+    );
+  }
 
   /// [actionId]'s latest value of each component, in the order they were
   /// saved. Entering a result again adds new rows rather than replacing the
@@ -842,6 +906,11 @@ class LabResult {
       reportedBy: map['reported_by']?.toString(),
       reportedAt: DateTime.tryParse(map['reported_at']?.toString() ?? '') ?? DateTime.now(),
       createdAt: DateTime.tryParse(map['created_at']?.toString() ?? '') ?? DateTime.now(),
+      isExternal: map['is_external'] == true || map['isExternal'] == true,
+      externalFacility: map['external_facility']?.toString() ?? map['externalFacility']?.toString(),
+      externalCollectedAt: AppDateTimeUtils.parseToLocal(
+        map['external_collected_at'] ?? map['externalCollectedAt'],
+      ),
     );
   }
 
@@ -866,6 +935,13 @@ class LabResult {
       'reported_by': reportedBy,
       'reported_at': reportedAt.toUtc().toIso8601String(),
       'created_at': createdAt.toUtc().toIso8601String(),
+      // Only an outside result names where it came from, so a bench save
+      // writes exactly the columns it always has.
+      if (isExternal) ...{
+        'is_external': true,
+        'external_facility': externalFacility,
+        'external_collected_at': externalCollectedAt?.toUtc().toIso8601String(),
+      },
     };
   }
 }

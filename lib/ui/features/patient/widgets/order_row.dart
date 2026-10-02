@@ -442,6 +442,9 @@ class OrderRow extends StatelessWidget {
             ? ActionStanding.pending.color
             : ActionStanding.done.color;
     final description = action.description?.trim();
+    // A local, so the type check promotes it (a field's would not).
+    final order = action;
+    final outside = order is LabActionOrder && order.isExternal ? order : null;
 
     final details = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -468,6 +471,13 @@ class OrderRow extends StatelessWidget {
             if (action.priority != ActionPriority.routine)
               _Pill(label: action.priority.displayName, color: action.priority.color),
             ActionStatusBadge(action: action),
+            if (outside != null)
+              _Pill(
+                label: (outside.externalFacility?.trim().isNotEmpty ?? false)
+                    ? 'Outside: ${outside.externalFacility!.trim()}'
+                    : 'Outside lab',
+                color: category.color,
+              ),
             if (critical)
               _Pill(label: 'Critical result', color: LabResultFlag.criticalHigh.color),
             // Nursing has not seen it yet - which the doctor needs to know

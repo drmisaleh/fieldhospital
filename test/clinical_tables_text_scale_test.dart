@@ -72,7 +72,11 @@ void main() {
     ],
   ];
 
-  Future<void> pumpFlowsheet(WidgetTester tester, double scale) async {
+  Future<void> pumpFlowsheet(
+    WidgetTester tester,
+    double scale, {
+    bool? canEnterOutsideResults,
+  }) async {
     tester.view.physicalSize = const Size(1400, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -105,6 +109,7 @@ void main() {
                 canEdit: false,
                 patientCtrl: _FakePatientController(),
                 database: _FakeDatabase(results),
+                canEnterOutsideResults: canEnterOutsideResults,
               ),
             ),
           ),
@@ -113,6 +118,16 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets('outside results are entered only by those the database lets',
+      (tester) async {
+    // Without create_clinical_plan (no signed-in user here) there is no button.
+    await pumpFlowsheet(tester, 1.0);
+    expect(find.text('Enter Outside Lab'), findsNothing);
+
+    await pumpFlowsheet(tester, 1.0, canEnterOutsideResults: true);
+    expect(find.text('Enter Outside Lab'), findsOneWidget);
+  });
 
   testWidgets('an amended value says in its detail what it replaced',
       (tester) async {

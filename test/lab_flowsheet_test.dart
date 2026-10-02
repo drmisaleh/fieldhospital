@@ -18,6 +18,9 @@ void main() {
     LabResultFlag flag = LabResultFlag.normal,
     DateTime? reportedAt,
     String actionId = 'act1',
+    bool isExternal = false,
+    String? externalFacility,
+    DateTime? externalCollectedAt,
   }) {
     return LabResult(
       id: id,
@@ -34,6 +37,9 @@ void main() {
       flag: flag,
       reportedAt: reportedAt ?? now,
       createdAt: reportedAt ?? now,
+      isExternal: isExternal,
+      externalFacility: externalFacility,
+      externalCollectedAt: externalCollectedAt,
     );
   }
 
@@ -209,6 +215,39 @@ void main() {
       final rows = matrix.panels.expand((p) => p.rows).toList();
       expect(rows.length, 1);
       expect(rows.first.componentCode, 'plt');
+    });
+
+    test('marks external lab results and columns with isExternal and externalFacility', () {
+      final t1 = now.subtract(const Duration(hours: 5));
+      final collected = now.subtract(const Duration(hours: 8));
+
+      final results = [
+        createResult(
+          id: 'r1',
+          code: 'hb',
+          name: 'Hemoglobin',
+          numVal: 10.5,
+          reportedAt: t1,
+          isExternal: true,
+          externalFacility: 'Regional General Hospital',
+          externalCollectedAt: collected,
+        ),
+      ];
+
+      final matrix = LabFlowsheetMatrix.build(
+        allResults: results,
+        now: now,
+      );
+
+      expect(matrix.columns.length, 1);
+      expect(matrix.columns[0].isExternal, isTrue);
+      expect(matrix.columns[0].timestamp, collected);
+
+      final row = matrix.panels.first.rows.first;
+      final cell = row.cells.values.first;
+      expect(cell, isNotNull);
+      expect(cell.isExternal, isTrue);
+      expect(cell.result?.externalFacility, 'Regional General Hospital');
     });
   });
 

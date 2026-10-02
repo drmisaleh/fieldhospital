@@ -20,10 +20,14 @@ enum LabFlowsheetTimeRange {
 class LabFlowsheetColumn {
   final DateTime timestamp;
   final String? actionId;
+  final bool isExternal;
+  final String? externalFacility;
 
   LabFlowsheetColumn({
     required this.timestamp,
     this.actionId,
+    this.isExternal = false,
+    this.externalFacility,
   });
 
   String get formattedDateTime => DateFormat('d MMM HH:mm').format(timestamp);
@@ -36,10 +40,17 @@ class LabFlowsheetColumn {
       other is LabFlowsheetColumn &&
           runtimeType == other.runtimeType &&
           timestamp.difference(other.timestamp).abs().inMinutes < 2 &&
-          (actionId == null || other.actionId == null || actionId == other.actionId);
+          (actionId == null || other.actionId == null || actionId == other.actionId) &&
+          isExternal == other.isExternal;
 
   @override
-  int get hashCode => timestamp.year ^ timestamp.month ^ timestamp.day ^ timestamp.hour ^ (timestamp.minute ~/ 2);
+  int get hashCode =>
+      timestamp.year ^
+      timestamp.month ^
+      timestamp.day ^
+      timestamp.hour ^
+      (timestamp.minute ~/ 2) ^
+      isExternal.hashCode;
 }
 
 /// An individual cell containing a result for a specific component and column.
@@ -61,6 +72,9 @@ class LabFlowsheetCell {
   LabResultFlag get flag => result?.flag ?? LabResultFlag.normal;
   bool get isAbnormal => flag.isAbnormal;
   bool get isCritical => flag.isCritical;
+  bool get isExternal => result?.isExternal ?? false;
+  String? get externalFacility => result?.externalFacility;
+  DateTime? get externalCollectedAt => result?.externalCollectedAt;
 
   String get displayValue {
     if (result == null) return '—';
@@ -179,9 +193,12 @@ class LabFlowsheetMatrix {
     final firstReported = <String, DateTime>{};
     for (final r in allResults) {
       if (r.actionId.isEmpty) continue;
+      final effectiveTime = (r.isExternal && r.externalCollectedAt != null)
+          ? r.externalCollectedAt!
+          : r.reportedAt;
       final first = firstReported[r.actionId];
-      if (first == null || r.reportedAt.isBefore(first)) {
-        firstReported[r.actionId] = r.reportedAt;
+      if (first == null || effectiveTime.isBefore(first)) {
+        firstReported[r.actionId] = effectiveTime;
       }
     }
     final current = LabResult.latestPerOrder(allResults);
@@ -195,7 +212,12 @@ class LabFlowsheetMatrix {
           shown,
           saves['${shown.actionId}|${shown.componentCode.toLowerCase()}'] ?? const [],
         );
-    DateTime columnTime(LabResult r) => firstReported[r.actionId] ?? r.reportedAt;
+    DateTime columnTime(LabResult r) {
+      if (r.isExternal && r.externalCollectedAt != null) {
+        return r.externalCollectedAt!;
+      }
+      return firstReported[r.actionId] ?? r.reportedAt;
+    }
 
     // 1. Time range filtering
     final filteredByTime = current.where((r) {
@@ -224,6 +246,8 @@ class LabFlowsheetMatrix {
       final col = LabFlowsheetColumn(
         timestamp: columnTime(r),
         actionId: r.actionId.isNotEmpty ? r.actionId : null,
+        isExternal: r.isExternal,
+        externalFacility: r.externalFacility,
       );
       if (!columnList.contains(col)) {
         columnList.add(col);

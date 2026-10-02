@@ -814,6 +814,22 @@ abstract class DatabaseService {
     required List<LabResult> results,
   });
 
+  /// Records an outside laboratory's results: one completed, external lab
+  /// order and its values, saved together (record_outside_lab_results).
+  /// Each value's reportedAt is [externalCollectedAt], so it is charted when
+  /// it was drawn; its createdAt says when it was entered. Refuses an empty
+  /// facility, a collection time in the future, and no values.
+  Future<String> recordOutsideLabResults({
+    required String patientId,
+    required String encounterId,
+    required String externalFacility,
+    required DateTime externalCollectedAt,
+    required List<String> tests,
+    required List<LabResult> results,
+    List<String> attachments = const [],
+    String? clinicalNotes,
+  });
+
   // Radiology Requests
   Stream<List<RadiologyActionOrder>> getAllRadiologyRequestsStream();
   Stream<List<RadiologyActionOrder>> getRadiologyRequestsForEncounterStream(
@@ -5409,6 +5425,65 @@ class MockDatabaseService implements DatabaseService {
     // Beside the earlier entries, as lab_results keeps them.
     _labResults.addAll(results);
     _labResults.refresh();
+  }
+
+  @override
+  Future<String> recordOutsideLabResults({
+    required String patientId,
+    required String encounterId,
+    required String externalFacility,
+    required DateTime externalCollectedAt,
+    required List<String> tests,
+    required List<LabResult> results,
+    List<String> attachments = const [],
+    String? clinicalNotes,
+  }) async {
+    await Future.delayed(const Duration(milliseconds: 200));
+    final now = DateTime.now();
+    // As record_outside_lab_results refuses them.
+    if (externalFacility.trim().isEmpty) {
+      throw StateError('Name the facility that ran the tests.');
+    }
+    if (externalCollectedAt.isAfter(now.add(const Duration(minutes: 5)))) {
+      throw StateError('A specimen cannot have been collected in the future.');
+    }
+    if (results.isEmpty) throw StateError('Enter at least one value.');
+    final actionId = 'lab_ext_${now.millisecondsSinceEpoch}';
+    final order = LabActionOrder(
+      id: actionId,
+      patientId: patientId,
+      encounterId: encounterId,
+      planId: '',
+      requestedBy: 'Clinician (Outside Record)',
+      createdAt: now,
+      updatedAt: now,
+      priority: ActionPriority.routine,
+      status: 'completed',
+      tests: tests,
+      completedAt: externalCollectedAt,
+      collectedAt: externalCollectedAt,
+      receivedAt: externalCollectedAt,
+      attachments: attachments,
+      clinicalNotes: clinicalNotes,
+      isExternal: true,
+      externalFacility: externalFacility,
+      externalCollectedAt: externalCollectedAt,
+      title: 'Outside Lab: ${tests.join(", ")}',
+    );
+    _labRequests.add(order);
+    final taggedResults = results.map((r) => r.copyWith(
+      actionId: actionId,
+      patientId: patientId,
+      encounterId: encounterId,
+      isExternal: true,
+      externalFacility: externalFacility,
+      externalCollectedAt: externalCollectedAt,
+      reportedAt: externalCollectedAt,
+      createdAt: now,
+    )).toList();
+    _labResults.addAll(taggedResults);
+    _labResults.refresh();
+    return actionId;
   }
 
   // Radiology Requests
