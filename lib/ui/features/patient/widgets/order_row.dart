@@ -21,6 +21,7 @@ import '../../common/widgets/app_toast.dart';
 import '../../dashboard/controllers/dashboard_controller.dart';
 import 'discharge_encounter_dialog.dart';
 import 'medication_action_trail_widget.dart';
+import 'lab_result_sheet.dart';
 import 'lab_trend_sheet.dart';
 import 'order_history_sheet.dart';
 
@@ -105,8 +106,10 @@ class OrderRow extends StatelessWidget {
       );
 
   /// Where tapping opens the order, or null when there is nowhere this viewer
-  /// may go. The lab and imaging record pages are where technicians enter
-  /// results, so a clinician reads a result on the row itself.
+  /// may go. A lab opens its result - values, ranges, flags, and who signed
+  /// it off - with the entry form one step on for whoever may enter results;
+  /// it used to open straight onto that form. The imaging record page is
+  /// where technicians enter results, so a clinician reads one on the row.
   VoidCallback? _opener(BuildContext context) {
     final encounterId = encounter?.id ?? action.encounterId;
     void toChartTab(EncounterTab tab) =>
@@ -130,10 +133,21 @@ class OrderRow extends StatelessWidget {
               extra: action is SurgeryActionOrder ? action : null,
             );
       case ActionCategory.laboratory:
-        if (!_can(AppPermissions.enterLabResults) || patient == null || encounter == null) {
-          return history;
-        }
-        return () => context.push('${Routes.LAB_PORTAL}/${action.id}', extra: recordExtra());
+        final order = action;
+        if (order is! LabActionOrder) return history;
+        final mayEnter =
+            _can(AppPermissions.enterLabResults) && patient != null && encounter != null;
+        final step = stepFor(order);
+        final review = step?.kind == ActionStepKind.review ? step : null;
+        return () => LabResultSheet.show(
+              context,
+              order: order,
+              labResults: labResults,
+              onEnterResults: mayEnter
+                  ? () => context.push('${Routes.LAB_PORTAL}/${order.id}', extra: recordExtra())
+                  : null,
+              onReview: review == null ? null : () => _takeStep(context, review),
+            );
       case ActionCategory.radiology:
         if (!_can(AppPermissions.uploadImaging) || patient == null || encounter == null) {
           return history;

@@ -403,6 +403,14 @@ void main() {
   }
 
   Finder row(String id) => find.byKey(Key('order-row-$id'));
+
+  /// A lab opens its result; its history is a step on from there.
+  Future<void> openHistory(WidgetTester tester, String id) async {
+    await tester.tap(row(id));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(Key('lab-result-history-$id')));
+    await tester.pumpAndSettle();
+  }
   double top(WidgetTester tester, String id) => tester.getTopLeft(row(id)).dy;
 
   testWidgets('By plan puts the plan with the most pressing order first', (tester) async {
@@ -811,7 +819,8 @@ void main() {
       expect(find.text('dossier surg1'), findsNothing);
     });
 
-    testWidgets('a lab, the record page, for the laboratory', (tester) async {
+    testWidgets('a lab, its result; the record page one step on, for the laboratory',
+        (tester) async {
       await pumpCentre(
         tester,
         role: 'labTech',
@@ -819,10 +828,17 @@ void main() {
       );
       await tester.tap(row('lab1'));
       await tester.pumpAndSettle();
+      // The result first - here, that there is none yet - not the entry form.
+      expect(find.text('lab record lab1'), findsNothing);
+      expect(find.byKey(const Key('lab-result-sheet-lab1')), findsOneWidget);
+      expect(find.byKey(const Key('lab-result-none-lab1')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('lab-result-enter-lab1')));
+      await tester.pumpAndSettle();
       expect(find.text('lab record lab1'), findsOneWidget);
     });
 
-    testWidgets('not for a clinician, whom that page would turn away', (tester) async {
+    testWidgets('not that page for a clinician, whom it would turn away', (tester) async {
       await pumpCentre(
         tester,
         role: 'doctor',
@@ -830,8 +846,9 @@ void main() {
       );
       await tester.tap(row('lab1'));
       await tester.pumpAndSettle();
+      expect(find.byKey(const Key('lab-result-sheet-lab1')), findsOneWidget);
+      expect(find.byKey(const Key('lab-result-enter-lab1')), findsNothing);
       expect(find.text('lab record lab1'), findsNothing);
-      expect(row('lab1'), findsOneWidget);
     });
 
     testWidgets('a disposition order, the chart\'s Disposition tab', (tester) async {
@@ -843,6 +860,118 @@ void main() {
       await tester.tap(row('disp1'));
       await tester.pumpAndSettle();
       expect(find.text('chart disposition'), findsOneWidget);
+    });
+  });
+
+  group('a lab opens its result', () {
+    LabResult value(String code, String name, String text, LabResultFlag flag,
+            {DateTime? at, double? low, double? high}) =>
+        LabResult(
+          id: '$code-${(at ?? DateTime.utc(2026, 9, 29, 10)).millisecondsSinceEpoch}',
+          actionId: 'lab1',
+          patientId: 'p1',
+          encounterId: 'e1',
+          componentCode: code,
+          componentName: name,
+          unit: 'mmol/L',
+          textValue: text,
+          refRangeLow: low,
+          refRangeHigh: high,
+          flag: flag,
+          reportedBy: 'Lab Tech Sami',
+          reportedAt: at ?? DateTime.utc(2026, 9, 29, 10),
+          createdAt: at ?? DateTime.utc(2026, 9, 29, 10),
+        );
+
+    String plain(WidgetTester tester, Finder f) => tester
+        .widgetList<Text>(find.descendant(of: f, matching: find.byType(Text)))
+        .map((t) => t.textSpan?.toPlainText() ?? t.data ?? '')
+        .join(' | ');
+
+    testWidgets('each value with its range and flag in words, and that it waits for review',
+        (tester) async {
+      final db = _EncounterDb(orders: [resultedLab('lab1')], labResults: [
+        value('k', 'Potassium', '5.9', LabResultFlag.high,
+            at: DateTime.utc(2026, 9, 29, 9), low: 3.5, high: 5.1),
+        // Corrected a little later.
+        value('k', 'Potassium', '5.6', LabResultFlag.high, low: 3.5, high: 5.1),
+        value('na', 'Sodium', '139', LabResultFlag.normal, low: 135, high: 145),
+      ]);
+      await pumpCentre(tester, role: 'doctor', db: db);
+      await tester.tap(row('lab1'));
+      await tester.pumpAndSettle();
+
+      final k = plain(tester, find.byKey(const Key('lab-result-value-lab1-k')));
+      expect(k, contains('Potassium'));
+      expect(k, contains('Ref 3.5–5.1 · amended, was 5.9'));
+      expect(k, contains('5.6 mmol/L\n↑ High'));
+      final na = plain(tester, find.byKey(const Key('lab-result-value-lab1-na')));
+      expect(na, contains('139 mmol/L'));
+      expect(na, isNot(contains('Normal')), reason: 'a normal value is not flagged');
+      expect(find.textContaining('by Lab Tech Sami'), findsOneWidget);
+      expect(find.text('Not yet signed off by a clinician.'), findsOneWidget);
+
+      // Signed off from the sheet, as from the row.
+      await tester.tap(find.byKey(const Key('lab-result-review-lab1')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('lab-result-sheet-lab1')), findsNothing);
+      expect(db.signedOff, ['lab1']);
+    });
+
+    testWidgets('once signed off, by whom and what was done about a critical value',
+        (tester) async {
+      await pumpCentre(
+        tester,
+        role: 'doctor',
+        db: _EncounterDb(orders: [
+          resultedLab('lab1', review: {
+            ...signedOffBy('Dr. Haddad', const Duration(minutes: 65)),
+            'resultReviewCriticalResponse': 'Calcium gluconate given',
+          }),
+        ]),
+      );
+      await chooseFilter(tester, 'Completed');
+      await tester.tap(row('lab1'));
+      await tester.pumpAndSettle();
+
+      final sheet = find.byKey(const Key('lab-result-sheet-lab1'));
+      expect(find.text('Signed off by Dr. Haddad, 1h ago.'), findsOneWidget);
+      expect(
+        find.descendant(of: sheet, matching: find.text('Acted on: Calcium gluconate given')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('lab-result-review-lab1')), findsNothing);
+      // Results entered before they were saved one by one: the order's text.
+      expect(find.text('9.2 g/dL'), findsOneWidget);
+    });
+
+    testWidgets('the ward reads it, and is offered neither sign-off nor entry', (tester) async {
+      await pumpCentre(tester, role: 'nurse', db: _EncounterDb(orders: [resultedLab('lab1')]));
+      await chooseFilter(tester, 'All');
+      await tester.tap(row('lab1'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('lab-result-sheet-lab1')), findsOneWidget);
+      expect(find.byKey(const Key('lab-result-review-lab1')), findsNothing);
+      expect(find.byKey(const Key('lab-result-enter-lab1')), findsNothing);
+      expect(find.byKey(const Key('lab-result-history-lab1')), findsOneWidget);
+    });
+
+    testWidgets('fits a phone at twice the text size', (tester) async {
+      await pumpCentre(
+        tester,
+        role: 'doctor',
+        width: 360,
+        height: 1600,
+        textScale: 2,
+        db: _EncounterDb(orders: [resultedLab('lab1')], labResults: [
+          value('k', 'Potassium', '6.8', LabResultFlag.criticalHigh, low: 3.5, high: 5.1),
+        ]),
+      );
+      // By its title: lower down, the row's values open their trends.
+      await tester.tapAt(tester.getTopLeft(row('lab1')) + const Offset(40, 16));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(const Key('lab-result-value-lab1-k')), findsOneWidget);
     });
   });
 
@@ -1184,8 +1313,7 @@ void main() {
       );
       await pumpCentre(tester, role: 'doctor', db: db);
       await chooseFilter(tester, 'Completed');
-      await tester.tap(row('lab1'));
-      await tester.pumpAndSettle();
+      await openHistory(tester, 'lab1');
       await tester.tap(find.byKey(const Key('order-repeat')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('confirm-repeat')));
@@ -1202,8 +1330,7 @@ void main() {
       );
       await pumpCentre(tester, role: 'doctor', db: db);
       await chooseFilter(tester, 'Completed');
-      await tester.tap(row('lab1'));
-      await tester.pumpAndSettle();
+      await openHistory(tester, 'lab1');
       await tester.tap(find.byKey(const Key('order-repeat')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('repeat-into-outside')));
@@ -1740,8 +1867,7 @@ void main() {
         }),
       ]);
       await pumpCentre(tester, role: 'doctor', db: db);
-      await tester.tap(row('lab1'));
-      await tester.pumpAndSettle();
+      await openHistory(tester, 'lab1');
       expect(find.text('Ordered'), findsOneWidget);
       expect(find.text('Specimen drawn'), findsOneWidget);
     });
@@ -1756,8 +1882,7 @@ void main() {
       );
       await pumpCentre(tester, role: 'doctor', db: db);
       await chooseFilter(tester, 'Completed');
-      await tester.tap(row('lab1'));
-      await tester.pumpAndSettle();
+      await openHistory(tester, 'lab1');
       await tester.tap(find.byKey(const Key('order-repeat')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('confirm-repeat')));
