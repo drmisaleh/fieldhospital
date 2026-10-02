@@ -7449,6 +7449,37 @@ class MockDatabaseService implements DatabaseService {
     // The facility the order names, for a referral the dialog left blank.
     String? orderedFacility;
 
+    // As apply_follow_up_decisions: every open follow-up this encounter
+    // ordered is decided, or nothing is written. An internal transfer
+    // leaves the encounter open, and its follow-ups with it.
+    final decisions = execution?.followUpDecisions ?? const <FollowUpDecision>[];
+    if (disposition != EncounterDisposition.internalTransfer) {
+      final open = _clinicalActions
+          .whereType<FollowUpActionOrder>()
+          .where((f) => f.encounterId == encounterId && !actionStanding(f).isClosed)
+          .toList();
+      final decided = {for (final d in decisions) d.actionId};
+      final undecided = open.where((f) => !decided.contains(f.id)).map((f) => f.title).toList()
+        ..sort();
+      if (undecided.isNotEmpty) {
+        throw StateError(
+          'Decide what happens to each open follow-up before the discharge: '
+          '${undecided.join(', ')}.',
+        );
+      }
+      final openIds = {for (final f in open) f.id};
+      for (final d in decisions) {
+        if (!openIds.contains(d.actionId)) {
+          throw StateError(
+            'A follow-up decision names an order that is not an open follow-up of this encounter.',
+          );
+        }
+        if (d.decision == FollowUpDecisionKind.cancel && (d.note?.trim() ?? '').isEmpty) {
+          throw StateError('A follow-up is cancelled with a reason.');
+        }
+      }
+    }
+
     // 1. The disposition order this discharge carries out - every discharge
     // carries one out. As in Supabase, stop before anything else is written
     // if it cannot be.
@@ -7479,6 +7510,19 @@ class MockDatabaseService implements DatabaseService {
       );
       orderedFacility = act.receivingFacility;
       _clinicalActions.refresh();
+    }
+
+    if (disposition != EncounterDisposition.internalTransfer) {
+      for (final d in decisions) {
+        switch (d.decision) {
+          case FollowUpDecisionKind.keep:
+            break;
+          case FollowUpDecisionKind.done:
+            await _closeFollowUp(d.actionId, 'completed', d.note?.trim() ?? '');
+          case FollowUpDecisionKind.cancel:
+            await _closeFollowUp(d.actionId, 'cancelled', d.note!.trim());
+        }
+      }
     }
 
     // 2. Find parent encounter

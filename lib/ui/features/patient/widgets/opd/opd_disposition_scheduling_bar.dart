@@ -8,6 +8,9 @@ import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import '../follow_up_decisions.dart';
+import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
+import 'package:icrc_fieldhospital/data/models/app_permissions.dart';
 
 /// Preset outpatient follow-up intervals
 enum OpdFollowUpInterval {
@@ -290,49 +293,86 @@ class _OpdDispositionSchedulingBarState
     }
   }
 
+  /// Signs the visit off the way every encounter ends: a disposition order
+  /// (place_orders), carried out at once (execute_encounter_discharge) with a
+  /// decision for each follow-up the visit ordered that is still open. It
+  /// used to write the discharge straight onto the encounter, which
+  /// guard_encounter_transitions refuses.
   Future<void> _handleSignOff() async {
     final authCtrl = Get.find<AuthController>();
     final currentUid = authCtrl.user.value?.uid ?? 'unknown';
+    final db = Get.find<DatabaseService>();
+    final encounterId = widget.encounter.id;
+
+    List<FollowUpActionOrder> openFollowUps;
+    try {
+      openFollowUps = (await db.getOpenFollowUpsForPatientStream(widget.patient.id).first)
+          .where((f) => f.encounterId == encounterId)
+          .toList();
+    } catch (_) {
+      // The server still refuses an undecided discharge, and says why.
+      openFollowUps = const [];
+    }
+    if (!mounted) return;
+
+    final decisions = FollowUpDecisionsController();
+    final formKey = GlobalKey<FormState>();
+    final goesHome = _selectedInterval == OpdFollowUpInterval.discharge ||
+        _selectedInterval == OpdFollowUpInterval.prn;
 
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) {
+        final colors = ctx.colors;
         return AlertDialog(
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: const Row(
+          title: Row(
             children: [
-              Icon(LucideIcons.circleCheck, color: Color(0xFF10B981), size: 24),
-              SizedBox(width: 8),
-              Text('Sign-Off Outpatient Visit', style: TextStyle(fontSize: 18)),
+              Icon(LucideIcons.circleCheck, color: colors.success, size: AppDimensions.iconXl),
+              const SizedBox(width: AppSpacing.sm),
+              const Flexible(child: Text('Sign-Off Outpatient Visit')),
             ],
           ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Complete consultation for ${widget.patient.name}?',
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
-              const SizedBox(height: 12),
-              if (_selectedInterval == OpdFollowUpInterval.discharge)
-                const Text(
-                  'Disposition: Completed & Discharged from Outpatient Clinic.',
-                  style: TextStyle(color: Color(0xFF10B981), fontSize: 13),
-                )
-              else if (_selectedInterval == OpdFollowUpInterval.prn)
-                const Text(
-                  'Disposition: Outpatient Care as needed (PRN).',
-                  style: TextStyle(color: Color(0xFF0D9488), fontSize: 13),
-                )
-              else if (_customFollowUpDate != null)
-                Text(
-                  'Scheduled Follow-up: ${DateFormat('EEE, MMM d, yyyy').format(_customFollowUpDate!)} (${_selectedInterval.label})',
-                  style:
-                      const TextStyle(color: Color(0xFF0D9488), fontSize: 13),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: AppDimensions.dialogMedium),
+            child: SingleChildScrollView(
+              child: Form(
+                key: formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Complete consultation for ${widget.patient.name}?',
+                      style: ctx.text.cardTitle,
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    Text(
+                      switch (_selectedInterval) {
+                        OpdFollowUpInterval.discharge =>
+                          'Disposition: Completed & Discharged from Outpatient Clinic.',
+                        OpdFollowUpInterval.prn => 'Disposition: Outpatient Care as needed (PRN).',
+                        _ => _customFollowUpDate == null
+                            ? 'Disposition: OPD follow-up.'
+                            : 'Scheduled Follow-up: ${DateFormat('EEE, MMM d, yyyy').format(_customFollowUpDate!)} (${_selectedInterval.label})',
+                      },
+                      style: ctx.text.bodySmall.copyWith(
+                        color: _selectedInterval == OpdFollowUpInterval.discharge
+                            ? colors.success
+                            : colors.accent,
+                      ),
+                    ),
+                    if (openFollowUps.isNotEmpty) ...[
+                      const SizedBox(height: AppSpacing.lg),
+                      FollowUpDecisionsSection(
+                        followUps: openFollowUps,
+                        controller: decisions,
+                        mayCancel: authCtrl.can(AppPermissions.createClinicalPlan),
+                      ),
+                    ],
+                  ],
                 ),
-            ],
+              ),
+            ),
           ),
           actions: [
             TextButton(
@@ -340,11 +380,11 @@ class _OpdDispositionSchedulingBarState
               child: const Text('Keep Open'),
             ),
             FilledButton.icon(
-              onPressed: () => Navigator.pop(ctx, true),
-              style: FilledButton.styleFrom(
-                backgroundColor: const Color(0xFF10B981),
-              ),
-              icon: const Icon(LucideIcons.check, size: 16),
+              key: const Key('opd-sign-off-confirm'),
+              onPressed: () {
+                if (formKey.currentState?.validate() ?? true) Navigator.pop(ctx, true);
+              },
+              icon: const Icon(LucideIcons.check, size: AppDimensions.iconSm),
               label: const Text('Sign Off & Complete'),
             ),
           ],
@@ -352,64 +392,100 @@ class _OpdDispositionSchedulingBarState
       },
     );
 
-    if (confirmed == true && mounted) {
-      setState(() => _isSubmitting = true);
-      try {
-        final db = Get.find<DatabaseService>();
-        final disp = _selectedInterval == OpdFollowUpInterval.discharge
-            ? EncounterDisposition.dischargeHome
-            : EncounterDisposition.scheduleOpd;
+    if (confirmed != true || !mounted) {
+      decisions.dispose();
+      return;
+    }
+    setState(() => _isSubmitting = true);
+    try {
+      final disp = goesHome ? EncounterDisposition.dischargeHome : EncounterDisposition.scheduleOpd;
+      final notes = _followUpNotesCtrl.text.trim();
+      final at = DateTime.now();
+      final user = authCtrl.user.value;
 
-        final updatedEncounter = widget.encounter.copyWith(
-          disposition: disp,
-          dischargeDateTime: DateTime.now(),
-          dischargedById: currentUid,
-        );
-
-        await db.updateEncounter(updatedEncounter);
-
-        // Record scheduling note if any notes or intervals specified
-        final notes = _followUpNotesCtrl.text.trim();
-        final dateStr = _customFollowUpDate != null
-            ? DateFormat('MMM d, yyyy').format(_customFollowUpDate!)
-            : 'PRN';
-
-        final entry = ClinicalEntry(
-          id: '',
-          patientId: widget.patient.id,
-          encounterId: widget.encounter.id,
-          type: ClinicalEntryType.genericNote,
-          authorId: currentUid,
-          authorName: authCtrl.user.value?.name ?? 'Clinician',
-          authorRole: authCtrl.user.value?.roleDisplayName ?? 'Clinician',
-          createdAt: DateTime.now(),
-          genericNote: GenericNoteData(
-            title: 'OPD Consultation Disposition & Plan',
-            content:
-                'Follow-up: ${_selectedInterval.label} ($dateStr)\n${notes.isNotEmpty ? 'Instructions: $notes' : ''}',
-            category: 'OPD Disposition',
+      // 1. The order: what the clinician decided, as every discharge has.
+      await db.placeOrders(
+        patientId: widget.patient.id,
+        encounterId: encounterId,
+        actions: [
+          DispositionActionOrder(
+            id: '',
+            patientId: widget.patient.id,
+            encounterId: encounterId,
+            planId: '',
+            requestedById: currentUid,
+            requestedBy: user?.name ?? 'Clinician',
+            createdAt: at,
+            updatedAt: at,
+            disposition: disp,
+            scheduledDate: goesHome ? null : _customFollowUpDate,
+            followUpDate: goesHome ? null : _customFollowUpDate,
+            targetClinicId: widget.encounter.clinicId,
+            targetClinicName: widget.encounter.clinicName,
+            instructions: notes.isEmpty ? null : notes,
           ),
-        );
-        await db.addClinicalEntry(entry);
-
-        AppToast.snackbar(
-          'Consultation Complete',
-          'Consultation signed off successfully',
-          backgroundColor: const Color(0xFF10B981),
-          colorText: Colors.white,
-        );
-        widget.onConsultationCompleted?.call();
-        if (mounted) Navigator.of(context).maybePop();
-      } catch (e) {
-        AppToast.snackbar(
-          'Sign-Off Error',
-          'Failed to sign off consultation: $e',
-          backgroundColor: Colors.red,
-          colorText: Colors.white,
-        );
-      } finally {
-        if (mounted) setState(() => _isSubmitting = false);
+        ],
+      );
+      final order = ((await db.getActionsForEncounterStream(encounterId).first)
+              .whereType<DispositionActionOrder>()
+              .where((o) => o.isOpen)
+              .toList()
+            ..sort((a, b) => b.createdAt.compareTo(a.createdAt)))
+          .firstOrNull;
+      if (order == null) {
+        throw StateError('The disposition order was not found after it was placed.');
       }
+
+      // 2. Carried out at once, with what becomes of each open follow-up.
+      await db.executeEncounterDischarge(
+        encounterId: encounterId,
+        patientId: widget.patient.id,
+        dispositionOrderId: order.id,
+        disposition: disp,
+        dischargeDateTime: at,
+        clinicId: widget.encounter.clinicId,
+        clinicName: widget.encounter.clinicName,
+        opdFollowUpDate: goesHome ? null : _customFollowUpDate,
+        opdReason: notes.isEmpty ? null : notes,
+        execution: DispositionExecution(
+          instructions: notes.isEmpty ? null : notes,
+          followUpDecisions: decisions.decisionsFor(openFollowUps),
+        ),
+        executedById: currentUid,
+      );
+
+      // Record scheduling note if any notes or intervals specified
+      final dateStr = _customFollowUpDate != null
+          ? DateFormat('MMM d, yyyy').format(_customFollowUpDate!)
+          : 'PRN';
+
+      final entry = ClinicalEntry(
+        id: '',
+        patientId: widget.patient.id,
+        encounterId: encounterId,
+        type: ClinicalEntryType.genericNote,
+        authorId: currentUid,
+        authorName: user?.name ?? 'Clinician',
+        authorRole: user?.roleDisplayName ?? 'Clinician',
+        createdAt: at,
+        genericNote: GenericNoteData(
+          title: 'OPD Consultation Disposition & Plan',
+          content:
+              'Follow-up: ${_selectedInterval.label} ($dateStr)\n${notes.isNotEmpty ? 'Instructions: $notes' : ''}',
+          category: 'OPD Disposition',
+        ),
+      );
+      await db.addClinicalEntry(entry);
+
+      AppToast.success('Consultation Complete', 'Consultation signed off successfully');
+      widget.onConsultationCompleted?.call();
+      if (mounted) Navigator.of(context).maybePop();
+    } catch (e) {
+      // The server's words: an undecided follow-up, a missing permission.
+      AppToast.error('Sign-Off Error', '$e'.replaceFirst('Bad state: ', ''));
+    } finally {
+      decisions.dispose();
+      if (mounted) setState(() => _isSubmitting = false);
     }
   }
 

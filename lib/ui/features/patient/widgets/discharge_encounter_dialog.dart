@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:board_datetime_picker/board_datetime_picker.dart';
 import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:flutter/material.dart';
@@ -17,6 +19,7 @@ import '../controllers/patient_controller.dart';
 import '../views/clinical_plan_form_view.dart';
 import '../../../../data/models/prescription.dart';
 import 'prescription_list_widget.dart';
+import 'follow_up_decisions.dart';
 import '../../../../data/models/care_unit_routing.dart';
 import '../../common/widgets/app_tab_bar.dart';
 import '../../workspace/widgets/patient_scope.dart';
@@ -157,10 +160,36 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
 
   bool _isExecuting = false;
 
+  /// The follow-ups this encounter ordered that nobody has closed: each is
+  /// decided here - kept on the patient, done, or cancelled - or the
+  /// discharge is refused (apply_follow_up_decisions).
+  final _followUpDecisions = FollowUpDecisionsController();
+  List<FollowUpActionOrder> _openFollowUps = const [];
+  bool _followUpsLoaded = false;
+  StreamSubscription<List<FollowUpActionOrder>>? _followUpsSub;
+
+  /// An internal transfer leaves the encounter open, and its follow-ups too.
+  bool get _decidesFollowUps =>
+      _selectedDisposition != EncounterDisposition.internalTransfer;
+
   @override
   void initState() {
     super.initState();
     _initFromExisting();
+    _followUpsSub = Get.find<PatientController>()
+        .patientRepo
+        .db
+        .getOpenFollowUpsForPatientStream(widget.patientId)
+        .listen((all) {
+      if (!mounted) return;
+      setState(() {
+        _openFollowUps = all.where((f) => f.encounterId == widget.encounter.id).toList();
+        _followUpsLoaded = true;
+      });
+    }, onError: (_) {
+      // The server still refuses an undecided discharge, and says why.
+      if (mounted) setState(() => _followUpsLoaded = true);
+    });
   }
 
   void _initFromExisting() {
@@ -220,6 +249,8 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
     _medicationsCtrl.dispose();
     _enRouteCtrl.dispose();
     _checklistReasonCtrl.dispose();
+    _followUpsSub?.cancel();
+    _followUpDecisions.dispose();
     super.dispose();
   }
 
@@ -263,6 +294,16 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
                       // Nurse Verification Checklist
                       _buildChecklistSection(theme),
                       const SizedBox(height: 20),
+
+                      // What becomes of the follow-ups this visit ordered
+                      if (_decidesFollowUps && _openFollowUps.isNotEmpty) ...[
+                        FollowUpDecisionsSection(
+                          followUps: _openFollowUps,
+                          controller: _followUpDecisions,
+                          mayCancel: authCtrl.can(AppPermissions.createClinicalPlan),
+                        ),
+                        const SizedBox(height: 20),
+                      ],
 
                       // Discharge Summary & Take-home Meds
                       _buildSummarySection(theme),
@@ -1063,6 +1104,13 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
   }
 
   Future<void> _executeDischarge(AuthController authCtrl) async {
+    if (_decidesFollowUps && !_followUpsLoaded) {
+      AppToast.snackbar(
+        'One moment',
+        "This visit's open follow-ups are still loading; each needs a decision.",
+      );
+      return;
+    }
     if (!_formKey.currentState!.validate()) return;
 
     final patCtrl = Get.find<PatientController>();
@@ -1101,6 +1149,8 @@ class _DischargeEncounterDialogState extends State<DischargeEncounterDialog> {
       enRouteSupport: isReferral ? text(_enRouteCtrl) : null,
       receivingPhysician: isReferral ? text(_receivingDocCtrl) : null,
       receivingContact: isReferral ? text(_receivingContactCtrl) : null,
+      followUpDecisions:
+          _decidesFollowUps ? _followUpDecisions.decisionsFor(_openFollowUps) : null,
     );
 
     setState(() => _isExecuting = true);

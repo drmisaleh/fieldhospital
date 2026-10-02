@@ -2943,6 +2943,50 @@ const kReferralEscorts = <String>[
 
 /// What was confirmed at the bedside when a disposition order was carried
 /// out. Kept on the order beside what was ordered, not over it.
+/// What a discharge does with a follow-up its encounter ordered and nobody
+/// has closed (apply_follow_up_decisions, 20261109100000).
+enum FollowUpDecisionKind {
+  /// It stays open, on the patient: the next visit sees it.
+  keep,
+
+  /// It was done before the patient left.
+  done,
+
+  /// It is no longer wanted; a reason is required.
+  cancel;
+
+  String get label => switch (this) {
+        keep => 'Keep open',
+        done => 'Done',
+        cancel => 'Cancel',
+      };
+}
+
+class FollowUpDecision {
+  final String actionId;
+  final FollowUpDecisionKind decision;
+
+  /// How it was done, or why it is cancelled.
+  final String? note;
+
+  const FollowUpDecision({required this.actionId, required this.decision, this.note});
+
+  Map<String, dynamic> toMap() => {
+        'actionId': actionId,
+        'decision': decision.name,
+        if (note != null && note!.trim().isNotEmpty) 'note': note!.trim(),
+      };
+
+  factory FollowUpDecision.fromMap(Map<String, dynamic> map) => FollowUpDecision(
+        actionId: map['actionId']?.toString() ?? '',
+        decision: FollowUpDecisionKind.values.firstWhere(
+          (k) => k.name == map['decision'],
+          orElse: () => FollowUpDecisionKind.keep,
+        ),
+        note: map['note'] as String?,
+      );
+}
+
 class DispositionExecution {
   final String? conditionAtDischarge;
   final String? instructions;
@@ -2958,6 +3002,10 @@ class DispositionExecution {
   final String? receivingPhysician;
   final String? receivingContact;
 
+  /// One per open follow-up the encounter ordered; the discharge is refused
+  /// with any left undecided.
+  final List<FollowUpDecision>? followUpDecisions;
+
   const DispositionExecution({
     this.conditionAtDischarge,
     this.instructions,
@@ -2970,6 +3018,7 @@ class DispositionExecution {
     this.enRouteSupport,
     this.receivingPhysician,
     this.receivingContact,
+    this.followUpDecisions,
   });
 
   Map<String, dynamic> toMap() => {
@@ -2984,6 +3033,8 @@ class DispositionExecution {
     'enRouteSupport': ?enRouteSupport,
     'receivingPhysician': ?receivingPhysician,
     'receivingContact': ?receivingContact,
+    if (followUpDecisions != null)
+      'followUpDecisions': [for (final d in followUpDecisions!) d.toMap()],
   };
 
   factory DispositionExecution.fromMap(Map<String, dynamic> map) {
@@ -3001,6 +3052,12 @@ class DispositionExecution {
       enRouteSupport: map['enRouteSupport'] as String?,
       receivingPhysician: map['receivingPhysician'] as String?,
       receivingContact: map['receivingContact'] as String?,
+      followUpDecisions: map['followUpDecisions'] is List
+          ? [
+              for (final d in map['followUpDecisions'] as List)
+                if (d is Map) FollowUpDecision.fromMap(Map<String, dynamic>.from(d)),
+            ]
+          : null,
     );
   }
 }
