@@ -3,6 +3,7 @@ import 'package:flutter/painting.dart';
 import '../../app/utils/app_datetime_utils.dart';
 import 'clinical_action_models.dart';
 import 'clinical_action_step.dart';
+import 'follow_up_due.dart';
 
 // When a standing order is next due, and whether it is overdue.
 //
@@ -225,7 +226,10 @@ class StandingSchedule {
 
   StandingOrderDue? dueOf(ClinicalAction action) => _dues[action.id];
 
-  DueState? stateOf(ClinicalAction action) => _dues[action.id]?.stateAt(now);
+  /// A follow-up runs against its target date the same way: due on its last
+  /// day, overdue once it has passed (FollowUpDue).
+  DueState? stateOf(ClinicalAction action) =>
+      _dues[action.id]?.stateAt(now) ?? FollowUpDue.of(action)?.stateAt(now);
 
   /// Due now or overdue: something for the ward to do.
   bool isDue(ClinicalAction action) {

@@ -2225,6 +2225,30 @@ class SupabaseDatabaseService implements DatabaseService {
   }
 
   @override
+  Future<void> completeFollowUp(String actionId, {String? note}) async {
+    try {
+      await _db.rpc('complete_follow_up', params: {
+        'p_action_id': actionId,
+        'p_note': note,
+      });
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
+    }
+  }
+
+  @override
+  Future<void> cancelFollowUp(String actionId, String reason) async {
+    try {
+      await _db.rpc('cancel_follow_up', params: {
+        'p_action_id': actionId,
+        'p_reason': reason,
+      });
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
+    }
+  }
+
+  @override
   Future<void> discontinueOrder(String actionId, String reason) async {
     try {
       await _db.rpc('discontinue_order', params: {

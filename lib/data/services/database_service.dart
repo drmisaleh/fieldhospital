@@ -1168,6 +1168,15 @@ abstract class DatabaseService {
   /// place orders. Throws without a reason, or on an order already closed.
   Future<void> discontinueOrder(String actionId, String reason);
 
+  /// Closes follow-up [actionId] as done (complete_follow_up), with an
+  /// optional [note] of how, for clinicians and nurses. Throws on one already
+  /// closed, or on an order that is not a follow-up.
+  Future<void> completeFollowUp(String actionId, {String? note});
+
+  /// Withdraws follow-up [actionId] with [reason] (cancel_follow_up), for
+  /// whoever may place orders. Cancelled reads as withdrawn, not done.
+  Future<void> cancelFollowUp(String actionId, String reason);
+
   /// Discontinues standing order [actionId] with [reason] and writes
   /// [replacement] into its plan, in one step (replace_order). Returns the
   /// replacement's id.
@@ -5702,6 +5711,53 @@ class MockDatabaseService implements DatabaseService {
   @override
   Future<List<ActionEvent>> getActionEvents(String actionId) async =>
       [for (final e in _actionEvents) if (e.actionId == actionId) e];
+
+  @override
+  Future<void> completeFollowUp(String actionId, {String? note}) =>
+      _closeFollowUp(actionId, 'completed', note?.trim() ?? '');
+
+  @override
+  Future<void> cancelFollowUp(String actionId, String reason) async {
+    if (reason.trim().isEmpty) {
+      throw StateError('A follow-up is cancelled with a reason.');
+    }
+    await _closeFollowUp(actionId, 'cancelled', reason.trim());
+  }
+
+  /// The same refusals and writes as close_follow_up().
+  Future<void> _closeFollowUp(String actionId, String status, String note) async {
+    await Future.delayed(const Duration(milliseconds: 120));
+    final i = _clinicalActions.indexWhere((a) => a.id == actionId);
+    if (i == -1) throw StateError('That follow-up no longer exists.');
+    final action = _clinicalActions[i];
+    if (action is! FollowUpActionOrder) throw StateError('Order $actionId is not a follow-up.');
+    if (actionStanding(action).isClosed) throw StateError('This follow-up is already closed.');
+    final user = Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
+    final at = DateTime.now();
+    _clinicalActions[i] = parseClinicalActionFromMap({
+      ...action.toMap(),
+      'status': status,
+      if (status == 'completed') ...{
+        'completedAt': at.toUtc().toIso8601String(),
+        'completedBy': user?.name ?? 'Staff',
+        if (note.isNotEmpty) 'completionNote': note,
+      } else ...{
+        'cancelReason': note,
+        'cancelledAt': at.toUtc().toIso8601String(),
+        'cancelledBy': user?.name ?? 'Staff',
+      },
+    });
+    _actionEvents.add(ActionEvent(
+      id: 'event_${at.microsecondsSinceEpoch}',
+      actionId: actionId,
+      at: at,
+      kind: 'status',
+      fromStatus: action.status,
+      toStatus: status,
+      byName: user?.name ?? 'Staff',
+      note: note.isEmpty ? null : note,
+    ));
+  }
 
   @override
   Future<void> discontinueOrder(String actionId, String reason) async {

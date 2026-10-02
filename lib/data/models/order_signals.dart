@@ -3,7 +3,8 @@ import 'clinical_action_step.dart';
 import 'standing_order_schedule.dart';
 
 /// What waits on one patient's orders, for the ward list: results nobody has
-/// signed off, orders nursing has not seen, and standing orders overdue. The
+/// signed off, orders nursing has not seen, and standing orders and
+/// follow-ups overdue. The
 /// same rules the chart's Orders tab applies, counted without opening it.
 class EncounterOrderSignals {
   final int newResults;

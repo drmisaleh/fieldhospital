@@ -53,6 +53,14 @@ enum ActionStepKind {
 
   /// A doctor confirms a verbal or telephone order, through cosign_order.
   cosign,
+
+  /// A follow-up was done, through complete_follow_up, with an optional
+  /// note of how.
+  completeFollowUp,
+
+  /// A follow-up is no longer wanted, through cancel_follow_up, which keeps
+  /// the reason on its history. Cancelled reads as withdrawn, not done.
+  cancelFollowUp,
 }
 
 class ActionStep {
@@ -103,6 +111,14 @@ class ActionStep {
 
   /// A doctor confirms the verbal or telephone order nursing entered.
   static const cosign = ActionStep._(ActionStepKind.cosign, 'Cosign');
+
+  /// A follow-up was done: the CT was repeated, the wound was seen.
+  static const completeFollowUp =
+      ActionStep._(ActionStepKind.completeFollowUp, 'Mark done', toStatus: 'completed');
+
+  /// A follow-up is withdrawn, with a reason.
+  static const cancelFollowUp =
+      ActionStep._(ActionStepKind.cancelFollowUp, 'Cancel', toStatus: 'cancelled');
 }
 
 /// Closed without being done. Nothing follows either.
@@ -166,6 +182,11 @@ List<ActionStep> _stepsOf(ClinicalAction action) {
   if (action.isCompleted) return const [];
   final status = action.status.toLowerCase();
   if (_withdrawnStatuses.contains(status)) return const [];
+  // A follow-up outlives its visit until it is done, or withdrawn with a
+  // reason (complete_follow_up, cancel_follow_up).
+  if (action.actionCategory == ActionCategory.followUp) {
+    return const [ActionStep.completeFollowUp, ActionStep.cancelFollowUp];
+  }
   if (isStandingOrder(action)) {
     if (!_inForce(action) || awaitsAcknowledgement(action)) {
       return const [ActionStep.acknowledge, ActionStep.discontinue];
@@ -304,6 +325,12 @@ bool mayTakeActionStep(
     case ActionStepKind.cosign:
       // Whoever may give a verbal order attests one (cosign_order).
       return can(AppPermissions.cosignVerbalOrder);
+    case ActionStepKind.completeFollowUp:
+      // The doctors who order and the nurses who carry out (complete_follow_up).
+      return can(AppPermissions.createClinicalPlan) || can(AppPermissions.nursingCarePlans);
+    case ActionStepKind.cancelFollowUp:
+      // Withdrawing one is a clinical decision (cancel_follow_up).
+      return can(AppPermissions.createClinicalPlan);
   }
 }
 

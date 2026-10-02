@@ -843,6 +843,14 @@ class DelegatingDatabaseService implements DatabaseService {
       _sp.db.discontinueOrder(actionId, reason);
 
   @override
+  Future<void> completeFollowUp(String actionId, {String? note}) =>
+      _sp.db.completeFollowUp(actionId, note: note);
+
+  @override
+  Future<void> cancelFollowUp(String actionId, String reason) =>
+      _sp.db.cancelFollowUp(actionId, reason);
+
+  @override
   Future<int> releaseOrders(List<String> actionIds) => _sp.db.releaseOrders(actionIds);
 
   @override

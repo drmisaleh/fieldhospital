@@ -151,8 +151,13 @@ class _ClinicalPlanCardState extends State<ClinicalPlanCard> {
     // list: the chart waits for every table before it has one, so orders not
     // yet loaded are not taken for none.
     if (to != PlanStatus.active) {
+      // A follow-up outlives a finished plan: it stays on the patient until it
+      // is done or cancelled itself (guard_plan_close, 20261109100000).
       final open = widget.encounterActions
-          .where((a) => a.planId == plan.id && isActionOpen(a))
+          .where((a) =>
+              a.planId == plan.id &&
+              isActionOpen(a) &&
+              !(to == PlanStatus.completed && a.actionCategory == ActionCategory.followUp))
           .toList();
       if (open.isNotEmpty) {
         final names = open.take(3).map((a) => a.title).join(', ');

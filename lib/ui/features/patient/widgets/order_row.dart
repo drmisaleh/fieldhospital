@@ -12,6 +12,7 @@ import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/clinical_action_step.dart';
 import '../../../../data/models/clinical_service.dart';
+import '../../../../data/models/follow_up_due.dart';
 import '../../../../data/models/lab_models.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/models/standing_order_schedule.dart';
@@ -24,6 +25,7 @@ import 'medication_action_trail_widget.dart';
 import 'result_report_sheet.dart';
 import 'lab_trend_sheet.dart';
 import 'order_history_sheet.dart';
+import 'order_reason_dialog.dart';
 
 /// One order in the Orders & Plan tab, the same in the list of every order
 /// and inside a plan: what it is and how urgent, where it stands, who ordered
@@ -100,9 +102,14 @@ class OrderRow extends StatelessWidget {
   /// Stopping a standing order takes it off every nurse's list, so it is
   /// asked first, and why: the reason stays on the order's history. Null
   /// when the clinician keeps it.
-  Future<String?> _askDiscontinueReason(BuildContext context) => showDialog<String>(
+  Future<String?> _askReason(BuildContext context, ActionStepKind kind) => showDialog<String>(
         context: context,
-        builder: (_) => _DiscontinueDialog(title: action.title),
+        builder: (_) => switch (kind) {
+          ActionStepKind.cancelFollowUp => OrderReasonDialog.cancelFollowUp(orderTitle: action.title),
+          ActionStepKind.completeFollowUp =>
+            OrderReasonDialog.completeFollowUp(orderTitle: action.title),
+          _ => OrderReasonDialog.discontinue(orderTitle: action.title),
+        },
       );
 
   /// Where tapping opens the order, or null when there is nowhere this viewer
@@ -193,6 +200,14 @@ class OrderRow extends StatelessWidget {
       await db.releaseOrders([action.id]);
       return true;
     }
+    if (step.kind == ActionStepKind.completeFollowUp) {
+      await db.completeFollowUp(action.id, note: reason);
+      return true;
+    }
+    if (step.kind == ActionStepKind.cancelFollowUp) {
+      await db.cancelFollowUp(action.id, reason ?? '');
+      return true;
+    }
     if (step.kind == ActionStepKind.cosign) {
       await db.cosignOrder(action.id);
       return true;
@@ -245,12 +260,16 @@ class OrderRow extends StatelessWidget {
       case ActionStepKind.discontinue:
       case ActionStepKind.release:
       case ActionStepKind.cosign:
+      case ActionStepKind.completeFollowUp:
+      case ActionStepKind.cancelFollowUp:
         break;
     }
     final discontinuing = step.kind == ActionStepKind.discontinue;
     String? reason;
-    if (discontinuing) {
-      reason = await _askDiscontinueReason(context);
+    if (discontinuing ||
+        step.kind == ActionStepKind.cancelFollowUp ||
+        step.kind == ActionStepKind.completeFollowUp) {
+      reason = await _askReason(context, step.kind);
       if (reason == null) return;
     }
     // A critical value, or an imaging report's critical finding, is signed
@@ -293,6 +312,16 @@ class OrderRow extends StatelessWidget {
       }
       if (discontinuing) {
         AppToast.success('Order discontinued', '${action.title} is no longer in force.',
+            duration: const Duration(seconds: 2));
+        return;
+      }
+      if (step.kind == ActionStepKind.completeFollowUp) {
+        AppToast.success('Follow-up done', '${action.title} is closed.',
+            duration: const Duration(seconds: 2));
+        return;
+      }
+      if (step.kind == ActionStepKind.cancelFollowUp) {
+        AppToast.success('Follow-up cancelled', '${action.title} is withdrawn.',
             duration: const Duration(seconds: 2));
         return;
       }
@@ -381,15 +410,33 @@ class OrderRow extends StatelessWidget {
   /// When a scheduled standing order was last done and is due again:
   /// "Overdue by 45m · last done 09:30 by Amal", and the first part alone
   /// for the compact row. Null for any other order.
+  ///
+  /// A follow-up says when it is due by: "Due by Thu 3 Oct 14:00 · in 2d",
+  /// "Overdue by 6h · was due Wed 2 Oct 08:00".
   ({String line, String when, DueState state})? _dueLine() {
-    final due = schedule.dueOf(action);
-    if (due == null) return null;
     final at = schedule.now;
-    final state = due.stateAt(at);
     String clock(DateTime t) {
       final sameDay = t.year == at.year && t.month == at.month && t.day == at.day;
       return (sameDay ? DateFormat.Hm() : DateFormat('d MMM HH:mm')).format(t);
     }
+
+    final followUp = FollowUpDue.of(action);
+    if (followUp != null) {
+      final state = followUp.stateAt(at);
+      final by = DateFormat('EEE d MMM HH:mm').format(followUp.dueAt);
+      final when = state == DueState.overdue
+          ? 'Overdue by ${_span(at.difference(followUp.dueAt))}'
+          : 'Due in ${_span(followUp.dueAt.difference(at))}';
+      return (
+        line: state == DueState.overdue ? '$when · was due $by' : 'Due by $by · in ${_span(followUp.dueAt.difference(at))}',
+        when: when,
+        state: state,
+      );
+    }
+
+    final due = schedule.dueOf(action);
+    if (due == null) return null;
+    final state = due.stateAt(at);
 
     final when = switch (state) {
       DueState.upcoming => 'Next due ${clock(due.dueAt)}',
@@ -915,72 +962,6 @@ class OrderRow extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-/// Asks whether to stop an order, and why. Pops the reason, trimmed, or null
-/// when the clinician keeps it.
-class _DiscontinueDialog extends StatefulWidget {
-  final String title;
-
-  const _DiscontinueDialog({required this.title});
-
-  @override
-  State<_DiscontinueDialog> createState() => _DiscontinueDialogState();
-}
-
-class _DiscontinueDialogState extends State<_DiscontinueDialog> {
-  final _controller = TextEditingController();
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final reason = _controller.text.trim();
-    return AlertDialog(
-      title: const Text('Discontinue this order?'),
-      content: SizedBox(
-        width: 420,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '"${widget.title}" stops now, and is no longer shown to nurses as in '
-              'progress.',
-            ),
-            const SizedBox(height: 16),
-            TextField(
-              key: const Key('discontinue-reason-field'),
-              controller: _controller,
-              autofocus: true,
-              textCapitalization: TextCapitalization.sentences,
-              onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(
-                labelText: 'Reason',
-                hintText: 'e.g. GCS 15 for 24 h, mobilising',
-                border: OutlineInputBorder(),
-              ),
-            ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Keep'),
-        ),
-        FilledButton(
-          key: const Key('confirm-discontinue'),
-          onPressed: reason.isEmpty ? null : () => Navigator.of(context).pop(reason),
-          child: const Text('Discontinue'),
-        ),
-      ],
     );
   }
 }

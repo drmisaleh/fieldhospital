@@ -169,8 +169,12 @@ void main() {
             continue;
           }
           // Discontinue writes its status through discontinue_order, with
-          // a reason.
-          expect(step.kind, anyOf(ActionStepKind.status, ActionStepKind.discontinue));
+          // a reason; a follow-up is marked done through complete_follow_up.
+          expect(
+            step.kind,
+            anyOf(ActionStepKind.status, ActionStepKind.discontinue,
+                ActionStepKind.completeFollowUp),
+          );
           expect(
             visited.add(step.toStatus!),
             isTrue,
