@@ -65,6 +65,11 @@ class AppPermissions {
   static const recordFluids = 'record_fluids';
   static const nursingCarePlans = 'nursing_care_plans';
 
+  /// Entering an order a doctor gave by voice or telephone, for that doctor
+  /// to cosign (enter_verbal_order). It rode on nursingCarePlans, so no role
+  /// could keep the ward's care plans without also taking telephone orders.
+  static const enterVerbalOrder = 'enter_verbal_order';
+
   // --- Clinical Decisions ---
   static const addDiagnosis = 'add_diagnosis';
   static const createClinicalPlan = 'create_clinical_plan';
@@ -250,6 +255,12 @@ class AppPermissions {
       label: 'Nursing Care Plans',
       category: 'Measurements & Nursing Care',
       description: 'Create and document bedside nursing instructions and care activities',
+    ),
+    AppPermissionItem(
+      code: enterVerbalOrder,
+      label: 'Enter Verbal & Telephone Orders',
+      category: 'Measurements & Nursing Care',
+      description: 'Enter an order a doctor gave by voice or telephone, read back, for that doctor to cosign',
     ),
 
     // Clinical Decisions

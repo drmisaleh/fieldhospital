@@ -209,6 +209,7 @@ class MockAuthService implements AuthService {
         AppPermissions.recordAnthropometrics,
         AppPermissions.recordFluids,
         AppPermissions.nursingCarePlans,
+        AppPermissions.enterVerbalOrder,
         AppPermissions.enterProgressNote,
         AppPermissions.recordAllergy,
         AppPermissions.administerMedication,

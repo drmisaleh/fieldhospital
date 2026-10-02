@@ -4,6 +4,8 @@ import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
 import 'package:icrc_fieldhospital/app/theme/app_theme.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
+import 'package:icrc_fieldhospital/data/models/app_permissions.dart';
+import 'package:icrc_fieldhospital/data/models/role_definition.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_step.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_plan_model.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
@@ -1817,6 +1819,28 @@ void main() {
           if (cosigned) 'cosignedAt': DateTime.now().toUtc().toIso8601String(),
           if (cosigned) 'cosignedBy': doctor,
         };
+
+    testWidgets('is offered by its own permission, not by care plans', (tester) async {
+      await pumpCentre(tester, role: 'nurse', db: _EncounterDb());
+      expect(find.byKey(const Key('verbal-order-button')), findsOneWidget);
+
+      // A ward that keeps care plans but does not take telephone orders.
+      final auth = Get.find<AuthController>();
+      final nurse = auth.rolesMap['nurse']!;
+      auth.rolesMap['nurse'] = RoleDefinition(
+        id: nurse.id,
+        name: nurse.name,
+        isSystem: nurse.isSystem,
+        permissions: [
+          for (final p in nurse.permissions)
+            if (p != AppPermissions.enterVerbalOrder) p,
+        ],
+      );
+      await tester.pumpWidget(const SizedBox());
+      await pumpCentre(tester, role: 'nurse', db: _EncounterDb());
+      expect(auth.can(AppPermissions.nursingCarePlans), isTrue);
+      expect(find.byKey(const Key('verbal-order-button')), findsNothing);
+    });
 
     testWidgets('fits a phone at twice the text size', (tester) async {
       Get.put<DatabaseService>(_EncounterDb());

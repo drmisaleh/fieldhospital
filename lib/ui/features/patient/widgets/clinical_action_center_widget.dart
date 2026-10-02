@@ -99,9 +99,11 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
       Get.isRegistered<AuthController>() &&
       Get.find<AuthController>().can(AppPermissions.nursingCarePlans);
 
-  /// Whoever carries out nursing care enters a verbal or telephone order,
-  /// as enter_verbal_order requires.
-  bool get _canEnterVerbalOrder => _canAcknowledge;
+  /// Whoever holds the permission enters a verbal or telephone order, as
+  /// enter_verbal_order requires.
+  bool get _canEnterVerbalOrder =>
+      Get.isRegistered<AuthController>() &&
+      Get.find<AuthController>().can(AppPermissions.enterVerbalOrder);
 
   bool _acknowledging = false;
 

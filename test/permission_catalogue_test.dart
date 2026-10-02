@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icrc_fieldhospital/data/models/app_permissions.dart';
 import 'package:icrc_fieldhospital/data/models/role_definition.dart';
+import 'package:icrc_fieldhospital/data/services/auth_service.dart';
 
 // A permission the server enforces but the roles screen never lists is a
 // permission nobody can grant. The server refuses, the administrator looks for
@@ -152,6 +153,16 @@ void main() {
       expect(admin.hasPermission('read_mhpss_note'), isFalse);
       expect(admin.hasPermission('anything_at_all'), isFalse);
     });
+  });
+
+  test('entering verbal orders is its own permission, apart from care plans', () {
+    final codes = AppPermissions.all.map((p) => p.code).toSet();
+    expect(codes, contains(AppPermissions.enterVerbalOrder));
+    expect(AppPermissions.enterVerbalOrder, isNot(AppPermissions.nursingCarePlans));
+    // The ward keeps what it could do: the nurse holds both.
+    final nurse = MockAuthService.mockRoles.firstWhere((r) => r.id == 'nurse');
+    expect(nurse.hasPermission(AppPermissions.enterVerbalOrder), isTrue);
+    expect(nurse.hasPermission(AppPermissions.nursingCarePlans), isTrue);
   });
 
   test('no permission is listed twice', () {
