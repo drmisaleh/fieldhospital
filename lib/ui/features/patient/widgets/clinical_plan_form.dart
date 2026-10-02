@@ -3169,7 +3169,9 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     }
   }
 
-  Widget _buildActionCategoryMenuButton(bool isDark) {
+  /// [iconOnly] on a phone or at a large text size: the menu's icon, which
+  /// its tooltip names, leaves the category chips room beside it.
+  Widget _buildActionCategoryMenuButton(bool isDark, {bool iconOnly = false}) {
     return Theme(
       data: Theme.of(context).copyWith(
         popupMenuTheme: PopupMenuThemeData(
@@ -3208,15 +3210,17 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                 size: 16,
                 color: _selectedCategory.color,
               ),
-              const SizedBox(width: 8),
-              Text(
-                'Quick Select',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.bold,
-                  color: _selectedCategory.color,
+              if (!iconOnly) ...[
+                const SizedBox(width: 8),
+                Text(
+                  'Quick Select',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.bold,
+                    color: _selectedCategory.color,
+                  ),
                 ),
-              ),
+              ],
               const SizedBox(width: 4),
               Icon(
                 LucideIcons.chevronDown,
@@ -3383,6 +3387,8 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     final planTypeField = DropdownButtonFormField<PlanType>(
       key: ValueKey(effectivePlanType),
       initialValue: effectivePlanType,
+      // The chosen type fits the field, however large the text.
+      isExpanded: true,
       decoration: InputDecoration(
         labelText: 'Plan Type',
         contentPadding: const EdgeInsets.symmetric(
@@ -3400,7 +3406,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
             children: [
               Icon(t.icon, color: t.color, size: 18),
               const SizedBox(width: 8),
-              Text(t.displayName),
+              Flexible(child: Text(t.displayName, overflow: TextOverflow.ellipsis)),
             ],
           ),
         );
@@ -3506,11 +3512,15 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            const Text(
-              'Add Clinical Actions to Plan',
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+            const Flexible(
+              child: Text(
+                'Add Clinical Actions to Plan',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+              ),
             ),
-            Container(
+            const SizedBox(width: AppSpacing.sm),
+            Flexible(
+              child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
               decoration: BoxDecoration(
                 color: _selectedCategory.color.withValues(alpha: 0.12),
@@ -3525,25 +3535,32 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                     color: _selectedCategory.color,
                   ),
                   const SizedBox(width: 5),
-                  Text(
-                    _selectedCategory.displayName,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      color: _selectedCategory.color,
+                  Flexible(
+                    child: Text(
+                      _selectedCategory.displayName,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: _selectedCategory.color,
+                      ),
                     ),
                   ),
                 ],
               ),
             ),
+            ),
           ],
         ),
         const SizedBox(height: 10),
-        Row(
+        LayoutBuilder(
+          builder: (context, constraints) => Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             // Fixed quick action menu button
-            _buildActionCategoryMenuButton(isDark),
+            _buildActionCategoryMenuButton(
+              isDark,
+              iconOnly: constraints.maxWidth / AppDimensions.textFactor(context) < 480,
+            ),
             const SizedBox(width: 10),
             // Scrollable action category chips
             Expanded(
@@ -3611,6 +3628,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
               ),
             ),
           ],
+          ),
         ),
       ],
     );
@@ -3725,26 +3743,29 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                   ),
                   const SizedBox(width: 8),
                 ],
-                ElevatedButton.icon(
-                  onPressed: _addCurrentAction,
-                  icon: Icon(
-                    isEditing ? LucideIcons.check : LucideIcons.plus,
-                    size: 16,
-                  ),
-                  label: Text(
-                    isEditing
-                        ? 'Update ${_selectedCategory.displayName} Action'
-                        : 'Add ${_selectedCategory.displayName} Action',
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: _selectedCategory.color,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 18,
-                      vertical: 12,
+                // Its label wraps on a phone at a large text size.
+                Flexible(
+                  child: ElevatedButton.icon(
+                    onPressed: _addCurrentAction,
+                    icon: Icon(
+                      isEditing ? LucideIcons.check : LucideIcons.plus,
+                      size: 16,
                     ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
+                    label: Text(
+                      isEditing
+                          ? 'Update ${_selectedCategory.displayName} Action'
+                          : 'Add ${_selectedCategory.displayName} Action',
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: _selectedCategory.color,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 12,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
                     ),
                   ),
                 ),
@@ -3817,20 +3838,24 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Row(
-                children: [
-                  const Icon(LucideIcons.listChecks, size: 16),
-                  const SizedBox(width: 8),
-                  Text(
-                    widget.outsidePlan
-                        ? 'Orders (${_stagedActions.length})'
-                        : 'Actions in this Plan (${_stagedActions.length})',
-                    style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 14,
+              Flexible(
+                child: Row(
+                  children: [
+                    const Icon(LucideIcons.listChecks, size: 16),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        widget.outsidePlan
+                            ? 'Orders (${_stagedActions.length})'
+                            : 'Actions in this Plan (${_stagedActions.length})',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 14,
+                        ),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
               if (_stagedActions.isNotEmpty)
                 TextButton.icon(
@@ -4114,23 +4139,27 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Row(
-                children: [
-                  Icon(
-                    LucideIcons.sparkles,
-                    size: 15,
-                    color: AppTheme.action,
-                  ),
-                  SizedBox(width: 6),
-                  Text(
-                    'Narrative Plan Summary',
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 13,
+              const Flexible(
+                child: Row(
+                  children: [
+                    Icon(
+                      LucideIcons.sparkles,
+                      size: 15,
                       color: AppTheme.action,
                     ),
-                  ),
-                ],
+                    SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        'Narrative Plan Summary',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
+                          color: AppTheme.action,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
               TextButton(
                 onPressed: () => setState(
@@ -4416,11 +4445,12 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
               ),
             ),
           ),
-          child: Row(
-            children: [
-              // Summary of staged actions
-              Expanded(
-                child: SingleChildScrollView(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              // On a phone or at a large text size the buttons go under the
+              // summary and wrap, where in one row they ran off the screen.
+              final narrow = constraints.maxWidth / AppDimensions.textFactor(context) < 640;
+              final summary = SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: Container(
                     padding: const EdgeInsets.symmetric(
@@ -4472,8 +4502,8 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                         ],
                       ),
                     ),
-                  ),
-                ),
+                  );
+              final actions = <Widget>[
               // Post-op orders written in theatre wait for the patient.
               if (_hasHoldableOrders)
                 Padding(
@@ -4546,12 +4576,66 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                   ),
                 ),
               ),
-            ],
+              ];
+              if (narrow) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    summary,
+                    const SizedBox(height: AppSpacing.sm),
+                    SizedBox(
+                      width: double.infinity,
+                      child: Wrap(
+                        alignment: WrapAlignment.end,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: AppSpacing.sm,
+                        runSpacing: AppSpacing.sm,
+                        children: [
+                          for (final w in actions)
+                            if (w is! SizedBox) w,
+                        ],
+                      ),
+                    ),
+                  ],
+                );
+              }
+              return Row(
+                children: [
+                  Expanded(child: summary),
+                  ...actions,
+                ],
+              );
+            },
           ),
         ),
       ],
     );
   }
+
+  /// A field and what goes beside it - a checkbox, a chip: side by side
+  /// where they fit, the second under the first on a phone or at a large
+  /// text size, where beside it the field had no room left.
+  Widget _fieldBeside(Widget field, Widget beside) => LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth / AppDimensions.textFactor(context) < 420) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [field, const SizedBox(height: AppSpacing.sm), beside],
+            );
+          }
+          return Row(
+            children: [
+              Expanded(child: field),
+              const SizedBox(width: AppSpacing.sm),
+              // Bounded, so what is beside the field may wrap its own label.
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: constraints.maxWidth / 2),
+                child: beside,
+              ),
+            ],
+          );
+        },
+      );
 
   Widget _buildCategoryForm(bool isDark) {
     switch (_selectedCategory) {
@@ -4560,7 +4644,9 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // Priority Selector
-            Row(
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              runSpacing: AppSpacing.xs,
               children: [
                 const Text(
                   'Order Priority:',
@@ -4797,7 +4883,9 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // Priority Selector
-            Row(
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              runSpacing: AppSpacing.xs,
               children: [
                 const Text(
                   'Order Priority:',
@@ -4932,10 +5020,8 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
             ),
             const SizedBox(height: 12),
 
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
+            _fieldBeside(
+              TextField(
                     controller: _imagingIndicationController,
                     decoration: InputDecoration(
                       labelText: 'Clinical Indication / Reason for Imaging',
@@ -4951,17 +5037,14 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                       ),
                     ),
                   ),
+              FilterChip(
+                label: const Text(
+                  'IV / Oral Contrast',
+                  style: TextStyle(fontSize: 11),
                 ),
-                const SizedBox(width: 8),
-                FilterChip(
-                  label: const Text(
-                    'IV / Oral Contrast',
-                    style: TextStyle(fontSize: 11),
-                  ),
-                  selected: _imagingContrast,
-                  onSelected: (v) => setState(() => _imagingContrast = v),
-                ),
-              ],
+                selected: _imagingContrast,
+                onSelected: (v) => setState(() => _imagingContrast = v),
+              ),
             ),
           ],
         );
@@ -5170,23 +5253,30 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
       case ActionCategory.procedure:
         return Column(
           children: [
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _procNameController,
-                    decoration: const InputDecoration(
-                      labelText: 'Procedure Name (e.g. Chest Tube, Suturing)',
-                      isDense: true,
+            _fieldBeside(
+              TextField(
+                controller: _procNameController,
+                decoration: const InputDecoration(
+                  labelText: 'Procedure Name (e.g. Chest Tube, Suturing)',
+                  isDense: true,
+                ),
+              ),
+              // A checkbox whose label wraps; the menu-style one could not.
+              InkWell(
+                key: const Key('procedure-consent'),
+                onTap: () => setState(() => _procConsent = !_procConsent),
+                borderRadius: AppRadius.buttonAll,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Checkbox(
+                      value: _procConsent,
+                      onChanged: (v) => setState(() => _procConsent = v ?? false),
                     ),
-                  ),
+                    const Flexible(child: Text('Consent Obtained')),
+                  ],
                 ),
-                CheckboxMenuButton(
-                  value: _procConsent,
-                  onChanged: (v) => setState(() => _procConsent = v ?? false),
-                  child: const Text('Consent Obtained'),
-                ),
-              ],
+              ),
             ),
             const SizedBox(height: 8),
             TextField(
@@ -5226,6 +5316,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
           children: [
             DropdownButtonFormField<String>(
               value: _consultSpecialty,
+              isExpanded: true,
               decoration: const InputDecoration(
                 labelText: 'Specialty',
                 isDense: true,
@@ -5400,6 +5491,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                 if (isCompact) {
                   return DropdownButtonFormField<String>(
                     initialValue: _surgeryUrgency,
+                    isExpanded: true,
                     decoration: InputDecoration(
                       labelText: 'Urgency',
                       prefixIcon: Icon(
@@ -5433,6 +5525,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                             const SizedBox(width: 8),
                             Text(
                               getUrgencyLabel(u),
+                              overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 fontSize: 13,
                                 fontWeight: u == _surgeryUrgency
@@ -5774,6 +5867,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
 
                       final otField = DropdownButtonFormField<String>(
                         initialValue: selectedOtValue,
+                        isExpanded: true,
                         decoration: InputDecoration(
                           labelText: 'Operating Theater (OT)',
                           prefixIcon: const Icon(
@@ -6169,7 +6263,9 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
+                  Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    runSpacing: AppSpacing.xs,
                     children: [
                       const Icon(
                         LucideIcons.activity,
@@ -6212,7 +6308,9 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                           ),
                         ),
                       ],
-                      const Spacer(),
+                      // Beside the heading where it fits, else on a line of
+                      // its own: a Spacer has no place in a Wrap.
+                      const SizedBox(width: AppSpacing.md),
                       FilterChip(
                         avatar: Icon(
                           _surgeryConsentObtained
@@ -6754,12 +6852,14 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                       color: Color(0xFF10B981),
                     ),
                     const SizedBox(width: 8),
-                    const Text(
-                      'Take-Home Prescriptions / Discharge Medications',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                        color: Color(0xFF10B981),
+                    const Flexible(
+                      child: Text(
+                        'Take-Home Prescriptions / Discharge Medications',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF10B981),
+                        ),
                       ),
                     ),
                   ],
@@ -6858,12 +6958,14 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                       color: AppTheme.actionBright,
                     ),
                     SizedBox(width: 8),
-                    Text(
-                      'Pre-Discharge Clinical Safety Checklist',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                        color: AppTheme.actionBright,
+                    Flexible(
+                      child: Text(
+                        'Pre-Discharge Clinical Safety Checklist',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.actionBright,
+                        ),
                       ),
                     ),
                   ],
@@ -7466,7 +7568,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
       label: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(test, style: const TextStyle(fontSize: 11)),
+          Flexible(child: Text(test, style: const TextStyle(fontSize: 11))),
           if (isSendOut) ...[
             const SizedBox(width: 4),
             Container(

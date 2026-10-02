@@ -63,37 +63,62 @@ class PrescriptionListWidget extends StatelessWidget {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                const Icon(LucideIcons.fileText, size: 18, color: AppTheme.action),
-                const SizedBox(width: 8),
-                Text('Prescriptions', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Text(
-                    'taken at home, not charted',
-                    style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
-                    overflow: TextOverflow.ellipsis,
+            // The title and its note on the left, the buttons on the right;
+            // on a phone or at a large text size the buttons go under it.
+            SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.sm,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(LucideIcons.fileText, size: 18, color: AppTheme.action),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text.rich(
+                          TextSpan(
+                            children: [
+                              TextSpan(
+                                text: 'Prescriptions',
+                                style: theme.textTheme.titleMedium
+                                    ?.copyWith(fontWeight: FontWeight.bold),
+                              ),
+                              TextSpan(
+                                text: '  taken at home, not charted',
+                                style: context.text.caption,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-                const Spacer(),
-                if (prescriptions.any((o) => o.isLive)) ...[
-                  TextButton.icon(
-                    key: const Key('print-prescriptions'),
-                    icon: const Icon(LucideIcons.printer, size: 16),
-                    label: const Text('Print'),
-                    onPressed: () => _print(prescriptions.where((o) => o.isLive)),
+                  Wrap(
+                    spacing: AppSpacing.sm,
+                    runSpacing: AppSpacing.sm,
+                    children: [
+                      if (prescriptions.any((o) => o.isLive))
+                        TextButton.icon(
+                          key: const Key('print-prescriptions'),
+                          icon: const Icon(LucideIcons.printer, size: 16),
+                          label: const Text('Print'),
+                          onPressed: () => _print(prescriptions.where((o) => o.isLive)),
+                        ),
+                      if (canPrescribe)
+                        FilledButton.icon(
+                          key: const Key('new-prescription'),
+                          icon: const Icon(LucideIcons.plus, size: 16),
+                          label: const Text('New prescription'),
+                          onPressed: () => _prescribe(context, medCtrl),
+                        ),
+                    ],
                   ),
-                  const SizedBox(width: 8),
                 ],
-                if (canPrescribe)
-                  FilledButton.icon(
-                    key: const Key('new-prescription'),
-                    icon: const Icon(LucideIcons.plus, size: 16),
-                    label: const Text('New prescription'),
-                    onPressed: () => _prescribe(context, medCtrl),
-                  ),
-              ],
+              ),
             ),
             const SizedBox(height: 12),
             if (prescriptions.isEmpty)
