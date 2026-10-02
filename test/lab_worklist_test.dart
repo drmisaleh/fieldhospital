@@ -7,7 +7,9 @@ import 'package:go_router/go_router.dart';
 import 'package:icrc_fieldhospital/app/routes/app_routes.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
+import 'package:icrc_fieldhospital/data/models/lab_models.dart';
 import 'package:icrc_fieldhospital/data/models/lab_worklist.dart';
+import 'package:icrc_fieldhospital/data/models/ward.dart';
 import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
 import 'package:icrc_fieldhospital/data/services/auth_service.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
@@ -359,9 +361,9 @@ void main() {
       );
     });
 
-    test('blood bank keeps the blood bank\'s orders', () {
+    test('the blood bank bench keeps the blood bank\'s orders', () {
       expect(
-        ids(LabWorklist.apply(items, filter: LabWorklistFilter.blood)),
+        ids(LabWorklist.apply(items, bench: LabBenchCategory.bloodBank)),
         ['stat_blood'],
       );
     });
@@ -396,8 +398,233 @@ void main() {
       final counts = LabWorklist.counts(items);
       expect(counts[LabWorklistFilter.all], 3);
       expect(counts[LabWorklistFilter.urgent], 1);
-      expect(counts[LabWorklistFilter.blood], 1);
       expect(counts[LabWorklistFilter.overdue], 1);
+    });
+  });
+
+  group('the completed view', () {
+    LabActionOrder done(
+      String id, {
+      required DateTime ordered,
+      DateTime? completed,
+      ResultReview? review,
+    }) =>
+        LabActionOrder(
+          id: id,
+          patientId: 'p1',
+          encounterId: 'e1',
+          planId: 'plan1',
+          createdAt: ordered,
+          updatedAt: ordered,
+          status: 'completed',
+          tests: const ['CBC'],
+          completedAt: completed,
+          resultReview: review,
+        );
+
+    test('a completion time falls back to the last save', () {
+      final item = build([done('a', ordered: now)]).single;
+      expect(item.completedAt, now, reason: 'updatedAt, for an old row with no stamp');
+      expect(build([request('o')]).single.completedAt, isNull);
+    });
+
+    test('turnaround runs from order to result, and is never negative', () {
+      final ordered = now.subtract(const Duration(hours: 3));
+      final took = build([done('a', ordered: ordered, completed: now)]).single;
+      expect(took.turnaround, const Duration(hours: 3));
+      // The seed data has results stamped before their orders.
+      final impossible = build([
+        done('b', ordered: now, completed: now.subtract(const Duration(days: 1))),
+      ]).single;
+      expect(impossible.turnaround, isNull);
+      expect(build([request('o')]).single.turnaround, isNull);
+    });
+
+    test('awaiting review until a clinician has really signed it off', () {
+      final at = now;
+      expect(build([done('a', ordered: at)]).single.isAwaitingReview, isTrue);
+      expect(
+        build([done('b', ordered: at, review: ResultReview(reviewedAt: at, backfilled: true))])
+            .single
+            .isAwaitingReview,
+        isTrue,
+        reason: 'backfilled is not a review',
+      );
+      expect(
+        build([done('c', ordered: at, review: ResultReview(reviewedAt: at, reviewedBy: 'Dr A'))])
+            .single
+            .isAwaitingReview,
+        isFalse,
+      );
+      expect(build([request('o')]).single.isAwaitingReview, isFalse);
+    });
+
+    test('groups by calendar day, wherever the month ends', () {
+      // now is 16 Sep 12:00.
+      expect(LabCompletedGroup.of(DateTime(2026, 9, 16), now), LabCompletedGroup.today);
+      expect(LabCompletedGroup.of(DateTime(2026, 9, 16, 18), now), LabCompletedGroup.today,
+          reason: 'a clock a little ahead is still today');
+      expect(LabCompletedGroup.of(DateTime(2026, 9, 15, 23, 59), now), LabCompletedGroup.yesterday);
+      expect(LabCompletedGroup.of(DateTime(2026, 9, 14), now), LabCompletedGroup.thisWeek);
+      expect(LabCompletedGroup.of(DateTime(2026, 9, 10), now), LabCompletedGroup.thisWeek);
+      expect(LabCompletedGroup.of(DateTime(2026, 9, 9, 23, 59), now), LabCompletedGroup.earlier);
+      final october = DateTime(2026, 10, 2, 9);
+      expect(LabCompletedGroup.of(DateTime(2026, 10, 1, 8), october), LabCompletedGroup.yesterday);
+      expect(LabCompletedGroup.of(DateTime(2026, 9, 26), october), LabCompletedGroup.thisWeek);
+      expect(LabCompletedGroup.of(DateTime(2026, 9, 25, 23), october), LabCompletedGroup.earlier);
+    });
+
+    test('completed groups hold every group, newest first, and no open order', () {
+      final items = build([
+        request('open'),
+        done('today_early', ordered: now, completed: DateTime(2026, 9, 16, 8)),
+        done('today_late', ordered: now, completed: DateTime(2026, 9, 16, 11)),
+        done('last_month', ordered: now, completed: DateTime(2026, 8, 1)),
+      ]);
+      final groups = LabWorklist.completedGroups(items, now: now);
+      expect(groups.keys, LabCompletedGroup.values);
+      expect(ids(groups[LabCompletedGroup.today]!), ['today_late', 'today_early']);
+      expect(groups[LabCompletedGroup.yesterday], isEmpty);
+      expect(ids(groups[LabCompletedGroup.earlier]!), ['last_month']);
+    });
+
+    test('a test ordered earlier but finished later is listed first', () {
+      final items = build([
+        done('ordered_late_done_early',
+            ordered: DateTime(2026, 9, 16, 10), completed: DateTime(2026, 9, 16, 10, 30)),
+        done('ordered_early_done_late',
+            ordered: DateTime(2026, 9, 15, 9), completed: DateTime(2026, 9, 16, 11)),
+      ]);
+      expect(ids(items), ['ordered_early_done_late', 'ordered_late_done_early']);
+    });
+
+    test('today counts by completion, and so does the median turnaround', () {
+      final items = build([
+        done('a', ordered: DateTime(2026, 9, 16, 8), completed: DateTime(2026, 9, 16, 9)),
+        done('b', ordered: DateTime(2026, 9, 16, 8), completed: DateTime(2026, 9, 16, 11)),
+        // Ordered yesterday, finished today: today's.
+        done('c', ordered: DateTime(2026, 9, 15, 20), completed: DateTime(2026, 9, 16, 0, 30)),
+        done('other_day', ordered: DateTime(2026, 9, 14, 8), completed: DateTime(2026, 9, 14, 9)),
+      ]);
+      expect(LabWorklist.completedOn(items, now), 3);
+      // 1h, 3h, 4h30m: the middle one.
+      expect(LabWorklist.medianTurnaround(items, now), const Duration(hours: 3));
+      final even = build([
+        done('a', ordered: DateTime(2026, 9, 16, 8), completed: DateTime(2026, 9, 16, 9)),
+        done('b', ordered: DateTime(2026, 9, 16, 8), completed: DateTime(2026, 9, 16, 11)),
+      ]);
+      expect(LabWorklist.medianTurnaround(even, now), const Duration(hours: 2));
+      expect(LabWorklist.medianTurnaround(build([request('o')]), now), isNull);
+    });
+
+    test('the views split open from completed, and count both', () {
+      final items = build([request('o'), done('d', ordered: now)]);
+      expect(ids(LabWorklist.inView(items, LabWorklistView.open)), ['o']);
+      expect(ids(LabWorklist.inView(items, LabWorklistView.completed)), ['d']);
+      expect(LabWorklist.viewCounts(items),
+          {LabWorklistView.open: 1, LabWorklistView.completed: 1});
+    });
+
+    test('chip counts match the list they sit over', () {
+      final items = build([
+        request('stat', priority: ActionPriority.stat, tests: ['Crossmatch']),
+        request('old', at: now.subtract(const Duration(days: 2))),
+        request('cbc'),
+      ]);
+      // Narrowed by search first, as the portal does.
+      final narrowed = LabWorklist.apply(items, query: 'cbc');
+      final counts = LabWorklist.counts(narrowed);
+      for (final f in LabWorklistFilter.triage) {
+        expect(counts[f], LabWorklist.apply(narrowed, filter: f).length, reason: f.name);
+      }
+      expect(counts[LabWorklistFilter.urgent], 0, reason: 'the STAT order is not a CBC');
+    });
+  });
+
+  group('the card\'s words', () {
+    test('a location names the ward, never its id', () {
+      final ward = Ward(id: 'w1', name: 'Surgical', code: 'SW', capacity: 10, createdAt: now);
+      ClinicalService admitted({String? wardId, String? wardNumber, String? bed}) => ClinicalService(
+            id: 'e',
+            patientId: 'p1',
+            type: ServiceType.admission,
+            timestamp: now,
+            wardId: wardId,
+            wardNumber: wardNumber,
+            bedNumber: bed,
+          );
+      expect(labLocationLabel(admitted(wardId: 'w1', bed: '4'), [ward]), 'Surgical · Bed 4');
+      expect(labLocationLabel(admitted(wardNumber: 'w9', bed: '9'), [ward]), 'Inpatient · Bed 9',
+          reason: 'an unresolved id is not printed');
+      expect(labLocationLabel(encounter('e'), [ward]), 'OPD');
+      expect(
+        labLocationLabel(
+            ClinicalService(id: 'e', patientId: 'p1', type: ServiceType.er, timestamp: now), []),
+        'ER',
+      );
+    });
+
+    test('results are mapped to the test they were ordered under', () {
+      const lft = LabTest(
+        id: 't', code: 'LFT', name: 'Liver Function Test (LFT)', category: 'Chemistry',
+        components: [
+          LabTestComponent(id: 'c1', labTestId: 't', code: 'alt', name: 'ALT'),
+          LabTestComponent(id: 'c2', labTestId: 't', code: 'alb', name: 'Albumin'),
+        ],
+      );
+      LabResult result(String code) => LabResult(
+            id: code, actionId: 'o', patientId: 'p1', encounterId: 'e1',
+            componentCode: code, componentName: code, textValue: '1',
+            reportedAt: now, createdAt: now,
+          );
+      final order = request('o', tests: ['LFT', 'Malaria RDT']);
+      final byTest = labResultsByTest(order, [result('alt'), result('other')], const [lft]);
+      expect(byTest['LFT']!.map((r) => r.componentCode), ['alt']);
+      expect(byTest['Malaria RDT'], isEmpty, reason: 'no catalog entry: its text is its result');
+    });
+  });
+
+  group('the tab\'s url', () {
+    test('round trips, leaving out what is default', () {
+      const q = LabWorklistQuery(
+        filter: LabWorklistFilter.overdue,
+        bench: LabBenchCategory.hematology,
+        location: LabLocationFilter.inpatient,
+        query: 'amal',
+      );
+      final params = q.toParams();
+      expect(params, {'filter': 'overdue', 'bench': 'hematology', 'loc': 'inpatient', 'q': 'amal'});
+      final back = LabWorklistQuery.fromParams(params);
+      expect(back.filter, q.filter);
+      expect(back.bench, q.bench);
+      expect(back.location, q.location);
+      expect(back.query, 'amal');
+      expect(const LabWorklistQuery().toParams(), isEmpty);
+    });
+
+    test('old links still land where they meant', () {
+      final completed = LabWorklistQuery.fromParams({'status': 'completed', 'scope': 'singleDay', 'date': '2026-01-01'});
+      expect(completed.view, LabWorklistView.completed);
+      expect(completed.toParams(), {'view': 'completed'});
+
+      final blood = LabWorklistQuery.fromParams({'filter': 'blood'});
+      expect(blood.bench, LabBenchCategory.bloodBank);
+      expect(blood.filter, LabWorklistFilter.all);
+      expect(LabWorklistQuery.fromParams({'filter': 'blood', 'bench': 'hematology'}).bench,
+          LabBenchCategory.hematology, reason: 'a bench named outright wins');
+
+      expect(LabWorklistQuery.isLegacy({'filter': 'blood'}), isTrue);
+      expect(LabWorklistQuery.isLegacy({'date': 'x'}), isTrue);
+      expect(LabWorklistQuery.isLegacy({'view': 'completed', 'q': 'x'}), isFalse);
+    });
+
+    test('the completed view has no triage chip', () {
+      const open = LabWorklistQuery(filter: LabWorklistFilter.critical);
+      final moved = open.copyWith(view: LabWorklistView.completed);
+      expect(moved.filter, LabWorklistFilter.all);
+      expect(moved.toParams(), {'view': 'completed'});
+      expect(LabWorklistQuery.fromParams({'view': 'completed', 'filter': 'critical'}).filter,
+          LabWorklistFilter.all);
     });
   });
 
@@ -418,19 +645,27 @@ void main() {
     setUp(Get.reset);
     tearDown(Get.reset);
 
-    testWidgets('leads with the STAT order, badges it, and filters to it',
-        (tester) async {
+    late MockDatabaseService db;
+    late String statId;
+    late String routineId;
+
+    /// The portal over a STAT crossmatch (an hour old, past its target) and a
+    /// routine amylase (two hours old, well within its), plus the mock's two
+    /// completed orders - one three days old, one ten.
+    Future<GoRouter> pumpPortal(
+      WidgetTester tester, {
+      String location = Routes.LAB_PORTAL,
+      Future<void> Function(String patientId, String encounterId)? more,
+    }) async {
       tester.view.physicalSize = const Size(1400, 2200);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
 
       final auth = MockAuthService();
       Get.put<AuthService>(auth);
-      final db = MockDatabaseService();
+      db = MockDatabaseService();
       Get.put<DatabaseService>(db);
 
-      late String statId;
-      late String routineId;
       await tester.runAsync(() async {
         // Sign in before the controller binds: its streams wait for a
         // session. The mock's labTech account is deliberately disabled, so
@@ -448,8 +683,7 @@ void main() {
         // Relative to the clock the portal itself reads, so this test does
         // not start failing a day after it was written. The routine order is
         // the *older* of the two, so age alone would put it on top: only
-        // priority lifts the STAT order above it. The STAT order is past its
-        // 30-minute target; the routine one is nowhere near its 24-hour one.
+        // priority lifts the STAT order above it.
         final clock = DateTime.now();
         statId = await db.addLabRequest(request(
           '',
@@ -466,12 +700,13 @@ void main() {
           tests: ['Amylase'],
           at: clock.subtract(const Duration(hours: 2)),
         ));
+        await more?.call(patient.id, encounterId);
       });
 
       Get.put(PatientController(PatientRepository(db)));
       Get.put(DashboardController());
 
-      final router = GoRouter(initialLocation: Routes.LAB_PORTAL, routes: [
+      final router = GoRouter(initialLocation: location, routes: [
         GoRoute(
           path: Routes.LAB_PORTAL,
           builder: (_, _) => const Scaffold(body: LabPortalTab()),
@@ -479,6 +714,15 @@ void main() {
       ]);
       await tester.pumpWidget(MaterialApp.router(routerConfig: router));
       await tester.pumpAndSettle();
+      return router;
+    }
+
+    Map<String, String> params(GoRouter router) =>
+        router.routerDelegate.currentConfiguration.uri.queryParameters;
+
+    testWidgets('leads with the STAT order, and the filters narrow to it',
+        (tester) async {
+      final router = await pumpPortal(tester);
 
       expect(find.text('Laboratory Portal'), findsOneWidget);
 
@@ -493,67 +737,109 @@ void main() {
         lessThan(tester.getTopLeft(routineCard).dy),
       );
 
-      // It is badged, marked as the blood bank's, and both cards show what
-      // they have waited.
+      // It is badged, and both cards say once what they have waited.
       expect(find.text('STAT'), findsOneWidget);
-      expect(find.text('Blood bank'), findsOneWidget);
       expect(find.textContaining(RegExp(r'Waiting \d')), findsNWidgets(2));
 
       // Only the STAT order is past its target, so only it is counted overdue
       // — the routine one has the same age against a 24-hour target.
-      expect(find.text('Waiting too long (1)'), findsOneWidget);
+      expect(find.text('Waiting too long · 1'), findsOneWidget);
 
-      // The blood chip narrows to it, and survives in the url.
-      await tester.tap(find.byKey(const Key('lab-filter-blood')));
+      // The Blood bank bench narrows to it, and survives in the url. There is
+      // no separate blood chip any more: the bench is that filter.
+      await tester.tap(find.byKey(const Key('lab-bench')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('lab-bench-bloodBank')));
       await tester.pumpAndSettle();
       expect(find.byKey(ValueKey(statId)), findsOneWidget);
       expect(find.byKey(ValueKey(routineId)), findsNothing);
-      expect(
-        router.routerDelegate.currentConfiguration.uri.queryParameters['filter'],
-        'blood',
-      );
+      expect(params(router)['bench'], 'bloodBank');
 
-      // Tapping the chip again clears it.
-      await tester.tap(find.byKey(const Key('lab-filter-blood')));
+      await tester.tap(find.byKey(const Key('lab-bench')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('lab-bench-all')));
       await tester.pumpAndSettle();
       expect(find.byKey(ValueKey(routineId)), findsOneWidget);
+
+      // The chip counts follow the search: they count the cards beneath them.
+      await tester.enterText(find.byKey(const Key('lab-search')), 'Amylase');
+      await tester.pumpAndSettle();
+      expect(find.byKey(ValueKey(statId)), findsNothing);
+      expect(find.text('STAT & urgent · 0'), findsOneWidget);
+      expect(find.text('Waiting too long · 0'), findsOneWidget);
+      expect(params(router)['q'], 'Amylase');
+    });
+
+    testWidgets('an old link to the blood filter lands on the Blood bank bench',
+        (tester) async {
+      final router = await pumpPortal(
+        tester,
+        location: '${Routes.LAB_PORTAL}?filter=blood&scope=singleDay&date=2026-01-01',
+      );
+      expect(find.byKey(ValueKey(statId)), findsOneWidget);
+      expect(find.byKey(ValueKey(routineId)), findsNothing);
+      // Rewritten to the shape the tab writes now.
+      expect(params(router), {'bench': 'bloodBank'});
+    });
+
+    testWidgets('finished work is found by when it finished, not by date',
+        (tester) async {
+      late String doneId;
+      final router = await pumpPortal(tester, more: (patientId, encounterId) async {
+        final now = DateTime.now();
+        doneId = await db.addLabRequest(request(
+          '',
+          patientId: patientId,
+          encounterId: encounterId,
+          tests: ['CRP'],
+          status: 'completed',
+          // Ordered yesterday, finished today: today's.
+          at: now.subtract(const Duration(days: 1)),
+        ).copyWith(completedAt: now));
+      });
+
+      expect(find.byKey(ValueKey(doneId)), findsNothing, reason: 'the open view');
+      await tester.tap(find.byKey(const Key('lab-view-completed')));
+      await tester.pumpAndSettle();
+      expect(params(router)['view'], 'completed');
+
+      expect(find.byKey(ValueKey(doneId)), findsOneWidget);
+      final review = tester.widget<Text>(find.byKey(Key('lab-review-$doneId')));
+      expect(review.data, 'Awaiting review');
+      expect(find.byKey(const Key('lab-filter-overdue')), findsNothing,
+          reason: 'triage is for open work');
+
+      // Three days ago is folded under This week until it is opened.
+      expect(find.byKey(const ValueKey('lab_2')), findsNothing);
+      await tester.tap(find.byKey(const Key('lab-completed-thisWeek')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('lab_2')), findsOneWidget);
+
+      // Ten days ago is a search away: the group with a match opens itself.
+      expect(find.byKey(const ValueKey('lab_1')), findsNothing);
+      await tester.enterText(find.byKey(const Key('lab-search')), 'Electrolytes');
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('lab_1')), findsOneWidget);
+    });
+
+    testWidgets('an old completed-status link opens the completed view', (tester) async {
+      final router = await pumpPortal(
+        tester,
+        location: '${Routes.LAB_PORTAL}?scope=singleDay&status=completed&date=2026-01-01',
+      );
+      expect(find.byKey(const Key('lab-completed-thisWeek')), findsOneWidget);
+      expect(params(router), {'view': 'completed'});
     });
 
     testWidgets('switches to test catalog tab and shows catalog panel', (tester) async {
-      tester.view.physicalSize = const Size(1400, 2200);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
+      final router = await pumpPortal(tester);
 
-      final auth = MockAuthService();
-      Get.put<AuthService>(auth);
-      final db = MockDatabaseService();
-      Get.put<DatabaseService>(db);
-
-      await tester.runAsync(() async {
-        await auth.login('admin@icrc-hospital.org', 'pw');
-      });
-
-      Get.put(PatientController(PatientRepository(db)));
-      Get.put(DashboardController());
-
-      final router = GoRouter(initialLocation: Routes.LAB_PORTAL, routes: [
-        GoRoute(
-          path: Routes.LAB_PORTAL,
-          builder: (_, _) => const Scaffold(body: LabPortalTab()),
-        ),
-      ]);
-      await tester.pumpWidget(MaterialApp.router(routerConfig: router));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Test Catalog'), findsOneWidget);
-      await tester.tap(find.text('Test Catalog'));
+      expect(find.text('Test catalog'), findsOneWidget);
+      await tester.tap(find.text('Test catalog'));
       await tester.pumpAndSettle();
 
       expect(find.text('Laboratory Test & Diagnostic Catalog'), findsOneWidget);
-      expect(
-        router.routerDelegate.currentConfiguration.uri.queryParameters['mode'],
-        'catalog',
-      );
+      expect(params(router)['mode'], 'catalog');
     });
   });
 }

@@ -7,6 +7,8 @@ import '../../../../data/models/lab_worklist.dart';
 /// Printable daily laboratory bench sheet dialog for paper-based redundancy and offline bench tracking.
 class LabBenchSheetDialog extends StatelessWidget {
   final List<LabWorklistItem> items;
+  /// When the sheet was printed: it lists what is open now, whatever day
+  /// those orders were placed.
   final DateTime date;
   final LabBenchCategory bench;
 
@@ -47,7 +49,7 @@ class LabBenchSheetDialog extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Date: ${DateFormat('yyyy-MM-dd').format(date)} · Section: ${bench.label} · Total Orders: ${items.length}',
+                      'Printed ${DateFormat('yyyy-MM-dd HH:mm').format(date)} · Section: ${bench.label} · Total orders: ${items.length}',
                       style: const TextStyle(fontSize: 12, color: Colors.grey),
                     ),
                   ],

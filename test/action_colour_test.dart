@@ -58,6 +58,7 @@ void main() {
     'patient/views/patient_timeline_view.dart': 7, // stays, scheduled
     'patient/views/vitals_form_view.dart': 1, // mild pain
     'patient/widgets/charts/blood_glucose_chart_widget.dart': 2, // low
+    'patient/widgets/charts/lab_flowsheet_widget.dart': 1, // comparison series palette
     'patient/widgets/charts/quick_look_widget.dart': 1, // low
     'patient/widgets/clinical_entry_history_dialog.dart': 1, // progress note
     'patient/widgets/clinical_plan_form.dart': 2, // admission, improved

@@ -1,5 +1,7 @@
 import 'clinical_action_models.dart';
 import 'clinical_service.dart';
+import 'lab_models.dart';
+import 'ward.dart';
 
 // The laboratory portal's worklist (docs/blood-bank-design.md §4.4): every lab
 // order the hospital has raised, with the patient it belongs to, how long it
@@ -10,19 +12,23 @@ import 'clinical_service.dart';
 // 09:00 sat below a routine one placed at 09:01. Priority is what the bench
 // works to, and it is what this orders by.
 
-/// The worklist's filter chips. These narrow what the scope and status
-/// filters have already chosen; they do not replace them.
+/// The open view's triage chips: what needs the bench's attention first.
+///
+/// There used to be a "Blood bank" chip beside these, which tested exactly
+/// what the Blood bank bench does; it is the bench now, and only that.
 enum LabWorklistFilter {
   all('All'),
   urgent('STAT & urgent'),
-  blood('Blood bank'),
   overdue('Waiting too long'),
-  critical('Critical findings'),
-  rejected('Rejected / Redraw');
+  critical('Critical'),
+  rejected('Rejected');
 
   final String label;
 
   const LabWorklistFilter(this.label);
+
+  /// The chips the portal shows; [all] is what none of them selected means.
+  static const triage = [urgent, overdue, critical, rejected];
 
   static LabWorklistFilter fromName(String? value) {
     for (final f in LabWorklistFilter.values) {
@@ -85,12 +91,12 @@ enum LabRejectionReason {
 
 /// Bench or laboratory analytical section.
 enum LabBenchCategory {
-  all('All Benches'),
+  all('All benches'),
   hematology('Hematology'),
   biochemistry('Biochemistry'),
   microbiology('Microbiology / RDT'),
   coagulation('Coagulation'),
-  bloodBank('Blood Bank'),
+  bloodBank('Blood bank'),
   urinalysis('Urinalysis');
 
   final String label;
@@ -107,9 +113,9 @@ enum LabBenchCategory {
 
 /// Patient care unit / originating location.
 enum LabLocationFilter {
-  all('All Locations'),
-  emergency('ER / Resus'),
-  inpatient('Inpatient Wards'),
+  all('All locations'),
+  emergency('ER / resus'),
+  inpatient('Inpatient wards'),
   outpatient('Outpatient (OPD)');
 
   final String label;
@@ -121,6 +127,57 @@ enum LabLocationFilter {
       if (l.name == value) return l;
     }
     return LabLocationFilter.all;
+  }
+}
+
+/// The Requests tab's two lists: what the bench still has to do, and what it
+/// has finished.
+///
+/// Finished work used to appear only in a single-day view keyed on the day
+/// the test was ordered, so finding yesterday's result meant knowing when it
+/// had been requested.
+enum LabWorklistView {
+  open('Open'),
+  completed('Completed');
+
+  final String label;
+
+  const LabWorklistView(this.label);
+
+  static LabWorklistView fromName(String? value) {
+    for (final v in LabWorklistView.values) {
+      if (v.name == value) return v;
+    }
+    return LabWorklistView.open;
+  }
+}
+
+/// When a completed order finished, as the completed view groups it.
+///
+/// Calendar days in local time: "This week" is two to six days ago rather than
+/// since Monday, so it never shrinks to nothing at the start of a week.
+enum LabCompletedGroup {
+  today('Today'),
+  yesterday('Yesterday'),
+  thisWeek('This week'),
+  earlier('Earlier');
+
+  final String label;
+
+  const LabCompletedGroup(this.label);
+
+  /// The group for something finished [at], seen from [now]. A time after
+  /// [now] - a clock a little ahead - counts as today.
+  static LabCompletedGroup of(DateTime at, DateTime now) {
+    // Built from the calendar date, not by subtracting hours, so a daylight
+    // saving change or the end of a month cannot move a boundary.
+    final today = DateTime(now.year, now.month, now.day);
+    final yesterday = DateTime(now.year, now.month, now.day - 1);
+    final weekStart = DateTime(now.year, now.month, now.day - 6);
+    if (!at.isBefore(today)) return LabCompletedGroup.today;
+    if (!at.isBefore(yesterday)) return LabCompletedGroup.yesterday;
+    if (!at.isBefore(weekStart)) return LabCompletedGroup.thisWeek;
+    return LabCompletedGroup.earlier;
   }
 }
 
@@ -295,6 +352,29 @@ class LabWorklistItem {
   /// Where the order has got to, for its badge; see [labProgressLabel].
   String get progressLabel => labProgressLabel(request) ?? 'Completed';
 
+  /// When a completed order finished: its completion stamp, or for a row
+  /// written before orders kept one, when it was last saved. Null while open.
+  DateTime? get completedAt =>
+      isCompleted ? (request.completedAt ?? request.updatedAt) : null;
+
+  /// From the order to its result. Null while open, and for a completion
+  /// stamped before the order itself - a clock out, or an imported row -
+  /// rather than show a turnaround nobody could have achieved.
+  Duration? get turnaround {
+    final done = completedAt;
+    if (done == null) return null;
+    final took = done.difference(request.timestamp);
+    return took.isNegative ? null : took;
+  }
+
+  /// Completed and not yet signed off by a clinician. A review recorded for
+  /// a result that was never really looked at (backfilled) does not count.
+  bool get isAwaitingReview {
+    if (!isCompleted) return false;
+    final review = request.resultReview;
+    return review == null || review.backfilled;
+  }
+
   /// 0 emergency, 1 STAT, 2 urgent, 3 routine.
   int get priorityRank => switch (request.priority) {
         ActionPriority.emergency => 0,
@@ -354,8 +434,9 @@ class LabWorklist {
   /// The worklist: [requests] resolved against the patients and encounters,
   /// with each wait measured at [now]. Outstanding orders first, then by
   /// priority; within a priority the longest wait leads, because that is the
-  /// one the bench should pick up. Completed orders sort newest first, as a
-  /// log rather than a queue, and ties break on id so the list never
+  /// one the bench should pick up. Completed orders sort newest first by when
+  /// they were completed - a log of finished work reads by when it finished,
+  /// not by when it was asked for - and ties break on id so the list never
   /// reshuffles between rebuilds.
   static List<LabWorklistItem> build({
     required Iterable<LabActionOrder> requests,
@@ -382,15 +463,80 @@ class LabWorklist {
     ];
     items.sort((a, b) {
       if (a.isCompleted != b.isCompleted) return a.isCompleted ? 1 : -1;
+      if (a.isCompleted) return _newestCompletedFirst(a, b);
       if (a.priorityRank != b.priorityRank) {
         return a.priorityRank.compareTo(b.priorityRank);
       }
-      final byTime = a.isCompleted
-          ? b.request.timestamp.compareTo(a.request.timestamp)
-          : a.request.timestamp.compareTo(b.request.timestamp);
+      final byTime = a.request.timestamp.compareTo(b.request.timestamp);
       return byTime != 0 ? byTime : a.request.id.compareTo(b.request.id);
     });
     return items;
+  }
+
+  static int _newestCompletedFirst(LabWorklistItem a, LabWorklistItem b) {
+    final byTime = b.completedAt!.compareTo(a.completedAt!);
+    return byTime != 0 ? byTime : a.request.id.compareTo(b.request.id);
+  }
+
+  /// The items belonging to [view].
+  static List<LabWorklistItem> inView(
+    Iterable<LabWorklistItem> items,
+    LabWorklistView view,
+  ) =>
+      [
+        for (final i in items)
+          if (i.isCompleted == (view == LabWorklistView.completed)) i,
+      ];
+
+  /// How many of [items] each view holds, for the switch between them.
+  static Map<LabWorklistView, int> viewCounts(Iterable<LabWorklistItem> items) {
+    final completed = items.where((i) => i.isCompleted).length;
+    return {
+      LabWorklistView.open: items.length - completed,
+      LabWorklistView.completed: completed,
+    };
+  }
+
+  /// The completed items in [items], grouped by when they finished, newest
+  /// first within each group. Every group is present, empty or not.
+  static Map<LabCompletedGroup, List<LabWorklistItem>> completedGroups(
+    Iterable<LabWorklistItem> items, {
+    DateTime? now,
+  }) {
+    final at = now ?? DateTime.now();
+    final groups = {for (final g in LabCompletedGroup.values) g: <LabWorklistItem>[]};
+    for (final i in items) {
+      if (!i.isCompleted) continue;
+      groups[LabCompletedGroup.of(i.completedAt!, at)]!.add(i);
+    }
+    for (final list in groups.values) {
+      list.sort(_newestCompletedFirst);
+    }
+    return groups;
+  }
+
+  static bool _sameDay(DateTime a, DateTime b) =>
+      a.year == b.year && a.month == b.month && a.day == b.day;
+
+  /// How many of [items] were completed on [day] - by when they finished,
+  /// whenever they were ordered.
+  static int completedOn(Iterable<LabWorklistItem> items, DateTime day) =>
+      items.where((i) => i.isCompleted && _sameDay(i.completedAt!, day)).length;
+
+  /// The median turnaround of the orders completed on [day], or null when
+  /// none finished that day with a turnaround to measure.
+  static Duration? medianTurnaround(Iterable<LabWorklistItem> items, DateTime day) {
+    final times = [
+      for (final i in items)
+        if (i.isCompleted && _sameDay(i.completedAt!, day) && i.turnaround != null)
+          i.turnaround!,
+    ]..sort();
+    if (times.isEmpty) return null;
+    final mid = times.length ~/ 2;
+    if (times.length.isOdd) return times[mid];
+    return Duration(
+      microseconds: (times[mid - 1].inMicroseconds + times[mid].inMicroseconds) ~/ 2,
+    );
   }
 
   static bool matches(LabWorklistItem item, LabWorklistFilter filter) {
@@ -399,8 +545,6 @@ class LabWorklist {
         return true;
       case LabWorklistFilter.urgent:
         return item.isUrgent;
-      case LabWorklistFilter.blood:
-        return item.isBloodBank;
       case LabWorklistFilter.overdue:
         return item.isOverdue;
       case LabWorklistFilter.critical:
@@ -473,6 +617,147 @@ class LabWorklist {
         for (final f in LabWorklistFilter.values)
           f: items.where((i) => matches(i, f)).length,
       };
+}
+
+/// Where the patient of [encounter] is, for the card: the ward and bed of an
+/// admission, or ER / OPD.
+///
+/// An admission's wardNumber is not printed as it stands: on some paths it
+/// holds the ward's id rather than its name, so the ward is looked up.
+String labLocationLabel(ClinicalService encounter, Iterable<Ward> wards) {
+  switch (encounter.type) {
+    case ServiceType.er:
+      return 'ER';
+    case ServiceType.opd:
+      return 'OPD';
+    case ServiceType.admission:
+      Ward? ward;
+      for (final w in wards) {
+        if (encounter.isOnWard(w)) {
+          ward = w;
+          break;
+        }
+      }
+      final bed = encounter.bedNumber?.trim() ?? '';
+      return [ward?.name ?? 'Inpatient', if (bed.isNotEmpty) 'Bed $bed'].join(' · ');
+  }
+}
+
+/// [latest] results of [order], by the ordered test each belongs to.
+///
+/// A structured result names its parameter, not the test it was ordered
+/// under; the catalog says which parameters a test has. A test with no
+/// catalog entry, or no result yet, maps to an empty list - its value is
+/// only the line of text on the order.
+Map<String, List<LabResult>> labResultsByTest(
+  LabActionOrder order,
+  Iterable<LabResult> latest,
+  Iterable<LabTest> catalog,
+) {
+  return {
+    for (final test in order.tests)
+      test: () {
+        final match = LabTest.forOrderedTest(test, catalog);
+        if (match == null) return <LabResult>[];
+        final codes = {for (final c in match.components) c.code.toLowerCase()};
+        return [
+          for (final r in latest)
+            if (codes.contains(r.componentCode.toLowerCase())) r,
+        ];
+      }(),
+  };
+}
+
+/// What the Requests tab is showing: its view, triage chip, bench, location
+/// and search. Kept in the URL, so a link or a restored tab reopens the same
+/// list; held here so the reading and writing of it can be tested without a
+/// screen.
+class LabWorklistQuery {
+  final LabWorklistView view;
+  final LabWorklistFilter filter;
+  final LabBenchCategory bench;
+  final LabLocationFilter location;
+  final String query;
+
+  const LabWorklistQuery({
+    this.view = LabWorklistView.open,
+    this.filter = LabWorklistFilter.all,
+    this.bench = LabBenchCategory.all,
+    this.location = LabLocationFilter.all,
+    this.query = '',
+  });
+
+  /// Reads [params], including links written before the open and completed
+  /// views: status=completed opens the completed view, filter=blood is the
+  /// Blood bank bench, and the old scope and date are let go.
+  factory LabWorklistQuery.fromParams(Map<String, String> params) {
+    final view = params.containsKey('view')
+        ? LabWorklistView.fromName(params['view'])
+        : (params['status'] == 'completed'
+            ? LabWorklistView.completed
+            : LabWorklistView.open);
+    final legacyBlood = params['filter'] == 'blood';
+    final bench = params.containsKey('bench')
+        ? LabBenchCategory.fromName(params['bench'])
+        : (legacyBlood ? LabBenchCategory.bloodBank : LabBenchCategory.all);
+    return LabWorklistQuery(
+      view: view,
+      filter: view == LabWorklistView.completed
+          ? LabWorklistFilter.all
+          : LabWorklistFilter.fromName(params['filter']),
+      bench: bench,
+      location: LabLocationFilter.fromName(params['loc']),
+      query: (params['q'] ?? '').trim(),
+    );
+  }
+
+  /// Whether [params] were written in an older shape, which the portal
+  /// rewrites into this one.
+  static bool isLegacy(Map<String, String> params) =>
+      params.containsKey('status') ||
+      params.containsKey('scope') ||
+      params.containsKey('date') ||
+      params['filter'] == 'blood';
+
+  /// The non-default parts, as URL parameters.
+  Map<String, String> toParams() => {
+        if (view != LabWorklistView.open) 'view': view.name,
+        if (view == LabWorklistView.open && filter != LabWorklistFilter.all)
+          'filter': filter.name,
+        if (bench != LabBenchCategory.all) 'bench': bench.name,
+        if (location != LabLocationFilter.all) 'loc': location.name,
+        if (query.isNotEmpty) 'q': query,
+      };
+
+  /// A triage chip narrows the open list only, so moving to the completed
+  /// view lets it go.
+  LabWorklistQuery copyWith({
+    LabWorklistView? view,
+    LabWorklistFilter? filter,
+    LabBenchCategory? bench,
+    LabLocationFilter? location,
+    String? query,
+  }) {
+    final nextView = view ?? this.view;
+    return LabWorklistQuery(
+      view: nextView,
+      filter: nextView == LabWorklistView.completed
+          ? LabWorklistFilter.all
+          : (filter ?? this.filter),
+      bench: bench ?? this.bench,
+      location: location ?? this.location,
+      query: query ?? this.query,
+    );
+  }
+
+  /// Bench, location and search back to their defaults; the view stays.
+  LabWorklistQuery cleared() => LabWorklistQuery(view: view);
+
+  bool get isNarrowed =>
+      filter != LabWorklistFilter.all ||
+      bench != LabBenchCategory.all ||
+      location != LabLocationFilter.all ||
+      query.isNotEmpty;
 }
 
 /// Specimen tube representation.

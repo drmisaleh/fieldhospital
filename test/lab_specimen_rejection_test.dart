@@ -196,12 +196,29 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byKey(Key('lab-redraw-$rejectedId')), findsOneWidget);
+      expect(find.byKey(Key('lab-advance-$rejectedId')), findsNothing);
+      expect(find.byKey(Key('lab-start-run-$rejectedId')), findsNothing);
+      // Said once as its status, and once as the one thing to act on.
+      expect(find.text('Rejected: Clotted'), findsOneWidget);
+      expect(find.textContaining('Redraw required'), findsOneWidget);
+
+      // Reject and quick result live in the card's menu. A refused specimen's
+      // menu offers neither; the patient entry proves the menu is open.
+      await tester.tap(find.byKey(Key('lab-more-$rejectedId')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(Key('lab-patient-$rejectedId')), findsOneWidget);
       expect(find.byKey(Key('lab-reject-$rejectedId')), findsNothing);
       expect(find.byKey(Key('lab-quick-result-$rejectedId')), findsNothing);
-      expect(find.byKey(Key('lab-advance-$rejectedId')), findsNothing);
-      expect(find.textContaining('REDRAW REQUIRED (CLOTTED)'), findsOneWidget);
-      // The other order keeps its reject button.
+      await tester.tapAt(const Offset(4, 4));
+      await tester.pumpAndSettle();
+
+      // The other order keeps its reject action.
+      await tester.tap(find.byKey(Key('lab-more-$openId')));
+      await tester.pumpAndSettle();
       expect(find.byKey(Key('lab-reject-$openId')), findsOneWidget);
+      expect(find.byKey(Key('lab-quick-result-$openId')), findsOneWidget);
+      await tester.tapAt(const Offset(4, 4));
+      await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(Key('lab-redraw-$rejectedId')));
       await tester.pump(const Duration(milliseconds: 300));

@@ -250,7 +250,8 @@ whether the hold-up is phlebotomy or the bench.
 ### 4.4 Portal changes this requires
 
 - Sort by priority, then oldest-first. A STAT crossmatch outranks a routine CBC.
-- A `blood` filter chip; a pending-crossmatch count.
+- A blood filter; a pending-crossmatch count. (Now the Blood bank bench in the
+  Requests toolbar: the separate chip tested the same thing and was removed.)
 - Waiting time per row, escalating past a per-priority threshold.
 - Specimen expiry on screen: a crossmatch specimen is valid 72 hours (3 days) if
   the patient has been transfused or pregnant within 3 months. An expired
