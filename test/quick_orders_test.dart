@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
+import 'package:go_router/go_router.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_action_step.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_plan_model.dart';
 import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
 import 'package:icrc_fieldhospital/data/models/medication_models.dart';
 import 'package:icrc_fieldhospital/data/models/patient.dart';
+import 'package:icrc_fieldhospital/data/models/preset_dose_guard.dart';
+import 'package:icrc_fieldhospital/data/services/medication_scheduler_service.dart';
 import 'package:icrc_fieldhospital/data/models/user_profile.dart';
 import 'package:icrc_fieldhospital/data/repositories/auth_repository.dart';
 import 'package:icrc_fieldhospital/data/repositories/patient_repository.dart';
@@ -102,6 +105,17 @@ final _patient = Patient(
   updatedAt: DateTime(2026, 1, 1),
 );
 
+Patient _born(DateTime dob, {Gender gender = Gender.male}) => Patient(
+      id: 'p1',
+      name: 'Test Patient',
+      dateOfBirth: dob,
+      nationalId: 'p1',
+      gender: gender,
+      phoneNumbers: const [],
+      createdAt: DateTime(2026, 1, 1),
+      updatedAt: DateTime(2026, 1, 1),
+    );
+
 ClinicalService _encounter(ServiceType type) => ClinicalService(
       id: 'e1',
       patientId: 'p1',
@@ -110,6 +124,41 @@ ClinicalService _encounter(ServiceType type) => ClinicalService(
     );
 
 void main() {
+  group('a fixed adult dose is for an adult', () {
+    final now = DateTime(2026, 10, 2);
+
+    test('a child, or anyone under 40 kg, is prescribed by weight', () {
+      expect(adultPresetRefusal(patient: _born(DateTime(2019, 1, 1)), now: now), contains('child (7 years old)'));
+      expect(adultPresetRefusal(patient: _born(DateTime(1990, 1, 1)), now: now, weightKg: 35),
+          contains('under 40 kg (35 kg recorded)'));
+      expect(adultPresetRefusal(patient: _born(DateTime(1990, 1, 1)), now: now, weightKg: 70), isNull);
+      expect(adultPresetRefusal(patient: _born(DateTime(2014, 10, 2)), now: now), isNull,
+          reason: 'twelve today');
+    });
+
+    test('a drug avoided in pregnancy waits while pregnancy is possible', () {
+      const caution = {PresetCaution.notInPregnancy};
+      final woman = _born(DateTime(1996, 1, 1), gender: Gender.female);
+      expect(adultPresetRefusal(patient: woman, now: now, cautions: caution), contains('not excluded'));
+      expect(adultPresetRefusal(patient: woman, now: now, cautions: caution, pregnant: true),
+          contains('is pregnant'));
+      expect(adultPresetRefusal(patient: woman, now: now), isNull, reason: 'no caution, no question');
+      expect(adultPresetRefusal(patient: _born(DateTime(1996, 1, 1)), now: now, cautions: caution), isNull);
+      expect(
+        adultPresetRefusal(patient: _born(DateTime(1960, 1, 1), gender: Gender.female), now: now, cautions: caution),
+        isNull,
+      );
+    });
+
+    test('ad lib is as needed, with nothing between doses', () {
+      final schedule = MedicationSchedule.fromPreset('AD LIB', prnIndication: 'After each loose stool');
+      expect(schedule.kind, ScheduleKind.prn);
+      expect(schedule.minIntervalMinutes, 0);
+      expect(schedule.prnIndication, 'After each loose stool');
+      expect(MedicationSchedule.fromPreset('PRN').minIntervalMinutes, 240, reason: 'PRN unchanged');
+    });
+  });
+
   group('a plans row says whether it is the list of orders outside a plan', () {
     test('read from its kind, and never written back', () {
       final map = _plan('l1', 'Orders outside a plan').toMap();
@@ -319,6 +368,88 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    /// The panel under a router: a preset that is not placed opens the
+    /// order form.
+    Future<void> pumpRouted(WidgetTester tester, Widget panel) async {
+      tester.view.physicalSize = const Size(1200, 2000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final router = GoRouter(routes: [
+        GoRoute(path: '/', builder: (_, _) => Scaffold(body: SingleChildScrollView(child: panel))),
+        GoRoute(
+          path: '/encounters/:id/order',
+          builder: (_, state) => Text('order form ${state.uri.queryParameters['section']}'),
+        ),
+      ]);
+      await tester.pumpWidget(GetMaterialApp.router(
+        routerDelegate: router.routerDelegate,
+        routeInformationParser: router.routeInformationParser,
+        routeInformationProvider: router.routeInformationProvider,
+      ));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a child is not given an ER STAT adult dose: the form opens instead', (tester) async {
+      await signInAs(tester, 'doctor');
+      await pumpRouted(
+        tester,
+        ErStatOrdersPanel(encounter: _encounter(ServiceType.er), patient: _born(DateTime(2020, 5, 1))),
+      );
+      await tester.tap(find.text('Morphine 5mg IV STAT'));
+      await tester.pumpAndSettle();
+      expect(find.text('Place STAT Order'), findsNothing, reason: 'not even asked');
+      expect(db.placed, isEmpty);
+      expect(find.text('order form medication'), findsOneWidget);
+    });
+
+    testWidgets('doxycycline waits while pregnancy is possible', (tester) async {
+      await signInAs(tester, 'doctor');
+      await pumpRouted(
+        tester,
+        OpdPrescriptionsOrdersPanel(
+          encounter: _encounter(ServiceType.opd),
+          patient: _born(DateTime(1998, 3, 1), gender: Gender.female),
+          actions: const [],
+        ),
+      );
+      await tester.tap(find.text('Doxycycline 100mg'));
+      await tester.pumpAndSettle();
+      expect(db.placed, isEmpty);
+      expect(find.text('order form medication'), findsOneWidget);
+    });
+
+    testWidgets('ORS is as needed, with nothing between sachets', (tester) async {
+      await signInAs(tester, 'doctor');
+      await pump(
+        tester,
+        OpdPrescriptionsOrdersPanel(encounter: _encounter(ServiceType.opd), patient: _patient, actions: const []),
+      );
+      await tester.tap(find.text('Oral Rehydration Salts (ORS)'));
+      await tester.pumpAndSettle();
+      final order = (db.placed.single.single as MedicationActionOrder).toMedicationOrder();
+      expect(order.schedule.kind, ScheduleKind.prn);
+      expect(order.schedule.minIntervalMinutes, 0);
+      expect(order.indication, 'After each loose stool');
+
+      // A sachet a minute ago does not hold back the next.
+      final given = DateTime.now().subtract(const Duration(minutes: 1));
+      final availability = MedicationSchedulerService.isPrnAvailable(
+        order.copyWith(id: 'ors'),
+        [
+          MedicationAdministrationRecord(
+            id: 'm1',
+            medicationOrderId: 'ors',
+            patientId: 'p1',
+            encounterId: 'e1',
+            administeredTime: given,
+            status: AdministrationStatus.given,
+            createdAt: given,
+          ),
+        ],
+      );
+      expect(availability.isAvailable, isTrue, reason: availability.reason);
+    });
+
     testWidgets('the ward is not offered orders it may not place', (tester) async {
       await signInAs(tester, 'nurse');
       await pump(tester, ErStatOrdersPanel(encounter: _encounter(ServiceType.er), patient: _patient));
@@ -341,6 +472,9 @@ void main() {
       final drug = db.placed.single.single as MedicationActionOrder;
       expect(drug.medication, 'Morphine');
       expect(drug.frequency, 'STAT');
+      // How it is given is its instruction; it was filed as the indication.
+      expect(drug.toMedicationOrder().instructions, 'Morphine 5 mg IV slow push over 2 minutes');
+      expect(drug.toMedicationOrder().indication, isNull);
       final order = drug.toMedicationOrder();
       expect(order.dose, '5');
       expect(order.unit, 'mg');
@@ -377,6 +511,8 @@ void main() {
       expect(order.dose, '500');
       expect(order.unit, 'mg');
       expect(order.route, 'PO');
+      expect(order.instructions, 'PO TDS x 5 days (15 caps)');
+      expect(order.indication, isNull);
       expect(order.schedule.timesPerDay, 3);
       expect(order.course.kind, CourseKind.duration);
       expect(order.course.durationDays, 5);

@@ -17,6 +17,7 @@ import '../../../../../data/models/fluid_calculators.dart';
 import '../../../../../data/models/stat_fluid_orders.dart';
 import '../../controllers/patient_controller.dart';
 import '../allergy_plan_gate.dart';
+import '../preset_dose_check.dart';
 import '../stat_fluid_order.dart';
 
 /// ER STAT Orders Panel: provides one-tap bedside emergency order presets
@@ -221,6 +222,16 @@ class _ErStatOrdersPanelState extends State<ErStatOrdersPanel> {
       );
       return;
     }
+    // A fixed adult dose, for an adult: a child is prescribed by weight.
+    if (preset.category == ActionCategory.medication &&
+        !presetDoseAllowed(
+          context,
+          patient: widget.patient,
+          encounter: widget.encounter,
+          drug: preset.drug ?? preset.title,
+        )) {
+      return;
+    }
 
     final confirm = await showDialog<bool>(
       context: context,
@@ -292,7 +303,8 @@ class _ErStatOrdersPanelState extends State<ErStatOrdersPanel> {
           dose: preset.dose!,
           route: preset.route ?? 'IV',
           frequency: 'STAT',
-          indication: preset.instruction,
+          // How it is given, not why: it used to be filed as the indication.
+          instructions: preset.instruction,
           therapyCategory: TherapyCategory.medication,
           status: 'active',
         );

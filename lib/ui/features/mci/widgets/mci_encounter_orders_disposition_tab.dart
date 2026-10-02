@@ -17,6 +17,7 @@ import '../../patient/controllers/patient_controller.dart';
 import '../../patient/views/clinical_plan_form_view.dart';
 import '../../patient/widgets/discharge_encounter_dialog.dart';
 import '../../patient/widgets/allergy_plan_gate.dart';
+import '../../patient/widgets/preset_dose_check.dart';
 import '../../patient/widgets/stat_fluid_order.dart';
 import '../../../../app/theme/app_theme.dart';
 
@@ -101,6 +102,16 @@ class _MciEncounterOrdersDispositionTabState
     String? route,
   }) async {
     if (_isOrderingPreset) return;
+    // A fixed adult dose, for an adult: a child is prescribed by weight.
+    if (category == ActionCategory.medication &&
+        !presetDoseAllowed(
+          context,
+          patient: widget.patient,
+          encounter: widget.encounter,
+          drug: drug ?? title,
+        )) {
+      return;
+    }
 
     final confirm = await showDialog<bool>(
       context: context,
@@ -172,7 +183,8 @@ class _MciEncounterOrdersDispositionTabState
           dose: dose!,
           route: route ?? 'IV',
           frequency: 'STAT',
-          indication: instruction,
+          // How it is given, not why: it used to be filed as the indication.
+          instructions: instruction,
           therapyCategory: TherapyCategory.medication,
         );
       } else {
@@ -647,10 +659,11 @@ class _MciEncounterOrdersDispositionTabState
                 ),
               ),
               _presetChip(
-                label: 'Morphine 5mg IV / Ketamine 25mg',
+                // It places morphine: the label used to offer ketamine too.
+                label: 'Morphine 5mg IV',
                 color: const Color(0xFF7C3AED),
                 onTap: () => _orderPreset(
-                  title: 'Analgesia (Morphine/Ketamine)',
+                  title: 'Morphine 5mg IV',
                   category: ActionCategory.medication,
                   drug: 'Morphine',
                   dose: '5 mg',

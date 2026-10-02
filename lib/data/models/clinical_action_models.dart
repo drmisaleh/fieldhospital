@@ -1074,6 +1074,10 @@ class MedicationActionOrder extends ClinicalAction {
   final String? duration;
   final String? indication;
 
+  /// How it is given - "slow push over 2 minutes" - where [indication] is
+  /// why. The presets used to write the one into the other.
+  final String? instructions;
+
   // Origin & lifecycle trail metadata
   final String? actionLogId;
   final String? originPlanId;
@@ -1142,6 +1146,7 @@ class MedicationActionOrder extends ClinicalAction {
         frequency: frequency,
         duration: duration,
         indication: indication,
+        instructions: instructions,
         actionLogId: actionLogId,
         originPlanId: originPlanId,
         originPlanTitle: originPlanTitle,
@@ -1174,6 +1179,7 @@ class MedicationActionOrder extends ClinicalAction {
     required this.frequency,
     this.duration,
     this.indication,
+    this.instructions,
     this.actionLogId,
     this.originPlanId,
     this.originPlanTitle,
@@ -1250,6 +1256,7 @@ class MedicationActionOrder extends ClinicalAction {
       schedule: schedule,
       course: course,
       indication: indication,
+      instructions: instructions,
       priority: priority,
       status: startsOnHold ? MedicationOrderStatus.onHold : baseStatus,
       infusionState: startsOnHold
@@ -1296,6 +1303,7 @@ class MedicationActionOrder extends ClinicalAction {
       frequency: order.frequency,
       duration: order.duration,
       indication: order.indication,
+      instructions: order.instructions,
       underlyingOrder: order,
       originPlanId: order.planId,
       originPlanTitle: originPlanTitle,
@@ -1390,6 +1398,7 @@ class MedicationActionOrder extends ClinicalAction {
       'frequency': frequency,
       'duration': duration,
       'indication': indication,
+      'instructions': instructions,
       'originPlanId': originPlanId,
       'originPlanTitle': originPlanTitle,
       'originStartedAt': originStartedAt != null
@@ -1430,6 +1439,7 @@ class MedicationActionOrder extends ClinicalAction {
       frequency: medOrder.frequency,
       duration: medOrder.duration,
       indication: medOrder.indication,
+      instructions: medOrder.instructions,
       originPlanId: map['originPlanId'],
       originPlanTitle: map['originPlanTitle'],
       originStartedAt: AppDateTimeUtils.parseToLocal(map['originStartedAt']),

@@ -288,6 +288,18 @@ class MedicationSchedule {
         maxInfusionRate: maxInfusionRate,
       );
     }
+    // Ad lib: as much and as often as needed - oral rehydration after each
+    // loose stool. As needed, with no least interval between doses.
+    if (upper.contains('AD LIB')) {
+      return MedicationSchedule(
+        kind: ScheduleKind.prn,
+        minIntervalMinutes: 0,
+        maxDosesPer24h: maxDosesPer24h,
+        maxDoseAmountPer24h: maxDoseAmountPer24h,
+        maxDoseUnit: maxDoseUnit,
+        prnIndication: prnIndication ?? 'As needed',
+      );
+    }
     if (upper.contains('PRN')) {
       return MedicationSchedule(
         kind: ScheduleKind.prn,

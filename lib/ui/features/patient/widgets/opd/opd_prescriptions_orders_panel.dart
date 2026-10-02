@@ -10,7 +10,9 @@ import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.
 import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:icrc_fieldhospital/ui/features/patient/views/clinical_plan_form_view.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import '../../../../../data/models/preset_dose_guard.dart';
 import '../allergy_plan_gate.dart';
+import '../preset_dose_check.dart';
 import '../../../../../app/theme/app_theme.dart';
 
 class OpdOrderPreset {
@@ -30,6 +32,12 @@ class OpdOrderPreset {
   final String? frequency;
   final String? duration;
 
+  /// Why it is given, when the preset says (an as-needed drug's reason).
+  final String? indication;
+
+  /// Who must not have the fixed dose: see [adultPresetRefusal].
+  final Set<PresetCaution> cautions;
+
   const OpdOrderPreset({
     required this.title,
     required this.subtitle,
@@ -42,6 +50,8 @@ class OpdOrderPreset {
     this.route,
     this.frequency,
     this.duration,
+    this.indication,
+    this.cautions = const {},
   });
 }
 
@@ -101,6 +111,7 @@ class _OpdPrescriptionsOrdersPanelState extends State<OpdPrescriptionsOrdersPane
       color: Color(0xFF0D9488),
       icon: LucideIcons.pill,
       drug: 'Ciprofloxacin',
+      cautions: {PresetCaution.notInPregnancy},
       dose: '500 mg',
       route: 'PO',
       frequency: 'BID',
@@ -114,6 +125,7 @@ class _OpdPrescriptionsOrdersPanelState extends State<OpdPrescriptionsOrdersPane
       color: Color(0xFF0D9488),
       icon: LucideIcons.pill,
       drug: 'Doxycycline',
+      cautions: {PresetCaution.notInPregnancy},
       dose: '100 mg',
       route: 'PO',
       frequency: 'BID',
@@ -167,7 +179,10 @@ class _OpdPrescriptionsOrdersPanelState extends State<OpdPrescriptionsOrdersPane
       drug: 'Oral rehydration salts',
       dose: '1 sachet',
       route: 'PO',
-      frequency: 'PRN',
+      // As much and as often as needed: 'PRN' put four hours between
+      // sachets, and the chart refused the next after a loose stool.
+      frequency: 'AD LIB',
+      indication: 'After each loose stool',
     ),
 
     // Supplements & ANC
@@ -258,6 +273,18 @@ class _OpdPrescriptionsOrdersPanelState extends State<OpdPrescriptionsOrdersPane
       );
       return;
     }
+    // A fixed adult dose, for an adult; doxycycline and ciprofloxacin not
+    // while pregnancy is possible.
+    if (preset.category == ActionCategory.medication &&
+        !presetDoseAllowed(
+          context,
+          patient: widget.patient,
+          encounter: widget.encounter,
+          drug: preset.drug ?? preset.title,
+          cautions: preset.cautions,
+        )) {
+      return;
+    }
     setState(() => _isPlacingOrder = true);
 
     try {
@@ -289,7 +316,10 @@ class _OpdPrescriptionsOrdersPanelState extends State<OpdPrescriptionsOrdersPane
           frequency: preset.frequency ?? 'QD',
           duration: preset.duration,
           route: preset.route ?? 'PO',
-          indication: preset.subtitle,
+          // The regimen in words is how it is taken, not why: it used to be
+          // filed as the indication.
+          indication: preset.indication,
+          instructions: preset.subtitle,
           therapyCategory: TherapyCategory.medication,
           status: 'active',
         );
