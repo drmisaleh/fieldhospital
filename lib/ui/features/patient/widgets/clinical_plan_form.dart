@@ -5010,24 +5010,20 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                 if (!_selectedLabTests.remove(name)) _selectedLabTests.add(name);
               }),
             ),
-            const SizedBox(height: AppSpacing.md),
-            const SizedBox(height: 10),
+            const SizedBox(height: AppSpacing.lg),
 
             // Clinical Notes / Indication
             TextField(
               controller: _labNotesController,
-              decoration: InputDecoration(
+              decoration: const InputDecoration(
                 labelText:
                     'Clinical Notes / Specimen Site / Special Instructions',
                 hintText:
                     'e.g. Pre-antibiotic draw, stat draw from central line',
                 isDense: true,
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 10,
-                ),
+                contentPadding: AppInsets.field,
                 border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: AppRadius.inputAll,
                 ),
               ),
             ),

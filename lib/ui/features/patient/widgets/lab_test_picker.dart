@@ -85,6 +85,7 @@ class _LabTestPickerState extends State<LabTestPicker> {
   @override
   Widget build(BuildContext context) {
     final text = context.text;
+    final colors = context.colors;
     final hue = ActionCategory.laboratory.color;
     final q = _query.trim().toLowerCase();
     final searching = q.isNotEmpty;
@@ -98,13 +99,13 @@ class _LabTestPickerState extends State<LabTestPicker> {
       final chip = FilterChip(
         key: Key('lab-test-${o.name}'),
         avatar: o.isSendOut
-            ? Icon(LucideIcons.truck, size: AppDimensions.iconXs, color: context.colors.warningStrong)
+            ? Icon(LucideIcons.truck, size: AppDimensions.iconXs, color: colors.warningStrong)
             : null,
         label: _ChipText(o.name),
         selected: chosen,
-        color: AppChip.fill(context, selected: AppColors.tint(hue)),
+        color: AppChip.fill(context, selected: AppColors.tint(hue), unselected: colors.inset),
         checkmarkColor: hue,
-        side: chosen ? BorderSide(color: hue) : null,
+        side: BorderSide(color: chosen ? hue : colors.border),
         onSelected: (_) => widget.onToggle(o.name),
       );
       return o.isSendOut
@@ -115,6 +116,7 @@ class _LabTestPickerState extends State<LabTestPicker> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        // Search bar
         AppSearchField(
           key: const Key('lab-test-search'),
           controller: _search,
@@ -132,61 +134,218 @@ class _LabTestPickerState extends State<LabTestPicker> {
               label: Text('Add "${_query.trim()}" as a test', style: TextStyle(color: hue)),
             ),
           ),
+
+        // Selected Orders Section (shown when at least one test is chosen)
         if (widget.selected.isNotEmpty) ...[
           const SizedBox(height: AppSpacing.md),
-          Text('Selected (${widget.selected.length})', style: text.label),
-          const SizedBox(height: AppSpacing.xs),
-          Wrap(
-            key: const Key('lab-test-selected'),
-            spacing: AppSpacing.sm,
-            runSpacing: AppSpacing.sm,
+          Container(
+            width: double.infinity,
+            padding: AppInsets.cardDense,
+            decoration: BoxDecoration(
+              color: AppColors.tint(hue, alpha: 0.06),
+              borderRadius: AppRadius.insetAll,
+              border: Border.all(color: AppColors.tintBorder(hue)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      LucideIcons.checkCircle2,
+                      size: AppDimensions.iconSm,
+                      color: hue,
+                    ),
+                    const SizedBox(width: AppSpacing.xsPlus),
+                    Expanded(
+                      child: Text(
+                        'Selected (${widget.selected.length})',
+                        style: text.label.copyWith(
+                          color: colors.textPrimary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    if (widget.selected.length > 1) ...[
+                      const SizedBox(width: AppSpacing.xs),
+                      InkWell(
+                        onTap: () {
+                          for (final name in List.of(widget.selected)) {
+                            widget.onToggle(name);
+                          }
+                        },
+                        borderRadius: AppRadius.buttonAll,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.xsPlus,
+                            vertical: AppSpacing.xxs,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                LucideIcons.trash2,
+                                size: AppDimensions.iconXs,
+                                color: colors.danger,
+                              ),
+                              const SizedBox(width: AppSpacing.xs),
+                              Text(
+                                'Clear all',
+                                style: text.caption.copyWith(
+                                  color: colors.danger,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                Wrap(
+                  key: const Key('lab-test-selected'),
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.sm,
+                  children: [
+                    for (final name in widget.selected)
+                      InputChip(
+                        key: Key('lab-selected-$name'),
+                        label: _ChipText(name),
+                        backgroundColor: AppColors.tint(hue),
+                        side: BorderSide(color: AppColors.tintBorder(hue)),
+                        deleteButtonTooltipMessage: 'Remove $name',
+                        deleteIconColor: hue,
+                        onDeleted: () => widget.onToggle(name),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+
+        // Lab Categories Section
+        if (!searching && _categories.length > 1) ...[
+          const SizedBox(height: AppSpacing.md),
+          Container(
+            width: double.infinity,
+            padding: AppInsets.cardDense,
+            decoration: BoxDecoration(
+              color: colors.inset,
+              borderRadius: AppRadius.insetAll,
+              border: Border.all(color: colors.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      LucideIcons.layers,
+                      size: AppDimensions.iconSm,
+                      color: colors.textSecondary,
+                    ),
+                    const SizedBox(width: AppSpacing.xsPlus),
+                    Expanded(
+                      child: Text(
+                        'Lab Categories',
+                        style: text.label.copyWith(
+                          color: colors.textSecondary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                Wrap(
+                  key: const Key('lab-test-categories'),
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.sm,
+                  children: [
+                    for (final c in [..._categories, null])
+                      () {
+                        final inIt = widget.options.where((o) => c == null || o.category == c);
+                        final chosen = inIt.where((o) => _chosen(o.name)).length;
+                        final isPicked = _category == c;
+                        return ChoiceChip(
+                          key: Key('lab-category-${c ?? 'all'}'),
+                          label: _ChipText('${c ?? 'All'}${chosen > 0 ? ' · $chosen' : ''}'),
+                          selected: isPicked,
+                          showCheckmark: false,
+                          color: AppChip.fill(
+                            context,
+                            selected: AppColors.tint(hue),
+                            unselected: colors.card,
+                          ),
+                          side: BorderSide(
+                            color: isPicked ? hue : colors.border,
+                          ),
+                          onSelected: (_) => setState(() => _category = c),
+                        );
+                      }(),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+
+        // Labs Section (available tests in selected department / search results)
+        const SizedBox(height: AppSpacing.md),
+        Container(
+          width: double.infinity,
+          padding: AppInsets.cardDense,
+          decoration: BoxDecoration(
+            color: colors.card,
+            borderRadius: AppRadius.insetAll,
+            border: Border.all(color: colors.border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              for (final name in widget.selected)
-                InputChip(
-                  key: Key('lab-selected-$name'),
-                  label: _ChipText(name),
-                  backgroundColor: AppColors.tint(hue),
-                  side: BorderSide(color: AppColors.tintBorder(hue)),
-                  deleteButtonTooltipMessage: 'Remove $name',
-                  onDeleted: () => widget.onToggle(name),
+              Row(
+                children: [
+                  Icon(
+                    LucideIcons.flaskConical,
+                    size: AppDimensions.iconSm,
+                    color: hue,
+                  ),
+                  const SizedBox(width: AppSpacing.xsPlus),
+                  Expanded(
+                    child: Text(
+                      searching
+                          ? 'Matching Tests (${matches.length})'
+                          : '${_category ?? "All"} Tests (${matches.length})',
+                      style: text.label.copyWith(
+                        color: colors.textPrimary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              if (searching && matches.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+                  child: Text(
+                    'No test in the catalogue matches "${_query.trim()}".',
+                    style: text.bodySmall,
+                  ),
+                )
+              else
+                Wrap(
+                  key: const Key('lab-test-options'),
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.sm,
+                  children: [for (final o in matches) testChip(o)],
                 ),
             ],
           ),
-        ],
-        const SizedBox(height: AppSpacing.md),
-        if (!searching && _categories.length > 1) ...[
-          // A category at a time, each saying how many of its tests are
-          // chosen; All for the whole catalogue.
-          Wrap(
-            key: const Key('lab-test-categories'),
-            spacing: AppSpacing.sm,
-            runSpacing: AppSpacing.sm,
-            children: [
-              for (final c in [..._categories, null])
-                () {
-                  final inIt = widget.options.where((o) => c == null || o.category == c);
-                  final chosen = inIt.where((o) => _chosen(o.name)).length;
-                  return ChoiceChip(
-                    key: Key('lab-category-${c ?? 'all'}'),
-                    label: _ChipText('${c ?? 'All'}${chosen > 0 ? ' · $chosen' : ''}'),
-                    selected: _category == c,
-                    showCheckmark: false,
-                    onSelected: (_) => setState(() => _category = c),
-                  );
-                }(),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.md),
-        ],
-        if (searching && matches.isEmpty)
-          Text('No test in the catalogue matches "${_query.trim()}".', style: text.bodySmall)
-        else
-          Wrap(
-            key: const Key('lab-test-options'),
-            spacing: AppSpacing.sm,
-            runSpacing: AppSpacing.sm,
-            children: [for (final o in matches) testChip(o)],
-          ),
+        ),
       ],
     );
   }
