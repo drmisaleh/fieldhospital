@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:icrc_fieldhospital/data/models/patient.dart';
+import 'package:icrc_fieldhospital/data/models/medication_models.dart';
+import 'package:icrc_fieldhospital/data/models/clinical_action_models.dart';
 import 'package:icrc_fieldhospital/data/models/user_profile.dart';
 import 'package:icrc_fieldhospital/data/repositories/auth_repository.dart';
 import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
@@ -16,6 +18,21 @@ import 'package:icrc_fieldhospital/ui/features/mci/widgets/mci_encounter_orders_
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_controller.dart';
 
 import 'package:icrc_fieldhospital/ui/features/patient/controllers/patient_session_registry.dart';
+
+/// Records what the tab places outside a plan.
+class _PlacedDb extends MockDatabaseService {
+  final placed = <List<ClinicalAction>>[];
+
+  @override
+  Future<String> placeOrders({
+    required String patientId,
+    required String encounterId,
+    required List<ClinicalAction> actions,
+  }) async {
+    placed.add(actions);
+    return 'list';
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -108,6 +125,84 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
   }
+
+  group('the stat drugs bring what goes with them', () {
+    late _PlacedDb db;
+
+    Future<void> pumpTab(WidgetTester tester) async {
+      db = _PlacedDb();
+      // In place of setUp's: Get.put keeps an instance already registered.
+      Get.replace<DatabaseService>(db);
+      await signInAs(tester, 'doctor');
+      tester.view.physicalSize = const Size(1200, 1600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+      await tester.pumpWidget(GetMaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: MciEncounterOrdersDispositionTab(patient: testPatient, encounter: testEncounter),
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+    }
+
+    MedicationOrder medication(ClinicalAction a) => (a as MedicationActionOrder).toMedicationOrder();
+
+    testWidgets('tranexamic acid within 3 hours: the gram now, and the gram over 8 hours',
+        (tester) async {
+      await pumpTab(tester);
+      await tester.tap(find.text('TXA 1g IV (Tranexamic Acid)'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('injury-within')));
+      await tester.pumpAndSettle();
+
+      final [loading, infusion] = db.placed.single;
+      expect(medication(loading).schedule.kind, ScheduleKind.oneTime);
+      expect(medication(loading).dose, '1');
+      final eightHours = medication(infusion);
+      expect(eightHours.schedule.kind, ScheduleKind.continuous);
+      expect(eightHours.schedule.infusionRate, '12.5 mL/hr');
+      expect(eightHours.course.kind, CourseKind.duration);
+      expect(eightHours.course.durationHours, 8);
+      expect(eightHours.status, MedicationOrderStatus.onHold,
+          reason: 'held until the nurse starts it, as every new infusion is');
+    });
+
+    testWidgets('tranexamic acid more than 3 hours after injury is not given', (tester) async {
+      await pumpTab(tester);
+      await tester.tap(find.text('TXA 1g IV (Tranexamic Acid)'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('injury-beyond')));
+      await tester.pumpAndSettle();
+      expect(db.placed, isEmpty);
+    });
+
+    testWidgets('tranexamic acid with the time of injury not known says so', (tester) async {
+      await pumpTab(tester);
+      await tester.tap(find.text('TXA 1g IV (Tranexamic Acid)'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('injury-unknown')));
+      await tester.pumpAndSettle();
+      for (final order in db.placed.single) {
+        expect(medication(order).instructions, contains('Time of injury not known'));
+      }
+    });
+
+    testWidgets('tetanus toxoid, with immunoglobulin for a tetanus-prone wound', (tester) async {
+      await pumpTab(tester);
+      await tester.tap(find.text('Tetanus Toxoid 0.5ml IM'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('stat-place-tig')));
+      await tester.pumpAndSettle();
+      final [toxoid, immunoglobulin] = db.placed.single;
+      expect(medication(toxoid).medicationName, 'Tetanus toxoid');
+      expect(medication(immunoglobulin).medicationName, 'Tetanus immunoglobulin (human)');
+      expect(medication(immunoglobulin).dose, '250');
+      expect(medication(immunoglobulin).unit, 'IU');
+      expect(medication(immunoglobulin).route, 'IM');
+    });
+  });
 
   testWidgets('the ward is not offered stat orders it may not place', (tester) async {
     tester.view.physicalSize = const Size(1200, 1000);

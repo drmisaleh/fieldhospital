@@ -18,6 +18,7 @@ import '../../../../../data/models/stat_fluid_orders.dart';
 import '../../controllers/patient_controller.dart';
 import '../allergy_plan_gate.dart';
 import '../preset_dose_check.dart';
+import '../../../../../data/models/stat_drug_orders.dart';
 import '../stat_fluid_order.dart';
 
 /// ER STAT Orders Panel: provides one-tap bedside emergency order presets
@@ -124,6 +125,7 @@ class _ErStatOrdersPanelState extends State<ErStatOrdersPanel> {
       title: 'Ceftriaxone 2g IV STAT',
       category: ActionCategory.medication,
       drug: 'Ceftriaxone',
+      kind: StatPresetKind.firstDose,
       dose: '2 g',
       route: 'IV',
       group: 'Antibiotics',
@@ -135,6 +137,7 @@ class _ErStatOrdersPanelState extends State<ErStatOrdersPanel> {
       title: 'Metronidazole 500mg IV STAT',
       category: ActionCategory.medication,
       drug: 'Metronidazole',
+      kind: StatPresetKind.firstDose,
       dose: '500 mg',
       route: 'IV',
       group: 'Antibiotics',
@@ -146,6 +149,7 @@ class _ErStatOrdersPanelState extends State<ErStatOrdersPanel> {
       title: 'Tetanus Toxoid 0.5mL IM',
       category: ActionCategory.medication,
       drug: 'Tetanus toxoid',
+      kind: StatPresetKind.tetanus,
       dose: '0.5 mL',
       route: 'IM',
       group: 'Antibiotics',
@@ -233,37 +237,15 @@ class _ErStatOrdersPanelState extends State<ErStatOrdersPanel> {
       return;
     }
 
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Row(
-          children: [
-            Icon(LucideIcons.zap, color: preset.color),
-            const SizedBox(width: 8),
-            Text('Confirm STAT: ${preset.title}', style: const TextStyle(fontSize: 16)),
-          ],
-        ),
-        content: Text(
-          'Issue immediate STAT order for ${widget.patient.name}:\n\n"${preset.instruction}"?',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: preset.color,
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Place STAT Order'),
-          ),
-        ],
-      ),
+    final choice = await confirmStatPreset(
+      context,
+      title: 'Confirm STAT: ${preset.title}',
+      instruction: preset.instruction,
+      forWhom: widget.patient.name,
+      kind: preset.kind,
+      color: preset.color,
     );
-
-    if (confirm != true) return;
+    if (choice == null || !mounted) return;
 
     setState(() => _isOrdering = true);
     try {
@@ -332,9 +314,29 @@ class _ErStatOrdersPanelState extends State<ErStatOrdersPanel> {
         db: db,
         patientId: widget.patient.id,
         encounterId: widget.encounter.id,
-        actions: [action],
+        actions: [
+          action,
+          if (choice == StatPresetChoice.placeWithImmunoglobulin)
+            tetanusImmunoglobulinOrder(
+              patientId: widget.patient.id,
+              encounterId: widget.encounter.id,
+              now: now,
+              requestedById: currentUserId,
+            ),
+        ],
       );
       if (saved == null) return;
+
+      // The first dose is in; the course is prescribed on the form.
+      if (choice == StatPresetChoice.placeThenCourse && mounted) {
+        ClinicalPlanFormView.openOrders(
+          context,
+          encounterId: widget.encounter.id,
+          encounter: widget.encounter,
+          patient: widget.patient,
+          section: ActionCategory.medication,
+        );
+      }
 
       if (mounted) {
         AppToast.snackbar(
@@ -776,6 +778,10 @@ class _StatPresetItem {
   final String? dose;
   final String? route;
 
+  /// What its confirmation asks beside placing it: the course to follow an
+  /// antibiotic's first dose, immunoglobulin beside tetanus toxoid.
+  final StatPresetKind kind;
+
   const _StatPresetItem({
     required this.title,
     required this.category,
@@ -787,5 +793,6 @@ class _StatPresetItem {
     this.drug,
     this.dose,
     this.route,
+    this.kind = StatPresetKind.plain,
   });
 }

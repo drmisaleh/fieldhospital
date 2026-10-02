@@ -18,6 +18,7 @@ import '../../patient/views/clinical_plan_form_view.dart';
 import '../../patient/widgets/discharge_encounter_dialog.dart';
 import '../../patient/widgets/allergy_plan_gate.dart';
 import '../../patient/widgets/preset_dose_check.dart';
+import '../../../../data/models/stat_drug_orders.dart';
 import '../../patient/widgets/stat_fluid_order.dart';
 import '../../../../app/theme/app_theme.dart';
 
@@ -100,6 +101,8 @@ class _MciEncounterOrdersDispositionTabState
     String? drug,
     String? dose,
     String? route,
+    StatPresetKind kind = StatPresetKind.plain,
+    bool tranexamicAcid = false,
   }) async {
     if (_isOrderingPreset) return;
     // A fixed adult dose, for an adult: a child is prescribed by weight.
@@ -113,37 +116,35 @@ class _MciEncounterOrdersDispositionTabState
       return;
     }
 
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Row(
-          children: [
-            const Icon(LucideIcons.zap, color: Color(0xFFDC2626)),
-            const SizedBox(width: 8),
-            Text('Confirm Stat MCI Order: $title'),
-          ],
-        ),
-        content: Text(
-          'Issue immediate stat order:\n\n"$instruction"\n\nfor casualty ${widget.encounter.casualtyTag ?? widget.patient.name}?',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFDC2626),
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Place Stat Order'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirm != true) return;
+    // Tranexamic acid asks when the injury was - which is its confirmation:
+    // within 3 hours it is given, with the 8-hour gram after the first.
+    StatPresetChoice? choice;
+    String? injuryNote;
+    if (tranexamicAcid) {
+      final injury = await askTimeSinceInjury(context);
+      if (injury == null || !mounted) return;
+      if (injury == InjuryTime.beyond) {
+        AppToast.warning(
+          'Tranexamic acid not placed',
+          'More than 3 hours after injury it raises the risk of death from bleeding.',
+          duration: const Duration(seconds: 5),
+        );
+        return;
+      }
+      if (injury == InjuryTime.unknown) injuryNote = 'Time of injury not known when ordered.';
+      choice = StatPresetChoice.place;
+    } else {
+      choice = await confirmStatPreset(
+        context,
+        title: 'Confirm Stat MCI Order: $title',
+        instruction: instruction,
+        forWhom: 'casualty ${widget.encounter.casualtyTag ?? widget.patient.name}',
+        kind: kind,
+        placeLabel: 'Place Stat Order',
+        color: const Color(0xFFDC2626),
+      );
+      if (choice == null || !mounted) return;
+    }
 
     setState(() => _isOrderingPreset = true);
     try {
@@ -184,7 +185,7 @@ class _MciEncounterOrdersDispositionTabState
           route: route ?? 'IV',
           frequency: 'STAT',
           // How it is given, not why: it used to be filed as the indication.
-          instructions: instruction,
+          instructions: [instruction, ?injuryNote].join(' '),
           therapyCategory: TherapyCategory.medication,
         );
       } else {
@@ -211,9 +212,37 @@ class _MciEncounterOrdersDispositionTabState
         db: db,
         patientId: widget.patient.id,
         encounterId: widget.encounter.id,
-        actions: [action],
+        actions: [
+          action,
+          if (tranexamicAcid)
+            txaMaintenanceOrder(
+              patientId: widget.patient.id,
+              encounterId: widget.encounter.id,
+              now: now,
+              requestedById: currentUserId,
+              injuryNote: injuryNote,
+            ),
+          if (choice == StatPresetChoice.placeWithImmunoglobulin)
+            tetanusImmunoglobulinOrder(
+              patientId: widget.patient.id,
+              encounterId: widget.encounter.id,
+              now: now,
+              requestedById: currentUserId,
+            ),
+        ],
       );
       if (saved == null) return;
+
+      // The first dose is in; the course is prescribed on the form.
+      if (choice == StatPresetChoice.placeThenCourse && mounted) {
+        ClinicalPlanFormView.openOrders(
+          context,
+          encounterId: widget.encounter.id,
+          encounter: widget.encounter,
+          patient: widget.patient,
+          section: ActionCategory.medication,
+        );
+      }
 
       AppToast.snackbar(
         'Order Placed',
@@ -641,6 +670,7 @@ class _MciEncounterOrdersDispositionTabState
                   title: 'Tranexamic Acid 1g IV',
                   category: ActionCategory.medication,
                   drug: 'Tranexamic acid',
+                  tranexamicAcid: true,
                   dose: '1 g',
                   route: 'IV',
                   instruction: 'Tranexamic Acid 1g IV in 100ml NS over 10 minutes stat',
@@ -653,6 +683,7 @@ class _MciEncounterOrdersDispositionTabState
                   title: 'Cefazolin 2g IV',
                   category: ActionCategory.medication,
                   drug: 'Cefazolin',
+                  kind: StatPresetKind.firstDose,
                   dose: '2 g',
                   route: 'IV',
                   instruction: 'Cefazolin 2g IV push stat for open fracture / wound prophylaxis',
@@ -678,6 +709,7 @@ class _MciEncounterOrdersDispositionTabState
                   title: 'Tetanus Toxoid',
                   category: ActionCategory.medication,
                   drug: 'Tetanus toxoid',
+                  kind: StatPresetKind.tetanus,
                   dose: '0.5 mL',
                   route: 'IM',
                   instruction: 'Tetanus Toxoid 0.5ml IM stat',

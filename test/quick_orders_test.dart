@@ -402,6 +402,29 @@ void main() {
       expect(find.text('order form medication'), findsOneWidget);
     });
 
+    testWidgets('a first-dose antibiotic opens the form for its course', (tester) async {
+      await signInAs(tester, 'doctor');
+      await pumpRouted(tester, ErStatOrdersPanel(encounter: _encounter(ServiceType.er), patient: _patient));
+      await tester.tap(find.text('Ceftriaxone 2g IV STAT'));
+      await tester.pumpAndSettle();
+      expect(find.text('First dose only'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('stat-place-course')));
+      await tester.pumpAndSettle();
+      expect((db.placed.single.single as MedicationActionOrder).medication, 'Ceftriaxone');
+      expect(find.text('order form medication'), findsOneWidget);
+    });
+
+    testWidgets('tetanus toxoid only, when the wound is not tetanus-prone', (tester) async {
+      await signInAs(tester, 'doctor');
+      await pumpRouted(tester, ErStatOrdersPanel(encounter: _encounter(ServiceType.er), patient: _patient));
+      await tester.tap(find.text('Tetanus Toxoid 0.5mL IM'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('stat-place')));
+      await tester.pumpAndSettle();
+      expect((db.placed.single.single as MedicationActionOrder).medication, 'Tetanus toxoid');
+      expect(find.text('order form medication'), findsNothing);
+    });
+
     testWidgets('doxycycline waits while pregnancy is possible', (tester) async {
       await signInAs(tester, 'doctor');
       await pumpRouted(
