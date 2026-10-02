@@ -41,6 +41,7 @@ import 'results_inbox_view.dart';
 import '../../bloodbank/views/blood_bank_portal_view.dart';
 import '../../mci/views/mci_portal_view.dart';
 import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import '../widgets/lab_round_times_panel.dart';
 
 /// Names the body widget for each dashboard section.
 ///
@@ -638,6 +639,8 @@ class _SettingsTabState extends State<_SettingsTab> {
             _buildThemeSettingsCard(context, theme, isDark),
             const SizedBox(height: 24),
             const SharedDeviceSettingsCard(),
+            const SizedBox(height: 24),
+            const LabRoundTimesPanel(),
             const SizedBox(height: 24),
             _buildDatabaseStatusCard(context, theme, isDark),
             const SizedBox(height: 24),

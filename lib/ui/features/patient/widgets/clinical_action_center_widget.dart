@@ -13,6 +13,7 @@ import '../../../../data/models/clinical_service.dart';
 import '../../../../data/services/database_service.dart';
 import '../../../../data/services/device_settings.dart';
 import '../../../../data/models/lab_models.dart';
+import '../../../../data/models/lab_draw_schedule.dart';
 import '../../../../data/models/standing_order_schedule.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../views/clinical_plan_form_view.dart';
@@ -1176,8 +1177,11 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
   bool _awaitsCriticalReview(ClinicalAction a) =>
       awaitsResultReview(a) && hasCriticalResult(a, widget.labResults);
 
+  /// A timed lab draw not yet due: the 06:00 bloods, at 22:00.
+  bool _isScheduled(ClinicalAction a) => isScheduledDraw(a, _schedule.now);
+
   bool _isNeedsAttention(ClinicalAction a) {
-    if (actionStanding(a).isClosed || a.isHeld) return false;
+    if (actionStanding(a).isClosed || a.isHeld || _isScheduled(a)) return false;
     if (_awaitsCriticalReview(a)) return true;
     // A refused specimen is a redraw somebody has to do.
     if (a is LabActionOrder && a.isRejected) return true;
@@ -1350,8 +1354,14 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
       final needsAttention = actions.where(_isNeedsAttention).toList();
       final completed = actions.where((a) => actionStanding(a).isClosed).toList();
       final held = actions.where((a) => a.isHeld).toList();
+      final scheduled = actions.where(_isScheduled).toList()
+        ..sort((a, b) => (a as LabActionOrder).drawAt!.compareTo((b as LabActionOrder).drawAt!));
       final active = actions
-          .where((a) => !_isNeedsAttention(a) && !actionStanding(a).isClosed && !a.isHeld)
+          .where((a) =>
+              !_isNeedsAttention(a) &&
+              !actionStanding(a).isClosed &&
+              !a.isHeld &&
+              !_isScheduled(a))
           .toList();
 
       return Column(
@@ -1377,6 +1387,16 @@ class _ClinicalActionCenterWidgetState extends State<ClinicalActionCenterWidget>
               accentColor: const Color(0xFF2563EB),
               subtitle: 'In progress or pending execution',
               actions: active,
+            ),
+          if (scheduled.isNotEmpty)
+            _buildOrderSectionCard(
+              context: context,
+              surfaces: surfaces,
+              title: 'Scheduled Draws',
+              icon: LucideIcons.calendarClock,
+              accentColor: ActionStanding.scheduled.color,
+              subtitle: 'Timed for later; each comes due shortly before its time',
+              actions: scheduled,
             ),
           if (held.isNotEmpty)
             _buildOrderSectionCard(

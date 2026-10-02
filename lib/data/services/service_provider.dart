@@ -71,6 +71,7 @@ import '../models/mci_intake.dart';
 import '../models/triage_event.dart';
 import '../models/smart_tools/smart_phrase.dart';
 import '../models/dictionary_word.dart';
+import '../models/lab_draw_schedule.dart';
 
 class ServiceProvider extends GetxController {
   final RxBool isMockMode = false.obs;
@@ -849,6 +850,16 @@ class DelegatingDatabaseService implements DatabaseService {
   @override
   Future<void> cancelFollowUp(String actionId, String reason) =>
       _sp.db.cancelFollowUp(actionId, reason);
+
+  @override
+  Future<int> stopLabSeries(String seriesId, String reason) =>
+      _sp.db.stopLabSeries(seriesId, reason);
+
+  @override
+  Future<LabRoundTimes> getLabRoundTimes() => _sp.db.getLabRoundTimes();
+
+  @override
+  Future<void> setLabRoundTimes(LabRoundTimes times) => _sp.db.setLabRoundTimes(times);
 
   @override
   Future<int> releaseOrders(List<String> actionIds) => _sp.db.releaseOrders(actionIds);

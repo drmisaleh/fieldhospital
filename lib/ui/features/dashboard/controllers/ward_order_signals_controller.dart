@@ -41,6 +41,13 @@ class WardOrderSignalsController extends GetxController {
   List<ClinicalAction> actionsFor(String encounterId) =>
       _actions.where((a) => a.encounterId == encounterId).toList();
 
+  /// Every open admission's orders, for the ward's draw list. Read inside
+  /// an Obx, it also follows the minute, as due times change with it.
+  List<ClinicalAction> get wardActions {
+    _tick.value;
+    return _actions.toList();
+  }
+
   /// Ward lists on screen - more than one when several workspace tabs hold
   /// one. The controller lives while any does.
   static int _holders = 0;

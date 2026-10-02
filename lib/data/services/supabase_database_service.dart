@@ -73,6 +73,7 @@ import '../models/smart_tools/smart_phrase.dart';
 import '../models/dictionary_word.dart';
 import '../models/follow_up_due.dart';
 import '../models/clinical_action_step.dart';
+import '../models/lab_draw_schedule.dart';
 
 /// Supabase/Postgres implementation of [DatabaseService].
 ///
@@ -2232,6 +2233,40 @@ class SupabaseDatabaseService implements DatabaseService {
       await _db.rpc('complete_follow_up', params: {
         'p_action_id': actionId,
         'p_note': note,
+      });
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
+    }
+  }
+
+  @override
+  Future<int> stopLabSeries(String seriesId, String reason) async {
+    try {
+      final n = await _db.rpc('stop_lab_series', params: {
+        'p_series_id': seriesId,
+        'p_reason': reason,
+      });
+      return (n as num?)?.toInt() ?? 0;
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
+    }
+  }
+
+  @override
+  Future<LabRoundTimes> getLabRoundTimes() async {
+    final row = await _db
+        .from('hospital_settings')
+        .select('morning_round, evening_round')
+        .maybeSingle();
+    return LabRoundTimes.fromMap(row);
+  }
+
+  @override
+  Future<void> setLabRoundTimes(LabRoundTimes times) async {
+    try {
+      await _db.rpc('set_lab_round_times', params: {
+        'p_morning': times.morning,
+        'p_evening': times.evening,
       });
     } on PostgrestException catch (e) {
       throw StateError(e.message);

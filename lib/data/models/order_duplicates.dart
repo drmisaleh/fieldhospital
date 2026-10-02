@@ -160,9 +160,15 @@ OrderStaging stageOrder(
 
   if (incoming is LabActionOrder) {
     String k(String t) => t.trim().toLowerCase();
+    // The same test at another time is another draw: an FBC now and one at
+    // 06:00, or a series beside a one-off.
+    bool sameTiming(LabActionOrder lab) =>
+        lab.drawAt == incoming.drawAt &&
+        lab.seriesCount == incoming.seriesCount &&
+        lab.seriesEveryHours == incoming.seriesEveryHours;
     final stagedTests = {
       for (final o in others)
-        if (o.$2 case final LabActionOrder lab) ...lab.tests.map(k),
+        if (o.$2 case final LabActionOrder lab when sameTiming(lab)) ...lab.tests.map(k),
     };
     final already = incoming.tests.where((t) => stagedTests.contains(k(t))).toList();
     if (already.isEmpty) return OrderStaging(add: incoming);

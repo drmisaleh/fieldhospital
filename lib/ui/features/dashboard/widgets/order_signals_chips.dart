@@ -39,6 +39,9 @@ class OrderSignalsChips extends StatelessWidget {
                 s.unacknowledged == 1 ? 'new order' : 'new orders', newOrderColor),
           if (s.overdue > 0)
             _chip(LucideIcons.alarmClock, s.overdue, 'overdue', DueState.overdue.color),
+          if (s.drawsDue > 0)
+            _chip(LucideIcons.testTube, s.drawsDue, s.drawsDue == 1 ? 'draw due' : 'draws due',
+                DueState.due.color),
         ],
       );
     });

@@ -22,6 +22,8 @@ import '../controllers/ward_order_signals_controller.dart';
 import '../widgets/order_signals_chips.dart';
 import '../widgets/ward_care_chips.dart';
 import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import '../../../../data/models/lab_draw_schedule.dart';
+import '../widgets/ward_draws_due.dart';
 
 class InpatientPortalTab extends StatefulWidget {
   const InpatientPortalTab({super.key});
@@ -1825,6 +1827,34 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
 
         const SizedBox(height: 24),
 
+        // The round's timed lab draws, every patient on the ward together.
+        if (Get.isRegistered<WardOrderSignalsController>())
+          Obx(() {
+            final ids = {for (final a in admissions) a.id};
+            final byId = {for (final a in admissions) a.id: a};
+            final rounds = drawRounds(
+              Get.find<WardOrderSignalsController>()
+                  .wardActions
+                  .where((a) => ids.contains(a.encounterId)),
+              now: DateTime.now(),
+            );
+            return WardDrawsDueCard(
+              rounds: rounds,
+              patientOf: (d) =>
+                  patientCtrl.patients.firstWhereOrNull((p) => p.id == d.patientId)?.name ??
+                  'Unknown patient',
+              bedOf: (d) => byId[d.encounterId]?.bedNumber,
+              onOpen: (d) => context.go(
+                AppLinks.encounter(d.encounterId),
+                extra: {
+                  'patient': patientCtrl.patients.firstWhereOrNull((p) => p.id == d.patientId),
+                  'encounter': byId[d.encounterId],
+                },
+              ),
+            );
+          }),
+        if (Get.isRegistered<WardOrderSignalsController>()) const SizedBox(height: 24),
+
         // Section A: Vitals Due / Overdue
         Text(
           'Vitals Monitoring Schedule',
@@ -2499,7 +2529,10 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
 
     // Pending lab / radiology counts
     final pendingLabs = patientCtrl.allLabRequests
-        .where((r) => r.encounterId == admission.id && !r.isCompleted)
+        .where((r) =>
+            r.encounterId == admission.id &&
+            !r.isCompleted &&
+            !isScheduledDraw(r, DateTime.now()))
         .length;
     final pendingRad = patientCtrl.allRadiologyRequests
         .where((r) => r.encounterId == admission.id && !r.isCompleted)

@@ -71,6 +71,7 @@ import '../models/triage_event.dart';
 import '../models/smart_tools/smart_phrase.dart';
 import '../models/dictionary_word.dart';
 import '../models/follow_up_due.dart';
+import '../models/lab_draw_schedule.dart';
 
 /// What [DatabaseService.updateActionStatus] says when it changed nothing.
 const kActionNotUpdatedMessage =
@@ -1182,6 +1183,18 @@ abstract class DatabaseService {
   /// Withdraws follow-up [actionId] with [reason] (cancel_follow_up), for
   /// whoever may place orders. Cancelled reads as withdrawn, not done.
   Future<void> cancelFollowUp(String actionId, String reason);
+
+  /// Stops repeating lab series [seriesId] with [reason] (stop_lab_series),
+  /// for whoever may place orders: its draws not yet taken are cancelled,
+  /// those drawn go on. Returns how many were cancelled.
+  Future<int> stopLabSeries(String seriesId, String reason);
+
+  /// The hospital's ward round times (hospital_settings), for timing lab
+  /// draws. The defaults - 06:00 and 18:00 - until an admin sets them.
+  Future<LabRoundTimes> getLabRoundTimes();
+
+  /// Sets the round times, for whoever configures the facility.
+  Future<void> setLabRoundTimes(LabRoundTimes times);
 
   /// Discontinues standing order [actionId] with [reason] and writes
   /// [replacement] into its plan, in one step (replace_order). Returns the
@@ -5719,6 +5732,39 @@ class MockDatabaseService implements DatabaseService {
       [for (final e in _actionEvents) if (e.actionId == actionId) e];
 
   @override
+  Future<int> stopLabSeries(String seriesId, String reason) async {
+    await Future.delayed(const Duration(milliseconds: 120));
+    // The same refusals and writes as stop_lab_series().
+    final why = reason.trim();
+    if (why.isEmpty) throw StateError('A lab series is stopped with a reason.');
+    final user = Get.isRegistered<AuthService>() ? Get.find<AuthService>().currentUser : null;
+    var cancelled = 0;
+    for (var i = 0; i < _clinicalActions.length; i++) {
+      final a = _clinicalActions[i];
+      if (a is! LabActionOrder || a.seriesId != seriesId) continue;
+      if (!const {'requested', 'held'}.contains(a.status.toLowerCase())) continue;
+      _clinicalActions[i] = parseClinicalActionFromMap({
+        ...a.toMap(),
+        'status': 'cancelled',
+        'cancelReason': why,
+        'cancelledBy': user?.name ?? 'Staff',
+      });
+      cancelled++;
+    }
+    if (cancelled == 0) throw StateError('No draw of that series is left to stop.');
+    _clinicalActions.refresh();
+    return cancelled;
+  }
+
+  LabRoundTimes _labRoundTimes = LabRoundTimes.defaults;
+
+  @override
+  Future<LabRoundTimes> getLabRoundTimes() async => _labRoundTimes;
+
+  @override
+  Future<void> setLabRoundTimes(LabRoundTimes times) async => _labRoundTimes = times;
+
+  @override
   Future<void> completeFollowUp(String actionId, {String? note}) =>
       _closeFollowUp(actionId, 'completed', note?.trim() ?? '');
 
@@ -7513,6 +7559,21 @@ class MockDatabaseService implements DatabaseService {
     }
 
     if (disposition != EncounterDisposition.internalTransfer) {
+      // As execute_encounter_discharge: a draw timed for after the patient
+      // has left is cancelled with them.
+      for (var i = 0; i < _clinicalActions.length; i++) {
+        final a = _clinicalActions[i];
+        if (a is LabActionOrder &&
+            a.encounterId == encounterId &&
+            const {'requested', 'held'}.contains(a.status.toLowerCase()) &&
+            (a.drawAt?.isAfter(now) ?? false)) {
+          _clinicalActions[i] = parseClinicalActionFromMap({
+            ...a.toMap(),
+            'status': 'cancelled',
+            'cancelReason': 'Patient discharged',
+          });
+        }
+      }
       for (final d in decisions) {
         switch (d.decision) {
           case FollowUpDecisionKind.keep:

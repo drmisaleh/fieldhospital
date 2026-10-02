@@ -56,6 +56,18 @@ class OrderReasonDialog extends StatefulWidget {
         fieldKey = const Key('cancel-follow-up-reason'),
         confirmKey = const Key('confirm-cancel-follow-up');
 
+  /// The rest of a repeating lab series (stop_lab_series).
+  const OrderReasonDialog.stopSeries({super.key, required String orderTitle})
+      : title = 'Stop this series?',
+        message = 'The draws of "$orderTitle" not yet taken are cancelled. Those drawn go on to their results.',
+        label = 'Reason',
+        hint = 'e.g. Hb stable for 48 h, no longer needed daily',
+        confirmLabel = 'Stop series',
+        keepLabel = 'Keep',
+        required = true,
+        fieldKey = const Key('stop-series-reason'),
+        confirmKey = const Key('confirm-stop-series');
+
   /// A follow-up that was done (complete_follow_up); how is optional.
   const OrderReasonDialog.completeFollowUp({super.key, required String orderTitle})
       : title = 'Mark this follow-up done?',

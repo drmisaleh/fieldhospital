@@ -10,6 +10,7 @@ import '../../../../../../data/models/patient.dart';
 import '../../../../surgery/controllers/surgery_controller.dart';
 import '../../../../workspace/widgets/patient_scope.dart';
 import '../../../controllers/patient_controller.dart';
+import '../../../../../../data/models/lab_draw_schedule.dart';
 
 /// What has been ordered and not yet done: labs, imaging, surgery, consults and
 /// nursing actions, gathered from the four places they are recorded.
@@ -33,8 +34,10 @@ Widget buildEncounterPendingActionsCard(
   final Set<String> seenPending = {};
 
   for (final l in patientCtrl.allLabRequests) {
+    // A timed draw not yet due is scheduled, not pending.
     if (l.encounterId == encounter.id &&
-        (l.status == 'requested' || l.status == 'pending')) {
+        (l.status == 'requested' || l.status == 'pending') &&
+        !isScheduledDraw(l, DateTime.now())) {
       final key = 'lab_${l.title.trim().toLowerCase()}';
       if (seenPending.add(key)) {
         pendingItems.add({

@@ -557,6 +557,24 @@ class LabActionOrder extends ClinicalAction {
   /// Historical specimen draw / collection timestamp at the outside facility.
   final DateTime? externalCollectedAt;
 
+  /// When to draw it - "06:00 bloods" ordered on the evening round. Null is
+  /// now. Until then it is scheduled (LabDrawDue): not the ward's to draw yet,
+  /// nor the laboratory's to expect.
+  final DateTime? drawAt;
+
+  /// The repeating series it belongs to - "FBC daily at 06:00 × 3" - each
+  /// draw its own order, specimen and result. All null for a one-off.
+  final String? seriesId;
+
+  /// Which draw of the series this is, from 1, of [seriesCount].
+  final int? seriesIndex;
+  final int? seriesCount;
+
+  /// The hours between the series' draws: 24 for daily, 6 for q6h.
+  final int? seriesEveryHours;
+
+  bool get isInSeries => seriesId != null && seriesId!.isNotEmpty;
+
   LabActionOrder({
     required super.id,
     required super.patientId,
@@ -599,6 +617,11 @@ class LabActionOrder extends ClinicalAction {
     this.isExternal = false,
     this.externalFacility,
     this.externalCollectedAt,
+    this.drawAt,
+    this.seriesId,
+    this.seriesIndex,
+    this.seriesCount,
+    this.seriesEveryHours,
     String? title,
   }) : super(
          actionCategory: ActionCategory.laboratory,
@@ -725,6 +748,13 @@ class LabActionOrder extends ClinicalAction {
       if (externalFacility != null) 'externalFacility': externalFacility,
       if (externalCollectedAt != null)
         'externalCollectedAt': AppDateTimeUtils.toUtcIso(externalCollectedAt),
+      if (drawAt != null) 'drawAt': AppDateTimeUtils.toUtcIso(drawAt),
+      if (isInSeries) ...{
+        'seriesId': seriesId,
+        'seriesIndex': ?seriesIndex,
+        'seriesCount': ?seriesCount,
+        'seriesEveryHours': ?seriesEveryHours,
+      },
     };
   }
 
@@ -771,6 +801,11 @@ class LabActionOrder extends ClinicalAction {
     bool? isExternal,
     String? externalFacility,
     DateTime? externalCollectedAt,
+    DateTime? drawAt,
+    String? seriesId,
+    int? seriesIndex,
+    int? seriesCount,
+    int? seriesEveryHours,
   }) {
     return LabActionOrder(
       id: id ?? this.id,
@@ -814,6 +849,11 @@ class LabActionOrder extends ClinicalAction {
       isExternal: isExternal ?? this.isExternal,
       externalFacility: externalFacility ?? this.externalFacility,
       externalCollectedAt: externalCollectedAt ?? this.externalCollectedAt,
+      drawAt: drawAt ?? this.drawAt,
+      seriesId: seriesId ?? this.seriesId,
+      seriesIndex: seriesIndex ?? this.seriesIndex,
+      seriesCount: seriesCount ?? this.seriesCount,
+      seriesEveryHours: seriesEveryHours ?? this.seriesEveryHours,
     );
   }
 
@@ -902,9 +942,16 @@ class LabActionOrder extends ClinicalAction {
             details?['externalCollectedAt'] ??
             map['external_collected_at'],
       ),
+      drawAt: AppDateTimeUtils.parseToLocal(map['drawAt'] ?? details?['drawAt']),
+      seriesId: (map['seriesId'] ?? details?['seriesId'])?.toString(),
+      seriesIndex: _asInt(map['seriesIndex'] ?? details?['seriesIndex']),
+      seriesCount: _asInt(map['seriesCount'] ?? details?['seriesCount']),
+      seriesEveryHours: _asInt(map['seriesEveryHours'] ?? details?['seriesEveryHours']),
       title: map['title']?.toString(),
     );
   }
+
+  static int? _asInt(Object? v) => v is int ? v : (v is num ? v.toInt() : int.tryParse('${v ?? ''}'));
 }
 
 // 2. Radiology Request Action

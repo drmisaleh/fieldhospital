@@ -13,7 +13,9 @@ import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/clinical_action_step.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/follow_up_due.dart';
+import '../../../../data/models/lab_draw_schedule.dart';
 import '../../../../data/models/lab_models.dart';
+import '../../../../data/models/lab_worklist.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/models/standing_order_schedule.dart';
 import '../../../../data/services/database_service.dart';
@@ -101,12 +103,23 @@ class OrderRow extends StatelessWidget {
 
   /// A follow-up offers Cancel beside Mark done, to whoever may place
   /// orders: it is closed one way or the other, and both are theirs.
+  ///
+  /// A draw of a repeating lab series offers Stop series beside its own
+  /// step, to the same: the rest of the series is theirs to stop.
   static ActionStep? secondaryStepFor(ClinicalAction action) {
     final first = stepFor(action);
-    if (first?.kind != ActionStepKind.completeFollowUp) return null;
-    return mayTakeActionStep(ActionStep.cancelFollowUp, action.actionCategory, _can)
-        ? ActionStep.cancelFollowUp
-        : null;
+    if (first?.kind == ActionStepKind.completeFollowUp) {
+      return mayTakeActionStep(ActionStep.cancelFollowUp, action.actionCategory, _can)
+          ? ActionStep.cancelFollowUp
+          : null;
+    }
+    if (action is LabActionOrder &&
+        action.isInSeries &&
+        const {'requested', 'held'}.contains(action.status.toLowerCase()) &&
+        mayTakeActionStep(ActionStep.stopSeries, action.actionCategory, _can)) {
+      return ActionStep.stopSeries;
+    }
+    return null;
   }
 
   /// Stopping a standing order takes it off every nurse's list, so it is
@@ -118,6 +131,7 @@ class OrderRow extends StatelessWidget {
           ActionStepKind.cancelFollowUp => OrderReasonDialog.cancelFollowUp(orderTitle: action.title),
           ActionStepKind.completeFollowUp =>
             OrderReasonDialog.completeFollowUp(orderTitle: action.title),
+          ActionStepKind.stopSeries => OrderReasonDialog.stopSeries(orderTitle: action.title),
           _ => OrderReasonDialog.discontinue(orderTitle: action.title),
         },
       );
@@ -218,6 +232,12 @@ class OrderRow extends StatelessWidget {
       await db.cancelFollowUp(action.id, reason ?? '');
       return true;
     }
+    if (step.kind == ActionStepKind.stopSeries) {
+      final series = action is LabActionOrder ? action.seriesId : null;
+      if (series == null) return false;
+      await db.stopLabSeries(series, reason ?? '');
+      return true;
+    }
     if (step.kind == ActionStepKind.cosign) {
       await db.cosignOrder(action.id);
       return true;
@@ -272,13 +292,43 @@ class OrderRow extends StatelessWidget {
       case ActionStepKind.cosign:
       case ActionStepKind.completeFollowUp:
       case ActionStepKind.cancelFollowUp:
+      case ActionStepKind.stopSeries:
         break;
+    }
+    // A timed draw taken early - the cannula is in now - is asked about,
+    // never refused: it is the 06:00 bloods at 22:00 by mistake that is not.
+    if (step.kind == ActionStepKind.specimen &&
+        step.toStage == LabSpecimenStage.collected &&
+        isScheduledDraw(action, DateTime.now())) {
+      final drawAt = (action as LabActionOrder).drawAt!;
+      if (!context.mounted) return;
+      final early = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          key: const Key('early-draw-dialog'),
+          title: const Text('Draw it now?'),
+          content: Text(
+            '${action.title} is scheduled for '
+            '${DateFormat('EEE d MMM HH:mm').format(drawAt)}. Mark it drawn now instead?',
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Keep scheduled')),
+            FilledButton(
+              key: const Key('confirm-early-draw'),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Mark drawn now'),
+            ),
+          ],
+        ),
+      );
+      if (early != true || !context.mounted) return;
     }
     final discontinuing = step.kind == ActionStepKind.discontinue;
     String? reason;
     if (discontinuing ||
         step.kind == ActionStepKind.cancelFollowUp ||
-        step.kind == ActionStepKind.completeFollowUp) {
+        step.kind == ActionStepKind.completeFollowUp ||
+        step.kind == ActionStepKind.stopSeries) {
       reason = await _askReason(context, step.kind);
       if (reason == null) return;
     }
@@ -332,6 +382,11 @@ class OrderRow extends StatelessWidget {
       }
       if (step.kind == ActionStepKind.cancelFollowUp) {
         AppToast.success('Follow-up cancelled', '${action.title} is withdrawn.',
+            duration: const Duration(seconds: 2));
+        return;
+      }
+      if (step.kind == ActionStepKind.stopSeries) {
+        AppToast.success('Series stopped', '${action.title}: the draws not yet taken are cancelled.',
             duration: const Duration(seconds: 2));
         return;
       }
@@ -428,6 +483,26 @@ class OrderRow extends StatelessWidget {
     String clock(DateTime t) {
       final sameDay = t.year == at.year && t.month == at.month && t.day == at.day;
       return (sameDay ? DateFormat.Hm() : DateFormat('d MMM HH:mm')).format(t);
+    }
+
+    // A timed lab draw: "Draw at 06:00 · in 8h · 2 of 3".
+    final draw = LabDrawDue.of(action);
+    if (draw != null) {
+      final state = draw.stateAt(at);
+      final order = action as LabActionOrder;
+      final of = order.isInSeries ? ' · ${order.seriesIndex} of ${order.seriesCount}' : '';
+      final when = switch (state) {
+        DueState.upcoming => 'Draw at ${clock(draw.drawAt)}',
+        DueState.due => 'Draw due ${clock(draw.drawAt)}',
+        DueState.overdue => 'Draw overdue by ${_span(at.difference(draw.drawAt))}',
+      };
+      return (
+        line: state == DueState.upcoming
+            ? '$when · in ${_span(draw.drawAt.difference(at))}$of'
+            : '$when$of',
+        when: when,
+        state: state,
+      );
     }
 
     final followUp = FollowUpDue.of(action);
@@ -807,6 +882,17 @@ class OrderRow extends StatelessWidget {
               ),
             ),
           ),
+        // A draw of a repeating series says which, drawn or not.
+        if (order case LabActionOrder(isInSeries: true) when dueLine == null)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(
+              '${LabRepeat.describeEvery(order.seriesEveryHours ?? 24)} series · '
+              'draw ${order.seriesIndex} of ${order.seriesCount}',
+              key: Key('order-series-${action.id}'),
+              style: context.text.bodySmall.copyWith(color: muted),
+            ),
+          ),
         if (actionStanding(action).isClosed && action.discontinueReason != null)
           Padding(
             padding: const EdgeInsets.only(top: 2),
@@ -913,7 +999,7 @@ class OrderRow extends StatelessWidget {
             ),
             child: Text(step.label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
           );
-    final stepButton = primaryButton == null || secondary == null
+    final stepButton = secondary == null
         ? primaryButton
         : Wrap(
             spacing: AppSpacing.xs,
@@ -925,7 +1011,7 @@ class OrderRow extends StatelessWidget {
                 onPressed: () => _takeStep(context, secondary),
                 child: Text(secondary.label),
               ),
-              primaryButton,
+              ?primaryButton,
             ],
           );
     return Container(

@@ -48,6 +48,8 @@ import '../../../../data/models/order_repeat.dart';
 import '../../../../data/models/order_duplicates.dart';
 import '../../../../data/models/clinical_action_step.dart';
 import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
+import 'lab_draw_timing.dart';
+import '../../../../data/models/lab_draw_schedule.dart';
 
 /// How the clinician left the plan form.
 enum PlanFormExit {
@@ -158,9 +160,19 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
   /// written either way.
   String? _holdUntil;
 
-  /// The orders as they are saved: held, when the plan is.
-  List<ClinicalAction> get _ordersToSave =>
-      _holdUntil == null ? _stagedActions : heldUntil(_stagedActions, _holdUntil!);
+  /// The orders as they are saved: a repeating lab request as one timed
+  /// order per draw, numbered in its series; then held, when the plan is.
+  List<ClinicalAction> get _ordersToSave {
+    final now = DateTime.now();
+    final orders = [
+      for (final a in _stagedActions)
+        if (a is LabActionOrder)
+          ...expandLabSeries(a, seriesId: newLabSeriesId(), now: now)
+        else
+          a,
+    ];
+    return _holdUntil == null ? orders : heldUntil(orders, _holdUntil!);
+  }
 
   bool get _hasHoldableOrders => _stagedActions.any(
       (a) => a is! MedicationActionOrder && a.actionCategory != ActionCategory.medication);
@@ -178,6 +190,12 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
   final List<String> _selectedLabTests = [];
   final _labNotesController = TextEditingController();
   ActionPriority _labPriority = ActionPriority.routine;
+
+  /// When to draw, and whether it repeats; one draw now until chosen.
+  LabDrawTiming _labTiming = LabDrawTiming.now;
+
+  /// The hospital's round times, for "Morning round" and "Evening round".
+  LabRoundTimes _roundTimes = LabRoundTimes.defaults;
 
   // Imaging form controllers
   String _imagingModality = 'X-ray';
@@ -266,6 +284,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
       case ActionCategory.laboratory:
         _selectedLabTests.clear();
         _labNotesController.clear();
+        _labTiming = LabDrawTiming.now;
         break;
       case ActionCategory.radiology:
         _imagingIndicationController.clear();
@@ -385,6 +404,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         _selectedLabTests.clear();
         _selectedLabTests.addAll(act.tests);
         _labNotesController.text = act.clinicalNotes ?? '';
+        _labTiming = LabDrawTiming.of(act);
       } else if (act is RadiologyActionOrder) {
         _imagingPriority = act.priority;
         _imagingModality = act.modality;
@@ -657,6 +677,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         'stagedActions': List.of(_stagedActions),
         'labTests': List.of(_selectedLabTests),
         'labPriority': _labPriority,
+        'labTiming': _labTiming,
         'imagingModality': _imagingModality,
         'imagingContrast': _imagingContrast,
         'imagingPriority': _imagingPriority,
@@ -723,6 +744,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
       ..clear()
       ..addAll(read('labTests', List.of(_selectedLabTests)));
     _labPriority = read('labPriority', _labPriority);
+    _labTiming = read('labTiming', _labTiming);
     _imagingModality = read('imagingModality', _imagingModality);
     _imagingContrast = read('imagingContrast', _imagingContrast);
     _imagingPriority = read('imagingPriority', _imagingPriority);
@@ -863,6 +885,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
   @override
   void initState() {
     super.initState();
+    _loadRoundTimes();
     _hasInitialManagementPlan = widget.hasInitialManagementPlan ??
         (widget.existingPlans?.any(_isThisEncountersInitialPlan) ?? false);
 
@@ -1122,6 +1145,14 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
       encounterId: widget.encounterId,
     );
     return medController;
+  }
+
+  /// The hospital's round times; the defaults stand if they cannot be read.
+  Future<void> _loadRoundTimes() async {
+    try {
+      final times = await Get.find<DatabaseService>().getLabRoundTimes();
+      if (mounted) setState(() => _roundTimes = times);
+    } catch (_) {}
   }
 
   /// Stages [action] unless the form already holds it (stageOrder): an
@@ -2472,9 +2503,13 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
           clinicalNotes: _labNotesController.text.trim().isEmpty
               ? null
               : _labNotesController.text.trim(),
+          drawAt: _labTiming.drawAt,
+          seriesCount: _labTiming.repeats ? _labTiming.boundedCount : null,
+          seriesEveryHours: _labTiming.everyHours,
         );
         _selectedLabTests.clear();
         _labNotesController.clear();
+        _labTiming = LabDrawTiming.now;
         break;
 
       case ActionCategory.radiology:
@@ -4094,6 +4129,14 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                                           : Colors.grey[600],
                                     ),
                                   ),
+                                if (act is LabActionOrder && labTimingSummary(act) != null)
+                                  Text(
+                                    labTimingSummary(act)!,
+                                    key: Key('staged-lab-timing-$idx'),
+                                    style: context.text.caption.copyWith(
+                                      color: ActionStanding.scheduled.color,
+                                    ),
+                                  ),
                               ],
                             ),
                           ),
@@ -5009,6 +5052,13 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
               onToggle: (name) => setState(() {
                 if (!_selectedLabTests.remove(name)) _selectedLabTests.add(name);
               }),
+            ),
+            const SizedBox(height: AppSpacing.lg),
+
+            LabDrawTimingPicker(
+              value: _labTiming,
+              rounds: _roundTimes,
+              onChanged: (t) => setState(() => _labTiming = t),
             ),
             const SizedBox(height: AppSpacing.lg),
 

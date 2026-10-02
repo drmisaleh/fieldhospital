@@ -3,6 +3,7 @@ import 'package:flutter/painting.dart';
 import 'app_permissions.dart';
 import 'clinical_action_models.dart';
 import 'clinical_plan_model.dart';
+import 'lab_draw_schedule.dart';
 import 'lab_models.dart';
 import 'lab_worklist.dart';
 import 'standing_order_schedule.dart';
@@ -61,6 +62,10 @@ enum ActionStepKind {
   /// A follow-up is no longer wanted, through cancel_follow_up, which keeps
   /// the reason on its history. Cancelled reads as withdrawn, not done.
   cancelFollowUp,
+
+  /// A repeating lab series is stopped, through stop_lab_series: its draws
+  /// not yet taken are cancelled, those drawn go on to their results.
+  stopSeries,
 }
 
 class ActionStep {
@@ -119,6 +124,9 @@ class ActionStep {
   /// A follow-up is withdrawn, with a reason.
   static const cancelFollowUp =
       ActionStep._(ActionStepKind.cancelFollowUp, 'Cancel', toStatus: 'cancelled');
+
+  /// The rest of a repeating lab series is cancelled, with a reason.
+  static const stopSeries = ActionStep._(ActionStepKind.stopSeries, 'Stop series');
 }
 
 /// Closed without being done. Nothing follows either.
@@ -331,6 +339,9 @@ bool mayTakeActionStep(
     case ActionStepKind.cancelFollowUp:
       // Withdrawing one is a clinical decision (cancel_follow_up).
       return can(AppPermissions.createClinicalPlan);
+    case ActionStepKind.stopSeries:
+      // The orderer's, as discontinuing is (stop_lab_series).
+      return can(AppPermissions.createClinicalPlan);
   }
 }
 
@@ -343,6 +354,8 @@ bool awaitsAcknowledgement(ClinicalAction action) {
   if (action.acknowledgement != null) return false;
   // Seen once it is released: there is nothing to take on before.
   if (action.isHeld) return false;
+  // Nor before a timed draw comes due.
+  if (isScheduledDraw(action, DateTime.now())) return false;
   if (action is MedicationActionOrder ||
       action.actionCategory == ActionCategory.medication) {
     return false;
@@ -369,7 +382,11 @@ enum ActionStanding {
   withdrawn(Color(0xFF64748B)),
 
   /// Written to start later, and not yet released.
-  held(Color(0xFF6366F1));
+  held(Color(0xFF6366F1)),
+
+  /// Timed for later - the 06:00 bloods ordered on the evening round - and
+  /// not yet due (LabDrawDue): nobody's to do yet.
+  scheduled(Color(0xFF0891B2));
 
   /// Its badge's colour.
   final Color color;
@@ -389,10 +406,11 @@ const _ongoingStatuses = {
   'called', 'preopcheckedin', 'inprogress', 'in_progress', 'postoprecovery',
 };
 
-ActionStanding actionStanding(ClinicalAction action) {
+ActionStanding actionStanding(ClinicalAction action, {DateTime? now}) {
   final status = action.status.toLowerCase();
   if (status == 'cancelled') return ActionStanding.withdrawn;
   if (action.isHeld) return ActionStanding.held;
+  if (isScheduledDraw(action, now ?? DateTime.now())) return ActionStanding.scheduled;
   // Resulted but not yet read by a clinician: still something to do.
   if (awaitsResultReview(action)) return ActionStanding.pending;
   if (action.isCompleted) return ActionStanding.done;
@@ -535,6 +553,7 @@ bool isActionOpen(ClinicalAction action) => !actionStanding(action).isClosed;
 String statusLabel(ClinicalAction action) {
   if (awaitsResultReview(action)) return 'New result';
   if (action.isHeld) return 'Held';
+  if (isScheduledDraw(action, DateTime.now())) return 'Scheduled';
   if (resultReviewOf(action) case final review? when !review.backfilled) {
     return 'Reviewed';
   }

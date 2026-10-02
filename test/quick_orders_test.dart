@@ -438,6 +438,36 @@ void main() {
       expect(order.targetDate, isNull);
     });
 
+    testWidgets('a lab ordered for the morning round, daily for three days, is three timed draws',
+        (tester) async {
+      final (db, _) = await openOrders(tester, section: ActionCategory.laboratory);
+      final firstTest = find.byWidgetPredicate(
+          (w) => w is FilterChip && w.key is ValueKey<String> && '${(w.key as ValueKey<String>).value}'.startsWith('lab-test-'));
+      await tester.ensureVisible(firstTest.first);
+      await tester.tap(firstTest.first);
+      await tester.pump();
+      for (final key in ['lab-draw-morning', 'lab-repeat-24', 'lab-repeat-count-3']) {
+        await tester.ensureVisible(find.byKey(Key(key)));
+        await tester.tap(find.byKey(Key(key)));
+        await tester.pump();
+      }
+      expect(find.byKey(const Key('lab-repeat-text')), findsOneWidget);
+      final add = find.text('Add ${ActionCategory.laboratory.displayName} Action');
+      await tester.ensureVisible(add);
+      await tester.tap(add);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('3 draws daily from'), findsOneWidget);
+
+      await tester.tap(find.text('Place orders'));
+      await settle(tester);
+      final draws = db.placed.single.cast<LabActionOrder>();
+      expect(draws, hasLength(3));
+      expect(draws.map((d) => d.seriesIndex), [1, 2, 3]);
+      expect(draws.map((d) => d.seriesId).toSet(), hasLength(1));
+      expect(draws.first.drawAt!.hour, 6, reason: 'the morning round');
+      expect(draws[1].drawAt!.difference(draws[0].drawAt!), const Duration(days: 1));
+    });
+
     testWidgets('the same order added twice is staged once', (tester) async {
       final (db, _) = await openOrders(tester, section: ActionCategory.followUp);
       final add = find.text('Add ${ActionCategory.followUp.displayName} Action');

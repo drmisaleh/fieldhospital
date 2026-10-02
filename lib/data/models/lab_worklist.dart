@@ -2,6 +2,7 @@ import 'clinical_action_models.dart';
 import 'clinical_service.dart';
 import 'lab_models.dart';
 import 'ward.dart';
+import 'lab_draw_schedule.dart';
 
 // The laboratory portal's worklist (docs/blood-bank-design.md §4.4): every lab
 // order the hospital has raised, with the patient it belongs to, how long it
@@ -449,15 +450,18 @@ class LabWorklist {
     final encounterById = {for (final e in encounters) e.id: e};
     final items = [
       // A held order - post-op bloods waiting for the patient to arrive - is
-      // not the laboratory's work until the ward releases it, and an outside
-      // lab's results, entered from the chart, never were.
-      for (final r in requests.where((r) => !r.isHeld && !r.isExternal))
+      // not the laboratory's work until the ward releases it, nor a timed
+      // draw before it comes due, and an outside lab's results, entered
+      // from the chart, never were.
+      for (final r in requests.where((r) => !r.isHeld && !r.isExternal && !isScheduledDraw(r, at)))
         LabWorklistItem(
           request: r,
           encounter: encounterById[r.encounterId] ?? placeholderEncounter(r),
           patientName: patientNames[r.patientId] ?? 'Unknown Patient',
-          waited: at.isAfter(r.timestamp)
-              ? at.difference(r.timestamp)
+          // A timed draw has waited from its draw time, not from when it
+          // was ordered the evening before.
+          waited: at.isAfter(r.drawAt ?? r.timestamp)
+              ? at.difference(r.drawAt ?? r.timestamp)
               : Duration.zero,
           hasCriticalResult: criticalActionIds.contains(r.id),
         ),

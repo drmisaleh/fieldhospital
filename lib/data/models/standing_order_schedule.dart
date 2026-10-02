@@ -4,6 +4,7 @@ import '../../app/utils/app_datetime_utils.dart';
 import 'clinical_action_models.dart';
 import 'clinical_action_step.dart';
 import 'follow_up_due.dart';
+import 'lab_draw_schedule.dart';
 
 // When a standing order is next due, and whether it is overdue.
 //
@@ -227,9 +228,12 @@ class StandingSchedule {
   StandingOrderDue? dueOf(ClinicalAction action) => _dues[action.id];
 
   /// A follow-up runs against its target date the same way: due on its last
-  /// day, overdue once it has passed (FollowUpDue).
+  /// day, overdue once it has passed (FollowUpDue); and a timed lab draw
+  /// against its draw time (LabDrawDue).
   DueState? stateOf(ClinicalAction action) =>
-      _dues[action.id]?.stateAt(now) ?? FollowUpDue.of(action)?.stateAt(now);
+      _dues[action.id]?.stateAt(now) ??
+      FollowUpDue.of(action)?.stateAt(now) ??
+      LabDrawDue.of(action)?.stateAt(now);
 
   /// Due now or overdue: something for the ward to do.
   bool isDue(ClinicalAction action) {
@@ -243,7 +247,7 @@ class StandingSchedule {
   /// waiting to be done, like any pending order, and leaves Ongoing for
   /// Pending until it is.
   ActionStanding standingOf(ClinicalAction action) =>
-      isDue(action) ? ActionStanding.pending : actionStanding(action);
+      isDue(action) ? ActionStanding.pending : actionStanding(action, now: now);
 }
 
 /// [interval] in the words a ward uses: "15 min", "hour", "4 h", "12 h",
