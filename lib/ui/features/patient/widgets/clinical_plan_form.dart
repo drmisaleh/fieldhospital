@@ -24,6 +24,7 @@ import '../../../../data/repositories/auth_repository.dart';
 import '../../../../data/models/clinical_plan_template.dart';
 import '../../dashboard/widgets/template_editor_dialog.dart';
 import '../../../../data/services/clinical_plan_templates.dart';
+import '../../../../data/models/order_presets.dart';
 import 'order_set_picker.dart';
 import 'lab_test_picker.dart';
 import '../../../../data/services/database_service.dart';
@@ -216,6 +217,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
   // Procedure form controllers
   final _procNameController = TextEditingController();
   final _procIndicationController = TextEditingController();
+  final _procNameFocus = FocusNode();
   bool _procConsent = false;
   ActionPriority _procPriority = ActionPriority.routine;
 
@@ -653,6 +655,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         'imagingModality': _imagingModality,
         'imagingContrast': _imagingContrast,
         'imagingPriority': _imagingPriority,
+        'procPriority': _procPriority,
         'procConsent': _procConsent,
         'consultSpecialty': _consultSpecialty,
         'surgeryRoom': _surgeryRoom,
@@ -716,6 +719,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     _imagingModality = read('imagingModality', _imagingModality);
     _imagingContrast = read('imagingContrast', _imagingContrast);
     _imagingPriority = read('imagingPriority', _imagingPriority);
+    _procPriority = read('procPriority', _procPriority);
     _procConsent = read('procConsent', _procConsent);
     _consultSpecialty = read('consultSpecialty', _consultSpecialty);
     _surgeryRoom = read('surgeryRoom', _surgeryRoom);
@@ -1065,6 +1069,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     _medMonitoringController.dispose();
     _procNameController.dispose();
     _procIndicationController.dispose();
+    _procNameFocus.dispose();
     _bedsideNameController.dispose();
     _bedsideInstructionsController.dispose();
     _consultReasonController.dispose();
@@ -4682,31 +4687,50 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     'FAST Protocol',
   ];
 
-  /// The body site: the common sites listed as the field is used and
-  /// narrowed as it is typed in, and any other site typed as it is. Enter
-  /// keeps what was typed rather than taking the first suggestion.
-  Widget _imagingBodySiteField() => LayoutBuilder(
+  /// The body site, from the common sites or typed.
+  Widget _imagingBodySiteField() => _suggestingField(
+        fieldKey: const Key('imaging-body-site'),
+        optionKeyPrefix: 'imaging-site',
+        controller: _imagingBodySiteController,
+        focusNode: _imagingBodySiteFocus,
+        label: 'Body Site / Region',
+        hint: 'Pick a common site or type one',
+        options: _commonBodySites,
+      );
+
+  /// A field that lists [options] as it is used and narrows them as it is
+  /// typed in, and keeps anything else as typed: Enter does not swap what was
+  /// typed for a suggestion.
+  Widget _suggestingField({
+    required Key fieldKey,
+    String optionKeyPrefix = 'suggestion',
+    required TextEditingController controller,
+    required FocusNode focusNode,
+    required String label,
+    required String hint,
+    required List<String> options,
+  }) =>
+      LayoutBuilder(
         builder: (context, constraints) => RawAutocomplete<String>(
-          textEditingController: _imagingBodySiteController,
-          focusNode: _imagingBodySiteFocus,
+          textEditingController: controller,
+          focusNode: focusNode,
           optionsBuilder: (value) {
             final q = value.text.trim().toLowerCase();
-            if (q.isEmpty) return _commonBodySites;
-            return _commonBodySites.where((s) => s.toLowerCase().contains(q));
+            if (q.isEmpty) return options;
+            return options.where((o) => o.toLowerCase().contains(q));
           },
-          onSelected: (site) => setState(() {}),
+          onSelected: (_) => setState(() {}),
           fieldViewBuilder: (context, controller, focusNode, _) => TextField(
-            key: const Key('imaging-body-site'),
+            key: fieldKey,
             controller: controller,
             focusNode: focusNode,
-            decoration: const InputDecoration(
-              labelText: 'Body Site / Region',
-              hintText: 'Pick a common site or type one',
-              isDense: true,
-              suffixIcon: Icon(LucideIcons.chevronDown, size: AppDimensions.iconSm),
+            decoration: InputDecoration(
+              labelText: label,
+              hintText: hint,
+              suffixIcon: const Icon(LucideIcons.chevronDown, size: AppDimensions.iconSm),
             ),
           ),
-          optionsViewBuilder: (context, onSelected, options) => Align(
+          optionsViewBuilder: (context, onSelected, shown) => Align(
             alignment: Alignment.topLeft,
             child: Material(
               elevation: 4,
@@ -4721,12 +4745,12 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                   padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
                   shrinkWrap: true,
                   children: [
-                    for (final site in options)
+                    for (final o in shown)
                       ListTile(
-                        key: Key('imaging-site-$site'),
+                        key: Key('$optionKeyPrefix-$o'),
                         dense: true,
-                        title: Text(site),
-                        onTap: () => onSelected(site),
+                        title: Text(o),
+                        onTap: () => onSelected(o),
                       ),
                   ],
                 ),
@@ -4997,39 +5021,51 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
         );
 
       case ActionCategory.procedure:
+        // Priority, what, why, and consent, each on its own line: the name
+        // had its examples crammed into its label and the consent squeezed
+        // beside it, and there was no priority to choose at all.
         return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _fieldBeside(
-              TextField(
-                controller: _procNameController,
-                decoration: const InputDecoration(
-                  labelText: 'Procedure Name (e.g. Chest Tube, Suturing)',
-                  isDense: true,
-                ),
-              ),
-              // A checkbox whose label wraps; the menu-style one could not.
-              InkWell(
-                key: const Key('procedure-consent'),
-                onTap: () => setState(() => _procConsent = !_procConsent),
-                borderRadius: AppRadius.buttonAll,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Checkbox(
-                      value: _procConsent,
-                      onChanged: (v) => setState(() => _procConsent = v ?? false),
-                    ),
-                    const Flexible(child: Text('Consent Obtained')),
-                  ],
-                ),
-              ),
+            _priorityChoice(
+              'procedure',
+              _procPriority,
+              (p) => setState(() => _procPriority = p),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: AppSpacing.md),
+            _suggestingField(
+              fieldKey: const Key('procedure-name'),
+              controller: _procNameController,
+              focusNode: _procNameFocus,
+              label: 'Procedure',
+              hint: 'Pick a common procedure or type one',
+              options: [for (final p in OrderPresets.procedures) p.text],
+            ),
+            const SizedBox(height: AppSpacing.md),
             TextField(
+              key: const Key('procedure-indication'),
               controller: _procIndicationController,
+              minLines: 1,
+              maxLines: 4,
+              textCapitalization: TextCapitalization.sentences,
               decoration: const InputDecoration(
                 labelText: 'Indication / Notes',
-                isDense: true,
+                hintText: 'e.g. Left haemothorax on chest X-ray',
+              ),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            InkWell(
+              key: const Key('procedure-consent'),
+              onTap: () => setState(() => _procConsent = !_procConsent),
+              borderRadius: AppRadius.buttonAll,
+              child: Row(
+                children: [
+                  Checkbox(
+                    value: _procConsent,
+                    onChanged: (v) => setState(() => _procConsent = v ?? false),
+                  ),
+                  const Expanded(child: Text('Consent obtained')),
+                ],
               ),
             ),
           ],

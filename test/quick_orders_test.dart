@@ -293,7 +293,7 @@ void main() {
     });
 
     group('asks before leaving out an order filled in but not added', () {
-      final name = find.widgetWithText(TextField, 'Procedure Name (e.g. Chest Tube, Suturing)');
+      final name = find.byKey(const Key('procedure-name'));
 
       Future<_OrdersDb> stageOneAndFillAnother(WidgetTester tester) async {
         final (db, _) = await openOrders(tester, section: ActionCategory.procedure);

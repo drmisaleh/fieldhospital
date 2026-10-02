@@ -231,7 +231,7 @@ void main() {
         initialCategory: ActionCategory.procedure,
         existing: [_procedure('Chest drain')],
       );
-      final name = find.widgetWithText(TextField, 'Procedure Name (e.g. Chest Tube, Suturing)');
+      final name = find.byKey(const Key('procedure-name'));
       await tester.enterText(name, 'chest drain');
       await tester.tap(find.text('Add to plan'));
       await tester.pumpAndSettle();
