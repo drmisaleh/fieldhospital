@@ -282,6 +282,48 @@ void main() {
       expect(consult.urgency, 'stat');
     });
 
+    // The surgery section: urgency, a suggested procedure, when, consent -
+    // what used to be three cards of small print inside the form's own.
+    testWidgets('a surgery is placed as its section was filled in', (tester) async {
+      final (db, _) = await openOrders(tester, section: ActionCategory.surgery);
+      await tester.tap(find.byKey(const Key('surgery-urgency-emergency')));
+      await tester.pumpAndSettle();
+
+      final procedure = find.byKey(const Key('surgery-procedure'));
+      await tester.tap(procedure);
+      await tester.enterText(procedure, 'append');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('suggestion-Appendectomy')));
+      await tester.pumpAndSettle();
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+
+      final queue = find.byKey(const Key('surgery-session-queue'));
+      await tester.ensureVisible(queue);
+      await tester.tap(queue);
+      final indication = find.byKey(const Key('surgery-indication'));
+      await tester.ensureVisible(indication);
+      await tester.enterText(indication, 'Acute appendicitis');
+      final consent = find.byKey(const Key('surgery-consent'));
+      await tester.ensureVisible(consent);
+      await tester.tap(consent);
+      await tester.pumpAndSettle();
+
+      final add = find.text('Add ${ActionCategory.surgery.displayName} Action');
+      await tester.ensureVisible(add);
+      await tester.tap(add);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Place orders'));
+      await settle(tester);
+
+      final surgery = db.placed.single.single as SurgeryActionOrder;
+      expect(surgery.procedureName, 'Appendectomy');
+      expect(surgery.urgency, 'emergency');
+      expect(surgery.isTimeTBD, isTrue);
+      expect(surgery.consentObtained, isTrue);
+      expect(surgery.operativeReport?.preOpDiagnosis, 'Acute appendicitis');
+    });
+
     testWidgets('asks for orders only: no plan type, title or narrative', (tester) async {
       await openOrders(tester);
       expect(find.text('New orders'), findsOneWidget);
