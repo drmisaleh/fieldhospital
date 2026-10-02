@@ -3,15 +3,13 @@ import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
-import '../../common/widgets/app_tab_bar.dart';
 
 import '../../../../data/models/drug_product.dart';
 import '../../../../data/models/pharmacy_stock.dart';
 import '../../../../data/models/stock_requisition.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../controllers/pharmacy_controller.dart';
-import '../../../../app/theme/app_theme.dart';
+import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
 String _qty(double v) => v == v.roundToDouble() ? v.toInt().toString() : v.toString();
 String _day(DateTime d) => DateFormat('d MMM yyyy').format(d);
@@ -245,8 +243,7 @@ class _PharmacyStockViewState extends State<PharmacyStockView> {
                           ),
                         ),
                         selected: _filter == f,
-                        selectedColor: isDark ? const Color(0xFF1E3A5F) : const Color(0xFFEFF6FF),
-                        backgroundColor: isDark ? const Color(0xFF1E293B) : const Color(0xFFF8FAFC),
+                        color: AppChip.fill(context, selected: isDark ? const Color(0xFF1E3A5F) : const Color(0xFFEFF6FF), unselected: isDark ? const Color(0xFF1E293B) : const Color(0xFFF8FAFC)),
                         side: BorderSide(
                           color: _filter == f
                               ? (isDark ? AppTheme.actionBright : AppTheme.action)

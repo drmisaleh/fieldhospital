@@ -7,7 +7,6 @@ import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../app/routes/app_links.dart';
-import '../../../../app/theme/app_theme.dart' show AppDimensions;
 import '../../../../data/models/app_permissions.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../data/models/clinical_module.dart';
@@ -17,8 +16,8 @@ import '../../../../data/models/physio_episode.dart';
 import '../../../../data/models/physio_session.dart';
 import '../../../../data/models/therapy_group_session.dart';
 import '../../auth/controllers/auth_controller.dart';
-import '../../common/widgets/app_toast.dart';
 import '../../patient/controllers/patient_controller.dart';
+import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
 /// The physiotherapist's own screen.
 ///
@@ -285,7 +284,7 @@ class _PhysioPortalTabState extends State<PhysioPortalTab> {
   Widget _chip(String label, _PhysioList list) => ChoiceChip(
         label: Text(label),
         selected: _list == list,
-        selectedColor: _accent.withValues(alpha: 0.18),
+        color: AppChip.fill(context, selected: _accent.withValues(alpha: 0.18)),
         onSelected: (_) => setState(() => _list = list),
       );
 

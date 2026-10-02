@@ -172,6 +172,7 @@ dashboard tile. `AppShadows.raised` is for a segmented control's thumb.
 | `AppTabBar` | A segmented control (pill tabs) | Grows with text; scrolls at large text if labels don't fit |
 | `AppToast` | Feedback after an action | `success`, `error` (stays), `warning`, `info` |
 | `AppButtonStyles` | Button styles the theme can't infer | `destructive`, `filledIn(hue)`, `dense()` |
+| `AppChip.fill` | A chip's own colours | Pass to a chip's `color`: `selected`, `unselected`. Never `selectedColor` (test/app_chip_test.dart). |
 
 **Buttons.** Use `FilledButton` for the main action of a view, one per view.
 Use `OutlinedButton` for a second action, and `TextButton` for Cancel and for
@@ -179,6 +180,12 @@ actions inside rows. Destructive actions take
 `FilledButton(style: AppButtonStyles.destructive(context))`. The theme sets the
 shapes and colours, so don't pass `shape` or `backgroundColor` unless the hue
 means something.
+
+**Chips.** A chip in the theme's colours needs nothing. A chip in its own
+hue takes `color: AppChip.fill(context, selected: hue)`, with `unselected:`
+in place of `backgroundColor`. Given `selectedColor`, a Material 3 chip fades
+in from the scheme's selected colour, so every pick flashed another colour
+first. On a strong fill, give the label a light colour (`colors.onAccent`).
 
 **Fields.** A plain `TextField` or `TextFormField` with
 `InputDecoration(labelText: …)` is already in the app's style. It is filled,

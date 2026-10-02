@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:go_router/go_router.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
@@ -15,7 +14,7 @@ import '../../dashboard/controllers/dashboard_controller.dart';
 import '../../../widgets/vitals_trend_chart.dart';
 import '../../workspace/widgets/patient_scope.dart';
 import '../../../../app/routes/app_links.dart';
-import '../../../../app/theme/app_theme.dart';
+import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
 class VitalsFormView extends StatefulWidget {
   final String? encounterIdParam;
@@ -1212,9 +1211,9 @@ class _VitalsFormViewState extends State<VitalsFormView> {
                           (respiratoryDistress ?? 'none').toLowerCase() ==
                           option['key'],
                       label: Text(option['label'] as String),
-                      selectedColor: (option['color'] as Color).withValues(
+                      color: AppChip.fill(context, selected: (option['color'] as Color).withValues(
                         alpha: 0.2,
-                      ),
+                      )),
                       side: BorderSide(
                         color:
                             (respiratoryDistress ?? 'none').toLowerCase() ==
@@ -1368,9 +1367,9 @@ class _VitalsFormViewState extends State<VitalsFormView> {
                           ChoiceChip(
                             selected: capillaryRefill == cr,
                             label: Text(cr),
-                            selectedColor: const Color(
+                            color: AppChip.fill(context, selected: const Color(
                               0xFF0D9488,
-                            ).withValues(alpha: 0.2),
+                            ).withValues(alpha: 0.2)),
                             side: BorderSide(
                               color: capillaryRefill == cr
                                   ? const Color(0xFF0D9488)
@@ -1423,9 +1422,9 @@ class _VitalsFormViewState extends State<VitalsFormView> {
                                 consciousLevel?.toUpperCase() == avpu['code'],
                             label: Text(avpu['code']!),
                             tooltip: avpu['label'],
-                            selectedColor: const Color(
+                            color: AppChip.fill(context, selected: const Color(
                               0xFF8B5CF6,
-                            ).withValues(alpha: 0.2),
+                            ).withValues(alpha: 0.2)),
                             side: BorderSide(
                               color:
                                   consciousLevel?.toUpperCase() == avpu['code']

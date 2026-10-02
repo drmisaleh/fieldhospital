@@ -3,11 +3,11 @@ import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 
 import '../../../../data/models/pharmacy_reports.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../controllers/pharmacy_controller.dart';
+import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
 String _qty(double v) => v == v.roundToDouble() ? v.toInt().toString() : v.toStringAsFixed(1);
 
@@ -72,7 +72,7 @@ class _PharmacyReportsViewState extends State<PharmacyReportsView> {
                         key: Key('report-days-$d'),
                         label: Text('Last $d days', style: const TextStyle(fontSize: 12)),
                         selected: _ctrl.reportDays.value == d,
-                        selectedColor: const Color(0xFFEDE9FE),
+                        color: AppChip.fill(context, selected: AppColors.tint(const Color(0xFF8B5CF6))),
                         onSelected: (_) => _ctrl.setReportPeriod(d),
                       ),
                   ],

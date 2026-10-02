@@ -13,8 +13,7 @@ import '../../../../data/models/operation_theater.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../app/routes/app_routes.dart';
 import '../../dashboard/controllers/dashboard_controller.dart';
-import '../../common/widgets/app_tab_bar.dart';
-import '../../../../app/theme/app_theme.dart';
+import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
 class SurgeryCalendarView extends StatefulWidget {
   const SurgeryCalendarView({super.key});
@@ -5816,7 +5815,7 @@ void _showPostponeSurgeryDialog(
                           ),
                         ),
                         selected: newTime.hour == 8 && newTime.minute == 0,
-                        selectedColor: const Color(0xFFFFEDD5),
+                        color: AppChip.fill(context, selected: AppColors.tint(const Color(0xFFEA580C))),
                         side: BorderSide(
                           color: (newTime.hour == 8 && newTime.minute == 0)
                               ? const Color(0xFFEA580C)
@@ -5845,7 +5844,7 @@ void _showPostponeSurgeryDialog(
                           ),
                         ),
                         selected: newTime.hour == 16 && newTime.minute == 0,
-                        selectedColor: const Color(0xFFEEF2FF),
+                        color: AppChip.fill(context, selected: AppColors.tint(const Color(0xFF4F46E5))),
                         side: BorderSide(
                           color: (newTime.hour == 16 && newTime.minute == 0)
                               ? const Color(0xFF4F46E5)

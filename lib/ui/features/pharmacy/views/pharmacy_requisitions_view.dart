@@ -8,7 +8,7 @@ import '../../../../data/models/stock_requisition.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../controllers/pharmacy_controller.dart';
 import 'pharmacy_stock_view.dart' show WitnessField;
-import '../../../../app/theme/app_theme.dart';
+import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
 const _red = Color(0xFFDC2626);
 
@@ -85,8 +85,7 @@ class _PharmacyRequisitionsViewState extends State<PharmacyRequisitionsView> {
                     ),
                   ),
                   selected: _filter == f,
-                  selectedColor: isDark ? const Color(0xFF1E3A5F) : const Color(0xFFEFF6FF),
-                  backgroundColor: isDark ? const Color(0xFF1E293B) : const Color(0xFFF8FAFC),
+                  color: AppChip.fill(context, selected: isDark ? const Color(0xFF1E3A5F) : const Color(0xFFEFF6FF), unselected: isDark ? const Color(0xFF1E293B) : const Color(0xFFF8FAFC)),
                   side: BorderSide(
                     color: _filter == f
                         ? (isDark ? AppTheme.actionBright : AppTheme.action)

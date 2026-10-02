@@ -59,6 +59,11 @@ class AppTheme {
               onPrimary: c.onAccent,
               secondary: c.accent,
               onSecondary: c.onAccent,
+              // A selected chip, segment or tonal button. Left out, copyWith
+              // kept the base scheme's bright teal (03DAC6): every chip
+              // faded in from it when picked.
+              secondaryContainer: c.selected,
+              onSecondaryContainer: c.textPrimary,
               tertiary: AppPalette.teal500,
               surface: c.card,
               onSurface: c.textPrimary,

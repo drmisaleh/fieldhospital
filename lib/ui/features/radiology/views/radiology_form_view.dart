@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -12,7 +11,7 @@ import '../../../../data/models/clinical_action_models.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../../../widgets/attachment_section.dart';
-import '../../../../app/theme/app_theme.dart';
+import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
 class RadiologyFormView extends StatefulWidget {
   final Map<String, dynamic>? extra;
@@ -378,7 +377,7 @@ class _RadiologyFormViewState extends State<RadiologyFormView> {
                                   return FilterChip(
                                     label: Text(test, style: const TextStyle(fontSize: 12)),
                                     selected: isChecked,
-                                    selectedColor: AppTheme.actionBright.withValues(alpha: 0.2),
+                                    color: AppChip.fill(context, selected: AppTheme.actionBright.withValues(alpha: 0.2)),
                                     checkmarkColor: AppTheme.actionBright,
                                     onSelected: (val) {
                                       if (val) {

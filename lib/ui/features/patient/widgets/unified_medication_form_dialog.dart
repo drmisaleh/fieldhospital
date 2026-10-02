@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import '../../../../data/models/drug_product.dart';
 import '../../../../data/services/allergy_conflict_engine.dart';
 import '../../../../data/models/patient_allergy.dart';
@@ -21,8 +20,7 @@ import 'fluid_order_panel.dart';
 import '../controllers/patient_controller.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/prescription.dart';
-import '../../common/widgets/app_tab_bar.dart';
-import '../../../../app/theme/app_theme.dart';
+import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
 enum UnifiedMedicationFormMode {
   start,
@@ -1630,7 +1628,7 @@ class _UnifiedMedicationFormDialogState
                                   style: const TextStyle(fontSize: 12),
                                 ),
                                 selected: isSelected,
-                                selectedColor: const Color(0xFFD1FAE5),
+                                color: AppChip.fill(context, selected: AppColors.tint(context.colors.success)),
                                 onSelected: (_) => _applyCatalogItem(item),
                               );
                             },
@@ -1892,7 +1890,7 @@ class _UnifiedMedicationFormDialogState
                                         FilterChip(
                                           label: Text(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][i - 1]),
                                           selected: _customWeekdays.contains(i),
-                                          selectedColor: const Color(0xFF059669),
+                                          color: AppChip.fill(context, selected: const Color(0xFF059669)),
                                           checkmarkColor: Colors.white,
                                           labelStyle: TextStyle(
                                             fontSize: 12,

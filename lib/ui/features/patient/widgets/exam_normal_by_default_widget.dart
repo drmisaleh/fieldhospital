@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../data/models/exam_models.dart';
-import '../../../../app/theme/app_theme.dart';
+import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
 /// Physical Examination widget with Normal-by-Default workflow.
 /// Mirrors [RosNormalByDefaultWidget] design for physical exam systems.
@@ -680,10 +680,9 @@ class _ExamNormalByDefaultWidgetState
                                   ),
                                 ),
                                 selected: isSelected,
-                                selectedColor: const Color(0xFFEF4444),
-                                backgroundColor: isDark
+                                color: AppChip.fill(context, selected: const Color(0xFFEF4444), unselected: isDark
                                     ? const Color(0xFF1E293B)
-                                    : Colors.white,
+                                    : Colors.white),
                                 side: BorderSide(
                                   color: isSelected
                                       ? const Color(0xFFEF4444)

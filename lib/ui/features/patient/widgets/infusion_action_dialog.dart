@@ -2,11 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../data/models/fluid_calculators.dart';
-import '../../../../data/models/fluid_therapy.dart';
 import '../../../../data/models/medication_models.dart';
 import '../../../../data/models/user_profile.dart';
 import '../../auth/controllers/auth_controller.dart';
-import '../../../../app/theme/app_theme.dart';
+import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
 enum InfusionActionMode {
   start,
@@ -427,8 +426,7 @@ class _InfusionActionDialogState extends State<InfusionActionDialog> {
           Text(label, style: TextStyle(fontSize: 12, fontWeight: isSel ? FontWeight.bold : FontWeight.normal)),
         ],
       ),
-      selectedColor: color,
-      backgroundColor: color.withAlpha(20),
+      color: AppChip.fill(context, selected: color, unselected: color.withAlpha(20)),
       labelStyle: TextStyle(color: isSel ? Colors.white : color),
       onSelected: (sel) {
         if (sel) setState(() => _currentMode = mode);

@@ -2,8 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-import '../../../common/widgets/app_toast.dart';
-import '../../../../../app/theme/app_theme.dart';
+import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
 /// Categories of clinical note capabilities.
 enum HelpCategory {
@@ -536,10 +535,9 @@ class _ClinicalNoteHelpDialogState extends State<ClinicalNoteHelpDialog> {
                             ),
                           ),
                           selected: isSelected,
-                          selectedColor: AppTheme.action,
-                          backgroundColor: isDark
+                          color: AppChip.fill(context, selected: AppTheme.action, unselected: isDark
                               ? const Color(0xFF0F172A)
-                              : Colors.white,
+                              : Colors.white),
                           side: BorderSide(
                             color: isSelected
                                 ? AppTheme.action

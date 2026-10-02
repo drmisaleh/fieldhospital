@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -21,6 +20,7 @@ import '../../../../data/services/service_provider.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
 import '../../../widgets/attachment_section.dart';
+import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
 /// The value entered for [componentCode] of [orderedTest], from the field the
 /// form keeps it in.
@@ -1510,7 +1510,7 @@ class _LabFormViewState extends State<LabFormView> {
           ],
         ),
         selected: isChecked,
-        selectedColor: _accent.withValues(alpha: 0.2),
+        color: AppChip.fill(context, selected: _accent.withValues(alpha: 0.2)),
         checkmarkColor: _accent,
         onSelected: (val) {
           if (val) {
@@ -1542,7 +1542,7 @@ class _LabFormViewState extends State<LabFormView> {
                   key: Key('lab-priority-${p.name}'),
                   label: Text(p.displayName, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                   selected: priority == p,
-                  selectedColor: p.color.withValues(alpha: 0.2),
+                  color: AppChip.fill(context, selected: p.color.withValues(alpha: 0.2)),
                   side: BorderSide(color: priority == p ? p.color : Colors.grey.shade300),
                   labelStyle: TextStyle(color: priority == p ? p.color : null),
                   onSelected: (_) => setState(() => priority = p),
@@ -1835,7 +1835,7 @@ class _LabFormViewState extends State<LabFormView> {
                   selected: _preliminary.contains(test),
                   showCheckmark: true,
                   visualDensity: VisualDensity.compact,
-                  selectedColor: const Color(0xFF7C3AED).withValues(alpha: 0.15),
+                  color: AppChip.fill(context, selected: const Color(0xFF7C3AED).withValues(alpha: 0.15)),
                   checkmarkColor: const Color(0xFF7C3AED),
                   onSelected: (on) => setState(() => on ? _preliminary.add(test) : _preliminary.remove(test)),
                 ),
@@ -1903,7 +1903,7 @@ class _LabFormViewState extends State<LabFormView> {
                 return ChoiceChip(
                   label: Text(abo, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                   selected: isSelected,
-                  selectedColor: _accent.withValues(alpha: 0.2),
+                  color: AppChip.fill(context, selected: _accent.withValues(alpha: 0.2)),
                   onSelected: (val) {
                     setState(() {
                       if (ctrl != null) {
@@ -1938,7 +1938,7 @@ class _LabFormViewState extends State<LabFormView> {
                 return ChoiceChip(
                   label: Text(rh, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                   selected: isSelected,
-                  selectedColor: _accent.withValues(alpha: 0.2),
+                  color: AppChip.fill(context, selected: _accent.withValues(alpha: 0.2)),
                   onSelected: (val) {
                     setState(() {
                       if (ctrl != null) {

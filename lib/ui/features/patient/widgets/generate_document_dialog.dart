@@ -1,5 +1,4 @@
 import 'package:collection/collection.dart';
-import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
@@ -9,6 +8,7 @@ import '../../../../data/models/clinical_entry.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/patient.dart';
 import '../../workspace/widgets/patient_scope.dart';
+import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
 enum DocumentType {
   progressNote,
@@ -470,7 +470,7 @@ class _GenerateDocumentDialogState extends State<GenerateDocumentDialog> {
                         showCheckmark: false,
                         avatar: Icon(type.icon, size: 16, color: isSelected ? Colors.white : const Color(0xFF6366F1)),
                         label: Text(type.displayName),
-                        selectedColor: const Color(0xFF6366F1),
+                        color: AppChip.fill(context, selected: const Color(0xFF6366F1)),
                         labelStyle: TextStyle(
                           color: isSelected ? Colors.white : (isDark ? Colors.grey[300] : const Color(0xFF334155)),
                           fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,

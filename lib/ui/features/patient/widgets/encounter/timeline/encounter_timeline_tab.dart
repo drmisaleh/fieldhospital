@@ -21,7 +21,7 @@ import '../encounter_order_dialogs.dart';
 import 'encounter_clinical_entry_card.dart';
 import 'encounter_order_timeline_cards.dart';
 import 'encounter_surgical_card.dart';
-import '../../../../../../app/theme/app_theme.dart';
+import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
 /// The whole encounter in one chronological column: notes, orders, results,
 /// drugs given, vitals taken.
@@ -645,10 +645,9 @@ class _EncounterTimelineTabState extends State<EncounterTimelineTab> {
         ),
       ),
       selected: isActive,
-      selectedColor: const Color(0xFF6366F1),
-      backgroundColor: isDark
+      color: AppChip.fill(context, selected: const Color(0xFF6366F1), unselected: isDark
           ? const Color(0xFF0F172A)
-          : const Color(0xFFF1F5F9),
+          : const Color(0xFFF1F5F9)),
       side: BorderSide(
         color: isActive
             ? const Color(0xFF6366F1)

@@ -7,23 +7,21 @@ import '../../patient/controllers/patient_controller.dart';
 import '../../surgery/controllers/surgery_controller.dart';
 import '../../../../data/models/ward.dart';
 import '../../../../data/models/patient.dart';
-import '../../../../data/models/vital_entry.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/clinical_action_models.dart';
 import '../../../../app/routes/app_routes.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../../../app/routes/app_links.dart';
-import '../../../../app/theme/app_theme.dart' show AppDimensions;
 import '../widgets/ward_stock_card.dart';
 import '../widgets/care_unit_config_panels.dart';
 import '../../patient/widgets/maternity/maternity_views.dart';
 import '../../../../data/models/app_permissions.dart';
 import '../../roster/controllers/roster_controller.dart';
-import '../../common/widgets/app_tab_bar.dart';
 import '../../../widgets/allergy_banner_chip.dart';
 import '../controllers/ward_order_signals_controller.dart';
 import '../widgets/order_signals_chips.dart';
 import '../widgets/ward_care_chips.dart';
+import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
 class InpatientPortalTab extends StatefulWidget {
   const InpatientPortalTab({super.key});
@@ -433,7 +431,7 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
               ),
         label: Text(label),
         selected: selected,
-        selectedColor: accent,
+        color: AppChip.fill(context, selected: accent),
         labelStyle: TextStyle(
           color: selected ? Colors.white : (isDark ? Colors.white70 : Colors.black87),
           fontWeight: selected ? FontWeight.bold : FontWeight.normal,
@@ -553,7 +551,7 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
               ),
               label: const Text('All Wards (Hospital Census)'),
               selected: inAllWardsMode,
-              selectedColor: const Color(0xFF0D9488),
+              color: AppChip.fill(context, selected: const Color(0xFF0D9488)),
               labelStyle: TextStyle(
                 color: inAllWardsMode
                     ? Colors.white
@@ -587,7 +585,7 @@ class _InpatientPortalTabState extends State<InpatientPortalTab> {
               ),
               label: Text('${w.name} (${w.code})'),
               selected: isSelected,
-              selectedColor: const Color(0xFF0D9488),
+              color: AppChip.fill(context, selected: const Color(0xFF0D9488)),
               labelStyle: TextStyle(
                 color: isSelected
                     ? Colors.white

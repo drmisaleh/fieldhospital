@@ -5,9 +5,9 @@ import 'package:icrc_fieldhospital/data/models/clinical_service.dart';
 import 'package:icrc_fieldhospital/data/models/patient.dart';
 import 'package:icrc_fieldhospital/data/services/database_service.dart';
 import 'package:icrc_fieldhospital/ui/features/auth/controllers/auth_controller.dart';
-import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
 /// Preset outpatient follow-up intervals
 enum OpdFollowUpInterval {
@@ -469,8 +469,7 @@ class _OpdDispositionSchedulingBarState
                               isSelected ? FontWeight.bold : FontWeight.normal,
                         )),
                     selected: isSelected,
-                    selectedColor:
-                        theme.colorScheme.primary.withValues(alpha: 0.15),
+                    color: AppChip.fill(context, selected: theme.colorScheme.primary.withValues(alpha: 0.15)),
                     onSelected: (selected) {
                       if (selected) {
                         setState(() {

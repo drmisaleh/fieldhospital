@@ -7,8 +7,6 @@ import '../../workspace/widget_surface/widgets/surface_grid.dart';
 import '../../workspace/widget_surface/widgets/surface_layout_notice.dart';
 import 'package:intl/intl.dart';
 import 'package:go_router/go_router.dart';
-import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
-import '../../common/widgets/app_tab_bar.dart';
 import '../../../../app/routes/app_routes.dart';
 import '../../auth/widgets/shared_device_settings_card.dart';
 import '../widgets/note_type_catalog_panel.dart';
@@ -42,7 +40,7 @@ import 'mhpss_portal_view.dart';
 import 'results_inbox_view.dart';
 import '../../bloodbank/views/blood_bank_portal_view.dart';
 import '../../mci/views/mci_portal_view.dart';
-import '../../../../app/theme/app_theme.dart';
+import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
 /// Names the body widget for each dashboard section.
 ///
@@ -2326,9 +2324,9 @@ class _SettingsTabState extends State<_SettingsTab> {
                             return FilterChip(
                               label: Text(dayLabel),
                               selected: isSelected,
-                              selectedColor: const Color(
+                              color: AppChip.fill(context, selected: const Color(
                                 0xFF0D9488,
-                              ).withValues(alpha: 0.2),
+                              ).withValues(alpha: 0.2)),
                               checkmarkColor: const Color(0xFF0D9488),
                               onSelected: (bool selected) {
                                 setStateModal(() {

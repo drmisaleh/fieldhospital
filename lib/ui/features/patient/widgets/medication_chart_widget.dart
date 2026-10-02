@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'medication_supply_badge.dart';
 import 'medication_verification_badge.dart';
 import 'package:get/get.dart';
@@ -23,7 +22,7 @@ import 'fluid_mar_section.dart';
 import '../../../../data/models/fluid_mar.dart';
 import '../../../../data/models/transfusion.dart';
 import '../../workspace/widgets/patient_scope.dart';
-import '../../../../app/theme/app_theme.dart';
+import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
 class MedicationChartWidget extends StatefulWidget {
   final String patientId;
@@ -1123,7 +1122,7 @@ class _MedicationChartWidgetState extends State<MedicationChartWidget>
                   ),
                 ),
                 selected: true,
-                selectedColor: const Color(0xFF059669),
+                color: AppChip.fill(context, selected: const Color(0xFF059669)),
                 labelStyle: const TextStyle(color: Colors.white),
                 onSelected: (_) {},
               ),

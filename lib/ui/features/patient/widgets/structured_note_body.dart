@@ -10,7 +10,6 @@ import '../../../../data/models/ros_models.dart';
 import '../../../../data/services/diagnosis_dictionary_service.dart';
 import '../../../../data/services/service_provider.dart';
 import '../../auth/controllers/auth_controller.dart';
-import '../../common/widgets/app_toast.dart';
 import '../../workspace/widgets/patient_scope.dart';
 import '../controllers/clinical_note_composer_controller.dart';
 import '../controllers/diagnosis_controller.dart';
@@ -18,7 +17,7 @@ import '../controllers/patient_controller.dart';
 import 'diagnosis_form_dialog.dart';
 import 'exam_normal_by_default_widget.dart';
 import 'ros_normal_by_default_widget.dart';
-import '../../../../app/theme/app_theme.dart';
+import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
 /// The structured editor for the note [controller] holds, or null when its
 /// type is narrative only.
@@ -838,8 +837,7 @@ class _FullHxExStructuredBodyState extends State<FullHxExStructuredBody> {
             ],
           ),
           selected: isSelected,
-          selectedColor: AppTheme.action,
-          backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+          color: AppChip.fill(context, selected: AppTheme.action, unselected: isDark ? const Color(0xFF1E293B) : Colors.white),
           side: BorderSide(
             color: isSelected
                 ? AppTheme.action
@@ -885,10 +883,9 @@ class _FullHxExStructuredBodyState extends State<FullHxExStructuredBody> {
         ),
       ),
       selected: selected,
-      selectedColor: const Color(0xFF1D4ED8),
-      backgroundColor: isDark
+      color: AppChip.fill(context, selected: const Color(0xFF1D4ED8), unselected: isDark
           ? const Color(0xFF0F172A)
-          : const Color(0xFFEFF6FF),
+          : const Color(0xFFEFF6FF)),
       side: BorderSide(
         color: selected ? const Color(0xFF1D4ED8) : const Color(0xFF93C5FD),
       ),
@@ -1375,6 +1372,7 @@ class _HpiChipRow extends StatelessWidget {
           children: [
             for (final opt in options)
               _choiceChip(
+                context,
                 opt.label,
                 selectedId == opt.id,
                 isDark,
@@ -1415,6 +1413,7 @@ class _HpiChipRowDynamic extends StatelessWidget {
           children: [
             for (final opt in options)
               _choiceChip(
+                context,
                 opt,
                 selectedLabel == opt,
                 isDark,
@@ -1466,10 +1465,9 @@ class _HpiMultiChipRow extends StatelessWidget {
                   ),
                 ),
                 selected: selectedIds.contains(opt.id),
-                selectedColor: AppTheme.action,
-                backgroundColor: isDark
+                color: AppChip.fill(context, selected: AppTheme.action, unselected: isDark
                     ? const Color(0xFF1E293B)
-                    : Colors.white,
+                    : Colors.white),
                 side: BorderSide(
                   color: selectedIds.contains(opt.id)
                       ? AppTheme.action
@@ -1488,6 +1486,7 @@ class _HpiMultiChipRow extends StatelessWidget {
 }
 
 Widget _choiceChip(
+  BuildContext context,
   String label,
   bool selected,
   bool isDark,
@@ -1503,8 +1502,7 @@ Widget _choiceChip(
       ),
     ),
     selected: selected,
-    selectedColor: AppTheme.action,
-    backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+    color: AppChip.fill(context, selected: AppTheme.action, unselected: isDark ? const Color(0xFF1E293B) : Colors.white),
     side: BorderSide(
       color: selected
           ? AppTheme.action

@@ -3,6 +3,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../../data/models/allergen_catalog.dart';
 import '../../../../../data/models/patient_allergy.dart';
 import '../../../../../data/services/legacy_allergy_parser.dart';
+import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
 /// Records one allergy, or edits one (docs/allergy-design.md). Returns the
 /// row to save, or null if cancelled.
@@ -281,7 +282,7 @@ class _AllergyEntryDialogState extends State<AllergyEntryDialog> {
                       label: Text(r.displayName, style: const TextStyle(fontSize: 12)),
                       avatar: r.isSevere ? const Icon(LucideIcons.triangleAlert, size: 14) : null,
                       selected: _reactions.contains(r),
-                      selectedColor: r.isSevere ? const Color(0xFFFEE2E2) : null,
+                      color: AppChip.fill(context, selected: r.isSevere ? AppColors.tint(context.colors.danger) : null),
                       onSelected: (on) => _toggleReaction(r, on),
                     ),
                 ],

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../../data/models/clinical_module.dart';
+import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
 // The shared furniture of a pathway tab. Both tabs show the same three
 // states, so the shape lives here once rather than twice:
@@ -346,7 +347,7 @@ class PathwaySelector<T> extends StatelessWidget {
             ChoiceChip(
               label: Text(label(p)),
               selected: p == selected,
-              selectedColor: accent.withValues(alpha: 0.18),
+              color: AppChip.fill(context, selected: accent.withValues(alpha: 0.18)),
               side: BorderSide(
                 color: p == selected
                     ? accent

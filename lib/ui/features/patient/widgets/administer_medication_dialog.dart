@@ -9,7 +9,7 @@ import '../../../../data/models/user_profile.dart';
 import '../../../../data/services/database_service.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../controllers/patient_controller.dart';
-import '../../../../app/theme/app_theme.dart';
+import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
 class AdministerMedicationDialog extends StatefulWidget {
   final MedicationOrder order;
@@ -592,8 +592,7 @@ class _AdministerMedicationDialogState
                                 : FontWeight.normal,
                           ),
                         ),
-                        selectedColor: color.shade700,
-                        backgroundColor: color.shade50,
+                        color: AppChip.fill(context, selected: color.shade700, unselected: color.shade50),
                         side: BorderSide(
                           color: isSel ? color.shade700 : color.shade200,
                         ),
@@ -933,7 +932,7 @@ class _AdministerMedicationDialogState
                           ),
                         ),
                         selected: _isPartialDose,
-                        selectedColor: const Color(0xFFFEF3C7),
+                        color: AppChip.fill(context, selected: const Color(0xFFFEF3C7)),
                         onSelected: (val) {
                           setState(() {
                             _manualPartial = val;
@@ -957,7 +956,7 @@ class _AdministerMedicationDialogState
                           ),
                         ),
                         selected: _isDelayedDose,
-                        selectedColor: const Color(0xFFF3E8FF),
+                        color: AppChip.fill(context, selected: const Color(0xFFF3E8FF)),
                         onSelected: (val) {
                           setState(() {
                             _manualDelayed = val;

@@ -102,7 +102,7 @@ class _LabTestPickerState extends State<LabTestPicker> {
             : null,
         label: _ChipText(o.name),
         selected: chosen,
-        selectedColor: AppColors.tint(hue),
+        color: AppChip.fill(context, selected: AppColors.tint(hue)),
         checkmarkColor: hue,
         side: chosen ? BorderSide(color: hue) : null,
         onSelected: (_) => widget.onToggle(o.name),

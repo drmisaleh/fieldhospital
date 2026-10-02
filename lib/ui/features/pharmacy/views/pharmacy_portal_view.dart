@@ -4,7 +4,6 @@ import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 
 import '../../../../app/routes/app_links.dart';
 import '../../../../app/routes/app_routes.dart';
@@ -26,7 +25,7 @@ import '../../dashboard/widgets/fluid_formulary_panel.dart';
 import '../../dashboard/widgets/allergen_catalog_panel.dart';
 import '../../../../data/models/prescription.dart';
 import 'pharmacy_prescriptions_view.dart';
-import '../../../../app/theme/app_theme.dart';
+import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
 String _qty(double v) => v == v.roundToDouble() ? v.toInt().toString() : v.toString();
 
@@ -613,8 +612,7 @@ class _PharmacyPortalTabState extends State<PharmacyPortalTab> with TickerProvid
                 ),
               ),
               selected: _filter == f,
-              selectedColor: isDark ? const Color(0xFF1E3A5F) : const Color(0xFFEFF6FF),
-              backgroundColor: isDark ? const Color(0xFF1E293B) : const Color(0xFFF8FAFC),
+              color: AppChip.fill(context, selected: isDark ? const Color(0xFF1E3A5F) : const Color(0xFFEFF6FF), unselected: isDark ? const Color(0xFF1E293B) : const Color(0xFFF8FAFC)),
               side: BorderSide(
                 color: _filter == f
                     ? (isDark ? AppTheme.actionBright : AppTheme.action)

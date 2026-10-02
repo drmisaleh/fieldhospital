@@ -377,7 +377,7 @@ class _AntenatalVisitDialogState extends State<_AntenatalVisitDialog> {
                       FilterChip(
                         label: Text(s, style: const TextStyle(fontSize: 12)),
                         selected: _signs.contains(s),
-                        selectedColor: Colors.redAccent.withValues(alpha: 0.2),
+                        color: AppChip.fill(context, selected: Colors.redAccent.withValues(alpha: 0.2)),
                         onSelected: (on) => setState(() => on ? _signs.add(s) : _signs.remove(s)),
                       ),
                   ],

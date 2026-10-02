@@ -7,6 +7,7 @@ import '../../auth/controllers/auth_controller.dart';
 import '../controllers/diagnosis_controller.dart';
 import 'diagnosis_form_dialog.dart';
 import 'link_order_to_diagnosis_dialog.dart';
+import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
 class DiagnosisManagementWidget extends StatefulWidget {
   final String patientId;
@@ -331,7 +332,7 @@ class _DiagnosisManagementWidgetState extends State<DiagnosisManagementWidget> {
       avatar: Icon(icon, size: 14, color: isSelected ? Colors.white : activeColor),
       label: Text(label),
       selected: isSelected,
-      selectedColor: activeColor,
+      color: AppChip.fill(context, selected: activeColor),
       labelStyle: TextStyle(
         color: isSelected ? Colors.white : Colors.black87,
         fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,

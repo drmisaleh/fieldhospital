@@ -10,8 +10,8 @@ import '../../../../../data/models/mhpss_catalog.dart';
 import '../../../../../data/models/mhpss_episode.dart';
 import '../../../../../data/models/mhpss_session.dart';
 import '../../../../../data/models/patient.dart';
-import '../../../common/widgets/app_toast.dart';
 import '../../controllers/patient_controller.dart';
+import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
 /// Psychological first aid, in the ER.
 ///
@@ -175,7 +175,7 @@ class _ErMhpssSectionState extends State<ErMhpssSection> {
                   label: Text(d.displayName,
                       style: const TextStyle(fontSize: 12)),
                   selected: _distress == d,
-                  selectedColor: _accent.withValues(alpha: 0.18),
+                  color: AppChip.fill(context, selected: _accent.withValues(alpha: 0.18)),
                   onSelected: widget.canEdit
                       ? (_) => setState(() => _distress = d)
                       : null,
@@ -197,10 +197,10 @@ class _ErMhpssSectionState extends State<ErMhpssSection> {
                     label:
                         Text(r.displayName, style: const TextStyle(fontSize: 12)),
                     selected: _risk == r,
-                    selectedColor: (r.isActionable
+                    color: AppChip.fill(context, selected: (r.isActionable
                             ? const Color(0xFFDC2626)
                             : const Color(0xFF10B981))
-                        .withValues(alpha: 0.18),
+                        .withValues(alpha: 0.18)),
                     onSelected: widget.canEdit
                         ? (_) => setState(() => _risk = r)
                         : null,
@@ -218,8 +218,7 @@ class _ErMhpssSectionState extends State<ErMhpssSection> {
                   FilterChip(
                     label: Text(e.value, style: const TextStyle(fontSize: 12)),
                     selected: _riskDomains.contains(e.key),
-                    selectedColor:
-                        const Color(0xFFDC2626).withValues(alpha: 0.18),
+                    color: AppChip.fill(context, selected: const Color(0xFFDC2626).withValues(alpha: 0.18)),
                     onSelected: widget.canEdit
                         ? (on) => setState(() => on
                             ? _riskDomains.add(e.key)
@@ -240,7 +239,7 @@ class _ErMhpssSectionState extends State<ErMhpssSection> {
                 FilterChip(
                   label: Text(e.value, style: const TextStyle(fontSize: 12)),
                   selected: _pfaActions.contains(e.key),
-                  selectedColor: _accent.withValues(alpha: 0.18),
+                  color: AppChip.fill(context, selected: _accent.withValues(alpha: 0.18)),
                   onSelected: widget.canEdit
                       ? (on) => setState(() =>
                           on ? _pfaActions.add(e.key) : _pfaActions.remove(e.key))

@@ -8,6 +8,7 @@ import '../controllers/mci_controller.dart';
 import 'add_mci_event_dialog.dart';
 import 'anatomical_injury_selector.dart';
 import 'mci_theme.dart';
+import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
 typedef MciRegisteredCallback = void Function(MciIntakeResult result, {required bool openChart});
 
@@ -559,8 +560,7 @@ class _MciIntakePanelState extends State<MciIntakePanel> {
                 child: FilterChip(
                   label: Text(band.displayName, style: TextStyle(fontWeight: FontWeight.bold, color: isSelected ? Colors.white : Colors.black87)),
                   selected: isSelected,
-                  selectedColor: Colors.blueGrey.shade800,
-                  backgroundColor: Colors.grey.shade100,
+                  color: AppChip.fill(context, selected: Colors.blueGrey.shade800, unselected: Colors.grey.shade100),
                   onSelected: (_) => setState(() => _ageBand = band),
                 ),
               );

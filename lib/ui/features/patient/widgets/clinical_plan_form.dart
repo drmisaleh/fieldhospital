@@ -1,6 +1,4 @@
 import 'dart:async';
-import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
-import '../../common/widgets/app_tab_bar.dart';
 import 'package:collection/collection.dart' show DeepCollectionEquality;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -49,8 +47,7 @@ import 'standing_frequency_hint.dart';
 import '../../../../data/models/order_repeat.dart';
 import '../../../../data/models/order_duplicates.dart';
 import '../../../../data/models/clinical_action_step.dart';
-import '../../../../app/theme/app_theme.dart';
-import '../../../design_system/app_buttons.dart';
+import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
 /// How the clinician left the plan form.
 enum PlanFormExit {
@@ -3602,20 +3599,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                     return Padding(
                       padding: const EdgeInsets.only(right: 8),
                       child: ChoiceChip(
-                        // The fill as one state property, not selectedColor:
-                        // with selectedColor a Material 3 chip fades in from
-                        // the scheme's own selected colour, so each tap
-                        // flashed another colour before the category's.
-                        color: WidgetStateProperty.resolveWith((states) {
-                          final fill = states.contains(WidgetState.selected)
-                              ? cat.color
-                              : null;
-                          // Setting a colour drops the chip's own hover.
-                          if (!states.contains(WidgetState.hovered)) return fill;
-                          return fill == null
-                              ? context.colors.hover
-                              : Color.alphaBlend(context.colors.hover, fill);
-                        }),
+                        color: AppChip.fill(context, selected: cat.color),
                         // On the category's fill the label is light, as its
                         // icon is: the theme's dark label vanished on the
                         // slate of Disposition.
@@ -4686,7 +4670,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                   label: Text(p.displayName),
                   selected: value == p,
                   showCheckmark: false,
-                  selectedColor: AppColors.tint(p.color),
+                  color: AppChip.fill(context, selected: AppColors.tint(p.color)),
                   side: BorderSide(color: value == p ? p.color : context.colors.borderStrong),
                   labelStyle: value == p
                       ? TextStyle(color: p.color, fontWeight: FontWeight.w600)
@@ -4821,7 +4805,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
             label: Text(f),
             selected: current == f.toLowerCase(),
             showCheckmark: false,
-            selectedColor: AppColors.tint(hue),
+            color: AppChip.fill(context, selected: AppColors.tint(hue)),
             side: BorderSide(
               color: current == f.toLowerCase() ? hue : context.colors.borderStrong,
             ),
@@ -5002,7 +4986,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                     label: Text(m, softWrap: true, maxLines: 2, overflow: TextOverflow.ellipsis),
                     selected: _imagingModality == m,
                     showCheckmark: false,
-                    selectedColor: AppColors.tint(ActionCategory.radiology.color),
+                    color: AppChip.fill(context, selected: AppColors.tint(ActionCategory.radiology.color)),
                     side: BorderSide(
                       color: _imagingModality == m
                           ? ActionCategory.radiology.color
@@ -5434,7 +5418,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
             label: Text(label, softWrap: true, maxLines: 2, overflow: TextOverflow.ellipsis),
             selected: selected,
             showCheckmark: false,
-            selectedColor: AppColors.tint(c),
+            color: AppChip.fill(context, selected: AppColors.tint(c)),
             side: BorderSide(color: selected ? c : context.colors.borderStrong),
             labelStyle: selected ? TextStyle(color: c, fontWeight: FontWeight.w600) : null,
             onSelected: (_) => onSelected(),
@@ -5678,7 +5662,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                           key: Key('surgery-diagnosis-$diag'),
                           label: Text(diag, softWrap: true, maxLines: 3, overflow: TextOverflow.ellipsis),
                           selected: _selectedSurgeryDiagnoses.contains(diag),
-                          selectedColor: AppColors.tint(ActionCategory.surgery.color),
+                          color: AppChip.fill(context, selected: AppColors.tint(ActionCategory.surgery.color)),
                           checkmarkColor: ActionCategory.surgery.color,
                           onSelected: (val) => setState(() {
                             if (val) {
@@ -6097,7 +6081,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                   tooltip: opt.$4,
                   selected: _selectedDisposition == opt.$1,
                   showCheckmark: false,
-                  selectedColor: AppColors.tint(opt.$5),
+                  color: AppChip.fill(context, selected: AppColors.tint(opt.$5)),
                   side: BorderSide(
                     color: _selectedDisposition == opt.$1 ? opt.$5 : context.colors.borderStrong,
                   ),
@@ -6126,7 +6110,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                   label: Text(cond),
                   selected: _dispositionCondition == cond,
                   showCheckmark: false,
-                  selectedColor: AppColors.tint(hue),
+                  color: AppChip.fill(context, selected: AppColors.tint(hue)),
                   side: BorderSide(
                     color: _dispositionCondition == cond ? hue : context.colors.borderStrong,
                   ),

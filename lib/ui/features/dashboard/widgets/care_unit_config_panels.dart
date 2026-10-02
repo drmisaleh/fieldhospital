@@ -12,7 +12,7 @@ import '../../patient/controllers/patient_controller.dart';
 import 'master_data_audit_dialog.dart';
 import '../../../../data/models/clinical_module.dart';
 import '../../../../data/services/clinical_plan_templates.dart';
-import '../../../../app/theme/app_theme.dart';
+import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
 // Settings panels for the care-unit master data that is not a ward, clinic or
 // theatre: service lines (Maternity…) and ER rooms (Red, Yellow…). Both are
@@ -757,7 +757,7 @@ class ServiceLineConfigPanel extends StatelessWidget {
                             ),
                             tooltip: '${def.description}\nScope: ${def.serviceScopeSummary}',
                             selected: capabilities.contains(def.module),
-                            selectedColor: def.accent.withValues(alpha: 0.18),
+                            color: AppChip.fill(context, selected: def.accent.withValues(alpha: 0.18)),
                             side: BorderSide(
                               color: capabilities.contains(def.module)
                                   ? def.accent

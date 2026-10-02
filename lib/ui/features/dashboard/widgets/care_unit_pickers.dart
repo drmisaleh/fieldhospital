@@ -6,6 +6,7 @@ import '../../../../data/models/er_room.dart';
 import '../../../../data/models/patient.dart';
 import '../../../../data/models/service_line.dart';
 import '../../../../data/models/ward.dart';
+import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
 // Registration pickers for the care units CareUnitRouter chooses between.
 // They only present choices; the caller decides what to offer and what to
@@ -136,7 +137,7 @@ class _ServiceLinePickerState extends State<ServiceLinePicker> {
                     line.suggests(patient) ? line.name : '${line.name} (outside usual age)',
                   ),
                   selected: value == line.id,
-                  selectedColor: color.withValues(alpha: 0.2),
+                  color: AppChip.fill(context, selected: color.withValues(alpha: 0.2)),
                   side: BorderSide(color: value == line.id ? color : color.withValues(alpha: 0.4)),
                   onSelected: (_) => onChanged(line.id),
                 );
@@ -196,7 +197,7 @@ class ErRoomPicker extends StatelessWidget {
                       style: TextStyle(color: full ? Colors.redAccent : null),
                     ),
                     selected: value == room.id,
-                    selectedColor: color.withValues(alpha: 0.2),
+                    color: AppChip.fill(context, selected: color.withValues(alpha: 0.2)),
                     side: BorderSide(color: value == room.id ? color : color.withValues(alpha: 0.4)),
                     onSelected: (_) => onChanged(room),
                   ),

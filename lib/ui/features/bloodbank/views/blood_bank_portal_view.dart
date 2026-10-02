@@ -10,7 +10,7 @@ import '../../../../data/services/database_service.dart';
 import '../controllers/blood_bank_controller.dart';
 import '../widgets/blood_bank_dialogs.dart';
 import '../widgets/donor_panel.dart';
-import '../../common/widgets/app_tab_bar.dart';
+import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
 /// The blood bank's shelf (docs/blood-bank-design.md phase 1): what is in the
 /// fridge, by component and group, and every unit behind those numbers.
@@ -170,9 +170,7 @@ class _BloodBankPortalTabState extends State<BloodBankPortalTab> {
                             : Colors.grey,
                       ),
                     ),
-                    backgroundColor:
-                        isDark ? const Color(0xFF1E293B) : Colors.white,
-                    selectedColor: _filterColour(f).withValues(alpha: 0.12),
+                    color: AppChip.fill(context, selected: _filterColour(f).withValues(alpha: 0.12), unselected: isDark ? const Color(0xFF1E293B) : Colors.white),
                     side: BorderSide(
                       color: filter == f
                           ? _filterColour(f)

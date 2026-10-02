@@ -306,7 +306,7 @@ class _LabQuickResultDialogState extends State<LabQuickResultDialog> {
                             return ChoiceChip(
                               label: Text(opt, style: TextStyle(fontSize: 11, color: isSel ? Colors.white : null)),
                               selected: isSel,
-                              selectedColor: color,
+                              color: AppChip.fill(context, selected: color),
                               onSelected: (selected) {
                                 setState(() {
                                   _testControllers[test]?.text = selected ? opt : '';

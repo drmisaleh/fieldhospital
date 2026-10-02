@@ -1,9 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-import '../../../../app/theme/app_theme.dart';
 import '../../../../data/models/lab_worklist.dart';
-import '../../common/widgets/app_tab_bar.dart';
+import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
 /// Every way of narrowing the Requests tab, in one place and once each.
 ///
@@ -168,7 +167,7 @@ class LabRequestsToolbar extends StatelessWidget {
             runSpacing: 8,
             children: [
               for (final f in LabWorklistFilter.triage)
-                _triageChip(f, triageCounts![f] ?? 0, surfaces, action),
+                _triageChip(context, f, triageCounts![f] ?? 0, surfaces, action),
             ],
           ),
         ],
@@ -177,6 +176,7 @@ class LabRequestsToolbar extends StatelessWidget {
   }
 
   Widget _triageChip(
+    BuildContext context,
     LabWorklistFilter f,
     int count,
     AppSurfaces surfaces,
@@ -197,8 +197,7 @@ class LabRequestsToolbar extends StatelessWidget {
         fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
         color: selected ? action : surfaces.insetText,
       ),
-      backgroundColor: surfaces.card,
-      selectedColor: action.withValues(alpha: 0.12),
+      color: AppChip.fill(context, selected: action.withValues(alpha: 0.12), unselected: surfaces.card),
       side: BorderSide(color: selected ? action : surfaces.border),
       shape: const StadiumBorder(),
       visualDensity: VisualDensity.compact,

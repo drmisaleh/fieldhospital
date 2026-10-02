@@ -3,9 +3,8 @@ import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../../data/models/clinical_service.dart';
-import '../../../common/widgets/app_toast.dart';
 import '../../controllers/patient_controller.dart';
-import '../../../../../app/theme/app_theme.dart';
+import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
 /// How the patient reached the hospital: who sent them, what they arrived in,
 /// how they were moving, and who came with them.
@@ -190,10 +189,9 @@ void showEncounterEditArrivalInfoDialog(
                             ],
                           ),
                           selected: isSelected,
-                          selectedColor: AppTheme.actionBright,
-                          backgroundColor: isDark
+                          color: AppChip.fill(context, selected: AppTheme.actionBright, unselected: isDark
                               ? const Color(0xFF1E293B)
-                              : const Color(0xFFF1F5F9),
+                              : const Color(0xFFF1F5F9)),
                           side: BorderSide(
                             color: isSelected
                                 ? AppTheme.action
@@ -280,10 +278,9 @@ void showEncounterEditArrivalInfoDialog(
                             ],
                           ),
                           selected: isSelected,
-                          selectedColor: const Color(0xFF0D9488),
-                          backgroundColor: isDark
+                          color: AppChip.fill(context, selected: const Color(0xFF0D9488), unselected: isDark
                               ? const Color(0xFF1E293B)
-                              : const Color(0xFFF1F5F9),
+                              : const Color(0xFFF1F5F9)),
                           side: BorderSide(
                             color: isSelected
                                 ? const Color(0xFF0F766E)
@@ -362,10 +359,9 @@ void showEncounterEditArrivalInfoDialog(
                             ],
                           ),
                           selected: isSelected,
-                          selectedColor: const Color(0xFF8B5CF6),
-                          backgroundColor: isDark
+                          color: AppChip.fill(context, selected: const Color(0xFF8B5CF6), unselected: isDark
                               ? const Color(0xFF1E293B)
-                              : const Color(0xFFF1F5F9),
+                              : const Color(0xFFF1F5F9)),
                           side: BorderSide(
                             color: isSelected
                                 ? const Color(0xFF7C3AED)
@@ -444,10 +440,9 @@ void showEncounterEditArrivalInfoDialog(
                             ],
                           ),
                           selected: isSelected,
-                          selectedColor: const Color(0xFFE11D48),
-                          backgroundColor: isDark
+                          color: AppChip.fill(context, selected: const Color(0xFFE11D48), unselected: isDark
                               ? const Color(0xFF1E293B)
-                              : const Color(0xFFF1F5F9),
+                              : const Color(0xFFF1F5F9)),
                           side: BorderSide(
                             color: isSelected
                                 ? const Color(0xFFBE123C)

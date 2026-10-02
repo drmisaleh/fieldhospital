@@ -5,8 +5,7 @@ import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
-import '../../../common/widgets/app_tab_bar.dart';
+import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
 import '../../../../../data/models/app_permissions.dart';
 import '../../../../../app/routes/app_links.dart';

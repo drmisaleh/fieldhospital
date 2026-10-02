@@ -5,7 +5,6 @@ import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../app/routes/app_links.dart';
-import '../../../../app/theme/app_theme.dart' show AppDimensions;
 import '../../../../data/models/clinical_module.dart';
 import '../../../../data/models/clinical_service.dart';
 import '../../../../data/models/patient.dart';
@@ -15,6 +14,7 @@ import '../../../../data/models/stump_pathway.dart';
 import '../../../../data/models/physio_episode.dart';
 import '../../../../data/models/mhpss_episode.dart';
 import '../../patient/controllers/patient_controller.dart';
+import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
 /// The waiting lists and cohort registries a longitudinal pathway makes possible.
 ///
@@ -190,8 +190,8 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab> {
               size: 15, color: ClinicalModule.stomaClosure.definition.accent),
           label: Text('Stoma takedown ($stomaCount)'),
           selected: _list == _PathwayList.stoma,
-          selectedColor: ClinicalModule.stomaClosure.definition.accent
-              .withValues(alpha: 0.18),
+          color: AppChip.fill(context, selected: ClinicalModule.stomaClosure.definition.accent
+              .withValues(alpha: 0.18)),
           onSelected: (_) => setState(() => _list = _PathwayList.stoma),
         ),
         ChoiceChip(
@@ -199,8 +199,8 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab> {
               size: 15, color: ClinicalModule.stumpRevision.definition.accent),
           label: Text('Prosthetic fitting ($stumpCount)'),
           selected: _list == _PathwayList.stump,
-          selectedColor: ClinicalModule.stumpRevision.definition.accent
-              .withValues(alpha: 0.18),
+          color: AppChip.fill(context, selected: ClinicalModule.stumpRevision.definition.accent
+              .withValues(alpha: 0.18)),
           onSelected: (_) => setState(() => _list = _PathwayList.stump),
         ),
         ChoiceChip(
@@ -208,8 +208,8 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab> {
               size: 15, color: ClinicalModule.maternity.definition.accent),
           label: Text('Maternity & ANC ($maternityCount)'),
           selected: _list == _PathwayList.maternity,
-          selectedColor: ClinicalModule.maternity.definition.accent
-              .withValues(alpha: 0.18),
+          color: AppChip.fill(context, selected: ClinicalModule.maternity.definition.accent
+              .withValues(alpha: 0.18)),
           onSelected: (_) => setState(() => _list = _PathwayList.maternity),
         ),
         // Here as well as in its own portal, so a surgeon planning a
@@ -220,8 +220,8 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab> {
               size: 15, color: ClinicalModule.physiotherapy.definition.accent),
           label: Text('Physiotherapy ($physioCount)'),
           selected: _list == _PathwayList.physio,
-          selectedColor: ClinicalModule.physiotherapy.definition.accent
-              .withValues(alpha: 0.18),
+          color: AppChip.fill(context, selected: ClinicalModule.physiotherapy.definition.accent
+              .withValues(alpha: 0.18)),
           onSelected: (_) => setState(() => _list = _PathwayList.physio),
         ),
         ChoiceChip(
@@ -229,8 +229,7 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab> {
               size: 15, color: ClinicalModule.mhpss.definition.accent),
           label: Text('MHPSS ($mhpssCount)'),
           selected: _list == _PathwayList.mhpss,
-          selectedColor:
-              ClinicalModule.mhpss.definition.accent.withValues(alpha: 0.18),
+          color: AppChip.fill(context, selected: ClinicalModule.mhpss.definition.accent.withValues(alpha: 0.18)),
           onSelected: (_) => setState(() => _list = _PathwayList.mhpss),
         ),
       ],
@@ -1098,7 +1097,7 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab> {
                       return FilterChip(
                         label: Text(rf, style: const TextStyle(fontSize: 11)),
                         selected: has,
-                        selectedColor: const Color(0xFFEF4444).withValues(alpha: 0.18),
+                        color: AppChip.fill(context, selected: const Color(0xFFEF4444).withValues(alpha: 0.18)),
                         checkmarkColor: const Color(0xFFEF4444),
                         onSelected: (sel) => setDialogState(() {
                           if (sel) {
@@ -1183,7 +1182,7 @@ class _PathwaysPortalTabState extends State<PathwaysPortalTab> {
       ChoiceChip(
         label: Text(label, style: const TextStyle(fontSize: 12)),
         selected: selected,
-        selectedColor: accent.withValues(alpha: 0.18),
+        color: AppChip.fill(context, selected: accent.withValues(alpha: 0.18)),
         onSelected: (_) => onTap(),
       );
 }

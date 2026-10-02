@@ -7,7 +7,6 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../app/routes/app_links.dart';
 import '../../../../data/models/casualty_board.dart';
 import '../../../../data/models/clinical_service.dart';
-import '../../common/widgets/app_tab_bar.dart';
 import '../../dashboard/controllers/dashboard_controller.dart';
 import '../../dashboard/widgets/casualty_row.dart';
 import '../../patient/controllers/patient_controller.dart';
@@ -19,6 +18,7 @@ import '../widgets/add_mci_event_dialog.dart';
 import '../widgets/declare_mci_dialog.dart';
 import '../widgets/link_er_patient_dialog.dart';
 import '../widgets/previous_mci_card.dart';
+import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
 enum MciTab {
   board('Casualty Operations', LucideIcons.layoutGrid),
@@ -1209,7 +1209,7 @@ class _MciPortalTabState extends State<MciPortalTab> {
                 FilterChip(
                   label: const Text('Live Incident Only'),
                   selected: _filterByIncidentOnly,
-                  selectedColor: const Color(0xFFDC2626).withValues(alpha: 0.2),
+                  color: AppChip.fill(context, selected: const Color(0xFFDC2626).withValues(alpha: 0.2)),
                   checkmarkColor: const Color(0xFFDC2626),
                   onSelected: (val) => setState(() => _filterByIncidentOnly = val),
                 ),

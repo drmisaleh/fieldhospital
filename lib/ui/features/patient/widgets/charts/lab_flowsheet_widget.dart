@@ -291,11 +291,10 @@ class _LabFlowsheetWidgetState extends State<LabFlowsheetWidget> {
                   ],
                 ),
                 selected: _abnormalOnly,
-                selectedColor: const Color(0xFFD97706),
-                checkmarkColor: Colors.white,
-                backgroundColor: isDark
+                color: AppChip.fill(context, selected: const Color(0xFFD97706), unselected: isDark
                     ? const Color(0xFF0F172A)
-                    : const Color(0xFFFEF3C7),
+                    : const Color(0xFFFEF3C7)),
+                checkmarkColor: Colors.white,
                 onSelected: (val) => setState(() => _abnormalOnly = val),
               ),
               const SizedBox(width: 8),
@@ -367,10 +366,9 @@ class _LabFlowsheetWidgetState extends State<LabFlowsheetWidget> {
                       color: isSelected ? Colors.white : null,
                     ),
                     selected: isSelected,
-                    selectedColor: AppTheme.action,
-                    backgroundColor: isDark
+                    color: AppChip.fill(context, selected: AppTheme.action, unselected: isDark
                         ? const Color(0xFF0F172A)
-                        : const Color(0xFFF1F5F9),
+                        : const Color(0xFFF1F5F9)),
                     onSelected: (val) {
                       if (val) setState(() => _timeRange = range);
                     },

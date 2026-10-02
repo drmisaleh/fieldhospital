@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../data/models/ros_models.dart';
+import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
 class RosNormalByDefaultWidget extends StatefulWidget {
   final String chiefComplaint;
@@ -351,7 +352,7 @@ class _RosNormalByDefaultWidgetState extends State<RosNormalByDefaultWidget> {
                   ChoiceChip(
                     label: Text('All (12)', style: TextStyle(fontSize: 11, color: _currentFilter == 'all' ? Colors.white : null)),
                     selected: _currentFilter == 'all',
-                    selectedColor: const Color(0xFF6366F1),
+                    color: AppChip.fill(context, selected: const Color(0xFF6366F1)),
                     visualDensity: VisualDensity.compact,
                     onSelected: (_) => setState(() => _currentFilter = 'all'),
                   ),
@@ -359,14 +360,14 @@ class _RosNormalByDefaultWidgetState extends State<RosNormalByDefaultWidget> {
                     ChoiceChip(
                       label: Text('Suggested (${suggestedIds.length})', style: TextStyle(fontSize: 11, color: _currentFilter == 'suggested' ? Colors.white : null)),
                       selected: _currentFilter == 'suggested',
-                      selectedColor: const Color(0xFF6366F1),
+                      color: AppChip.fill(context, selected: const Color(0xFF6366F1)),
                       visualDensity: VisualDensity.compact,
                       onSelected: (_) => setState(() => _currentFilter = 'suggested'),
                     ),
                   ChoiceChip(
                     label: Text('Abnormal ($abnormalCount)', style: TextStyle(fontSize: 11, color: _currentFilter == 'abnormal' ? Colors.white : null)),
                     selected: _currentFilter == 'abnormal',
-                    selectedColor: const Color(0xFFEF4444),
+                    color: AppChip.fill(context, selected: const Color(0xFFEF4444)),
                     visualDensity: VisualDensity.compact,
                     onSelected: (_) => setState(() => _currentFilter = 'abnormal'),
                   ),
@@ -725,8 +726,7 @@ class _RosNormalByDefaultWidgetState extends State<RosNormalByDefaultWidget> {
                           ),
                         ),
                         selected: isSelected,
-                        selectedColor: const Color(0xFFEF4444),
-                        backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+                        color: AppChip.fill(context, selected: const Color(0xFFEF4444), unselected: isDark ? const Color(0xFF1E293B) : Colors.white),
                         side: BorderSide(
                           color: isSelected
                               ? const Color(0xFFEF4444)

@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:icrc_fieldhospital/ui/features/common/widgets/app_toast.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -16,7 +15,7 @@ import 'care_unit_pickers.dart';
 import '../../../../data/models/anthropometric_measurement.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../patient/controllers/patient_controller.dart';
-import '../../../../app/theme/app_theme.dart';
+import 'package:icrc_fieldhospital/ui/design_system/design_system.dart';
 
 /// Shows a modal dialog to start an active ER Visit immediately with ICRC ID input.
 /// Shows a modal dialog to start an active ER Visit immediately with ICRC ID input.
@@ -1658,10 +1657,9 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
                     ],
                   ),
                   selected: isSelected,
-                  selectedColor: level.color,
-                  backgroundColor: level.color.withValues(
+                  color: AppChip.fill(context, selected: level.color, unselected: level.color.withValues(
                     alpha: isDark ? 0.2 : 0.08,
-                  ),
+                  )),
                   side: BorderSide(
                     color: isSelected
                         ? level.color
@@ -1750,8 +1748,7 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
                     ],
                   ),
                   selected: isSelected,
-                  selectedColor: AppTheme.actionBright,
-                  backgroundColor: isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
+                  color: AppChip.fill(context, selected: AppTheme.actionBright, unselected: isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9)),
                   side: BorderSide(
                     color: isSelected
                         ? AppTheme.action
@@ -1823,8 +1820,7 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
                     ],
                   ),
                   selected: isSelected,
-                  selectedColor: const Color(0xFF0D9488),
-                  backgroundColor: isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
+                  color: AppChip.fill(context, selected: const Color(0xFF0D9488), unselected: isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9)),
                   side: BorderSide(
                     color: isSelected
                         ? const Color(0xFF0F766E)
@@ -1892,8 +1888,7 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
                     ],
                   ),
                   selected: isSelected,
-                  selectedColor: const Color(0xFF8B5CF6),
-                  backgroundColor: isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
+                  color: AppChip.fill(context, selected: const Color(0xFF8B5CF6), unselected: isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9)),
                   side: BorderSide(
                     color: isSelected
                         ? const Color(0xFF7C3AED)
@@ -1961,8 +1956,7 @@ class _StartErVisitDialogState extends State<StartErVisitDialog> {
                     ],
                   ),
                   selected: isSelected,
-                  selectedColor: const Color(0xFFE11D48),
-                  backgroundColor: isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
+                  color: AppChip.fill(context, selected: const Color(0xFFE11D48), unselected: isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9)),
                   side: BorderSide(
                     color: isSelected
                         ? const Color(0xFFBE123C)
