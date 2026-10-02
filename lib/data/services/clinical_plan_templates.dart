@@ -885,6 +885,20 @@ class ClinicalPlanTemplates {
   }
 
   /// Match suggested templates for diagnosis list
+  /// Whether [template] is meant for one of [activeDiagnoses]: a diagnosis
+  /// that contains one of its match keys, ignoring case. Unlike
+  /// [getSuggestedOrderSets] there is no fallback - with no match, it is not
+  /// a suggestion.
+  static bool matchesDiagnoses(OrderSetTemplate template, List<String> activeDiagnoses) {
+    final keys = [
+      for (final k in template.matchingDiagnoses)
+        if (k.trim().isNotEmpty) k.trim().toLowerCase(),
+    ];
+    return activeDiagnoses
+        .map((d) => d.toLowerCase())
+        .any((d) => keys.any((k) => d.contains(k)));
+  }
+
   static List<OrderSetTemplate> getSuggestedOrderSets(List<String> activeDiagnoses) {
     if (activeDiagnoses.isEmpty) return getAvailableOrderSets();
     final lowerDiag = activeDiagnoses.map((d) => d.toLowerCase()).toList();

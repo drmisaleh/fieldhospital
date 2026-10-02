@@ -24,6 +24,7 @@ import '../../../../data/repositories/auth_repository.dart';
 import '../../../../data/models/clinical_plan_template.dart';
 import '../../dashboard/widgets/template_editor_dialog.dart';
 import '../../../../data/services/clinical_plan_templates.dart';
+import 'order_set_picker.dart';
 import '../../../../data/services/database_service.dart';
 import '../../../../data/services/service_provider.dart';
 import '../../../../data/models/app_permissions.dart';
@@ -3294,11 +3295,78 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     );
   }
 
-  Widget _buildPlanMetadataCard(
-    bool isDark,
-    List<OrderSetTemplate> suggestedTemplates,
+  /// Every order set this form offers, grouped by why: the chart's own
+  /// specialty first - a stronger statement about the patient than any
+  /// diagnosis match - then the diagnoses, the hospital's saved sets, and
+  /// the rest.
+  List<OrderSetGroup> _orderSetGroups(
+    List<OrderSetTemplate> savedTemplates,
     List<OrderSetTemplate> moduleTemplates,
   ) {
+    final colors = context.colors;
+    final diagnoses = widget.activeDiagnoses;
+    bool fits(OrderSetTemplate t) => ClinicalPlanTemplates.matchesDiagnoses(t, diagnoses);
+    final builtIn = ClinicalPlanTemplates.getAvailableOrderSets();
+    return [
+      for (final entry in _templatesByModule(moduleTemplates).entries)
+        OrderSetGroup(
+          title: 'For this chart: ${entry.key.definition.displayName}',
+          icon: entry.key.definition.icon,
+          hue: entry.key.definition.accent,
+          sets: entry.value,
+          suggested: true,
+        ),
+      OrderSetGroup(
+        title: 'Matches the diagnoses',
+        icon: LucideIcons.sparkles,
+        hue: colors.accent,
+        sets: [...builtIn.where(fits), ...savedTemplates.where(fits)],
+        suggested: true,
+      ),
+      OrderSetGroup(
+        title: 'Saved order sets',
+        icon: LucideIcons.bookmark,
+        hue: colors.accent,
+        sets: savedTemplates.where((t) => !fits(t)).toList(),
+      ),
+      OrderSetGroup(
+        title: 'Other order sets',
+        icon: LucideIcons.layers,
+        hue: colors.textSecondary,
+        sets: builtIn.where((t) => !fits(t)).toList(),
+      ),
+    ].where((g) => g.sets.isNotEmpty).toList();
+  }
+
+  /// The orders [template] would add, built for the picker's preview only.
+  List<ClinicalAction> _ordersOfSet(OrderSetTemplate template) => template.actionBuilder(
+        patientId: widget.patientId,
+        encounterId: widget.encounterId,
+        planId: '',
+        clinicianName: Get.isRegistered<AuthController>()
+            ? Get.find<AuthController>().user.value?.name ?? 'Clinician'
+            : 'Clinician',
+      );
+
+  Future<void> _browseOrderSets(List<OrderSetGroup> groups) async {
+    final chosen = await OrderSetPicker.show(context, groups: groups, ordersOf: _ordersOfSet);
+    if (chosen != null && mounted) _applyOrderSet(chosen);
+  }
+
+  Widget _buildPlanMetadataCard(
+    bool isDark,
+    List<OrderSetTemplate> savedTemplates,
+    List<OrderSetTemplate> moduleTemplates,
+  ) {
+    final orderSetGroups = _orderSetGroups(savedTemplates, moduleTemplates);
+    final orderSetCount = orderSetGroups.fold(0, (n, g) => n + g.sets.length);
+    // One tap for what fits this chart - its specialty, then its diagnoses -
+    // and no more than three; everything else is a search away.
+    final quickSets = [
+      for (final g in orderSetGroups)
+        if (g.suggested)
+          for (final t in g.sets) (set: t, hue: g.hue),
+    ].take(3).toList();
     final availablePlanTypes = PlanType.values.where((t) {
       if (_hasInitialManagementPlan && t == PlanType.initialManagement) {
         return false;
@@ -3394,83 +3462,36 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
               );
             },
           ),
-          // A module's own bundles head the list: the specialty this chart is
-          // carrying is a stronger statement about the patient than any
-          // diagnosis match, so it should be the first thing offered.
-          for (final entry in _templatesByModule(moduleTemplates).entries) ...[
-            const SizedBox(height: 14),
-            Row(
-              children: [
-                Icon(entry.key.definition.icon,
-                    size: 15, color: entry.key.definition.accent),
-                const SizedBox(width: 6),
-                Text(
-                  '${entry.key.definition.displayName} Order Sets',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                    color: entry.key.definition.accent,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
+          // The order sets: one row, where they used to be a wall of chips
+          // above the orders. Browse finds any of them; what fits this chart
+          // is one tap beside it.
+          if (orderSetCount > 0) ...[
+            const SizedBox(height: AppSpacing.md),
             Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: entry.value.map((tmpl) {
-                return ActionChip(
-                  avatar: Icon(LucideIcons.plus,
-                      size: 14, color: entry.key.definition.accent),
-                  label: Text(tmpl.title),
-                  tooltip: tmpl.description,
-                  backgroundColor:
-                      entry.key.definition.accent.withValues(alpha: 0.1),
-                  side: BorderSide(color: entry.key.definition.accent),
-                  onPressed: () => _applyOrderSet(tmpl),
-                );
-              }).toList(),
-            ),
-          ],
-          if (suggestedTemplates.isNotEmpty) ...[
-            const SizedBox(height: 14),
-            Row(
+              key: const Key('order-set-row'),
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.sm,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                const Icon(
-                  LucideIcons.sparkles,
-                  size: 15,
-                  color: Color(0xFF8B5CF6),
+                OutlinedButton.icon(
+                  key: const Key('order-set-browse'),
+                  onPressed: () => _browseOrderSets(orderSetGroups),
+                  icon: const Icon(LucideIcons.libraryBig, size: AppDimensions.iconSm),
+                  label: Text('Order sets ($orderSetCount)'),
                 ),
-                const SizedBox(width: 6),
-                const Text(
-                  'Diagnosis-Aware Order Sets',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                    color: Color(0xFF8B5CF6),
+                if (quickSets.isNotEmpty)
+                  Text('Suggested:', style: context.text.caption),
+                for (final q in quickSets)
+                  ActionChip(
+                    key: Key('order-set-quick-${q.set.title}'),
+                    avatar: Icon(LucideIcons.plus, size: AppDimensions.iconXs, color: q.hue),
+                    label: Text(q.set.title),
+                    tooltip: q.set.description,
+                    backgroundColor: AppColors.tint(q.hue),
+                    side: BorderSide(color: AppColors.tintBorder(q.hue)),
+                    onPressed: () => _applyOrderSet(q.set),
                   ),
-                ),
               ],
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: suggestedTemplates.map((tmpl) {
-                return ActionChip(
-                  avatar: const Icon(
-                    LucideIcons.plus,
-                    size: 14,
-                    color: Color(0xFF7C3AED),
-                  ),
-                  label: Text(tmpl.title),
-                  backgroundColor: const Color(
-                    0xFF7C3AED,
-                  ).withValues(alpha: 0.1),
-                  side: const BorderSide(color: Color(0xFF8B5CF6)),
-                  onPressed: () => _applyOrderSet(tmpl),
-                );
-              }).toList(),
             ),
           ],
         ],
@@ -4148,12 +4169,6 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
     final convertedDynamic = _dynamicTemplates
         .map((t) => OrderSetTemplate.fromPlanTemplate(t))
         .toList();
-    final suggestedTemplates = [
-      ...convertedDynamic,
-      ...ClinicalPlanTemplates.getSuggestedOrderSets(
-        widget.activeDiagnoses,
-      ),
-    ];
     // The modules attached to this chart, if there is a chart and a
     // controller: a plain read, no mutation, and the isRegistered guard keeps
     // widget tests that pump this form bare working.
@@ -4296,7 +4311,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
               final isWide = constraints.maxWidth >= 960;
               final metadataCard = _buildPlanMetadataCard(
                 isDark,
-                suggestedTemplates,
+                convertedDynamic,
                 moduleTemplates,
               );
               final actionSelector = _buildActionCategorySelector(isDark);
