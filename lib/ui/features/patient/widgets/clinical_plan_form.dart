@@ -3595,16 +3595,37 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                       .where((cat) => cat != ActionCategory.referral)
                       .map((cat) {
                     final isSelected = cat == _selectedCategory;
+                    final onCategory = context.colors.onAccent;
                     final stagedCount = _stagedActions
                         .where((a) => a.actionCategory == cat)
                         .length;
                     return Padding(
                       padding: const EdgeInsets.only(right: 8),
                       child: ChoiceChip(
+                        // The fill as one state property, not selectedColor:
+                        // with selectedColor a Material 3 chip fades in from
+                        // the scheme's own selected colour, so each tap
+                        // flashed another colour before the category's.
+                        color: WidgetStateProperty.resolveWith((states) {
+                          final fill = states.contains(WidgetState.selected)
+                              ? cat.color
+                              : null;
+                          // Setting a colour drops the chip's own hover.
+                          if (!states.contains(WidgetState.hovered)) return fill;
+                          return fill == null
+                              ? context.colors.hover
+                              : Color.alphaBlend(context.colors.hover, fill);
+                        }),
+                        // On the category's fill the label is light, as its
+                        // icon is: the theme's dark label vanished on the
+                        // slate of Disposition.
+                        labelStyle: isSelected
+                            ? TextStyle(color: onCategory)
+                            : null,
                         avatar: Icon(
                           cat.icon,
                           size: 15,
-                          color: isSelected ? Colors.white : cat.color,
+                          color: isSelected ? onCategory : cat.color,
                         ),
                         label: Row(
                           mainAxisSize: MainAxisSize.min,
@@ -3619,7 +3640,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                                 ),
                                 decoration: BoxDecoration(
                                   color: isSelected
-                                      ? Colors.white.withValues(alpha: 0.3)
+                                      ? onCategory.withValues(alpha: 0.3)
                                       : cat.color.withValues(alpha: 0.15),
                                   borderRadius: BorderRadius.circular(8),
                                 ),
@@ -3629,7 +3650,7 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                                     fontSize: 10,
                                     fontWeight: FontWeight.bold,
                                     color: isSelected
-                                        ? Colors.white
+                                        ? onCategory
                                         : cat.color,
                                   ),
                                 ),
@@ -3638,7 +3659,6 @@ class _ClinicalPlanFormState extends State<ClinicalPlanForm> {
                           ],
                         ),
                         selected: isSelected,
-                        selectedColor: cat.color,
                         onSelected: (_) => _selectCategory(cat),
                       ),
                     );
